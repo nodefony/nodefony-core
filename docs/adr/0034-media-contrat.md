@@ -4047,6 +4047,42 @@ Ce qu'on en tire :
   `max(3 ms, 4 σ)` des précisions vaut donc 3 ms. Sans silence, aucun saut
   en 40 min de mesure : RECALAGE sera rare sur ce Mac.
 
+#### Le banc dans Safari [Mac Intel i9-8950HK, Safari 27.2, sortie intégrée 48 kHz, le 2026-12-21]
+
+`node frontend/src/tests/benches/mixer/run.mjs horloge --safari --q s=600` : contexte
+`"playback"`, son à −50 dBFS, 10 min, Safari par `safaridriver`. Charge 1,6 sur 12 cœurs.
+L'onglet a été caché de 85 s à la fin (fenêtres devant).
+
+| Mesure                                               | Safari 27.2                                                                   | Chrome 159 (banc refait, pour comparer) |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------- |
+| dérive, trame sortie (`getOutputTimestamp`)          | **+18,0 ppm** (quartiles 16,8 / 19,2), 64,7 ms/h ; 0 saut ; résidus ≤ 0,62 ms | +18,3 ppm ; 0 saut                      |
+| dérive, trame calculée (`currentTime`)               | +18,2 ppm (14,5 / 21,9) ; 0 saut ; bruit σ 1,48 ms                            | —                                       |
+| latence de base / de sortie                          | **2,67 ms / 6,13 ms**, fixes                                                  | 21,3 ms / 48 ms                         |
+| minuteur d'un **Worker** (tic 40 ms), retard         | méd. 3 ms, p99 5 ms, pire 6 ms — visible comme caché                          | méd. 3-4 ms, pire 19 ms                 |
+| minuteur de la **page**, visible                     | méd. 18 ms, p99 40 ms, pire 51 ms                                             | méd. 0,5 ms                             |
+| minuteur de la **page**, caché, page qui joue du son | **méd. 960 ms**, pire 961 ms : bridé                                          | méd. 0,4 ms : pas bridé                 |
+| sortie calée de 8055812, fin, cachée                 | méd. 509 ms, pire 516 ms (106 mesures)                                        | 15-16 ms                                |
+| vrai mélangeur, tics en retard                       | **81 sur 2 771** (2,9 %)                                                      | 1 sur 11 243                            |
+| époque page / Worker                                 | 0 ms (aller-retour 0 ms)                                                      | 0 à 0,05 ms                             |
+| `playbackStats`                                      | absent                                                                        | présent                                 |
+
+Ce qu'on en tire :
+
+- **La dérive est celle du quartz, pas du navigateur** : +18 ppm dans Safari comme dans
+  Chrome, sur le même Mac. Aucun saut en 10 min avec un son qui joue.
+- **Dans Safari, une page qui joue du son EST bridée une fois cachée** (un réveil par
+  seconde environ), contrairement à Chrome. Le point 4 de la décision (gestes datés exécutés
+  dans le Worker du mélangeur) n'est donc pas une précaution : sous Safari, tout minuteur de
+  page est à une seconde près dès que l'onglet est caché. **À vérifier dans l'application** :
+  ce qui reste sur un minuteur de page (le préroulage d'un fichier par le décompte, à 3 s du 0) [non mesuré].
+- **Le Worker n'est pas bridé** (pire 6 ms, caché compris) : les gestes datés y tiennent.
+- **Le mélangeur réel prend du retard dans Safari** (2,9 % des tics) [cause non établie ;
+  piste : le dessin dans un `OffscreenCanvas`, déjà mesuré lent sous Safari, voir le skill].
+- **Latences bien plus courtes que Chrome** (2,67 + 6,13 ms) : l'écart son / image à
+  compenser n'est pas le même d'un navigateur à l'autre — la lib le lit, ne le suppose pas.
+- 338 relevés en 599 s au lieu d'un par seconde [observé, non expliqué].
+- **Reste** : la sortie Bluetooth (Chrome et Safari), le Pi en HDMI.
+
 #### Les mesures de perf « avant », dans la console réelle [Mac, Chrome 159, le 2026-12-17]
 
 `node frontend/src/tests/consoleTake.mjs --no-debugbar [--no-rec] [--file mire.mp4] --trace 10`
