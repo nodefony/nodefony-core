@@ -5668,6 +5668,89 @@ rendu par BS.2127 §7.4, sur les dispositions de D23 :
   - pour une source étalée à 360 × 360, la corrélation entre deux enceintes
     passe de plus de 0,99 (cohérente) à moins de 0,2 (diffuse).
 
+### D24 — L'envoi LFE d'une tranche [demandé par l'auteur le 2026-12-21 ; fait, veille `veille-lfe-2026-12-21.md`]
+
+**Le problème.** Une tranche mono ou stéréo n'atteint jamais le canal LFE :
+seul le LFE d'une source 5.1 ou 7.1 y va (D21). Le caisson ne joue donc que le
+grave que l'ampli lui renvoie (bass management), jamais un effet décidé au
+mixage, comme le grondement d'un hélicoptère ou une grosse caisse.
+
+**Deux choses à ne pas confondre.**
+
+- **Le LFE est du contenu, décidé au mixage.** C'est un canal d'effet en plus
+  des autres. Les logiciels de mixage surround le règlent par piste (Pro Tools,
+  Nuendo, Logic ; détail dans la veille).
+- **Le bass management relève de la restitution.** L'ampli coupe le grave des
+  enceintes réglées « small », l'envoie au caisson et y ajoute le LFE. La
+  console ne le refait PAS : sinon le grave serait traité deux fois.
+
+**La décision.**
+
+1. **Un envoi par tranche, fermé par défaut** (`-Infinity`) :
+   `channel.lfe(db)`, `state.lfeDb`. Niveau proposé à l'ouverture :
+   `LFE_SEND_DB` = −10 dB. La restitution ajoute +10 dB dans la bande au
+   canal LFE (ITU-R BS.775-4) : à −10 dB, le grave envoyé revient au niveau
+   des enceintes principales. La console n'ajoute jamais ces +10 dB.
+2. **Pris après le fader et le mute**, comme le fader LFE de Pro Tools. Il ne
+   dépend pas de la place.
+3. **Une stéréo en mono : ½(G + D)**, la descente de Web Audio §4.5. Une source
+   corrélée ne gagne pas +6 dB.
+4. **Le filtre : un Linkwitz-Riley du 4e ordre à 120 Hz** (`LFE_CUTOFF_HZ` ;
+   BS.775-4 : le LFE porte de 20 à 120 Hz).
+   - Deux `BiquadFilterNode` passe-bas Butterworth du 2e ordre en cascade.
+   - Piège : le `Q` d'un passe-bas Web Audio est en dB (§1.13.5). Le
+     Butterworth s'écrit donc `Q` = 20·log10(√½) ≈ −3,01
+     (`LFE_BUTTERWORTH_Q_DB`), et non 0,707.
+   - Mesuré au rendu : 60 Hz à −0,53 dB, 120 Hz à −6,02 dB, 1 kHz sous
+     −70 dB.
+5. **Un filtre par tranche, pas un filtre sur le LFE du master** (la veille
+   proposait le master).
+   - Un filtre au master filtrerait aussi le LFE des sources 5.1 et 7.1, déjà
+     limité en bande par leur mixeur.
+   - Chaque tranche passe par ses propres bus (sous-groupes, mute, solo).
+   - Coût : deux biquads mono par tranche dont l'envoi est OUVERT. Une tranche
+     fermée n'a aucun nœud.
+6. **Dans l'étage de placement.** L'envoi enveloppe l'étage de la tranche
+   (`+lfe` ajouté au nom de l'étage) : il sort au canal LFE de la même
+   sortie, donc par les mêmes bus.
+   - Ouvrir ou fermer l'envoi change d'étage, en fondu croisé (D5). Un
+     changement de niveau suit une rampe, sans rien construire.
+   - Une tranche à part diffuse (D23 bis) a son direct retardé de 255
+     échantillons ; son LFE l'est autant.
+7. **En stéréo et au casque, l'envoi est jeté.** Le LFE n'entre pas dans la
+   descente stéréo (BS.775 ; Web Audio §4.5). La valeur est gardée dans
+   `state.lfeDb` pour le prochain mode qui a un LFE. Le rendu stéréo parallèle
+   (enregistrement, flux) l'ignore aussi.
+8. **Refusé à une source multicanale** : elle porte son propre LFE (D21).
+   Refusé aussi à une console sans `spatial` (`MediaGraphError`
+   `unsupported`).
+9. **La sonie (BS.1770) exclut le LFE**, comme avant (`loudnessWeights`).
+
+**Limites, écrites.**
+
+- **Casque** : la veille hésite (sources contradictoires). Rien n'est rendu au
+  casque, comme pour le LFE d'une source 5.1 ou 7.1 depuis D22. Une option
+  « LFE au casque » est à décider plus tard, si l'auteur la veut.
+- **Pas de coupure à 80 Hz** : la veille cite un conseil Dolby pour un ampli à
+  coupure fixe de 80 Hz. À ajouter en option si un ampli l'exige.
+- **Pas de réglage dans la tranche de l'application** : la scène de démo le
+  pose (`"lfe"` en dB par source). Le bouton reste à concevoir avec
+  l'auteur.
+
+**Preuves.** `tests/clientMediaLfe.test.ts`, rendu réel :
+
+- fermé par défaut ;
+- la réponse du filtre ;
+- le niveau de l'envoi ;
+- les enceintes principales inchangées ;
+- la stéréo en ½(G + D) ;
+- après le fader et le mute ;
+- le 7.1 avec une place ;
+- jeté en stéréo et retenu ;
+- les refus.
+
+`tests/consoleScene.test.ts` : `lfe` lu dans une scène.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et

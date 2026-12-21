@@ -204,6 +204,11 @@ export interface IChannelState {
   dialogue: boolean;
   /** Une tranche multicanale au casque (D21, point 5) : `virtual` par défaut. */
   headphones: HeadphonesRender;
+  /**
+   * L'envoi LFE (D24), en dB : `-Infinity` (le défaut), fermé. Rendu sur une
+   * disposition d'enceintes qui a un LFE ; jeté en stéréo et au casque.
+   */
+  lfeDb: Gain;
 }
 
 export interface IConsoleChannel {
@@ -327,6 +332,19 @@ export interface IConsoleChannel {
    * @throws MediaPolicyError (`upmix`) sur une `voice` ou un `broadcast`
    */
   diffuse(diffusion: Diffusion | null, options?: IMatrixOptions): void;
+  /**
+   * L'envoi LFE de la tranche (ADR D24), en dB (`-Infinity` : fermé ;
+   * `LFE_SEND_DB`, −10 dB, le niveau proposé à l'ouverture) : sa sortie,
+   * APRÈS le fader et le mute, en mono, passe-bas Linkwitz-Riley à 120 Hz,
+   * vers le canal LFE du mode, par les mêmes bus que la tranche. Rendu sur
+   * une disposition d'enceintes qui a un LFE ; jeté en stéréo et au casque
+   * (ITU-R BS.775 : le LFE n'entre pas dans la descente), retenu pour le
+   * prochain mode qui le porte.
+   *
+   * @throws MediaGraphError `unsupported` : console sans `spatial`, ou
+   *   source multicanale (elle porte son propre LFE)
+   */
+  lfe(db: Gain): void;
 }
 
 /** Options d'une sortie en flux. */
@@ -500,7 +518,12 @@ export interface ISpatialKit {
     kind: SourceKind,
     mode: ListeningMode,
     spec: IPlacementSpec,
-  ): (IConsoleStage & { place(position: ISourcePosition): void }) | null;
+  ):
+    | (IConsoleStage & {
+        place(position: ISourcePosition): void;
+        lfe?(db: number): void;
+      })
+    | null;
   /**
    * Le décodeur binaural du master au casque (D22) ; lève `SpatialError`
    * `option` sans filtres, ou s'ils sont mal formés. `undefined` est
@@ -1309,6 +1332,7 @@ export function createConsole(
         diffusion: null,
         dialogue: false,
         headphones: "virtual",
+        lfeDb: -Infinity,
       };
       /** La tranche, ou l'erreur de politique qui dit pourquoi il n'y en a pas. */
       const need = (treatment: Treatment): IChannelStrip => {
@@ -1334,6 +1358,7 @@ export function createConsole(
         headphones: HeadphonesRender;
         diffusion: Diffusion | null;
         matrix: IMatrixOptions | undefined;
+        lfeDb: number;
       } = {
         channels: source.layout.input === "mono" ? 1 : 2,
         layout: named ?? undefined,
@@ -1341,6 +1366,7 @@ export function createConsole(
         headphones: "virtual",
         diffusion: null,
         matrix: undefined,
+        lfeDb: -Infinity,
       };
       /** Le rendu stéréo de sa place (balance, gain de distance) : calculé une fois par geste. */
       const feedTo = { pan: 0, gain: 1 };
@@ -1789,6 +1815,28 @@ export function createConsole(
             throw e;
           }
           state.headphones = render;
+        },
+        lfe(db) {
+          if (kit === null) throw unplaced();
+          if (named !== null)
+            throw new MediaGraphError(
+              "unsupported",
+              "une source multicanale porte son propre LFE",
+            );
+          // Un envoi est un niveau, pas un traitement : permis à tout `kind`.
+          const v = clampDb(db, -Infinity, SEND_MAX_DB);
+          const was = placing.lfeDb;
+          placing.lfeDb = v;
+          try {
+            // Ouvert ⇄ fermé : un autre étage, en fondu croisé ; sinon une rampe.
+            if (kit.shape(kind, listening, placing) !== stageShape)
+              plan(listening, false)();
+            else stage?.lfe?.(v);
+          } catch (e) {
+            placing.lfeDb = was;
+            throw e;
+          }
+          state.lfeDb = v;
         },
         diffuse(diffusion, opts) {
           if (kit === null) throw unplaced();

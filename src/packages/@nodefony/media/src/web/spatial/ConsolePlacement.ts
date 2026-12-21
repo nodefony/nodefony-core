@@ -46,7 +46,11 @@ import {
   stereoPair,
   stereoPan,
   FRONT,
+  LFE_BUTTERWORTH_Q_DB,
+  LFE_CUTOFF_HZ,
+  lfeChannel,
 } from "../../model/spatial";
+import { DECORRELATION_DELAY } from "../../model/decorrelate";
 import type {
   IBinauralFilters,
   IMatrixOptions,
@@ -57,7 +61,7 @@ import type {
   StageShape,
 } from "../../model/spatial";
 import type { SourceKind } from "../../model/types";
-import { RAMP_TAU_S } from "../../model/units";
+import { RAMP_TAU_S, dbToGain } from "../../model/units";
 import { createBinauralDecoder } from "./Binaural";
 import { createDiffusion, createSpatializer } from "./Spatializer";
 
@@ -72,6 +76,8 @@ export interface IAudioStage {
 export interface IPlacementStage extends IAudioStage {
   /** Déplace la source (glissement, D5). Sans effet pour une diffusion ou un routage. */
   place(position: ISourcePosition): void;
+  /** Règle l'envoi LFE en service (D24), en rampe ; absent : l'étage n'en a pas. */
+  lfe?(db: number): void;
 }
 
 /** Ce que la console sait d'une tranche (un type du modèle, que la console nomme aussi). */
@@ -315,6 +321,175 @@ function ramp(ctx: BaseAudioContext, p: AudioParam, v: number): void {
 }
 
 /**
+ * Le nom de l'étage qu'il faut à une tranche ; `""` : aucun nœud. Deux
+ * noms égaux : même étage, il suffit de le déplacer.
+ */
+function baseShape(
+  kind: SourceKind,
+  mode: ListeningMode,
+  spec: IPlacementSpec,
+): StageShape {
+  const { position, diffusion } = spec;
+  // Une source multicanale (D21) : la descente en stéréo (et au casque si
+  // on la choisit), les enceintes virtuelles au casque ; sur les enceintes,
+  // sans place, l'identité (aucun nœud) ou sa matrice fixe, et avec une
+  // place, sa scène qui tourne.
+  if (spec.layout !== undefined) {
+    if (mode.mode === "binaural")
+      return spec.headphones === "downmix" ? "discrete" : "virtual";
+    if (mode.mode === "stereo") return "discrete";
+    if (position !== null) return "rotate";
+    return mode.layout === spec.layout ? "" : "discrete";
+  }
+  if (mode.mode === "stereo")
+    return position === null || kind === "broadcast" ? "" : "pan";
+  if (mode.mode === "binaural")
+    return position === null ? "" : kind === "voice" ? "binaural" : "pan";
+  // Une diffusion que la disposition ne porte pas (pas de paire avant)
+  // retombe sur la place, ou sur le routage d'une stéréo.
+  if (diffusion !== null && kind === "music" && carriesDiffusion(mode.layout))
+    return `${diffusion}${JSON.stringify(spec.matrix ?? {})}`;
+  // Une part diffuse déclarée (D23 bis) : ses filtres et son retard sont
+  // des nœuds, donc un autre étage — la console fond de l'un à l'autre.
+  if (position !== null && kind !== "broadcast")
+    return position.diffuse === undefined ? "place" : "place-diffuse";
+  return needsRoute(mode) ? "route" : "";
+}
+
+/** Fabrique l'étage de placement seul, sans l'envoi LFE. */
+function baseStage(
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  mode: ListeningMode,
+  spec: IPlacementSpec,
+): IPlacementStage | null {
+  const shape = baseShape(kind, mode, spec);
+  const position = spec.position ?? FRONT;
+  if (shape === "") return null;
+  if (spec.layout !== undefined)
+    return shape === "discrete"
+      ? createDiscrete(ctx, spec.layout, mode)
+      : createScene(ctx, kind, spec.layout, mode, position.azimuth);
+  if (shape === "pan") {
+    // La place en balance (stéréo ; musique au casque), après le mute.
+    const pan = ctx.createStereoPanner();
+    const g = passage(ctx, 2);
+    pan.connect(g);
+    // Chemin chaud (un glissé de souris) : rien d'alloué, et un paramètre
+    // inchangé (l'azimut seul a bougé, ou la distance seule) n'est pas
+    // reprogrammé.
+    let balance = stereoPan(position.azimuth);
+    let gain = distanceGain(position.distance, REFERENCE_DISTANCE_M);
+    pan.pan.value = balance;
+    g.gain.value = gain;
+    return stage(pan, g, [pan, g], (p) => {
+      const b = stereoPan(p.azimuth);
+      const d = distanceGain(p.distance, REFERENCE_DISTANCE_M);
+      if (b !== balance) ramp(ctx, pan.pan, (balance = b));
+      if (d !== gain) ramp(ctx, g.gain, (gain = d));
+    });
+  }
+  if (shape === "route") {
+    const r = createStereoRoute(ctx, mode);
+    return r === null ? null : stage(r.input, r.output, [r]);
+  }
+  if (shape === "binaural" || shape === "place" || shape === "place-diffuse") {
+    const s = createSpatializer(ctx, kind, mode, {
+      channels: spec.channels,
+      position,
+      diffuse: shape === "place-diffuse",
+    });
+    // Au casque, ni latence ni filtre ici (D22 : l'encodeur n'est que des
+    // gains) : l'étage entre par le fondu croisé de la console, sans rampe.
+    return stage(s.input, s.output, [s], (p) => s.place(p));
+  }
+  if (mode.mode !== "speakers" || spec.diffusion === null) return null;
+  const d = createDiffusion(
+    ctx,
+    kind,
+    mode.layout,
+    spec.diffusion,
+    spec.matrix,
+  );
+  return stage(d.input, d.output, [d]);
+}
+
+/** Un envoi LFE ouvert (D24), sur une disposition qui a un LFE : une tranche mono ou stéréo. */
+const lfeOpen = (mode: ListeningMode, spec: IPlacementSpec): boolean =>
+  spec.layout === undefined &&
+  spec.lfeDb !== undefined &&
+  spec.lfeDb > -Infinity &&
+  lfeChannel(mode) >= 0;
+
+/**
+ * L'envoi LFE d'une tranche (ADR `0034-media-contrat.md`, D24), autour de son
+ * étage de placement : la sortie de la tranche (après fader et mute), en mono
+ * (½(G + D) d'une stéréo, Web Audio §4.5), passe-bas Linkwitz-Riley du 4e
+ * ordre à {@link LFE_CUTOFF_HZ} (deux Butterworth du 2e ordre ; le `Q` d'un
+ * biquad passe-bas est en dB), au niveau de l'envoi, vers le canal LFE du
+ * mode — dans la même sortie que le placement, donc par les mêmes bus
+ * (sous-groupes, master), le même mute et le même solo. `delayed` : le
+ * placement retarde le direct de {@link DECORRELATION_DELAY} échantillons
+ * (D23 bis), le LFE l'est autant.
+ */
+function withLfe(
+  ctx: BaseAudioContext,
+  mode: ListeningMode,
+  inner: IPlacementStage | null,
+  db: number,
+  delayed: boolean,
+): IPlacementStage {
+  const count = modeChannels(mode);
+  const input = ctx.createGain();
+  // Les canaux du bus, pris comme le bus les prend (`discrete` au-delà de 2).
+  const sum = passage(ctx, count, "discrete");
+  if (inner === null) input.connect(sum);
+  else {
+    input.connect(inner.input);
+    inner.output.connect(sum);
+  }
+  const mono = passage(ctx, 1);
+  const nodes: AudioNode[] = [input, sum, mono];
+  let last: AudioNode = mono;
+  for (let i = 0; i < 2; i++) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = LFE_CUTOFF_HZ;
+    lp.Q.value = LFE_BUTTERWORTH_Q_DB;
+    last.connect(lp);
+    nodes.push(lp);
+    last = lp;
+  }
+  if (delayed) {
+    const d = ctx.createDelay(1);
+    d.delayTime.value = DECORRELATION_DELAY / ctx.sampleRate;
+    last.connect(d);
+    nodes.push(d);
+    last = d;
+  }
+  const level = ctx.createGain();
+  level.gain.value = dbToGain(db);
+  const merger = ctx.createChannelMerger(count);
+  input.connect(mono);
+  last.connect(level).connect(merger, 0, lfeChannel(mode));
+  merger.connect(sum);
+  nodes.push(level, merger);
+  let at = db;
+  return {
+    input,
+    output: sum,
+    place: (p) => inner?.place(p),
+    lfe(next) {
+      if (next !== at) ramp(ctx, level.gain, dbToGain((at = next)));
+    },
+    disconnect() {
+      inner?.disconnect();
+      for (const n of nodes) n.disconnect();
+    },
+  };
+}
+
+/**
  * Le kit que la console reçoit (`IConsoleOptions.spatial`). Ses fonctions
  * sont pures ou fabriquent des nœuds ; aucune ne garde d'état.
  */
@@ -369,38 +544,16 @@ export const consolePlacement = {
   },
   /**
    * Le nom de l'étage qu'il faut à une tranche ; `""` : aucun nœud. Deux
-   * noms égaux : même étage, il suffit de le déplacer.
+   * noms égaux : même étage, il suffit de le déplacer. Un envoi LFE ouvert
+   * (D24) sur une disposition qui a un LFE ajoute `+lfe` au nom.
    */
   shape(
     kind: SourceKind,
     mode: ListeningMode,
     spec: IPlacementSpec,
   ): StageShape {
-    const { position, diffusion } = spec;
-    // Une source multicanale (D21) : la descente en stéréo (et au casque si
-    // on la choisit), les enceintes virtuelles au casque ; sur les enceintes,
-    // sans place, l'identité (aucun nœud) ou sa matrice fixe, et avec une
-    // place, sa scène qui tourne.
-    if (spec.layout !== undefined) {
-      if (mode.mode === "binaural")
-        return spec.headphones === "downmix" ? "discrete" : "virtual";
-      if (mode.mode === "stereo") return "discrete";
-      if (position !== null) return "rotate";
-      return mode.layout === spec.layout ? "" : "discrete";
-    }
-    if (mode.mode === "stereo")
-      return position === null || kind === "broadcast" ? "" : "pan";
-    if (mode.mode === "binaural")
-      return position === null ? "" : kind === "voice" ? "binaural" : "pan";
-    // Une diffusion que la disposition ne porte pas (pas de paire avant)
-    // retombe sur la place, ou sur le routage d'une stéréo.
-    if (diffusion !== null && kind === "music" && carriesDiffusion(mode.layout))
-      return `${diffusion}${JSON.stringify(spec.matrix ?? {})}`;
-    // Une part diffuse déclarée (D23 bis) : ses filtres et son retard sont
-    // des nœuds, donc un autre étage — la console fond de l'un à l'autre.
-    if (position !== null && kind !== "broadcast")
-      return position.diffuse === undefined ? "place" : "place-diffuse";
-    return needsRoute(mode) ? "route" : "";
+    const s = baseShape(kind, mode, spec);
+    return lfeOpen(mode, spec) ? `${s}+lfe` : s;
   },
   /**
    * Vérifie une diffusion demandée, quel que soit le mode en service
@@ -416,59 +569,15 @@ export const consolePlacement = {
     mode: ListeningMode,
     spec: IPlacementSpec,
   ): IPlacementStage | null {
-    const shape = consolePlacement.shape(kind, mode, spec);
-    const position = spec.position ?? FRONT;
-    if (shape === "") return null;
-    if (spec.layout !== undefined)
-      return shape === "discrete"
-        ? createDiscrete(ctx, spec.layout, mode)
-        : createScene(ctx, kind, spec.layout, mode, position.azimuth);
-    if (shape === "pan") {
-      // La place en balance (stéréo ; musique au casque), après le mute.
-      const pan = ctx.createStereoPanner();
-      const g = passage(ctx, 2);
-      pan.connect(g);
-      // Chemin chaud (un glissé de souris) : rien d'alloué, et un paramètre
-      // inchangé (l'azimut seul a bougé, ou la distance seule) n'est pas
-      // reprogrammé.
-      let balance = stereoPan(position.azimuth);
-      let gain = distanceGain(position.distance, REFERENCE_DISTANCE_M);
-      pan.pan.value = balance;
-      g.gain.value = gain;
-      return stage(pan, g, [pan, g], (p) => {
-        const b = stereoPan(p.azimuth);
-        const d = distanceGain(p.distance, REFERENCE_DISTANCE_M);
-        if (b !== balance) ramp(ctx, pan.pan, (balance = b));
-        if (d !== gain) ramp(ctx, g.gain, (gain = d));
-      });
-    }
-    if (shape === "route") {
-      const r = createStereoRoute(ctx, mode);
-      return r === null ? null : stage(r.input, r.output, [r]);
-    }
-    if (
-      shape === "binaural" ||
-      shape === "place" ||
-      shape === "place-diffuse"
-    ) {
-      const s = createSpatializer(ctx, kind, mode, {
-        channels: spec.channels,
-        position,
-        diffuse: shape === "place-diffuse",
-      });
-      // Au casque, ni latence ni filtre ici (D22 : l'encodeur n'est que des
-      // gains) : l'étage entre par le fondu croisé de la console, sans rampe.
-      return stage(s.input, s.output, [s], (p) => s.place(p));
-    }
-    if (mode.mode !== "speakers" || spec.diffusion === null) return null;
-    const d = createDiffusion(
+    const inner = baseStage(ctx, kind, mode, spec);
+    if (!lfeOpen(mode, spec)) return inner;
+    return withLfe(
       ctx,
-      kind,
-      mode.layout,
-      spec.diffusion,
-      spec.matrix,
+      mode,
+      inner,
+      spec.lfeDb ?? -Infinity,
+      baseShape(kind, mode, spec) === "place-diffuse",
     );
-    return stage(d.input, d.output, [d]);
   },
   route: createStereoRoute,
   /**

@@ -31,6 +31,10 @@
     §7.3.8.2.1) : à 0,3 m elle occupe déjà plusieurs enceintes, au centre toute la salle, à
     puissance égale. C'est la norme, pas un défaut ; pour une source ponctuelle, la laisser à la
     distance de référence ou au-delà.
+  - **L'envoi LFE n'est pas le bass management** (D24) : il ajoute le grave d'UNE tranche au
+    caisson ; renvoyer le grave de tout le mix au caisson, c'est l'ampli (enceintes « small »).
+    Ne pas ajouter les +10 dB de la lecture : la restitution les met (BS.775), d'où −10 dB
+    proposés. Et un `Q` de passe-bas Web Audio est en dB : Butterworth = −3,01, pas 0,707.
   - **Une part `diffuse` retarde sa tranche de 255 échantillons** (5,3 ms à 48 kHz, D23 bis) :
     ne pas envoyer le même signal par une tranche diffuse et par une autre (peigne). Et ses
     attaques s'étalent sur 512 échantillons : le diffus est pour une ambiance (pluie, foule),

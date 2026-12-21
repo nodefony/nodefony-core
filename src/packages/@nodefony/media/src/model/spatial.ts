@@ -737,6 +737,29 @@ export interface IMatrixOptions {
  */
 export type HeadphonesRender = "virtual" | "downmix";
 
+/**
+ * La coupure du passe-bas de l'envoi LFE (D24) : le canal LFE porte de 20 à
+ * 120 Hz (ITU-R BS.775-4).
+ */
+export const LFE_CUTOFF_HZ = 120;
+/**
+ * Le `Q` d'un Butterworth du 2e ordre pour un `BiquadFilterNode` passe-bas,
+ * dont le `Q` est en dB (Web Audio §1.13.5) : 20·log10(√½) ≈ −3,01 dB. Deux
+ * en cascade : un Linkwitz-Riley du 4e ordre, −6 dB à la coupure.
+ */
+export const LFE_BUTTERWORTH_Q_DB = -3.010299956639812;
+/**
+ * Le niveau d'un envoi LFE qu'on ouvre (D24) : −10 dB, parce que la
+ * restitution ajoute +10 dB dans la bande au canal LFE (ITU-R BS.775-4).
+ */
+export const LFE_SEND_DB = -10;
+
+/** Le canal LFE d'un mode d'écoute (−1 : aucun ; stéréo, casque, disposition sans LFE). */
+export function lfeChannel(mode: ListeningMode): number {
+  if (mode.mode !== "speakers") return -1;
+  return resolveLayout(mode.layout).find((s) => s.lfe)?.channel ?? -1;
+}
+
 /** Ce que la console dit d'une tranche au placement, pour choisir son étage. */
 export interface IPlacementSpec {
   /** Canaux de la source : 1 (déclarée mono) ou 2. */
@@ -754,6 +777,11 @@ export interface IPlacementSpec {
   /** Sa diffusion (`null` : aucune ; prime sur la place). */
   readonly diffusion: Diffusion | null;
   readonly matrix?: IMatrixOptions | undefined;
+  /**
+   * L'envoi LFE de la tranche (D24), en dB : `-Infinity` ou absent, fermé.
+   * Ouvert, sur une disposition qui a un LFE, l'étage porte `+lfe`.
+   */
+  readonly lfeDb?: number | undefined;
 }
 
 /**
@@ -775,7 +803,8 @@ export type StageShape =
   | "discrete"
   | "rotate"
   | "virtual"
-  | `${Diffusion}${string}`;
+  | `${Diffusion}${string}`
+  | `${string}+lfe`;
 
 /** Les réglages de `matrix`, résolus (défauts posés) et vérifiés. */
 export interface IMatrixSettings {
