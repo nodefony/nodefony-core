@@ -8,6 +8,7 @@ import {
   JsonRpcServerError,
   RpcError,
   type IMcpCaller,
+  type IRpcCall,
 } from "nodefony";
 import type { ILangchainService } from "../interfaces/ILangchainService";
 import type { IModelCatalog } from "../src/modelCatalog";
@@ -116,13 +117,11 @@ class LangchainController extends RealtimeController {
    *
    * `params` vient du réseau : la question est bornée, et tout le reste ignoré.
    *
-   * ⚠️ Le client parti, la boucle va à son terme : la socket n'expose pas de
-   * signal de fin de connexion à une action, et en poser un écouteur par
-   * question sur le contexte n'est pas le geste — le service accepte déjà un
-   * `signal`, il attend que la plateforme en fournisse un.
+   * L'appel en cours (`call`) porte le signal de la plateforme : le client
+   * abandonne sa question ou ferme la socket, la boucle de l'agent s'arrête.
    */
   @RealtimeAction("langchain:ask", { authenticated: false })
-  async ask(params: unknown): Promise<IAgentAnswer> {
+  async ask(params: unknown, call: IRpcCall): Promise<IAgentAnswer> {
     const raw: unknown =
       typeof params === "object" && params !== null && "question" in params
         ? params.question
@@ -161,7 +160,7 @@ class LangchainController extends RealtimeController {
         question,
         this.#caller(),
         (event: IAgentEvent) => this.notifyClient("langchain:agent", event),
-        { threadId: this.#threadId, model: rawModel },
+        { threadId: this.#threadId, model: rawModel, signal: call.signal },
       );
     } catch (error) {
       // Un modèle hors catalogue est une faute de l'appelant, dite comme telle

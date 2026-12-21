@@ -210,3 +210,50 @@ describe("LangchainController — socket de l'agent", () => {
     h.dispose();
   });
 });
+
+/**
+ * Le client parti, l'agent s'arrête (#1377) : `ask` déclare l'appel en cours
+ * et passe son signal au service — la fermeture de la connexion l'abat.
+ */
+describe("LangchainController — l'agent reçoit l'abandon du client", () => {
+  afterEach(() => getRealtimeHub().clear());
+
+  it("la connexion fermée pendant une question abat le signal passé à l'agent", async () => {
+    const signals: AbortSignal[] = [];
+    const agent: ILangchainService = {
+      ...fakeAgent(),
+      // Un agent qui ne rend la main qu'à l'abandon : ce que fait une boucle
+      // sur un modèle qui reçoit le signal.
+      ask: (_question, _caller, _onEvent, options = {}) => {
+        const { signal } = options;
+        if (signal === undefined)
+          throw new Error("aucun signal passé à l'agent");
+        signals.push(signal);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(new Error("question abandonnée")),
+            {
+              once: true,
+            },
+          );
+        });
+      },
+    };
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, agent),
+    );
+    await h.connect();
+    const pending = h
+      .call("langchain:ask", { question: "Une longue question ?" })
+      .catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    h.close();
+    expect(signals[0]?.aborted, "la fermeture doit arrêter l'agent").toBe(true);
+    await pending;
+    h.dispose();
+  });
+});

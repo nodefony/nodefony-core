@@ -28,7 +28,7 @@ import {
 import type {
   ChannelAdmissionClass,
   ChannelAllow,
-  RpcActionHandler,
+  RpcCallHandler,
 } from "nodefony";
 import { isRealtimePayload, realtimePayloadError } from "nodefony";
 import type {
@@ -369,6 +369,16 @@ export type RealtimeChannelFactory = (
  * soit l'ordre des méthodes. Deux politiques explicites différentes sur le même
  * nom (action et `@RealtimeInbound`) refusent le démarrage.
  *
+ * **Annulation.** Une action qui DÉCLARE un second paramètre reçoit l'appel en
+ * cours (`IRpcCall`) : son `signal` est abattu quand le client abandonne sa
+ * requête (il reçoit `-32800`, ce que l'action rend ensuite est jeté) ou que
+ * la connexion se ferme — arrêt de l'application compris. Une action longue
+ * (agent, export, calcul) le passe à ce qu'elle appelle. Une action à un
+ * paramètre n'est pas suivie et ne paie rien. Le paramètre se déclare nu (ni
+ * valeur par défaut, ni reste). Avec des paramètres décorés (`@Body`,
+ * `@CurrentUser`…), l'appel est le DERNIER paramètre, quand il n'est pas
+ * décoré : `ask(@Body() q, @CurrentUser() u, call: IRpcCall)`.
+ *
  * ⚠️ Le NOM peut primer sur ta politique : le plancher système de
  * `@nodefony/security` réserve les préfixes plateforme (`kernel:`, `syslog:`…)
  * **et** tout nom contenant `:health` ou `:stats`. Une action ainsi nommée reste
@@ -389,6 +399,11 @@ export type RealtimeChannelFactory = (
  *
  *     @RealtimeAction("catalog:browse", { authenticated: false })  // ouvert, assumé
  *     browse(): string { return "ok"; }
+ *
+ *     @RealtimeAction("report:export")                   // annulable
+ *     async export(params: unknown, call: IRpcCall): Promise<string> {
+ *       return this.reports.render(params, { signal: call.signal });
+ *     }
  *   }
  */
 export function RealtimeAction(
@@ -657,7 +672,7 @@ export type RealtimeActionMethod = (...args: unknown[]) => unknown;
 export type RealtimeActionWrapper = (
   method: RealtimeActionMethod,
   propertyKey: string | symbol,
-) => RpcActionHandler;
+) => RpcCallHandler;
 
 /**
  * Lecture (lazy, au handshake) du registre des actions décorées.
@@ -670,10 +685,10 @@ export type RealtimeActionWrapper = (
 export function getRealtimeActions(
   instance: object,
   wrap?: RealtimeActionWrapper,
-): Record<string, RpcActionHandler> | null {
+): Record<string, RpcCallHandler> | null {
   const map = readMetadataMap(ACTIONS_KEY, instance.constructor);
   if (!map) return null;
-  const out: Record<string, RpcActionHandler> = {};
+  const out: Record<string, RpcCallHandler> = {};
   for (const [name, prop] of Object.entries(map)) {
     if (typeof prop !== "string" && typeof prop !== "symbol") continue;
     const fn = methodOf(instance, prop);

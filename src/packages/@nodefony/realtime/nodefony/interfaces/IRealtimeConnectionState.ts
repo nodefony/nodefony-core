@@ -5,7 +5,7 @@ import type { RealtimeConnection } from "../src/server/RealtimeConnection";
 import type { ConnectionAdmission } from "../src/server/connectionAdmission";
 import type { RealtimeInboundHandler } from "./IRealtimeController";
 import type { IZoneDoorView } from "../src/server/zoneDirectory";
-import type { RpcActionHandler } from "nodefony";
+import type { RpcCallHandler } from "nodefony";
 import type { RealtimeController } from "../src/server/RealtimeController";
 
 /**
@@ -16,7 +16,7 @@ export interface IZoneSibling {
   /** L'instance, liée à la même connexion que le contrôleur de la route. */
   readonly controller: RealtimeController;
   /** Ses actions (décorées + surcharge), lues au premier appel. */
-  actions: Record<string, RpcActionHandler> | null;
+  actions: Record<string, RpcCallHandler> | null;
   /** Ses entrées (décorées + surcharge), lues à la première trame. */
   inbound: Record<string, RealtimeInboundHandler> | null;
 }

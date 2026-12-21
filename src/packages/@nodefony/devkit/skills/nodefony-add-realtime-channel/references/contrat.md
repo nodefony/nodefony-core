@@ -17,6 +17,10 @@ dans un fichier partagé que les deux côtés importent :
 - Navigateur : `NodefonySocket.fromContract<C>({ url })` ; serveur :
   `extends ContractRealtimeController<C>` ; politiques par `@RealtimePolicy` sur la classe (un nom
   hors contrat ne compile pas) — n'ajoute pas `@RealtimeAction` à une méthode de la table.
+- Une méthode LONGUE de la table déclare l'appel en second paramètre —
+  `"report:export": (params, call) => this.reports.render(params, { signal: call.signal })` : le
+  client qui abandonne, la socket fermée ou l'arrêt de l'application l'arrêtent. Une méthode à un
+  seul paramètre n'est pas suivie et ne coûte rien de plus.
 - Plusieurs contrôleurs dans la même zone : chacun garde SON contrat ; la page qui les sert par
   une socket les compose par intersection, `fromContract<TvContract & AmpliContract>`. Les
   hooks, la charge de chaque nom et les routes du pont restent typés. 🔴 Chaque contrôleur liste

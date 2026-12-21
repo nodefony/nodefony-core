@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import "reflect-metadata";
 import { Container, Event, RequestContext } from "nodefony";
-import type { ContractMethodNames, IRealtimeContract, Module } from "nodefony";
+import type {
+  ContractMethodNames,
+  IRealtimeContract,
+  IRpcCall,
+  Module,
+} from "nodefony";
 import type { IUser } from "@nodefony/user";
 import { RealtimeController } from "../../src/server/RealtimeController.js";
 import { ContractRealtimeController } from "../../src/server/ContractRealtimeController.js";
@@ -788,6 +793,8 @@ describe("#1299 — attaque : une entrée nommée comme le PROTOCOLE n'échappe 
 
 let tvBuilt = 0;
 let tvNotes = 0;
+/** Signaux reçus par `tvz:record`, l'action annulable du contrôleur voisin. */
+let tvSignals: AbortSignal[] = [];
 
 /** Contrôleur de la zone maison : sa route sert la porte. */
 class AmpliRt extends RealtimeController {
@@ -826,6 +833,12 @@ class TvZoneRt extends RealtimeController {
   @RealtimeInbound("tvz:note")
   onNote(): void {
     tvNotes++;
+  }
+  /** Annulable : déclare l'appel, ne rend jamais la main d'elle-même. */
+  @RealtimeAction("tvz:record")
+  record(_params: unknown, call: IRpcCall): Promise<string> {
+    tvSignals.push(call.signal);
+    return new Promise(() => {});
   }
   feed(raw: string | Uint8Array | null): void {
     this.handleRealtime(raw);
@@ -878,6 +891,7 @@ describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone son
     getRealtimeHub().clear();
     tvBuilt = 0;
     tvNotes = 0;
+    tvSignals = [];
     await bootSecurity({
       roleHierarchy: { ROLE_ADMIN: ["ROLE_USER"] },
       areas: {
@@ -937,6 +951,20 @@ describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone son
       value: "on",
     });
     expect(tvBuilt).to.equal(1);
+    user.disconnect();
+  });
+
+  it("une action annulable d'un autre contrôleur de la zone reçoit l'abandon du client (#1377)", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    const abandon = new AbortController();
+    const pending = user.request("tvz:record", {}, { signal: abandon.signal });
+    await flush();
+    expect(tvSignals).to.have.length(1);
+    expect(tvSignals[0]?.aborted).to.equal(false);
+    abandon.abort();
+    await pending.catch(() => undefined);
+    await flush();
+    expect(tvSignals[0]?.aborted).to.equal(true);
     user.disconnect();
   });
 
@@ -1005,7 +1033,12 @@ describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone son
     const names = buildRealtimeReach(getRealtimeHub(), "TVZ").map(
       (r) => r.name,
     );
-    expect(names).to.have.members(["tvz:state", "tvz:power", "tvz:note"]);
+    expect(names).to.have.members([
+      "tvz:state",
+      "tvz:power",
+      "tvz:record",
+      "tvz:note",
+    ]);
   });
 
   it("inspect realtime : sans verrou, la serrure le DIT au lieu de se dire « libre »", () => {

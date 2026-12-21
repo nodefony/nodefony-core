@@ -7,7 +7,7 @@ import type {
   ContractServerMethods,
   EventNames,
   IRealtimeContract,
-  TypedRpcActionHandler,
+  TypedRpcCallHandler,
 } from "nodefony";
 import { RealtimeController } from "./RealtimeController";
 
@@ -24,7 +24,7 @@ declare const contractType: unique symbol;
  * fausse ne compilent pas.
  */
 export type ContractRealtimeMethodHandlers<C extends IRealtimeContract> = {
-  [K in ContractActionNames<ContractServerMethods<C>>]: TypedRpcActionHandler<
+  [K in ContractActionNames<ContractServerMethods<C>>]: TypedRpcCallHandler<
     ContractServerMethods<C>,
     K
   >;
