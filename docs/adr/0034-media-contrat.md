@@ -5751,6 +5751,170 @@ mixage, comme le grondement d'un hélicoptère ou une grosse caisse.
 
 `tests/consoleScene.test.ts` : `lfe` lu dans une scène.
 
+### D25 — Les sorties : une sortie est un objet, le binaural en est un format [proposé le 2026-12-21 ; décisions À VALIDER par l'auteur ; veille `veille-sorties-2026-12-21.md`]
+
+**Le problème.** L'auteur, le 2026-12-21 : « […] ». La lib sait aujourd'hui :
+
+- envoyer la régie vers un appareil (`AudioContext.setSinkId`) ;
+- copier un bus vers un `MediaStream` (`addOutput`, `createMixMinus`, D6) ;
+- isoler le solo vers un second appareil (`soloRoute: "separate"`, par un
+  `<audio>`).
+
+Mais le **format** est un mode GLOBAL (`listen`). Mettre le binaural fait
+partir le binaural dans la salle (remarque de l'auteur du 2026-12-19, D22
+point 6). Une sortie n'a ni retard, ni mesure, ni mute propres. Rien ne relie
+une sortie son à une sortie image. Rien ne dit quelles sorties sont calées
+entre elles.
+
+**Ce que fait une console broadcast** (veille § 1 à 3, manuel lu) :
+
+- **chaque sortie est une ressource complète** : une source (main, aux,
+  directe, N-1, monitoring, ton, talkback), son format, son repli, son
+  retard (jusqu'à 5,4 s par chemin), sa mesure, son écoute après le retard ;
+- **le brassage vers un port physique est un réglage à part** (« available
+  for patching ») ;
+- **le repli est un réglage** : la norme (BS.775-4, Annexe 4, Table 2) donne
+  la valeur par défaut ;
+- **le binaural ne sort que sur la sortie casque** pendant que les enceintes
+  restent en multicanal (Dolby Atmos Renderer, rapporté).
+
+**Ce que permet le navigateur** (veille § 4 à 7) :
+
+- **une seule sortie est à l'échantillon** : celle du contexte audio. Choisir
+  son appareil ne se fait que dans Chromium (`AudioContext.setSinkId`, Chrome 110) ;
+- **toute autre sortie physique passe par un `<audio>`** (Chrome 49, Firefox
+  116, Safari 18.4 sur macOS) : un autre quartz, rééchantillonné, quelques
+  dizaines de ms plus tard ;
+- **un `<audio>` dont l'appareil disparaît joue dans le vide**, sans
+  événement ;
+- **aucune API ne donne la latence d'un écran externe** ;
+- **le réseau normalisé est stéréo** (RFC 7587 ; WHIP, une piste son par
+  session).
+
+**La décision** (proposée ; chaque point est à valider).
+
+1. **Une sortie est un objet de la console** : `console.addOutput(id, spec)`
+   rend une `IConsoleOutput`.
+   - **`source`** : un bus (`master`, un sous-groupe, un auxiliaire), un
+     mix-minus, le solo, ou l'écoute de la régie (`monitor`, ce qu'entendent
+     aujourd'hui les haut-parleurs).
+   - **`format`** : `mono`, `stereo`, `5.1`, `7.1` ou `binaural`.
+   - **`downmix`** : comment un format plus large devient celui de la sortie
+     (décision 3).
+   - **`delayMs`** : un retard, de 0 à 1 000 ms (Yamaha CL ; Calrec en
+     permet 5 400). Un `DelayNode` posé seulement s'il n'est pas nul.
+   - **`mute`** et **`fader`**, en fondu (D5).
+   - **`meter`** : vumètre et sonie (EBU R 128) de CE qui sort, après le
+     retard, chargés à l'ouverture seulement.
+   - **`destination`** (décision 4).
+
+   Les sorties en flux d'aujourd'hui (`IStreamOutput`, `createMixMinus`)
+   deviennent une destination `stream`, sans changer de comportement. Les
+   tests de D6 restent les critères. L'API change avant la migration : elle
+   n'a aucun utilisateur hors de l'application.
+
+2. **Le binaural devient le format d'une sortie, pas un mode du master.**
+   - **La salle en enceintes** (`listen` en 5.1 ou 7.1) : une sortie
+     `binaural` rend le mix des enceintes par **enceintes virtuelles**.
+     Chaque canal de la disposition est encodé, à l'angle de son enceinte,
+     dans le bus ambisonique d'ordre 3 de D22, par une matrice STATIQUE
+     (N canaux → 16). Puis le décodeur fixe de D22, déjà écrit, rend les deux
+     oreilles. Coût fixe par sortie (une matrice et un décodeur, 32 filtres),
+     **aucun nœud de plus par tranche**. On entend au casque ce que la salle
+     entend, étendue et diffus compris (D23, D23 bis). Seule la hauteur est
+     perdue : la couche est horizontale.
+   - **Aucune salle** (tout au casque) : `listen("binaural")` reste le chemin
+     de D22, avec la hauteur, un encodeur par tranche.
+   - **Écarté : encoder chaque tranche deux fois** (enceintes + ambisonie).
+     C'est la meilleure qualité au casque, mais elle double le coût du
+     placement de chaque tranche. Un choix à rouvrir si l'écoute des
+     enceintes virtuelles ne suffit pas.
+   - **Le solo et l'écoute avant de prendre** sont pris AVANT le placement
+     (D6). Dans une sortie `binaural`, ils s'entendent au centre de la tête,
+     comme sur une console.
+   - **Le garde-fou « CASQUE SEULEMENT »** du master en binaural reste
+     tant que `listen("binaural")` existe.
+
+3. **Le repli vers un format plus étroit.**
+   - **Vers la stéréo, par défaut : le rendu stéréo parallèle** de D14 (le
+     « jumeau »). Il ne replie pas un mix 5.1 : chaque tranche est placée une
+     seconde fois en stéréo. Il évite les défauts mesurés du repli
+     (+1,6 à +4,6 dB, peigne de la diffusion `matrix`, D14).
+   - **En option, `downmix: "bs775"`** : le repli de BS.775-4, Table 2
+     (L = L + 0,7071·C + 0,7071·LS), sans le LFE. Il sert à ENTENDRE ce
+     qu'un appareil grand public fera du mix 5.1 : c'est le « monitoring en
+     repli » des consoles. Coefficients réglables, la Table 2 par défaut.
+   - **5.1 vers 7.1 et l'inverse** : non proposé (un ampli le fait). Refus
+     codé.
+
+4. **La destination, et une seule horloge à l'échantillon.**
+   - **`context`** : des canaux de la sortie du contexte audio. C'est la
+     seule sortie **calée à l'échantillon**. Plusieurs sorties `context` se
+     répartissent les canaux d'UNE carte multicanale (ou d'un périphérique
+     agrégé du système) : le brassage de `speakerPatch` s'étend à toutes les
+     sorties (sortie k → canaux a…b). C'est le seul moyen d'avoir le
+     programme, un retour et un casque alignés entre eux.
+   - **`device`** : un autre appareil, par `<audio>` + `setSinkId`. Il est
+     **dit « non calé » à l'écran** (D18 F8) et sa latence se mesure
+     (décision 5). Refus codé là où `setSinkId` manque.
+   - **`stream`** : un `MediaStream` (WebRTC, enregistrement), stéréo au plus
+     vers le réseau (RFC 7587). Le multicanal Opus de WebRTC attend une norme.
+   - **Choisir l'appareil du contexte** ne se fait que dans Chromium. Ailleurs,
+     la régie sort sur l'appareil par défaut du système, et la lib le dit
+     (refus codé `unsupported`, jamais un silence).
+   - **Appareil perdu** : `AudioContext.onerror` (Chrome 128), `devicechange`
+     pour un `<audio>`, et `playbackStats` (Chrome 146) pour les trous de
+     lecture deviennent une **alarme** de la régie (D18 : anti-rebond,
+     acquittement).
+
+5. **Une sortie peut porter l'image avec le son** (idée validée le
+   2026-12-17 : « […] »).
+   - **`image`** : l'ANTENNE ou le PRÊT du master image (D16), vers une
+     fenêtre en plein écran sur l'écran choisi. Le placement par Window
+     Management ne se fait que dans Chromium (Chrome 100) ; ailleurs, on
+     glisse la fenêtre à la main.
+   - **Le calage se règle par le retard de la sortie** (`delayMs`). On le
+     mesure au flash et au blip du décompte (D19), comme l'exige EBU R 37,
+     puisqu'aucune API ne donne la latence de l'écran.
+   - **Cible : EBU R 37 de bout en bout**, au plus 40 ms de son en avance et
+     60 ms de son en retard. Hors cible, l'écran le dit.
+   - **Limite écrite** : retarder l'IMAGE (son plus lent que l'image, comme
+     un casque Bluetooth à 230-280 ms, D18) n'est pas proposé, faute de
+     mémoire d'images dans le mélangeur. On le dit à l'écran.
+
+6. **L'ordre de réalisation**, une étape, un module, chacune avec ses tests
+   et son banc :
+   1. le modèle de sortie dans la lib, et la sortie PROGRAMME : le master
+      vers le contexte, avec retard, mute et mesure ; les sorties en flux
+      d'aujourd'hui portées dessus ;
+   2. le **casque de la régie en binaural** par enceintes virtuelles,
+      pendant que la salle reste en 5.1 ou 7.1 ;
+   3. les **retours** (auxiliaires, mix-minus) vers des canaux de la carte
+      ou vers un autre appareil (non calé) ;
+   4. **l'image et le son vers un écran**, avec le calage mesuré ;
+   5. les docs (api.md, pieges.md, SKILL.md), MIGRATION et les budgets.
+
+**Limites, écrites.**
+
+- **Pas de limiteur de sortie** : aucune source lue ne le décrit (veille
+  § 3). C'est un traitement (D3) ; à rouvrir avec une source.
+- **Pas de sortie de secours automatique** (aucune source primaire).
+- **Pas de matrice au sens des consoles live** (bus de bus) au-delà de ce que
+  font les sorties : une sortie prend UNE source.
+- **Safari et Firefox** : la régie sur l'appareil par défaut ; les autres
+  sorties par `<audio>`. Le binaural et le multicanal par carte restent
+  possibles là où `maxChannelCount` le permet (Safari annonce 2 sur une
+  sortie stéréo, rapporté).
+
+**Avant le code.** Une **maquette** de la section des sorties de
+l'application (liste des sorties, format, destination, retard, vumètre,
+alarme), à valider par l'auteur. Puis un **banc** :
+
+- le coût d'une sortie binaurale par enceintes virtuelles (Chrome, Mac) ;
+- l'écart entre deux sorties `context` d'une même carte (nul, à
+  l'échantillon) ;
+- l'écart et la dérive d'une sortie `device` (mesurés, affichés).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
