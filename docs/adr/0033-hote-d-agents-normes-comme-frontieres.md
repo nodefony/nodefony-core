@@ -127,7 +127,15 @@ agents. Deux précisions font partie du oui :
   CONCEVOIR — forme candidate : `IConfirmRequest` du Deck
   (`src/nodefony/src/service/dev/promptAction.ts`, risque `read`/`write`/`destructive`,
   réponses calquées sur l'élicitation MCP), déclenchée par `readOnlyHint`/`destructiveHint`.
-  Le comportement sans hôte pour répondre (agent sans page, S-ag-4) reste à trancher.
+- **Sans humain pour confirmer** (agent sans page, S-ag-4 — validé par l'auteur le 2026-12-21) :
+  un outil qui n'est pas `readOnlyHint: true` est **refusé**, sauf s'il est autorisé **par son
+  nom** pour ce lancement (même forme que `agentTools.ts#IAgentToolsOptions.named`, #1028).
+  Appui : spec MCP 2026-07-28, `server/tools.mdx` (« SHOULD always be a human in the loop with
+  the ability to deny tool invocations ») ; sans annotation, la spec tient l'outil pour
+  destructeur. Le refus revient au modèle en `isError`, se trace `refused`, et **nomme sa
+  cause et le geste qui la lève** (déclarer l'outil en lecture seule, ou le nommer). Coût
+  assumé : un outil généré par `nodefony create` naît `readOnlyHint: false`, donc refusé sans
+  humain tant que le développeur n'a pas fait l'un de ces deux gestes.
 - **Aucun plafond dans cette voie.** Le nombre d'étapes de la boucle appartient au moteur
   (LangGraph : `DEFAULT_RECURSION_LIMIT = 25`), et le nommer dans un type publié contredirait
   le test de D0 (« étapes de la boucle »). Le débit par appelant relève du transport : le
