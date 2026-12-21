@@ -210,7 +210,10 @@ doit rendre un nombre non nul. Une variable mal orthographiée ne lève rien, et
 Le démarrage d'un exemplaire, et chaque commande lancée avant lui (`orm:migrate`), passe surtout à
 CHARGER les modules (compilation ESM, résolution, lectures) ; la requête en base est négligeable.
 `NODE_COMPILE_CACHE=<dossier inscriptible>` garde la compilation sur disque. C'est une variable,
-aucun code : **−4,5 %** mesuré sur un Mac (Node 26.14, `orm:migrate:status --json`, cache de
-9,5 Mo), à mesurer sur ta machine, surtout si elle est lente. Pas de défaut posé par le framework.
-Où mettre le dossier (systemd, conteneur) : guide `docs/guides/docker-cloud-native.md`, section
+aucun code, et **elle ne s'active que sur une machine qui redémarre sur place avec un dossier
+persistant** (systemd) : −35 % mesuré sur un Raspberry Pi 3 B+ à chaud (`orm:migrate:status`,
+11,4 → 7,4 s). **Jamais dans une image ni un manifeste de conteneur** : un pod neuf paie le
+remplissage à chaque fois (+28 % jusqu'à `/readyz`, image distroless, Node 24.22), sans rien
+regagner ensuite — Node n'écrit le cache qu'à la sortie du processus. Le framework ne pose aucun
+défaut. Réglage systemd et mesures : guide `docs/guides/docker-cloud-native.md`, section
 « Démarrer plus vite ».
