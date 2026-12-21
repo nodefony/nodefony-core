@@ -153,9 +153,20 @@ une ligne de trace ET le passage par la confirmation — vu rouge une fois (voie
 
 ### D2 — L'annulation est livrée par le transport
 
-Préalable de plateforme, commun à toutes les options : une action temps réel reçoit un signal de
-fin de connexion. Le symbole naît `@experimental` dans `@nodefony/realtime` (paquet stable, S-ag-32).
-L'arrêt en deux phases (ADR-0027) annule aussi les boucles en vol (S-ag-27).
+**Décision (validée par l'auteur le 2026-12-21) :** une action temps réel (`@RealtimeAction`)
+reçoit l'appel en cours, `IRpcCall` (`signal`, `progress`), en second argument — un
+gestionnaire à un paramètre reste valide. **Aucun symbole neuf** : le cœur porte déjà le mécanisme
+(`JsonRpcPeer.ts#JsonRpcPeer.registerCall`, signal abattu sur `$/cancelRequest` et à
+`JsonRpcPeer.dispose`, créé à la première lecture) ; le défaut est que `RealtimeController`
+enregistre les actions par `register`, la variante non annulable. Correctif : #1377 (jalon 10.1.0).
+
+- **Arrêt** (ADR-0027, S-ag-27) : la phase 1 congédie les WebSocket en 1001
+  (`http-kernel.ts#HttpKernel.drainTraffic`), la fermeture passe par `onFinish` puis
+  `peer.dispose` — le signal tombe donc au drain. Établi par lecture, à prouver par le test de #1377.
+- **Coût** : `registerCall` range chaque appel en cours dans une table (un objet et une entrée
+  par appel, rendus à la réponse), même pour une action qui ne lit pas le signal. Aucun coût
+  admis pour une action qui ne le demande pas : l'A/B de #1377 tranche entre « toutes les
+  actions » et « celles qui le demandent ».
 
 ### D3 — Aucun type d'événement publié ; le format sur le fil — À TRANCHER
 
