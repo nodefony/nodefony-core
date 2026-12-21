@@ -79,7 +79,7 @@ describe("cors.readiness — activé", () => {
     ).to.deep.equal([ORIGIN]);
   });
 
-  it("allowNullOrigin → « null » ajouté, avec un WARNING qui dit ce qu'il ouvre", () => {
+  it("allowNullOrigin → « null » ajouté, avec un NOTICE qui dit ce qu'il ouvre, jamais un WARNING", () => {
     const container = new Container();
     const kernel = new EventEmitter();
     container.set("kernel", kernel);
@@ -99,11 +99,20 @@ describe("cors.readiness — activé", () => {
     expect(
       log.mock.calls.some(
         ([message, severity]) =>
-          severity === "WARNING" &&
+          severity === "NOTICE" &&
           typeof message === "string" &&
           message.includes("TOUTE page"),
       ),
     ).to.equal(true);
+    // Choix délibéré et documenté : un WARNING à chaque démarrage n'est que du bruit.
+    expect(
+      log.mock.calls.some(
+        ([message, severity]) =>
+          severity === "WARNING" &&
+          typeof message === "string" &&
+          message.includes("TOUTE page"),
+      ),
+    ).to.equal(false);
   });
 
   it("« * » ignoré, avec un WARNING ; seul → sonde fermée", () => {

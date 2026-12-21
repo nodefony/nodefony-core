@@ -625,8 +625,10 @@ désynchronise, et `verify` tombait sur `env:check`). Plus, sous npm, `allowScri
 entrées du gabarit absentes (`scaffold/allowScripts.ts#missingAllowScripts`, la règle que rend le
 gabarit ; une entrée présente n'est jamais touchée) — seule écriture au `package.json` sans `--to`,
 et faite AVANT l'installation avec `--to`. `--check` = simulation, sort
-en 1 si `isUpgradePending` (copie retouchée, absence, orphelin n'y comptent pas : rien ne se
-tranche sans humain). `doctor` réutilise le même jugement (`checkAgentsGuide`, famille
+en 1 si `isUpgradePending` (copie retouchée, absence, orphelin, relais d'image n'y comptent pas :
+rien ne se tranche sans humain) ; sa dernière ligne (`renderCheckVerdict`, sur
+`upgradePendingReasons`, la même règle) NOMME les familles en retard et dit que « À trancher à la
+main » n'y entre pas — sans elle, ce bloc rendu en dernier passait pour la cause du 1. `doctor` réutilise le même jugement (`checkAgentsGuide`, famille
 « Fraîcheur du build ») — une règle, une implémentation. Le bloc se juge sur son RENDU, jamais sur
 une version inscrite : il n'en porte pas.
 

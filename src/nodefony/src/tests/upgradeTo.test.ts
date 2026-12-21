@@ -374,6 +374,10 @@ describe("runUpgradeCommand --to / --check — la commande, système injecté", 
     );
     expect(sortie).toMatch(/devDependencies vitest : \^4\.0\.0 →/u);
     expect(sortie).toMatch(/nodefony upgrade --to 99\.0\.0/u);
+    // Le verdict nomme ce qui fait sortir en 1.
+    expect(sortie.split("\n").find((l) => l.startsWith("--check :"))).toBe(
+      "--check : en retard — framework, outillage, allowScripts (sortie 1).",
+    );
   });
 
   it("--check en intégration continue : la version publiée n'est pas demandée au registre", async () => {
@@ -457,6 +461,8 @@ describe("runUpgradeCommand --to / --check — la commande, système injecté", 
     expect(sortie).toMatch(/3 paquet\(s\) en source locale/u);
     expect(sortie).toMatch(/nodefony upgrade --tooling/u);
     expect(sortie).not.toMatch(/upgrade --to\b/u);
+    // Le verdict n'appartient qu'à --check.
+    expect(sortie).not.toMatch(/^--check :/mu);
   });
 
   it("--json nomme les paquets du framework venus d'une source locale", async () => {
