@@ -514,3 +514,21 @@ export function timecodeOf(s: number, fps = 25): string {
   const t = Math.floor(frames / fps);
   return `${two(Math.floor(t / 3600) % 24)}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}:${two(frames % fps)}`;
 }
+
+/**
+ * L'inverse de {@link timecodeOf} : le temps de régie (s) d'un timecode
+ * `hh:mm:ss:ii` saisi (sans « drop frame », cadences entières) — une case
+ * de la grille par construction. NaN : illisible, ou un champ hors de ses
+ * bornes (heures ≥ 24, minutes ou secondes ≥ 60, image ≥ cadence).
+ */
+export function timecodeToSeconds(text: string, fps = 25): number {
+  const m = /^(\d{1,2}):(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(text.trim());
+  if (m === null) return Number.NaN;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  const s = Number(m[3]);
+  const f = Number(m[4]);
+  return h < 24 && min < 60 && s < 60 && f < fps
+    ? h * 3600 + min * 60 + s + f / fps
+    : Number.NaN;
+}

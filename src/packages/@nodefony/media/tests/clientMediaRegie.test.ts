@@ -10,6 +10,7 @@ import {
   REVERT_MS,
   WARMUP_MS,
   timecodeOf,
+  timecodeToSeconds,
 } from "../src/web/clock";
 import type { IRegie, IRegieOptions } from "../src/web/clock";
 
@@ -299,5 +300,27 @@ describe("timecode de régie", () => {
     expect(timecodeOf(3661.5)).toBe("01:01:01:12");
     expect(timecodeOf(86_400 + 59.96)).toBe("00:00:59:24");
     expect(timecodeOf(1.5, 30)).toBe("00:00:01:15");
+  });
+
+  it("timecodeToSeconds : l'inverse, une case par construction ; illisible ou hors bornes : NaN", () => {
+    expect(timecodeToSeconds("00:00:00:00")).toBe(0);
+    expect(timecodeToSeconds("00:15:00:00")).toBe(900);
+    expect(timecodeToSeconds(" 01:01:01:12 ")).toBeCloseTo(3661.48, 9);
+    expect(timecodeToSeconds("00:00:01:15", 30)).toBe(1.5);
+    for (const s of [0, 0.04, 0.12, 59.96, 3661.48, 86_399.96])
+      expect(timecodeOf(timecodeToSeconds(timecodeOf(s)))).toBe(timecodeOf(s));
+    for (const bad of [
+      "",
+      "12:00:00",
+      "24:00:00:00",
+      "00:60:00:00",
+      "00:00:60:00",
+      "00:00:00:25",
+      "00:00:00;10",
+      "a0:00:00:00",
+      "-1:00:00:00",
+    ])
+      expect(timecodeToSeconds(bad)).toBeNaN();
+    expect(timecodeToSeconds("00:00:00:29", 30)).toBeCloseTo(29 / 30, 12);
   });
 });
