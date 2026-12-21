@@ -1,0 +1,269 @@
+---
+adr: 33
+title: "Héberger des agents de moteurs tiers — les normes comme frontières, une voie d'outils gouvernée"
+lang: fr
+navTitle: Hôte d'agents
+date: 2026-12-21
+status: proposed
+publish: false
+deciders: [Christophe CAMENSULI]
+tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
+---
+
+# ADR-0033 — Héberger des agents de moteurs tiers : les normes comme frontières, une voie d'outils gouvernée
+
+> **Summary.** Nodefony hosts agents written with a third-party engine (LangChain/LangGraph, the
+> Vercel AI SDK, Mastra…). This record decides that Nodefony publishes **no engine abstraction**:
+> no host contract, no per-engine adapter package, no engine of its own. What it publishes instead
+> are the edges that no engine provides — one governed, audited, capped in-process tool path bound
+> to the caller, cancellation delivered by the transport, and an **A2A** inbound gate declared like
+> an MCP gate. Open standards (MCP for tools, A2A between agents, a standard event stream towards
+> the UI) are the only frontiers; engines are examples and templates, never API.
+
+📍 [Documentation](../index.md) › [Décisions d'architecture](README.md) › **ADR-0033**
+
+## Statut
+
+**Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). **Aucune décision n'est
+encore validée par l'auteur** : chaque décision porte la recommandation de la table, et celles
+qu'un siège conteste portent la question à trancher. Une décision passe au statut validé par la
+ligne `**Décision (validée par l'auteur le <date>) :**`, une à la fois.
+
+Scénarios : [catalogue « agents hébergés »](scenarios/agents.md).
+
+## Contexte
+
+Le module `@nodefony/langchain` (#1016, `private: true`) est un essai : il mélange ce qui est propre
+à LangChain — boucle (`src/modules/langchain/nodefony/src/runAgent.ts#runAgent`), pont d'outils
+(`src/modules/langchain/nodefony/src/toLangchainTool.ts#toLangchainTool`), mémoire — et ce qui ne
+l'est pas — outils gouvernés, identité, transport, événements, page. Le plan de l'Epic #1024 visait
+un contrat d'hôte neutre et un adaptateur par moteur, sur le patron d'`orm-core`
+([ADR-0003](0003-orm-core-abstraction-repository-multi-orm.md)).
+
+L'auteur a mis en doute la couche d'abstraction elle-même (21 déc.) : on ne sait pas quels
+moteurs compteront, et le paysage change vite. D'où la **question 0** — faut-il un contrat ? — et
+le critère : **le coût d'avoir tort dans un paysage qui bouge**. L'auteur a aussi posé une
+exigence : **A2A est très important à implémenter dans Nodefony**.
+
+Ce qui rend la décision réversible ou non : `@nodefony/ai` est publié mais **expérimental**
+(`nodefony.stability: "experimental"`) — son API peut changer en mineure
+([politique de compatibilité](../guides/compatibilite.md), § Surfaces expérimentales). Le point de
+non-retour est la **sortie de l'expérimental**, à sens unique. Les 16 paquets publiés sont
+verrouillés sur la même version : une rupture dans l'un est une majeure de tous.
+
+Faits relevés au code, qui pèsent sur toutes les options :
+
+- **La voie d'outils en processus n'audite rien.** `src/packages/@nodefony/ai/nodefony/mcp/tools.ts#callMcpTool`
+  ne trace pas ; seule la porte HTTP (`src/packages/@nodefony/ai/nodefony/mcp/gate.ts`) audite. Et elle
+  ne revérifie pas les droits, À DESSEIN (une seule décision, à la collecte) : sa seule garde est
+  une phrase de TSDoc, « ne jamais passer ici une liste non filtrée ».
+- **La socket temps réel ne livre pas l'annulation à une action** : le client parti, la boucle va à
+  son terme (`src/modules/langchain/nodefony/controllers/LangchainController.ts#LangchainController.ask`).
+  Le transport SSE, lui, l'a (`sse.onClose`, [SSE](../../src/packages/@nodefony/http/docs/sse.md)).
+- **Le format d'événements est maison** (`src/modules/langchain/nodefony/interfaces/IAgentEvent.ts`, trois
+  variantes, aucune d'erreur) et **copié sans test de parité** par l'aperçu Studio
+  (`src/packages/@nodefony/studio/frontend/src/routes/ai/aiPreviewModel.ts#AgentEventType`, sept types différents).
+- **Le texte d'ADR-0013 §8 est en avance sur le code** : il cite `@nodefony/llm` et
+  `@nodefony/agent`, qui n'existent pas.
+
+## Normes et antériorités
+
+Relevé du 2026-12-21, sources majoritairement secondaires ; versions à reconfirmer à la livraison.
+
+| Norme / moteur                                                                                                                      | Frontière           | État                                                                                                                   | Ce que l'ADR en fait                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **MCP** révision 2026-07-28 (AAIF, Linux Foundation)                                                                                | agent ↔ outils      | sans état, extensions ; copie hors ligne (skill `nodefony-rfc`)                                                        | déjà implémenté ([ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md)) ; la voie en processus s'aligne sur sa porte |
+| **A2A 1.0.1** (AAIF)                                                                                                                | agent ↔ agent       | figé début 2026 ; >150 organisations ; SDK JS officiel ; liaisons JSON-RPC, SSE, gRPC, HTTP+JSON ; copie hors ligne    | porte entrante déclarée (D5)                                                                                      |
+| **AG-UI 1.0** (CopilotKit)                                                                                                          | agent ↔ interface   | stable depuis fin sept. 2026 ; adaptateurs LangGraph, Mastra, Vercel ; portée par une société, aucune copie hors ligne | candidat au format sur le fil (D3, à trancher)                                                                    |
+| **Flux UI du Vercel AI SDK 6**                                                                                                      | agent ↔ `useChat`   | protocole propre à Vercel, en SSE                                                                                      | traduction côté application (D3)                                                                                  |
+| LangChain.js / LangGraph.js v1, Vercel AI SDK 6, Mastra 1.x, OpenAI Agents SDK (pré-1.0), Claude Agent SDK, Google ADK, AWS Strands | moteurs             | majeures fréquentes, plusieurs pré-1.0                                                                                 | aucun n'entre dans un paquet publié (D0)                                                                          |
+| [ADR-0003](0003-orm-core-abstraction-repository-multi-orm.md) — contrat + adaptateurs                                               | antériorité interne | vaut pour un domaine STABLE (SQL)                                                                                      | écarté ici : le domaine des agents ne l'est pas                                                                   |
+
+## Décision
+
+### D0 — Aucune abstraction de moteur publiée
+
+Nodefony ne publie ni contrat d'hôte (`IAgentHost`), ni paquet adaptateur par moteur, ni moteur
+propre. Les moteurs sont du code d'**application** ; Nodefony fournit des exemples et des
+gabarits (D10).
+
+- **Table** : 6 sièges sur 6 écartent le contrat de moteur publié (B) et le moteur maison (D).
+- **Pourquoi** : sous B, une majeure de moteur change la plage `peerDependencies` d'un paquet
+  publié, donc une majeure des 16 (S-ag-25), et le contrat se cale sur la boucle d'UN moteur
+  (S-ag-6) ; sous D, la parité avec LangGraph est hors de portée d'un mainteneur seul, et c'est
+  le jalon 12 avancé de force (D8).
+
+### D1 — Une voie d'appel d'outils gouvernée, UNIQUE, en processus
+
+Ce que Nodefony apporte et qu'aucun moteur n'a : une seule fonction, liée à l'appelant, qui
+**collecte, appelle, trace, confirme et plafonne**. Elle vit dans `@nodefony/ai`, à côté de
+`audit.ts`, naît `@experimental`, et reprend la trace et la confirmation de la porte HTTP — une
+règle, une implémentation. `collectMcpTools` / `callMcpTool` restent publics mais cessent d'être
+la voie recommandée aux agents.
+
+- **Table** : attaquant, exploitant, mainteneur, contradicteur.
+- **Scénarios** : S-ag-23 (écriture sans trace), S-ag-36 (liste non filtrée), S-ag-15 (coût),
+  S-ag-4 (agent sans page), S-ag-19 et S-ag-28 (ce que voit l'exploitant), S-ag-26 (rien de
+  sensible dans le généré).
+
+### D2 — L'annulation est livrée par le transport
+
+Préalable de plateforme, commun à toutes les options : une action temps réel reçoit un signal de
+fin de connexion. Le symbole naît `@experimental` dans `@nodefony/realtime` (paquet stable, S-ag-32).
+L'arrêt en deux phases (ADR-0027) annule aussi les boucles en vol (S-ag-27).
+
+### D3 — Aucun type d'événement publié ; le format sur le fil — À TRANCHER
+
+Accord : le format maison `IAgentEvent` n'est pas publié ; il disparaît, avec la copie de Studio
+(une seule source, ou un test de parité). Le format porte une variante d'erreur et l'usage de
+jetons (S-ag-9, S-ag-19).
+
+**Contesté** :
+
+- le mainteneur fait d'**AG-UI** la cible sur le fil, et laisse la traduction vers le flux Vercel
+  à l'application ;
+- le gardien ne publie AUCUN format : tout se traduit côté application ;
+- le contradicteur rappelle qu'AG-UI est la norme d'une société, vieille de trois mois, sans copie
+  hors ligne (S-ag-33).
+
+### D4 — Emplacement : `@nodefony/ai`, expérimental
+
+Aucun paquet nouveau ([ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md) a écarté « un paquet par
+capacité »). **Sortie de l'expérimental** : pas avant que deux moteurs réels aient traversé D1
+(S-ag-31).
+
+### D5 — A2A : une porte entrante déclarée, d'abord
+
+- La porte se **déclare** sur le patron de `defineMcpGate` : `@nodefony/ai` ne monte aucune route.
+- Elle porte **une seule liaison** au départ, JSON-RPC + SSE, déjà dans la pile (S-ag-35).
+- Les tâches sont **stockées par contrat** et cloisonnées par **sujet**, jamais par jeton
+  (S-ag-24, S-ag-10).
+- Les **notifications poussées** passent par une liste d'hôtes autorisés, avec les adresses
+  internes refusées par défaut (S-ag-39).
+- La **carte racine et les tenants** ont un propriétaire désigné (S-ag-22).
+- Plafonds de taille et de profondeur de délégation (S-ag-14), et un test de conformité garde le
+  fil (S-ag-30).
+
+Le client sortant vient ensuite, et ne relaie jamais le jeton de l'appelant ; la liaison gRPC
+plus tard ([ADR-0026](0026-service-grpc-declare-par-un-module.md)). La porte se livre après la
+mémoire en base (#1021).
+
+**Contesté** : la page de chat et le Deck deviennent-ils des **clients** de cette porte (option E
+stricte : l'annulation, la reprise et le cas deux pods sont donnés par le modèle de tâche) ? Ou
+A2A reste-t-il la **frontière externe** seulement, le chat passant par la socket ou SSE et D1 ?
+Le développeur y voit un aller-retour A2A « juste pour afficher des jetons » ; le coût n'est pas
+mesuré (S-ag-7).
+
+### D6 — Droits : jamais de scopes déduits des rôles
+
+- **Une règle unique**, dans `src/packages/@nodefony/ai/nodefony/mcp/caller.ts`, la plus restrictive.
+- **Élargir** exige un jeton délégué, à scopes explicites et à audience liée.
+- **Même identité ⇒ même ensemble d'outils**, quelle que soit la porte (S-ag-40).
+- **Couverture** : les deux sens — une session donne des rôles sans scope, un jeton A2A des scopes
+  sans rôle (S-ag-13).
+- **L'héritage actuel** (rôles de session, aucun scope) reste fermé : il échoue du côté sûr.
+
+### D7 — Le POC reste un exemple privé
+
+`src/modules/langchain` n'est pas un adaptateur.
+
+**À reprendre** :
+
+- l'annulation ;
+- les plafonds par appelant ;
+- `THREADS_MAX` global, qui laisse un anonyme effacer les fils des autres (S-ag-38) ;
+- la mémoire en RAM ;
+- le modèle Claude Code, qui lance un binaire par tour hors du superviseur
+  ([ADR-0004](0004-inference-llm-backend-supervise.md), [ADR-0030](0030-services-portes-par-le-superviseur.md) D9,
+  S-ag-16).
+
+### D8 — Le moteur propre reste au jalon 12
+
+#245 à #252 et #1064 ne sont pas avancés ; seuls les préalables communs (D1, D2) se paient
+maintenant. ADR-0013 §8 est corrigé : il ne cite plus de paquets inexistants.
+
+### D9 — Le foyer de l'assistant du Deck — À TRANCHER
+
+[ADR-0013](0013-terminal-de-developpement.md) (amendement D7) pressent le **superviseur** : la
+conversation y survit aux rechargements.
+
+Trois sièges le placent côté **serveur** :
+
+- le superviseur n'a ni conteneur, ni RBAC, ni journal système ;
+- un jeton durable y survit aux rechargements (S-ag-41) ;
+- ADR-0013 écarte déjà « une boucle d'agent écrite dans le superviseur ».
+
+La mémoire en base (#1021) rend la conversation durable sans lui. **Rouvrir l'amendement D7 est
+une décision de l'auteur.**
+
+### D10 — Les moteurs : exemples et gabarits, jamais API
+
+Un gabarit par moteur, **généré** dans l'application, réduit à une traduction pure (de la taille
+de `toLangchainTool`), sans rien de sensible (S-ag-26).
+
+Ce qui l'accompagne :
+
+- une CI qui compile chaque gabarit (S-ag-34) ;
+- un **skill livré** et une page de doc publique, qui disent comment construire l'appelant depuis
+  la session et comment annuler (S-ag-18) — aujourd'hui introuvables, mesuré sur papier.
+
+### Validation a posteriori (Q9)
+
+| Livré                                                   | Verdict de la table                                           |
+| ------------------------------------------------------- | ------------------------------------------------------------- |
+| #1016 — agent LangChain hébergé                         | **exemple, à reprendre** (D7)                                 |
+| #1023 — porte MCP générée sous le préfixe de son module | **conforme**                                                  |
+| #1028 — outils d'autres modules nommés un par un        | **conforme** ; l'audit de la voie en processus manque (D1)    |
+| Héritage des droits (rôles de session, aucun scope)     | **conforme et à garder fermé** ; la règle reste à écrire (D6) |
+
+### Risque nommé, non traité
+
+**S-ag-37 — injection puis exfiltration par deux outils de LECTURE** : la confirmation (ADR-0013
+§8) ne voit rien, les deux sont `readOnlyHint`. Aucune option ne le ferme ; il relève de la garde
+d'agent (#252).
+
+## Alternatives écartées
+
+- **B — contrat d'hôte publié et adaptateurs par moteur** : S-ag-25 (majeure des 16 à chaque
+  majeure de moteur), S-ag-6 (contrat calé sur une boucle), coût de suivi N amonts pour un
+  mainteneur seul.
+- **D — moteur propre** : parité hors de portée, jalon 12 avancé de force (D8).
+- **A pure — aucune brique, les seules normes sur le fil** : un agent hébergé ne traverse aucune
+  porte, donc chaque application recopierait le pont sans trace ni plafond (S-ag-23, S-ag-36).
+  Retenue en partie : ce qui est publié vers l'extérieur reste une norme.
+- **C pure — bords publiés, ponts générés porteurs de règles** : un correctif de sécurité
+  n'atteindrait pas les ponts modifiés (S-ag-26) ; retenue réduite à D1 et D10.
+
+## Ce que la table a dit
+
+| Siège                       | Modèle | Choix                     | La raison qui compte pour son métier                                                   |
+| --------------------------- | ------ | ------------------------- | -------------------------------------------------------------------------------------- |
+| Contradicteur               | fable  | E (proposée par lui)      | seule frontière publiée = une norme de fondation déjà figée                            |
+| Attaquant                   | fable  | E amendée par D1          | un point de décision unique, rejoué sur tous les transports                            |
+| Mainteneur solo             | fable  | E, bords réduits à deux   | une majeure de moteur coûte zéro ligne publiée                                         |
+| Gardien de la compatibilité | sonnet | E + bords `@experimental` | le point de non-retour franchi d'abord par un fil figé par un tiers                    |
+| Exploitant                  | sonnet | E, D1 en préalable        | rien ne casse en silence si chaque appel est tracé et chaque boucle orpheline s'arrête |
+| Développeur d'application   | sonnet | A (E pour exposer en A2A) | seule option codable AUJOURD'HUI avec les briques livrées                              |
+
+## Conséquences
+
+Tickets à ouvrir après validation (non ouverts) :
+
+- la voie d'outils gouvernée (D1) ;
+- le signal de fin de connexion d'une action temps réel (D2) ;
+- la porte A2A entrante (D5) ;
+- la règle d'héritage des droits (D6) ;
+- la reprise du POC (D7) ;
+- le gabarit, le skill livré et la doc (D10) ;
+- la correction d'ADR-0013 §8 (D8).
+
+Les enfants de l'Epic #1024 se réécrivent selon ces décisions.
+
+## Références
+
+- Ticket #1031, Epic #1024, Epic #1064.
+- [Catalogue de scénarios « agents hébergés »](scenarios/agents.md).
+- [ADR-0004](0004-inference-llm-backend-supervise.md), [ADR-0013](0013-terminal-de-developpement.md),
+  [ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md), [ADR-0021](0021-temps-reel-evenement-et-livraisons.md),
+  [ADR-0022](0022-socket-temps-reel.md), [ADR-0026](0026-service-grpc-declare-par-un-module.md),
+  [ADR-0030](0030-services-portes-par-le-superviseur.md).
