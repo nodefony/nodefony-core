@@ -83,6 +83,23 @@ Relevé du 2026-12-21, sources majoritairement secondaires ; versions à reconfi
 
 ### D0 — Aucune abstraction de moteur publiée
 
+**Décision (validée par l'auteur le 2026-12-21) :** aucune abstraction de moteur n'est publiée — ni
+contrat d'hôte, ni paquet adaptateur, ni moteur propre. Deux précisions font partie du oui :
+
+- **Le changement de moteur par une ligne de configuration est abandonné** (il figurait dans la
+  décision du 30 nov., #1024) : on change de moteur en changeant de fichier — réécrit, ou
+  régénéré par le gabarit de l'autre moteur (D10).
+- **`ILLMProvider` ([ADR-0004](0004-inference-llm-backend-supervise.md), point 1) n'est pas tranché
+  ici** : il reste au jalon 12 (#246), où il sera jugé au même critère (en a-t-on besoin, ou les
+  fournisseurs propres aux moteurs suffisent-ils ?). Le reste d'ADR-0004 est inchangé.
+
+**Le test qui sépare un bord permis d'une abstraction interdite** : un type publié ne nomme que ce
+que Nodefony possède (outils, appelant, trace, annulation, transport), jamais ce que le moteur
+possède (modèle, messages, étapes de la boucle, fil, graphe). **Garde à coder** : un contrôle qui
+refuse toute dépendance d'un paquet publié vers un moteur d'agent (langchain, ai, @ai-sdk/_,
+@mastra/_, @openai/agents, @anthropic-ai/claude-agent-sdk, @google/adk, @strands-agents/sdk) — vu
+rouge une fois.
+
 Nodefony ne publie ni contrat d'hôte (`IAgentHost`), ni paquet adaptateur par moteur, ni moteur
 propre. Les moteurs sont du code d'**application** ; Nodefony fournit des exemples et des
 gabarits (D10).
