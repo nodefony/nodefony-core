@@ -78,11 +78,13 @@ export function browserCore(
         generated = browserGenerated(
           canvas.width,
           canvas.height,
-          // Données au cœur datées de leur envoi.
-          (id, frame) => core.frame(id, frame, now()),
+          // Données au cœur datées de leur envoi ; une image d'amorce porte
+          // SON instant de régie (`when`) : le cœur la sert à sa case.
+          (id, frame, when, at) => core.frame(id, frame, at ?? now(), when),
           // Aucune image ne viendra : dite comme une source figée (le
           // secours ne la surveille pas, rien d'autre ne le dirait).
           (id) => io.fault(id, "stalled"),
+          now,
         );
         // Aucun état à rattraper : chaque image est donnée au cœur à sa
         // naissance, l'état ne sert qu'à ses changements suivants.

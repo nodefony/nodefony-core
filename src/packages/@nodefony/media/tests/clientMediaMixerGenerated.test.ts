@@ -17,7 +17,10 @@ import type {
 } from "../src/web/mixer/core";
 import { generatedSources } from "../src/web/mixer/generated";
 import type { IGeneratedImage } from "../src/web/mixer/generated";
-import { colorBarsSource } from "../src/web/mixer/sources";
+import {
+  colorBarsSource,
+  countdownSource,
+} from "../src/web/mixer/sources";
 import { GenerateError } from "../src/generate";
 
 /** Les images ouvertes du banc en cours : elles doivent toutes finir fermées. */
@@ -54,13 +57,18 @@ function bench(options: { shown?: boolean; fail?: boolean } = {}) {
   /** Sorties : le nom de l'image reprise (passage direct), `drawn` sinon. */
   const outputs: string[] = [];
   const faults: string[] = [];
+  /** Ce que le morceau donne au cœur : l'image et son instant de régie. */
+  const pushes: string[] = [];
   let wanted = false;
   const asked: IGeneratedImage[] = [];
   const generated = generatedSources<Frame>({
-    make(image) {
+    make(image, step) {
       asked.push(image);
       if (options.fail === true) return Promise.reject(new Error("refus"));
-      const master = new Frame(`mire${++made}`);
+      const master =
+        image.type === "countdown"
+          ? new Frame(`pas${String(step ?? 10)}`)
+          : new Frame(`mire${++made}`);
       return Promise.resolve(master);
     },
     clone: (f) => {
@@ -68,8 +76,19 @@ function bench(options: { shown?: boolean; fail?: boolean } = {}) {
       return new Frame(`${f.name}'`, f.displayWidth, f.displayHeight);
     },
     close: (f) => f.close(),
-    push: (id, frame) => core.frame(id, frame, now),
+    push(id, frame, when, at) {
+      pushes.push(`${frame.name}@${String(when)}`);
+      core.frame(id, frame, at ?? now, when);
+    },
     fail: (id) => faults.push(id),
+    now: () => now,
+    later(fn, ms) {
+      const t = { at: now + ms, fn, live: true, id: ++ids };
+      timers.push(t);
+      return () => {
+        t.live = false;
+      };
+    },
   });
   const host: IMixerCoreHost<Frame> = {
     get wanted() {
@@ -131,6 +150,7 @@ function bench(options: { shown?: boolean; fail?: boolean } = {}) {
     draws,
     outputs,
     faults,
+    pushes,
     asked,
     /** Copies données au cœur. */
     clones: () => clones,
@@ -314,6 +334,203 @@ describe("mélangeur — la mire faite par le cœur (D19)", () => {
     expect(b.outputs).toEqual([]);
     b.core.stop();
     expect(alive.size).toBe(0);
+  });
+});
+
+/** Une amorce dont le 0 tombe à `zero` s (l'horloge du banc : ms, sans droite de régie). */
+const leader = (zero: number, ident = "ESSAI"): IGeneratedImage => ({
+  type: "countdown",
+  zero,
+  zeroAt: zero * 1000,
+  rate: 25,
+  ident,
+});
+
+describe("mélangeur — l'amorce faite par le cœur (D19 5)", () => {
+  /** Déroule le banc par cases de 40 ms, les promesses rendues entre deux. */
+  const run = async (
+    b: ReturnType<typeof bench>,
+    from: number,
+    to: number,
+  ): Promise<void> => {
+    for (let t = from; t <= to; t += 40) {
+      b.advance(t);
+      await settle();
+    }
+  };
+
+  it("à l'arrêt : « 10 » et rien d'autre — aucun réveil, aucune image d'avance", async () => {
+    const b = bench();
+    b.start("amorce");
+    b.generated.set("amorce", leader(Number.NaN));
+    await settle();
+    await run(b, 40, 3000);
+    expect(b.pushes).toEqual(["pas10'@NaN"]);
+    expect(b.outputs).toEqual(["pas10'"]);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("lancée : un chiffre par seconde de 9 à 3, le flash UNE case à zéro − 2, puis le noir — chacun sur SA case", async () => {
+    const b = bench();
+    b.start("amorce");
+    b.want(true);
+    // Le 0 à 12 s : l'entrée (« 10 ») à 2 s.
+    b.generated.set("amorce", leader(12));
+    await settle();
+    const seen: string[] = [];
+    let n = 0;
+    for (let t = 40; t <= 13_000; t += 40) {
+      b.advance(t);
+      await settle();
+      for (; n < b.outputs.length; n++)
+        seen.push(`${String(t)}:${b.outputs.at(n) ?? ""}`);
+    }
+    // Chaque image donnée 1,5 s avant sa case, avec son instant de régie.
+    expect(b.pushes).toEqual([
+      "pas10'@NaN",
+      "pas9'@3",
+      "pas8'@4",
+      "pas7'@5",
+      "pas6'@6",
+      "pas5'@7",
+      "pas4'@8",
+      "pas3'@9",
+      "pas2'@10",
+      "pas1'@10.04",
+    ]);
+    // Sorties : chacune à la case de son instant (la sortie d'une case suit son tic).
+    const first = (name: string): number =>
+      Number(seen.find((s) => s.endsWith(`:${name}'`))?.split(":")[0]);
+    for (let k = 9; k >= 3; k--)
+      expect(first(`pas${String(k)}`)).toBe((12 - k) * 1000);
+    expect(first("pas2")).toBe(10_000);
+    expect(first("pas1")).toBe(10_040);
+    // Tout en passage direct : ni dessin ni GPU.
+    expect(b.draws).toEqual([]);
+    // Au plus trois chiffres tenus, puis le noir seul : 1 (attente) + 1 (noir).
+    expect(alive.size).toBeLessThanOrEqual(4);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("le morceau ne tient jamais plus de 4 images d'une amorce, le cœur jamais plus de 3 d'avance (AHEAD = 4)", async () => {
+    const b = bench();
+    b.start("amorce");
+    b.generated.set("amorce", leader(12));
+    await settle();
+    let most = 0;
+    for (let t = 40; t <= 12_500; t += 40) {
+      b.advance(t);
+      await settle();
+      // Vivantes : l'attente, les images tenues par le morceau, leurs copies au cœur (tenue + d'avance).
+      most = Math.max(most, alive.size);
+    }
+    // Le pire, à zéro − 3,5 s : l'attente ; « 4 », « 3 », le flash et le noir
+    // tenus ; au cœur « 4 » montrée, « 3 », le flash et le noir d'avance.
+    expect(most).toBe(9);
+    expect(b.core.stats.unseen).toBe(0);
+    // Le noir à l'antenne : l'attente, le noir, sa copie.
+    expect(alive.size).toBe(3);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("recalée en route : les images d'avance de l'ancienne amorce sont retirées, la nouvelle repart de « 10 »", async () => {
+    const b = bench();
+    b.start("amorce");
+    b.generated.set("amorce", leader(12));
+    await run(b, 40, 4200);
+    // « 8 » à l'antenne, « 7 » d'avance. Arrêt : l'image d'attente, tout de suite.
+    b.outputs.length = 0;
+    b.generated.set("amorce", leader(Number.NaN));
+    await run(b, 4240, 9000);
+    expect(b.outputs).toEqual(["pas10'"]);
+    expect(b.pushes.at(-1)).toBe("pas10'@NaN");
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("devenue seule à l'antenne en route (un CUT vers elle) : l'image de l'instant, pas « 10 »", async () => {
+    const b = bench({ shown: true });
+    b.start("cam", "amorce");
+    b.core.frame("cam", new Frame("c"), 1);
+    b.generated.set("amorce", leader(12));
+    await run(b, 40, 5480);
+    const before = b.pushes.length;
+    // À 5,5 s : « 7 » court (de 5 à 6 s).
+    b.core.gesture({ g: "cutTo", id: "amorce" });
+    await run(b, 5520, 5600);
+    // (Le réveil de « 5 », 1,5 s avant sa case, tombe au même moment.)
+    expect(b.pushes.slice(before)).toEqual(["pas7'@undefined", "pas5'@7"]);
+    // Après le 0 : le noir.
+    await run(b, 5640, 12_400);
+    b.core.gesture({ g: "cutTo", id: "cam" });
+    await settle();
+    const n = b.pushes.length;
+    b.core.gesture({ g: "cutTo", id: "amorce" });
+    await run(b, 12_440, 12_520);
+    expect(b.pushes.slice(n)).toEqual(["pas1'@undefined"]);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("lancée trop tard : les pas passés ne se rattrapent pas, les suivants tombent sur leur case", async () => {
+    const b = bench();
+    b.start("amorce");
+    await run(b, 40, 6000);
+    // Le 0 à 12 s, demandé à 6 s : « 9 » à « 6 » sont passés.
+    b.generated.set("amorce", leader(12));
+    await run(b, 6040, 12_400);
+    expect(b.pushes).toEqual([
+      "pas10'@NaN",
+      "pas5'@7",
+      "pas4'@8",
+      "pas3'@9",
+      "pas2'@10",
+      "pas1'@10.04",
+    ]);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("retirée en route : son réveil rendu, ses images fermées, plus rien n'est donné", async () => {
+    const b = bench();
+    b.start("amorce");
+    b.generated.set("amorce", leader(12));
+    await run(b, 40, 4200);
+    const n = b.pushes.length;
+    b.generated.set("amorce", null);
+    b.core.remove("amorce");
+    await run(b, 4240, 13_000);
+    expect(b.pushes.length).toBe(n);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+});
+
+describe("mélangeur — countdownSource (D19 5)", () => {
+  it("une source « generated » : à l'arrêt sans `zero`, l'identification gardée ; rien à pousser", () => {
+    const idle = countdownSource({ ident: "ESSAI" });
+    expect(idle.kind).toBe("generated");
+    expect(idle.generated).toMatchObject({
+      type: "countdown",
+      ident: "ESSAI",
+    });
+    expect(
+      idle.generated?.type === "countdown" && Number.isNaN(idle.generated.zero),
+    ).toBe(true);
+    expect(countdownSource({ zero: 42 }).generated).toMatchObject({
+      zero: 42,
+      ident: "",
+    });
   });
 });
 

@@ -604,7 +604,17 @@ export async function createMixer(
       else previous.stop();
       // Une image générée : le cœur la fait ; une source qui en remplace une
       // ne la fait plus (avant ses images, sur le même fil de messages).
-      if (source.generated !== undefined) engine.generate(id, source.generated);
+      const g = source.generated;
+      if (g?.type === "countdown") {
+        // L'amorce : la cadence, et l'instant du 0 sur l'horloge du cœur —
+        // pour PRÉPARER ses images à temps (leur case, elle, vient de `zero`).
+        const t = performance.now();
+        engine.generate(id, {
+          ...g,
+          rate: options.rate ?? 25,
+          zeroAt: (engine.inWorker ? epoch(t) : t) + (g.zero - now()) * 1000,
+        });
+      } else if (g !== undefined) engine.generate(id, g);
       else if (previous?.generated !== undefined) engine.generate(id, null);
       // Une source qui dit sa santé (un écran partagé) : son défaut vient
       // d'elle, pas du rythme de ses images.
