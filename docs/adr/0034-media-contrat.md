@@ -5532,6 +5532,12 @@ BSD, ebu/ebu_adm_renderer) sert de preuve : ses gains, écrits par
    - 11 ms pour préparer le 7.1 ;
    - 74 µs par point d'une source étendue ;
    - 0,45 µs pour une source ponctuelle.
+   Optimisé ensuite (relu par Fable, même jour, gains identiques à 4,4e-16
+   près) : poids et somme en une passe, rejet précoce des directions hors
+   de la forme, seuils comparés sur sinus et cosinus. En 7.1, médiane de 15
+   passes : de 3,1 µs (étendue de 5°) à 32,9 µs (360 × 360) par point, au
+   lieu de 75 à 91 µs ; 0,39 µs pour une source ponctuelle. Banc :
+   `tests/benches/bs2127/` (`BS2127_BENCH=1`).
      Une trajectoire à 30 images/s compte une dizaine de points par place :
      moins d'1 ms par place et par canal. Le poids de `web/spatial` passe de
      7,2 à 9,6 Ko gzip : budget relevé de 7,5 à 10 Ko, accord de l'auteur le

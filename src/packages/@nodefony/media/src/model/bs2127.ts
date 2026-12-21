@@ -57,6 +57,15 @@ const EPS_TRIPLET = -1e-11;
 const EPS_ROOT = 1e-10;
 const HALF_PI = Math.PI / 2;
 const QUARTER_PI = Math.PI / 4;
+/**
+ * Garde des raccourcis de l'étendue : un sinus ou un cosinus à plus de
+ * `MARGIN` de son seuil tranche sans `asin` ni `acos` (leur pente est ≥ 1 :
+ * l'angle est du même côté, de plus que tout arrondi) ; en deçà, le calcul
+ * de la norme, tel quel. `SIDE_MARGIN` : la même garde pour le côté
+ * (bande ou cercles), sur des cosinus au carré.
+ */
+const MARGIN = 1e-9;
+const SIDE_MARGIN = 1e-12;
 
 /** Le rendu BS.2127 d'une disposition : gains indexés par CANAL de la destination. */
 export interface IBs2127Panner {
@@ -85,16 +94,6 @@ export interface IBs2127Panner {
 
 // ───────────────────────── Régions (§6.1.2) ─────────────────────────
 
-/**
- * Une région du panner : un triangle (VBAP, §6.1.2.1), un quadrilatère
- * (§6.1.2.3) ou un n-gone virtuel (§6.1.2.2). `handle` écrit les gains de
- * ses sommets dans `ext` (canaux étendus) et rend `true`, ou rend
- * `false` sans rien écrire si la direction n'est pas dans la région.
- */
-interface IRegion {
-  handle(px: number, py: number, pz: number, ext: Float64Array): boolean;
-}
-
 type Vec = readonly [number, number, number];
 
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -104,8 +103,6 @@ const cross = (a: Vec, b: Vec): Vec => [
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
-const dot3 = (a: Vec, px: number, py: number, pz: number): number =>
-  a[0] * px + a[1] * py + a[2] * pz;
 
 /** Direction de la lib (azimut positif à droite) → vecteur unitaire x, y, z. */
 export function direction(azimuth: number, elevation: number): Vec {
@@ -161,13 +158,28 @@ class Triplet {
     const g1 = px * this.m01 + py * this.m11 + pz * this.m21;
     const g2 = px * this.m02 + py * this.m12 + pz * this.m22;
     if (g0 < EPS_TRIPLET || g1 < EPS_TRIPLET || g2 < EPS_TRIPLET) return false;
-    const n = Math.hypot(g0, g1, g2);
+    const n = Math.sqrt(g0 * g0 + g1 * g1 + g2 * g2);
     this.g0 = Math.min(1, Math.max(0, g0 / n));
     this.g1 = Math.min(1, Math.max(0, g1 / n));
     this.g2 = Math.min(1, Math.max(0, g2 / n));
     return true;
   }
 }
+
+/**
+ * Une région du panner : un triangle (VBAP, §6.1.2.1), un quadrilatère
+ * (§6.1.2.3) ou un n-gone virtuel (§6.1.2.2). Elle écrit les gains de ses
+ * sommets dans `ext` (canaux étendus) et rend `true`, ou rend `false` sans
+ * rien écrire si la direction n'est pas dans la région. Ses données sont des
+ * scalaires et des tableaux typés capturés à la préparation : un appel
+ * n'alloue rien (ni itérateur, ni fermeture, ni tableau).
+ */
+type Region = (
+  px: number,
+  py: number,
+  pz: number,
+  ext: Float64Array,
+) => boolean;
 
 /**
  * n-gone virtuel (§6.1.2.2) : un triangle par arête, avec le centre ; le
@@ -178,46 +190,51 @@ function virtualNgon(
   ring: readonly number[],
   positions: readonly Vec[],
   centre: Vec,
-): IRegion {
+): Region {
   const n = ring.length;
   const downmix = 1 / Math.sqrt(n);
-  const triangles = ring.map((_, i) => {
-    const j = (i + 1) % n;
-    return {
-      a: ring[i] ?? 0,
-      b: ring[j] ?? 0,
-      t: new Triplet(
+  const channels = Int32Array.from(ring);
+  const triplets = ring.map(
+    (_, i) =>
+      new Triplet(
         positions[i] ?? [0, 0, 0],
-        positions[j] ?? [0, 0, 0],
+        positions[(i + 1) % n] ?? [0, 0, 0],
         centre,
       ),
-    };
-  });
-  return {
-    handle(px, py, pz, ext) {
-      for (const { a, b, t } of triangles) {
-        if (!t.solve(px, py, pz)) continue;
-        const c = t.g2 * downmix;
-        // Les autres sommets reçoivent le centre seul.
-        let sum = 0;
-        for (const k of ring) {
-          const v = c + (k === a ? t.g0 : k === b ? t.g1 : 0);
-          ext[k] = v;
-          sum += v * v;
-        }
-        const norm = Math.sqrt(sum);
-        for (const k of ring) ext[k] = (ext[k] ?? 0) / norm;
-        return true;
+  );
+  return (px, py, pz, ext) => {
+    for (let i = 0; i < n; i++) {
+      // `at` : `undefined` possible sous toutes les options du compilateur.
+      const t = triplets.at(i);
+      if (!t?.solve(px, py, pz)) continue;
+      const j = i + 1 === n ? 0 : i + 1;
+      const c = t.g2 * downmix;
+      // Les autres sommets reçoivent le centre seul.
+      let sum = 0;
+      for (let k = 0; k < n; k++) {
+        const v = c + (k === i ? t.g0 : k === j ? t.g1 : 0);
+        ext[channels[k] ?? 0] = v;
+        sum += v * v;
       }
-      return false;
-    },
+      const norm = Math.sqrt(sum);
+      for (let k = 0; k < n; k++) {
+        const at = channels[k] ?? 0;
+        ext[at] = (ext[at] ?? 0) / norm;
+      }
+      return true;
+    }
+    return false;
   };
 }
+
+const inRange = (r: number): boolean => r > -EPS_ROOT && r < 1 + EPS_ROOT;
+const clamp01 = (r: number): number => Math.min(1, Math.max(0, r));
 
 /**
  * Un axe du quadrilatère (§6.1.2.3) : le paramètre x ∈ [0, 1] tel que la
  * direction soit dans le plan de l'origine, de a + x(b − a) et de
- * d + x(c − d) — racine de `(p·P₀)x² + (p·P₁)x + p·P₂`.
+ * d + x(c − d) — racine de `(p·P₀)x² + (p·P₁)x + p·P₂` ; `NaN` hors du
+ * quadrilatère.
  */
 function panAxis(
   a: Vec,
@@ -225,26 +242,25 @@ function panAxis(
   c: Vec,
   d: Vec,
 ): (px: number, py: number, pz: number) => number {
-  const p0 = cross(sub(b, a), sub(c, d));
-  const p1 = add(cross(a, sub(c, d)), cross(sub(b, a), d));
-  const p2 = cross(a, d);
+  const [ax, ay, az] = cross(sub(b, a), sub(c, d));
+  const [bx, by, bz] = add(cross(a, sub(c, d)), cross(sub(b, a), d));
+  const [cx, cy, cz] = cross(a, d);
   return (px, py, pz) => {
-    const qa = dot3(p0, px, py, pz);
-    const qb = dot3(p1, px, py, pz);
-    const qc = dot3(p2, px, py, pz);
-    const inRange = (r: number) => r > -EPS_ROOT && r < 1 + EPS_ROOT;
+    const qa = ax * px + ay * py + az * pz;
+    const qb = bx * px + by * py + bz * pz;
+    const qc = cx * px + cy * py + cz * pz;
     // Coefficient de tête nul : `numpy.roots` retire les zéros de tête.
     if (qa === 0) {
       if (qb === 0) return Number.NaN;
       const r = -qc / qb;
-      return inRange(r) ? Math.min(1, Math.max(0, r)) : Number.NaN;
+      return inRange(r) ? clamp01(r) : Number.NaN;
     }
     const disc = qb * qb - 4 * qa * qc;
     if (disc < 0) {
       // Racines complexes : retenues si la partie imaginaire est négligeable.
       if (Math.sqrt(-disc) / Math.abs(2 * qa) >= EPS_ROOT) return Number.NaN;
       const r = -qb / (2 * qa);
-      return inRange(r) ? Math.min(1, Math.max(0, r)) : Number.NaN;
+      return inRange(r) ? clamp01(r) : Number.NaN;
     }
     // Forme stable (Numerical Recipes § 5.6) : sur un quadrilatère aux
     // bords parallèles, `qa` vaut ~1e-17 et la formule d'école perd la
@@ -252,8 +268,8 @@ function panAxis(
     const q = -0.5 * (qb + (qb < 0 ? -1 : 1) * Math.sqrt(disc));
     const r1 = q / qa;
     const r2 = q === 0 ? r1 : qc / q;
-    if (inRange(r1)) return Math.min(1, Math.max(0, r1));
-    if (inRange(r2)) return Math.min(1, Math.max(0, r2));
+    if (inRange(r1)) return clamp01(r1);
+    if (inRange(r2)) return clamp01(r2);
     return Number.NaN;
   };
 }
@@ -266,37 +282,36 @@ function panAxis(
 function quad(
   channels: readonly [number, number, number, number],
   v: readonly [Vec, Vec, Vec, Vec],
-): IRegion {
+): Region {
   const [a, b, c, d] = v;
   const panX = panAxis(a, b, c, d);
   const panY = panAxis(b, c, d, a);
   const [ca, cb, cc, cd] = channels;
-  return {
-    handle(px, py, pz, ext) {
-      const x = panX(px, py, pz);
-      const y = panY(px, py, pz);
-      if (Number.isNaN(x) || Number.isNaN(y)) return false;
-      const ga = (1 - x) * (1 - y);
-      const gb = x * (1 - y);
-      const gc = x * y;
-      const gd = (1 - x) * y;
-      // (Σ gᵢ·vᵢ) · p ≤ 0 : la direction est derrière le quadrilatère.
-      const [ax, ay, az] = a;
-      const [bx, by, bz] = b;
-      const [cx, cy, cz] = c;
-      const [dx, dy, dz] = d;
-      const s =
-        (ga * ax + gb * bx + gc * cx + gd * dx) * px +
-        (ga * ay + gb * by + gc * cy + gd * dy) * py +
-        (ga * az + gb * bz + gc * cz + gd * dz) * pz;
-      if (s <= 0) return false;
-      const n = Math.hypot(ga, gb, gc, gd);
-      ext[ca] = ga / n;
-      ext[cb] = gb / n;
-      ext[cc] = gc / n;
-      ext[cd] = gd / n;
-      return true;
-    },
+  const [ax, ay, az] = a;
+  const [bx, by, bz] = b;
+  const [cx, cy, cz] = c;
+  const [dx, dy, dz] = d;
+  return (px, py, pz, ext) => {
+    const x = panX(px, py, pz);
+    if (Number.isNaN(x)) return false;
+    const y = panY(px, py, pz);
+    if (Number.isNaN(y)) return false;
+    const ga = (1 - x) * (1 - y);
+    const gb = x * (1 - y);
+    const gc = x * y;
+    const gd = (1 - x) * y;
+    // (Σ gᵢ·vᵢ) · p ≤ 0 : la direction est derrière le quadrilatère.
+    const s =
+      (ga * ax + gb * bx + gc * cx + gd * dx) * px +
+      (ga * ay + gb * by + gc * cy + gd * dy) * py +
+      (ga * az + gb * bz + gc * cz + gd * dz) * pz;
+    if (s <= 0) return false;
+    const n = Math.sqrt(ga * ga + gb * gb + gc * gc + gd * gd);
+    ext[ca] = ga / n;
+    ext[cb] = gb / n;
+    ext[cc] = gc / n;
+    ext[cd] = gd / n;
+    return true;
   };
 }
 
@@ -347,26 +362,37 @@ function prepare(
   for (const layer of [0, BS2127_LAYER_ELEVATION, -BS2127_LAYER_ELEVATION])
     for (const s of mid)
       pos.push(direction(s.azimuth, layer === 0 ? s.elevation : layer));
-  const regions: IRegion[] = [];
   const ringOf = (offset: number) => mid.map((_, i) => offset + i);
   const at = (k: number): Vec => pos[k] ?? [0, 0, 0];
-  // §6.1.3.1 : zénith et nadir virtuels, en premier comme dans la référence.
-  regions.push(virtualNgon(ringOf(n), ringOf(n).map(at), [0, 0, 1]));
-  regions.push(virtualNgon(ringOf(2 * n), ringOf(2 * n).map(at), [0, 0, -1]));
+  // §6.1.3.1 : zénith et nadir virtuels, en premier comme dans la référence ;
+  // puis les quadrilatères, par arête : vers le haut, vers le bas.
+  const ngons: readonly Region[] = [
+    virtualNgon(ringOf(n), ringOf(n).map(at), [0, 0, 1]),
+    virtualNgon(ringOf(2 * n), ringOf(2 * n).map(at), [0, 0, -1]),
+  ];
+  const quads: Region[] = [];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    regions.push(
+    quads.push(
       quad([i, j, n + j, n + i], [at(i), at(j), at(n + j), at(n + i)]),
-    );
-    regions.push(
       quad(
         [i, j, 2 * n + j, 2 * n + i],
         [at(i), at(j), at(2 * n + j), at(2 * n + i)],
       ),
     );
   }
+  const ngonCount = ngons.length;
+  const quadCount = quads.length;
   const ext = new Float64Array(3 * n);
   const channelOf = Int32Array.from(mid, (s) => s.channel);
+  /** La première région qui prend la direction a écrit `ext`. */
+  const locate = (px: number, py: number, pz: number): boolean => {
+    for (let r = 0; r < ngonCount; r++)
+      if (ngons[r]?.(px, py, pz, ext)) return true;
+    for (let r = 0; r < quadCount; r++)
+      if (quads[r]?.(px, py, pz, ext)) return true;
+    return false;
+  };
   /** Gains de la couche (n), repliés et normés ; `false` si aucune région (jamais pour un vecteur non nul). */
   const pointMid = (
     x: number,
@@ -374,18 +400,9 @@ function prepare(
     z: number,
     g: Float64Array,
   ): boolean => {
-    const len = Math.hypot(x, y, z);
-    const px = x / len;
-    const py = y / len;
-    const pz = z / len;
+    const len = Math.sqrt(x * x + y * y + z * z);
     ext.fill(0);
-    let found = false;
-    for (const r of regions)
-      if (r.handle(px, py, pz, ext)) {
-        found = true;
-        break;
-      }
-    if (!found) return false;
+    if (!locate(x / len, y / len, z / len)) return false;
     let sum = 0;
     for (let i = 0; i < n; i++) {
       const v = (ext[i] ?? 0) + (ext[n + i] ?? 0) + (ext[2 * n + i] ?? 0);
@@ -397,26 +414,36 @@ function prepare(
     return true;
   };
 
-  // §7.3.8.1 : la sphère des directions virtuelles, et leurs gains.
-  const virtual: number[] = [];
+  // §7.3.8.1 : la sphère des directions virtuelles, rangée par rangée (une
+  // hauteur par rangée), et leurs gains.
+  const rowStart = new Int32Array(SPREAD_ROWS + 1);
+  const rowSin = new Float64Array(SPREAD_ROWS);
+  const rowCos = new Float64Array(SPREAD_ROWS);
+  const rowEl = (r: number) => -90 + (180 * r) / (SPREAD_ROWS - 1);
+  let vCount = 0;
   for (let r = 0; r < SPREAD_ROWS; r++) {
-    const el = -90 + (180 * r) / (SPREAD_ROWS - 1);
-    const count = Math.max(
-      1,
-      Math.round(Math.cos(el * RAD) * 2 * (SPREAD_ROWS - 1)),
-    );
-    for (let k = 0; k < count; k++)
-      virtual.push(...direction((360 * k) / count, el));
+    const el = rowEl(r) * RAD;
+    rowSin[r] = Math.sin(el);
+    rowCos[r] = Math.cos(el);
+    vCount += Math.max(1, Math.round(Math.cos(el) * 2 * (SPREAD_ROWS - 1)));
+    rowStart[r + 1] = vCount;
   }
-  const vCount = virtual.length / 3;
-  const vPos = Float64Array.from(virtual);
+  const vPos = new Float64Array(3 * vCount);
   const vGains = new Float64Array(vCount * n);
   const one = new Float64Array(n);
-  for (let v = 0; v < vCount; v++) {
-    pointMid(vPos[3 * v] ?? 0, vPos[3 * v + 1] ?? 0, vPos[3 * v + 2] ?? 1, one);
-    vGains.set(one, v * n);
+  for (let r = 0; r < SPREAD_ROWS; r++) {
+    const start = rowStart[r] ?? 0;
+    const count = (rowStart[r + 1] ?? 0) - start;
+    for (let k = 0; k < count; k++) {
+      const v = start + k;
+      const [x, y, z] = direction((360 * k) / count, rowEl(r));
+      vPos[3 * v] = x;
+      vPos[3 * v + 1] = y;
+      vPos[3 * v + 2] = z;
+      pointMid(x, y, z, one);
+      vGains.set(one, v * n);
+    }
   }
-  const weights = new Float64Array(vCount);
   const pointG = new Float64Array(n);
   const spreadG = new Float64Array(n);
 
@@ -425,8 +452,20 @@ function prepare(
     for (let i = 0; i < n; i++) out[channelOf[i] ?? 0] = g[i] ?? 0;
   };
 
-  /** §7.3.8.2.3 : les poids de la forme sur les directions virtuelles. */
-  const weigh = (
+  /**
+   * §7.3.8.2.3 : les poids de la forme sur les directions virtuelles, et
+   * dans la même passe la somme pondérée de leurs gains, dans `spreadG`
+   * (non normée). Le poids de chaque direction est celui de la norme, au bit
+   * près ; seuls changent les calculs qu'on ne fait pas :
+   *  - une direction à plus de `circlePos + radius + fade` de la source est
+   *    hors de la forme (inégalité triangulaire) : un produit scalaire, et
+   *    la rangée entière si sa hauteur l'exclut ;
+   *  - le côté (bande entre les cercles, ou cercles) se lit sur des
+   *    cosinus, sans `atan2` ; le poids 1 (dans la forme) et le poids 0
+   *    (au-delà du fondu) sur un sinus ou un cosinus, sans `asin` ni `acos`.
+   *  Près d'un seuil ({@link MARGIN}), le calcul de la norme, tel quel.
+   */
+  const spread = (
     x: number,
     y: number,
     z: number,
@@ -436,6 +475,10 @@ function prepare(
     let w = (widthDeg * RAD) / 2;
     let h = (heightDeg * RAD) / 2;
     // La base qui tourne (0, 1, 0) vers la source ; près des pôles, azimut 0.
+    // `hypot` gardé ici et dans `extent` : une racine écrite à la main y
+    // change le dernier bit de la base, que les `asin` / `acos` de la forme
+    // amplifient près de leurs bornes (mesuré au banc : 1e-10 sur un gain,
+    // contre 4e-16 ainsi).
     const len = Math.hypot(x, y, z);
     const el = Math.asin(Math.max(-1, Math.min(1, z / len)));
     const az = Math.abs(el) > (90 - 1e-5) * RAD ? 0 : Math.atan2(x, y);
@@ -486,24 +529,65 @@ function prepare(
     const m1 = cs * r1 + cc * f1;
     const m2 = cs * r2 + cc * f2;
     const fade = FADE_DEG * RAD;
-    for (let v = 0; v < vCount; v++) {
-      const vx = vPos[3 * v] ?? 0;
-      const vy = vPos[3 * v + 1] ?? 0;
-      const vz = vPos[3 * v + 2] ?? 0;
-      const cx = clamp1(vx * r0 + vy * r1 + vz * r2);
-      const cy = clamp1(vx * f0 + vy * f1 + vz * f2);
-      let distance: number;
-      if (Math.abs(Math.atan2(cx, cy)) <= circlePos)
-        distance =
-          Math.abs(Math.asin(clamp1(vx * u0 + vy * u1 + vz * u2))) - radius;
-      else
-        distance =
-          Math.min(
-            Math.acos(clamp1(vx * l0 + vy * l1 + vz * l2)),
-            Math.acos(clamp1(vx * m0 + vy * m1 + vz * m2)),
-          ) - radius;
-      weights[v] =
-        distance <= 0 ? 1 : distance >= fade ? 0 : 1 - distance / fade;
+    const fadeEnd = radius + fade;
+    // Les seuils, garde comprise ; ±2 : un seuil qu'aucune direction n'atteint.
+    const far = circlePos + fadeEnd;
+    const cosFar = far >= Math.PI ? -2 : Math.cos(far) - MARGIN;
+    const cosSide = circlePos >= Math.PI ? -1 : cc;
+    const side = cosSide * Math.abs(cosSide);
+    const sinIn = radius >= HALF_PI ? 2 : Math.sin(radius) - MARGIN;
+    const sinOut = fadeEnd >= HALF_PI ? 2 : Math.sin(fadeEnd) + MARGIN;
+    const cosIn = radius >= Math.PI ? -2 : Math.cos(radius) + MARGIN;
+    const cosOut = fadeEnd >= Math.PI ? -2 : Math.cos(fadeEnd) - MARGIN;
+    // Le cosinus de la hauteur de la source : celui d'une rangée avec elle
+    // majore v·F sur toute la rangée.
+    const fc = Math.sqrt(Math.max(0, 1 - f2 * f2));
+    const rowFar = cosFar - MARGIN;
+    spreadG.fill(0);
+    for (let r = 0; r < SPREAD_ROWS; r++) {
+      if ((rowCos[r] ?? 0) * fc + (rowSin[r] ?? 0) * f2 < rowFar) continue;
+      const end = rowStart[r + 1] ?? 0;
+      for (let v = rowStart[r] ?? 0; v < end; v++) {
+        const o = 3 * v;
+        const vx = vPos[o] ?? 0;
+        const vy = vPos[o + 1] ?? 0;
+        const vz = vPos[o + 2] ?? 0;
+        const fy = vx * f0 + vy * f1 + vz * f2;
+        if (fy < cosFar) continue;
+        const fx = vx * r0 + vy * r1 + vz * r2;
+        // |atan2(fx, fy)| ≤ circlePos ⇔ fy ≥ cos(circlePos)·hypot(fx, fy),
+        // comparés par leurs carrés signés (pas de racine).
+        const t = fy * Math.abs(fy) - side * (fx * fx + fy * fy);
+        const band =
+          t > SIDE_MARGIN ||
+          (t >= -SIDE_MARGIN &&
+            Math.abs(Math.atan2(clamp1(fx), clamp1(fy))) <= circlePos);
+        let wv = 1;
+        if (band) {
+          const fz = clamp1(vx * u0 + vy * u1 + vz * u2);
+          const s = Math.abs(fz);
+          if (s >= sinOut) continue;
+          if (s > sinIn) {
+            const distance = Math.abs(Math.asin(fz)) - radius;
+            if (distance >= fade) continue;
+            if (distance > 0) wv = 1 - distance / fade;
+          }
+        } else {
+          const dl = vx * l0 + vy * l1 + vz * l2;
+          const dm = vx * m0 + vy * m1 + vz * m2;
+          // Le plus proche des deux centres : le plus grand cosinus.
+          const near = clamp1(dl > dm ? dl : dm);
+          if (near <= cosOut) continue;
+          if (near < cosIn) {
+            const distance = Math.acos(near) - radius;
+            if (distance >= fade) continue;
+            if (distance > 0) wv = 1 - distance / fade;
+          }
+        }
+        const base = v * n;
+        for (let i = 0; i < n; i++)
+          spreadG[i] = (spreadG[i] ?? 0) + wv * (vGains[base + i] ?? 0);
+      }
     }
   };
 
@@ -519,21 +603,13 @@ function prepare(
     const amount = Math.min(1, Math.max(0, Math.max(width, height) / FADE_DEG));
     if (amount < 1) pointMid(x, y, z, pointG);
     if (amount > 1e-10) {
-      weigh(
+      spread(
         x,
         y,
         z,
         Math.max(width, FADE_DEG / 2),
         Math.max(height, FADE_DEG / 2),
       );
-      spreadG.fill(0);
-      for (let v = 0; v < vCount; v++) {
-        const wv = weights[v] ?? 0;
-        if (wv === 0) continue;
-        const base = v * n;
-        for (let i = 0; i < n; i++)
-          spreadG[i] = (spreadG[i] ?? 0) + wv * (vGains[base + i] ?? 0);
-      }
       let sum = 0;
       for (let i = 0; i < n; i++) sum += (spreadG[i] ?? 0) ** 2;
       const norm = Math.sqrt(sum);
