@@ -30,7 +30,9 @@ import { findImageRelayGaps, IMAGE_VARIABLES } from "../cli/imageRelays";
 import {
   isUpgradePending,
   parseUpgradeArgv,
+  renderCheckVerdict,
   renderUpgrade,
+  upgradePendingReasons,
   upgradeUsage,
   type IUpgradeReport,
 } from "../cli/upgrade";
@@ -267,6 +269,63 @@ describe("isUpgradePending — ce que `--check` compte", () => {
     const text = renderUpgrade(report);
     assert.ok(text.includes("en attente de l'outillage"), text);
     assert.ok(text.includes("nodefony upgrade --tooling"), text);
+  });
+  /*
+   *   Vécu sur une application réelle : `--check` sortait en 1 pour deux plages
+   *   d'outillage, et l'agent a accusé le bloc « À trancher à la main », rendu en
+   *   dernier — il a conclu que le contrôle ne passerait jamais.
+   */
+  it("🔴 verdict de --check : nomme la cause du 1, et dit que « à trancher » n'y entre pas", () => {
+    const gap = {
+      file: ".gitlab-ci.yml",
+      missing: ["NF_IMAGE_TARGET"],
+      where: "à la place de la ligne `docker build`",
+      block: "- docker build",
+    };
+    const report: IUpgradeReport = {
+      ...base,
+      tooling: [
+        {
+          field: "devDependencies",
+          name: "svelte",
+          from: "5.61.1",
+          to: "^5.62.0",
+        },
+      ],
+      imageRelays: [gap],
+    };
+    assert.deepStrictEqual(upgradePendingReasons(report), ["outillage"]);
+    assert.strictEqual(
+      renderCheckVerdict(report),
+      "--check : en retard — outillage (sortie 1). Les points « À trancher à la main » n'entrent pas dans ce verdict.\n",
+    );
+    assert.strictEqual(
+      renderCheckVerdict({ ...base, imageRelays: [gap] }),
+      "--check : à jour (sortie 0). Les points « À trancher à la main » n'entrent pas dans ce verdict.\n",
+    );
+    assert.strictEqual(
+      renderCheckVerdict(base),
+      "--check : à jour (sortie 0).\n",
+    );
+  });
+  it("une règle, une implémentation : isUpgradePending ⇔ au moins une raison", () => {
+    const reports: IUpgradeReport[] = [
+      base,
+      { ...base, agents: { status: "updated", file: "AGENTS.md" } },
+      {
+        ...base,
+        envExample: { status: "pending", variables: 3, unreadable: [] },
+      },
+      { ...base, allowScripts: [{ name: "esbuild", allow: false }] },
+      { ...base, contributions: [{ ...contribution, outdated: ["a"] }] },
+      { ...base, contributions: [{ ...contribution, modified: ["a"] }] },
+    ];
+    for (const r of reports) {
+      assert.strictEqual(
+        isUpgradePending(r),
+        upgradePendingReasons(r).length > 0,
+      );
+    }
   });
   it("bloc périmé : en retard", () => {
     assert.strictEqual(

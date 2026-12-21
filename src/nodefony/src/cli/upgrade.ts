@@ -181,27 +181,34 @@ function completeAllowScripts(
 }
 
 /**
- * L'application est-elle en retard sur les paquets installés ?
+ * Ce qui met l'application en retard sur ses paquets, nommé comme sur l'écran.
  *
  * Une copie RETOUCHÉE (`modified`), un pointeur orphelin ou un fichier qui ne
- * relaie pas les variables d'image (`imageRelays`) ne comptent pas :
- * aucun des deux ne se rafraîchit sans décision humaine, et un `--check` qui
+ * relaie pas les variables d'image (`imageRelays`) n'y figurent pas :
+ * aucun ne se rafraîchit sans décision humaine, et un `--check` qui
  * rougirait pour eux ne passerait plus jamais. Même règle pour la version
  * posée à côté d'une copie retouchée (`proposed`) : elle se repose à chaque
  * passe tant que la retouche demeure.
  *
  * @param report - le rapport d'une passe `nodefony upgrade`.
- * @returns `true` si un des quatre gestes a (ou aurait) écrit quelque chose.
+ * @returns les familles en retard, dans l'ordre de l'écran ; vide si à jour.
  */
-export function isUpgradePending(report: IUpgradeReport): boolean {
-  return (
-    report.agents.status === "updated" ||
+export function upgradePendingReasons(report: IUpgradeReport): string[] {
+  const reasons: string[] = [];
+  if (report.ranges.length > 0) reasons.push("framework");
+  if (report.tooling.length > 0) reasons.push("outillage");
+  if ((report.allowScripts?.length ?? 0) > 0) reasons.push("allowScripts");
+  if (report.agents.status === "updated") reasons.push(report.agents.file);
+  if (
     report.envExample.status === "pending" ||
-    report.envExample.status === "wrote" ||
-    report.ranges.length > 0 ||
-    report.tooling.length > 0 ||
-    (report.allowScripts?.length ?? 0) > 0 ||
-    report.skills.skills.some((s) => s.action !== "inchange") ||
+    report.envExample.status === "wrote"
+  ) {
+    reasons.push(".env.example");
+  }
+  if (report.skills.skills.some((s) => s.action !== "inchange")) {
+    reasons.push("skills");
+  }
+  if (
     report.contributions.some(
       (c) =>
         c.written.length > 0 ||
@@ -209,7 +216,45 @@ export function isUpgradePending(report: IUpgradeReport): boolean {
         c.outdated.length > 0 ||
         c.held.length > 0,
     )
-  );
+  ) {
+    reasons.push("fichiers livrés");
+  }
+  return reasons;
+}
+
+/**
+ * L'application est-elle en retard sur les paquets installés ?
+ *
+ * @param report - le rapport d'une passe `nodefony upgrade`.
+ * @returns `true` si une famille de {@link upgradePendingReasons} est en retard.
+ */
+export function isUpgradePending(report: IUpgradeReport): boolean {
+  return upgradePendingReasons(report).length > 0;
+}
+
+/**
+ * La ligne de verdict de `--check` : ce qui fait sortir en 1, et ce qui n'y
+ * entre pas.
+ *
+ * Sans elle, le bloc « À trancher à la main », rendu en dernier et souvent le
+ * plus long, passait pour la cause du code 1 : une application a conclu que son
+ * `--check` ne passerait jamais, quand deux plages d'outillage suffisaient.
+ *
+ * @param report - le rapport d'une passe `nodefony upgrade --check`.
+ * @returns la ligne à écrire après le rapport, saut de ligne compris.
+ */
+export function renderCheckVerdict(report: IUpgradeReport): string {
+  const reasons = upgradePendingReasons(report);
+  const manual =
+    report.contributions.some((c) => c.modified.length > 0) ||
+    report.skills.preserves.length + report.skills.orphelins.length > 0 ||
+    report.imageRelays.length > 0;
+  const aside = manual
+    ? " Les points « À trancher à la main » n'entrent pas dans ce verdict."
+    : "";
+  return reasons.length === 0
+    ? `--check : à jour (sortie 0).${aside}\n`
+    : `--check : en retard — ${reasons.join(", ")} (sortie 1).${aside}\n`;
 }
 
 /**
@@ -877,7 +922,8 @@ export async function runUpgradeCommand(
   process.stdout.write(
     parsed.json
       ? `${JSON.stringify(report, null, 2)}\n`
-      : renderUpgrade(report),
+      : renderUpgrade(report) +
+          (parsed.check ? renderCheckVerdict(report) : ""),
   );
   if (report.contributions.some((c) => c.error !== null)) return 1;
   return parsed.check && isUpgradePending(report) ? 1 : SysExit.OK;

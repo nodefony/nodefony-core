@@ -371,7 +371,9 @@ class Firewall extends Service implements IFirewall {
           ? " — « null » accepte TOUTE page sans origine (file://, iframe en bac à sable)"
           : ""
       }`,
-      cors.readiness.allowNullOrigin ? "WARNING" : "INFO",
+      // Choix délibéré et documenté (page en `file://`), pas une anomalie :
+      // un WARNING à chaque démarrage devenait du bruit dans le journal d'une box.
+      cors.readiness.allowNullOrigin ? "NOTICE" : "INFO",
     );
     return origins;
   }
