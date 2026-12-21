@@ -11,6 +11,8 @@
  *                   à distance » dans Safari) ; défaut : Chrome
  *   --q <a,b>       les variantes, séparées par des virgules (chacune une
  *                   requête : `worker=0&rec=1`) ; défaut : celles du banc
+ *   --fois <n>      rejoue la suite des variantes n fois, et rend le bilan
+ *                   (verts sur total) des bancs qui rendent un verdict
  *   --chrome <ch>   Chrome à lancer (défaut : NODEFONY_CHROME, sinon celui
  *                   de /Applications)
  *
@@ -80,6 +82,11 @@ const BENCHES = {
     q: "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5",
     timeoutS: 30,
   },
+  // ADR D19 étape 5 : le décompte de la console, mode Direct, image par image.
+  decompte: {
+    q: "cas=fichier,cas=tc,cas=canvas,cas=paspret,cas=tard,cas=perdu,cas=main",
+    timeoutS: 30,
+  },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.
@@ -91,6 +98,7 @@ const { values, positionals } = parseArgs({
   options: {
     safari: { type: "boolean", default: false },
     q: { type: "string" },
+    fois: { type: "string" },
     chrome: { type: "string" },
   },
 });
@@ -102,7 +110,12 @@ if (bench === undefined) {
   );
   process.exit(2);
 }
-const variants = (values.q ?? bench.q).split(",");
+const once = (values.q ?? bench.q).split(",");
+/** `--fois <n>` : la suite des variantes rejouée n fois (un banc ne se croit qu'identique d'un passage à l'autre). */
+const times = Math.max(1, Number(values.fois ?? 1) || 1);
+const variants = Array.from({ length: times }, () => once).flat();
+/** Le verdict de chaque variante qui en rend un (`ok`), pour le bilan. */
+const verdicts = [];
 const here = fileURLToPath(new URL(".", import.meta.url));
 const cache = join(tmpdir(), "nodefony-mixer-bench");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -249,6 +262,9 @@ const pageUrl = (q, click) =>
   `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
 const show = (q, value) => {
+  if (typeof value === "object" && value !== null && "ok" in value)
+    verdicts.push([q, value.ok === true]);
+  else if (typeof value === "string") verdicts.push([q, false]);
   // Les points à vérifier ne s'affichent pas : le lanceur les relit.
   const shown =
     typeof value === "object" && value !== null && "verifier" in value
@@ -540,4 +556,11 @@ try {
   await (values.safari ? safari() : chrome());
 } finally {
   server.close();
+}
+if (verdicts.length > 0) {
+  const red = verdicts.filter(([, ok]) => !ok);
+  console.log(
+    `\nbilan : ${verdicts.length - red.length} verts sur ${verdicts.length}` +
+      (red.length > 0 ? ` — rouges : ${red.map(([q]) => q).join(" ; ")}` : ""),
+  );
 }
