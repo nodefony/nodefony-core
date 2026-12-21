@@ -32,6 +32,7 @@ import {
   diffuseError,
   directionError,
   GRAPH_JS,
+  itdOf,
   nearest,
   readSadie,
   readWav,
@@ -105,6 +106,153 @@ describe.skipIf(SADIE === null)(
       full = designDecoder(set, { order: 3, cutoff: 2000, symmetric: false });
       sym = designDecoder(set, { order: 3, cutoff: 2000, symmetric: true });
     }, 60_000);
+
+    it("SADIE : l'écart gauche/droite — la tête ou la chaîne de mesure ? (D22, décision 15)", () => {
+      // La KU100 est symétrique : l'oreille gauche à (az, el) doit valoir l'oreille droite à
+      // (−az, el). Un écart CONSTANT (toutes directions, toutes fréquences) vient de la chaîne
+      // (micros, préamplis) ; un écart qui dépend de la direction vient de la tête ou de sa pose.
+      const n = set.az.length;
+      const key = (az: number, el: number): string =>
+        `${(((Math.round(az * 100) / 100) % 360) + 360) % 360}|${Math.round(el * 100) / 100}`;
+      const index = new Map<string, number>();
+      for (let q = 0; q < n; q++)
+        index.set(key(set.az[q] ?? 0, set.el[q] ?? 0), q);
+      const lt = set.left.map((h) => thirdOctaves(h, set.rate));
+      const rt = set.right.map((h) => thirdOctaves(h, set.rate));
+      const k = THIRDS.length;
+      const low = THIRDS.map((f, i) => (f >= 120 && f <= 2100 ? i : -1)).filter(
+        (i) => i >= 0,
+      );
+      const diffs: { q: number; d: Float64Array }[] = [];
+      for (let q = 0; q < n; q++) {
+        const m = index.get(key(360 - (set.az[q] ?? 0), set.el[q] ?? 0));
+        if (m === undefined) continue;
+        const a = lt[q] as Float64Array;
+        const b = rt[m] as Float64Array;
+        diffs.push({
+          q,
+          d: Float64Array.from(
+            { length: k },
+            (_, i) => (a[i] ?? 0) - (b[i] ?? 0),
+          ),
+        });
+      }
+      log(`symétrie : ${diffs.length} directions sur ${n} ont leur miroir`);
+      expect(diffs.length).toBeGreaterThan(0.9 * n);
+      const pct = (xs: number[], p: number): number => {
+        const s = xs.toSorted((x, y) => x - y);
+        return (
+          s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? Number.NaN
+        );
+      };
+      const f2 = (x: number): string => (x >= 0 ? "+" : "") + x.toFixed(2);
+      // Par tiers d'octave : moyenne pondérée sur la sphère, médiane, p10 / p90.
+      for (let i = 0; i < k; i++) {
+        let sw = 0;
+        let s = 0;
+        const xs: number[] = [];
+        for (const { q, d } of diffs) {
+          const w = set.weight[q] ?? 0;
+          sw += w;
+          s += w * (d[i] ?? 0);
+          xs.push(d[i] ?? 0);
+        }
+        log(
+          `  ${Math.round(THIRDS[i] ?? 0)} Hz : G − D(miroir) moy ${f2(s / sw)} méd ${f2(pct(xs, 0.5))} p10 ${f2(pct(xs, 0.1))} p90 ${f2(pct(xs, 0.9))} dB`,
+        );
+      }
+      // Bande 125 Hz – 2 kHz, par direction : sa répartition, et selon l'azimut et la hauteur.
+      const band = diffs.map(({ q, d }) => ({
+        q,
+        v: low.reduce((acc, i) => acc + (d[i] ?? 0), 0) / low.length,
+      }));
+      const vs = band.map((b) => b.v);
+      log(
+        `125 Hz–2 kHz par direction : méd ${f2(pct(vs, 0.5))} p5 ${f2(pct(vs, 0.05))} p25 ${f2(pct(vs, 0.25))} p75 ${f2(pct(vs, 0.75))} p95 ${f2(pct(vs, 0.95))} dB`,
+      );
+      for (const [lo, hi, label] of [
+        [-90, -30, "hauteur −90…−30°"],
+        [-30, 30, "hauteur −30…+30°"],
+        [30, 91, "hauteur +30…+90°"],
+      ] as const) {
+        const sel = band
+          .filter(({ q }) => (set.el[q] ?? 0) >= lo && (set.el[q] ?? 0) < hi)
+          .map((b) => b.v);
+        log(`  ${label} : méd ${f2(pct(sel, 0.5))} (${sel.length} directions)`);
+      }
+      for (const az of [0, 30, 60, 90, 120, 150, 180]) {
+        const q = index.get(key(az, 0));
+        const b = band.find((x) => x.q === q);
+        log(
+          `  plan horizontal, az ${az}° (et son miroir) : ${b === undefined ? "—" : f2(b.v)} dB`,
+        );
+      }
+      // Champ diffus : énergie moyenne de chaque oreille sur la sphère.
+      const diffuse = (t: Float64Array[]): Float64Array =>
+        Float64Array.from({ length: k }, (_, i) => {
+          let sw = 0;
+          let s = 0;
+          t.forEach((x, q) => {
+            const w = set.weight[q] ?? 0;
+            sw += w;
+            s += w * 10 ** ((x[i] ?? 0) / 10);
+          });
+          return 10 * Math.log10(s / sw);
+        });
+      const dl = diffuse(lt);
+      const dr = diffuse(rt);
+      log(
+        `champ diffus G − D : ${Array.from(dl, (x, i) => f2(x - (dr[i] ?? 0))).join(" ")} dB (tiers 100 Hz–16 kHz)`,
+      );
+      // Le même écart au jeu 44,1 kHz (même tête, autre conversion) ?
+      const s44 = readSadie(SADIE ?? "", 44100);
+      const q0 = nearest(s44, 0, 0);
+      const a44 = thirdOctaves(s44.left[q0] ?? new Float32Array(0), 44100);
+      const b44 = thirdOctaves(s44.right[q0] ?? new Float32Array(0), 44100);
+      log(
+        `44,1 kHz, de face, 125 Hz–2 kHz : G − D ${f2(low.reduce((acc, i) => acc + (a44[i] ?? 0) - (b44[i] ?? 0), 0) / low.length)} dB`,
+      );
+      // Une tête tournée de δ sur le plateau décale le « zéro » de l'ILD ET de l'ITD de δ :
+      // l'azimut où chacun s'annule, autour de la face, sur l'anneau horizontal.
+      const ring = Array.from({ length: n }, (_, q) => q)
+        .filter((q) => Math.abs(set.el[q] ?? 1) < 0.01)
+        .map((q) => {
+          const a = set.az[q] ?? 0;
+          return { q, az: a > 180 ? a - 360 : a };
+        })
+        .filter(({ az }) => Math.abs(az) <= 10)
+        .toSorted((x, y) => x.az - y.az);
+      const ild = (q: number): number => {
+        const a = lt[q] as Float64Array;
+        const b = rt[q] as Float64Array;
+        return (
+          low.reduce((acc, i) => acc + (a[i] ?? 0) - (b[i] ?? 0), 0) /
+          low.length
+        );
+      };
+      const itd = (q: number): number =>
+        itdOf(
+          set.left[q] ?? new Float32Array(0),
+          set.right[q] ?? new Float32Array(0),
+          set.rate,
+        );
+      const zero = (f: (q: number) => number): number => {
+        for (let j = 1; j < ring.length; j++) {
+          const p = ring[j - 1];
+          const c = ring[j];
+          if (p === undefined || c === undefined) continue;
+          const fp = f(p.q);
+          const fc = f(c.q);
+          if (fp === 0) return p.az;
+          if (Math.sign(fp) !== Math.sign(fc))
+            return p.az + ((c.az - p.az) * fp) / (fp - fc);
+        }
+        return Number.NaN;
+      };
+      log(
+        `anneau horizontal ±10° (${ring.length} points, pas ${ring.length > 1 ? ((ring.at(-1)?.az ?? 0) - (ring[0]?.az ?? 0)) / (ring.length - 1) : 0}°) : ITD à 0° ${itd(index.get(key(0, 0)) ?? 0).toFixed(1)} µs ; zéro de l'ILD 125 Hz–2 kHz à ${zero(ild).toFixed(2)}°, zéro de l'ITD à ${zero(itd).toFixed(2)}° (azimut AmbiX, positif à gauche)`,
+      );
+    }, 300_000);
 
     it("MagLS d'ordre 3 face à la HRIR mesurée : timbre en champ diffus, retard interaural, écart par direction", () => {
       const ls = designDecoder(set, {

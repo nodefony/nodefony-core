@@ -5372,7 +5372,17 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
   service, le refus codé reste ; 15. l'écart de gain gauche/droite de SADIE dans le grave (+0,2 dB de 125 Hz
   à 2 kHz, de face) se mesure au banc ; s'il vient de la chaîne de
   mesure, les deux oreilles sont égalisées avant le calcul du décodeur
-  (le décodeur reste complet) ; 16. le mode `"hrtf"` de la lib devient `"binaural"`, dans un commit à
+  (le décodeur reste complet) ; [**Mesuré le 2026-12-21**, banc « SADIE : l'écart
+  gauche/droite », sur les données elles-mêmes — chaque oreille face à l'autre oreille de la
+  direction miroir, 8 929 directions sur 9 201 : **ce n'est pas la chaîne de mesure**. En champ
+  diffus, les deux oreilles sont égales à 0,00 dB à chaque tiers d'octave de 100 Hz à 16 kHz ;
+  sur 125 Hz – 2 kHz, la médiane des directions est 0,00 dB (p5 −0,43, p95 +0,18). L'écart
+  DÉPEND de la direction : de face −0,38 dB (oreille droite plus forte, même valeur à 44,1 kHz),
+  +0,23 dB derrière, nul de côté ; ITD de face −7,6 µs ; l'ITD s'annule à 0,68° et l'ILD à 2,19°
+  vers la gauche. Lecture : une tête tournée d'environ 0,7° sur le plateau, plus une petite
+  dissymétrie des oreilles près de la face [interprétation]. Sous les seuils de perception
+  (ITD ≈ 10 µs, ILD ≈ 0,5 dB, ordres de grandeur [NV]). **Rien n'est égalisé** : égaliser les
+  oreilles casserait un champ diffus exact ; `ku100.ts` n'est pas régénéré.] 16. le mode `"hrtf"` de la lib devient `"binaural"`, dans un commit à
   part, après l'étape 2 et avant la migration.
 - **Contraintes du bus casque** (relevées par Fable) : seul du linéaire
   identique sur tous les canaux (fader, mute) vit sur un bus à 18 canaux ;
