@@ -15,6 +15,7 @@ while (Date.now() - t0 < Number(secs) * 1000) {
   init ??= await readFile(join(dir, "init.mp4")).catch(() => null);
   const names = (await readdir(dir).catch(() => [] as string[]))
     .filter((f) => /^seg_\d{5}\.m4s$/.test(f))
+    // oxlint-disable-next-line no-array-sort -- trie la copie que filter() vient de rendre ; script .mts hors tsconfig (pas de lib ES2023 pour toSorted)
     .sort();
   // Le dernier peut être en cours d'écriture : on le laisse au tour suivant.
   for (const f of names.slice(0, -1)) {

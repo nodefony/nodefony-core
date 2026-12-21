@@ -901,7 +901,7 @@ export function createAudioGraph(
 
     disconnect(from, to) {
       const w = wires.get(key(from.id, to.id));
-      if (w === undefined || !w.live) return;
+      if (!w?.live) return;
       if (w.node === null) {
         unplug(w);
         return;

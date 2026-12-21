@@ -27,7 +27,7 @@ function rig(seconds: number, channels = 1) {
     src.connect(gate).connect(ctx.destination);
     afvs.push(afvBetween(ctx, src, gate, () => ctx.createGain()));
   }
-  const afv = afvs[0];
+  const afv = afvs.at(0);
   if (afv === undefined) throw new Error("aucune tranche");
   const render = async (): Promise<Float32Array> =>
     (await ctx.startRendering()).getChannelData(0);
@@ -258,6 +258,7 @@ declare global {
   }
 }
 
+// oxlint-disable-next-line no-underscore-dangle -- nom lu par le banc (afvChrome.mts), hors de tout code de l'app
 window.__afvBench = async () => ({
   curveExact: await curveExact(),
   cutDuringCurve: await cutDuringCurve(),
