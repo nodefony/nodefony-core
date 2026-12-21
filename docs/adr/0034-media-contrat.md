@@ -1837,6 +1837,10 @@ décidé par l'auteur]. Poids minifié puis gzip (`esbuild --bundle --minify`,
   d'aller-retour ; un codec absent = `unsupported` à `addTrack`, jamais un
   fichier faux. Livré et prouvé par aller-retour avec #1227 ;
 
+- [Décidé par l'auteur le 2026-12-21] **la démo 5.1 / 7.1 de l'application** enregistre ses
+  trajectoires au geste dans cette forme (en-tête `IScene`, puis par fragment l'état complet et
+  les événements), en JSON, sans pistes audio — avant la migration. La scène du core reprend
+  cette forme, ou la versionne ;
 - **une piste de métadonnées horodatées** (`mett`, `mime_format`
   `application/vnd.nodefony.scene+json`) : l'en-tête de scène (`IScene` sans
   ses événements) au début [emplacement exact : boîte de configuration de
