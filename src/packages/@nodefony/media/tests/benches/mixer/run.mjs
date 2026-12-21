@@ -570,8 +570,13 @@ try {
 }
 if (verdicts.length > 0) {
   const red = verdicts.filter(([, ok]) => !ok);
+  // La charge a pu monter en route : un bilan pris sous charge ne conclut rien.
+  const [after] = loadavg();
+  const loaded = Math.max(load1, after) > cores / 2;
   console.log(
     `\nbilan : ${verdicts.length - red.length} verts sur ${verdicts.length}` +
-      (red.length > 0 ? ` — rouges : ${red.map(([q]) => q).join(" ; ")}` : ""),
+      (red.length > 0 ? ` — rouges : ${red.map(([q]) => q).join(" ; ")}` : "") +
+      ` (charge ${load1.toFixed(1)} au départ, ${after.toFixed(1)} à la fin` +
+      (loaded ? " — ⚠ sous charge : non concluant, à rejouer au calme)" : ")"),
   );
 }

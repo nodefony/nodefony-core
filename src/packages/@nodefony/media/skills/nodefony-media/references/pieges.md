@@ -201,6 +201,23 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
     AUTO la sortie passe de sa grille aux cases de la régie — une image répétée, une fois ; une
     prise calée sur sa fin tombe à la case suivante (une demi-case). C'est la conception (ADR
     D18, « Deux grilles »). LANCER part sur une case : rien de tel.
+  - **Une image qui doit tomber sur UNE case ne se pousse pas sur un minuteur** (le flash d'une
+    amorce, un carton à l'heure) : un minuteur du Worker a sa gigue, un message entre fils aussi.
+    La donner d'AVANCE avec son instant de régie — le mélangeur la sert à sa case
+    (`countdownSource` le fait ; une source à soi : `push(frame, at, contextS)`).
+  - **« La source existe » n'est pas « la source donnera une image »** : avant d'armer une coupe
+    vers une source (un décompte), vérifier qu'elle a DONNÉ une image (`stats().received[id]`)
+    et qu'elle n'est pas dite figée (`fault(id)`). Une webcam qui ne démarre pas existe.
+  - **Un geste à la main déborde TOUS les gestes armés** (`overridden`) : un rendez-vous qui
+    doit tenir (un décompte pendant que le direct continue) se réarme à cette fin-là — et pas
+    à `void` (un refus qui reviendrait bouclerait).
+  - **Un minuteur ne connaît pas le temps de régie** : `setTimeout` compte sur l'horloge du
+    système, un instant de régie sur celle du son — elles s'écartent (et Safari rappelle un
+    minuteur jusqu'à 1 ms trop tôt). Un minuteur qui doit agir « à partir de tel instant de
+    régie » relit `now()` à son rappel et, en avance, attend le reste. Sinon l'action est
+    sautée sans bruit (mesuré : un fichier jamais préroulé, 2 à 3 passages sur 5 sous Safari).
+  - **Un `AudioBufferSourceNode` ne part qu'une fois** : un blip par décompte, c'est un nœud
+    par décompte (le tampon, lui, est fait une fois). L'annuler : `stop()` avant son départ.
 - **Appareils de capture, changement en direct** (`references/api.md` « Changer de micro ou de
   caméra en direct », `…/web/engine/Devices.ts`, `AudioGraph.replaceInput`) :
   - **Safari ne tient qu'UNE capture par type** : ouvrir un 2ᵉ micro termine ou coupe le premier

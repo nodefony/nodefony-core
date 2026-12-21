@@ -4423,7 +4423,7 @@ tampon, donc sans latence : un choix de l'auteur, pas pris ici. Une image
 donnée par une page en retard de plus de son avance (100 ms) sort à son
 arrivée. Pi 3 et Safari : non mesurés.
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
@@ -4669,6 +4669,142 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
   mire ou non (banc `mixer`, `worker=0&rec=1`) — la signature de WebKit
   #335907 (SIGILL dans `SharedVideoFrameWriter::writeBuffer`). Le Worker,
   chemin par défaut, n'est pas touché. À reprendre à part.
+
+#### Amendement du 2026-12-21 — le décompte (étape 5) : deux modes, DIRECT par défaut
+
+Le point 4 décrivait UN décompte, à l'antenne. L'auteur a demandé comment font
+les régies : en direct, on n'envoie pas d'amorce à l'antenne — le décompte se
+fait à l'interphone et sur les écrans de la régie [A : l'usage, aucune norme
+ouverte ne le fixe] ; l'amorce (R 49) est pour ce qui s'enregistre ou
+s'échange. D'où **deux modes, DIRECT par défaut** (décidé
+par l'auteur le 2026-12-21), sur le master image : un sélecteur DIRECT / AMORCE,
+DÉCOMPTE (le 0 dans 10 s) et DÉCOMPTE À… (le 0 à un timecode de régie saisi).
+Dans les deux, le 0 est un INSTANT DE RÉGIE et une coupe armée (D18) vers la
+source en PRÊT au clic, figée ; sa case est décidée dans le mélangeur.
+
+- **DIRECT** : rien du décompte ne va à l'antenne. Sur l'écran PRÊT (du HTML
+  par-dessus, jamais dans une image) : le chiffre entouré, puis à 3 s du 0 le
+  bandeau « AU 0 → source · PRÊT À PARTIR » ou « PAS PRÊT ». L'invariant :
+  **la coupe du 0 est armée si et seulement si la source visée est prête** —
+  armée dès qu'elle l'est, désarmée dès qu'elle ne l'est plus, réarmée si elle
+  le redevient (jusqu'à 2 cases du 0). Aucun instant de décision, donc aucune
+  course à cet instant. Pas prête au 0 : rien ne part, « 0 passé » est dit,
+  l'opérateur décide. « Prête » : le mélangeur en a reçu une image et ne la dit
+  pas figée (le secours) ; un fichier, selon sa platine — il est PRÉROULÉ à 3 s
+  du 0 (programmé à l'échantillon), son image 0 tombe sur la case du 0.
+- **AMORCE** : l'horloge de décompte passe à l'antenne. Deux coupes armées au
+  clic : l'entrée de l'amorce à 0 − 10 s, le 0 vers la source visée — qui tombe
+  QUAND MÊME (l'amorce a été vue, il faut en sortir ; une source pas prête est
+  dite, en rouge). De 10 à 3 : un chiffre par seconde, en **silence** (décidé) ;
+  à 0 − 2 s : UNE image de blanc 100 % et un blip de 1 kHz d'une image, crête
+  1/8 (R 37, R 68) ; puis noir et silence jusqu'au 0 (R 49, Table 2). L'amorce
+  entrée, PRÊT montre la source visée ; après le 0 il revient à la source
+  d'avant [A].
+- **Décidé par l'auteur le 2026-12-21** : pas de balayage du cercle en v1 (25
+  dessins par seconde dans le Worker qui bat la grille, pour aucune précision
+  de plus — le flash la donne) ; en DIRECT, un CUT à la main pendant le
+  décompte le RÉARME (le direct continue, le rendez-vous tient), sauf si la
+  source visée est passée à l'antenne (fini) ; la tranche d'amorce est créée
+  en passant en AMORCE, jamais retirée toute seule ; une AMORCE demandée à
+  moins de 10 s (et 2 images) du 0 est refusée, dite — une amorce tronquée
+  n'en est pas une.
+- **AMORCE, les cas limites** [A] : annuler à l'antenne = une coupe vers la
+  source d'avant (si elle n'est plus là : l'amorce reste, à l'arrêt, et c'est
+  dit) ; un geste à la main AVANT l'entrée réarme les deux coupes, PENDANT
+  l'amorce il la rompt, sans coupe de retour (l'opérateur a repris la main) ;
+  refusée, dit : ROUE LIBRE, transition en cours, antenne au noir, amorce pas
+  branchée ou pas encore faite.
+
+**La lib** (additif) :
+
+- `countdownSource({ zero?, ident? })` (`web/mixer`) : une image générée de
+  plus (`IGeneratedImage`, variante `countdown`), dans le morceau chargé à la
+  demande. À l'arrêt : « 10 » et l'identification. Lancée : **chaque image est
+  faite et donnée au cœur 1,5 s d'avance avec SON instant de régie** — le cœur
+  la sert à sa case, exactement comme l'image d'un fichier (amendement du
+  2026-12-20). Aucun minuteur ne décide d'une case. Une image et un réveil par
+  seconde ; le morceau tient 4 images au plus, le cœur 3 d'avance (il en garde
+  4). Le flash et le noir sont des aplats I420 (Y 235 / Y 16), exacts en
+  passage direct ; les chiffres, un canvas. Hors du morceau : une ligne dans
+  l'hôte (l'instant de l'image relayé), et la page qui joint la cadence et
+  l'instant du 0 sur l'horloge du cœur (il ne sert qu'à PRÉPARER à temps).
+- `blip({ sampleRate, rate?, crest? })`, `LEADER_S`, `LEADER_FLASH_S`,
+  `LEADER_LAST_DIGIT` (`media/generate`) ; `timecodeToSeconds` (`web/clock`).
+- Le blip est branché par l'APPLICATION : un `AudioBufferSourceNode` par
+  décompte, parti à `round((zero − 2 − offset) × fréquence) / fréquence`,
+  reprogrammé si `offset` change. La lib donne le tampon et la règle
+  (`references/api.md`).
+- Le Switcher, le cœur et le protocole ne changent pas.
+
+**Budgets** (gzip, mesurés le 2026-12-21) : `web/clock` 2,23 → 2,34 Ko (2,5) ;
+`media/generate` 4,39 → 4,49 Ko (4,5) ; `web/mixer` 8,18 → 8,31 Ko (8,5) ; son
+Worker 7,97 → 7,98 Ko (8) ; le morceau des images générées 3,2 → 4,3 Ko (hors
+budget : chargé à la demande). L'auteur avait accordé 8,1 Ko au Worker et
+4,75 Ko à `media/generate` SI la mesure dépassait : elle ne dépasse pas, aucun
+budget n'est relevé. Les deux sont au ras (21 et 7 octets) : le prochain ajout
+les relèvera.
+
+**Mesuré** (Mac Intel i9-8950HK, 12 fils, macOS ; 2026-12-21) :
+
+- **Banc « decompte »** (DIRECT) : Chrome 159 (charge 2,5 à 3,6), 5 passages
+  × 7 cas, 35 verts ; Safari 27.2 (charge 2,5 à 3,6), 35 verts. Le 0 à 0 ms de
+  son instant ; l'image 0 d'un fichier sur la case du 0, puis 25 cases de
+  suite, écart max 0 ms (Chrome) ; un canvas : la case du 0 est la cible, la
+  précédente l'antenne d'avant ; source jamais prête : rien n'est armé de bout
+  en bout, aucune prise ; prête à 1,5 s du 0 : armée à ce moment, partie sur
+  sa case ; figée avant le 0 : désarmée, aucune prise ; un CUT à la main à 3 s
+  du 0 : débordé puis réarmé, parti sur sa case.
+- **Le banc a trouvé un défaut du code** : le minuteur qui préroule le fichier
+  à 3 s du 0 compte sur l'horloge du système, le 0 est un instant de régie.
+  Rappelé une fraction de milliseconde trop tôt, le décompte jugeait « pas
+  encore » et plus rien ne préroulait : la coupe partait sur un fichier
+  arrêté, son image 0 tenue. Safari : 2 à 3 passages sur 5 ; Chrome : un sur
+  35, un jour de charge — pris d'abord pour un effet de la charge, à tort.
+  Corrigé (le minuteur attend le reste, test à l'appui) ; depuis, 35 sur 35
+  dans les deux.
+- **Banc « synchro »** (AMORCE, une prise MP4 relue par ffmpeg ; Chrome 159,
+  charge 3,0 à 3,7) : 5 passages × 4 cas, 20 verts, deux séries. Écart début
+  du blip − image du flash : **de −0,09 à +0,10 ms** sur 30 prises (5
+  échantillons au plus), les deux estimateurs à 0,02 ms l'un de l'autre —
+  contre −5 / +15 ms permis à un étage (R 37). UN flash, long d'une case,
+  suivi du noir ; silence hors du blip ; crête −17,8 à −18,0 dBFS. Cœur dans
+  le Worker ou dans la page : pareil. Annulée à 5 s du 0 : ni flash ni blip
+  dans la prise, retour à la source d'avant. Source visée sans image : le 0
+  tombe quand même.
+- **Safari 27.2, « synchro » : pas au niveau de Chrome, cause non isolée.**
+  Cœur dans le Worker, 6 prises : le son de **+0,3 à +22,7 ms** après le
+  flash (0,3 ; 3,9 ; 10,2 ; 13,7 ; 22,7) — dans la tolérance de bout de chaîne
+  (60 ms), une fois hors de celle d'un étage (15 ms). L'entrée et le 0 tombent
+  à 0 ms, le flash dure une case, la crête est juste : reste à savoir si
+  l'écart vient de la prise (Safari enregistre à cadence variable : 53 à 202
+  images pour 12,6 s, la date d'une image y est celle de sa capture) ou de
+  l'antenne. Cœur dans la PAGE (le repli, pas le chemin par défaut) : la page
+  de Safari tombe pendant la prise, 3 fois sur 3 — non diagnostiqué ; le banc
+  « mixer » dans la page, sans prise, passe.
+- **Le banc a trouvé une erreur de mesure, pas de code** : le premier
+  échantillon décodé d'une piste AAC n'est pas à 0 (l'amorce du codeur, retirée
+  par la liste de montage) ; sans en tenir compte le son paraissait 1,9 ms en
+  avance (`references/mesures.md`).
+- **Pas mesuré** : le Pi (aucun banc n'y a tourné) ; l'écart image/son de
+  Safari à l'antenne, hors de toute prise ; l'amorce avec une police absente
+  du système ; un rendez-vous à plus de quelques minutes (l'horloge de
+  l'amorce est recalée 10 s avant son entrée — testé sous Node, pas au banc).
+- **Constaté en rejouant « mixer »** (sans rapport avec le décompte) : sa
+  variante `worker=1&rec=1` rend « capture : empty » 2 fois sur 3 sous
+  Chrome 159 — autant sur le code d'avant cette étape (3 sur 3, mesuré sur
+  une copie de travail du commit précédent). À voir à part.
+
+**Écarté** : le balayage du cercle (v1, voir plus haut) ; pousser le flash sur
+un minuteur du Worker (sa gigue est celle d'une case) ; relayer la droite de
+régie au morceau des images générées (plus juste en cas de saut de l'horloge,
+mais des octets dans le Worker, qui n'en a plus — l'instant du 0 joint par la
+page suffit, la précision vient de l'instant de régie de chaque image) ;
+conditionner le 0 de l'AMORCE à « prête » (l'antenne resterait au noir).
+
+**Reste ouvert** : Safari (l'écart de « synchro », la page qui tombe en repli) ;
+l'identification montrée sous l'horloge (aujourd'hui le nom
+de la source qui partira) ; le son de 10 à 3 si une régie le veut un jour (un
+bip par seconde : R 49 dit « silence ou appel ») ; le décompte sur le Pi.
 
 ### D20 — Forme d'onde et vecteurscope dans le master image [principe validé par l'auteur le 2026-12-18 ; à faire APRÈS la migration de la lib dans le core — l'idée est gardée ici]
 

@@ -831,6 +831,56 @@ armée à `at` montre son image 0 à la case de la coupe. Sans `offset` (ou en r
 sa date, au bruit d'un relevé d'horloge près. Rien à faire côté application que passer les
 quatre nombres (ADR D18, amendement du 2026-12-20 ; banc `calee`).
 
+### L'amorce : `countdownSource`, `blip`, et un timecode saisi (ADR D19, étape 5)
+
+Une horloge de décompte FAITE PAR LE MÉLANGEUR, là où il tourne — comme la mire
+(`colorBarsSource`, `plugeSource`), mais qui bouge. Elle ne coupe rien : entrer à l'antenne et
+en sortir sont deux gestes armés de l'application.
+
+```ts
+import { countdownSource, createMixer } from "nodefony/media/web/mixer";
+import { blip, LEADER_FLASH_S, LEADER_S } from "nodefony/media/generate";
+import { timecodeToSeconds } from "nodefony/media/web/clock";
+
+mixer.add("amorce", countdownSource({ ident: "Sujet 3" })); // à l'arrêt : « 10 » et l'identification
+const zero = timecodeToSeconds("00:15:00:00", 25); // un instant de régie (NaN : illisible)
+mixer.add("amorce", countdownSource({ zero, ident: "Sujet 3" })); // lancée : la même entrée, recalée
+mixer.arm("amorce", "cut", zero - LEADER_S, { to: "amorce" }); // l'entrée
+mixer.arm("zero", "cut", zero, { to: "sujet" }); // le 0
+// Le blip : un tampon d'UNE image, à poser à l'échantillon sur le début de la case du flash.
+const data = blip({ sampleRate: ctx.sampleRate, rate: 25 });
+const t =
+  Math.round((zero - LEADER_FLASH_S - regie.offset) * ctx.sampleRate) /
+  ctx.sampleRate;
+source.start(t); // un AudioBufferSourceNode par décompte (il est à usage unique)
+mixer.add("amorce", countdownSource()); // arrêter : de nouveau à l'arrêt
+```
+
+| Export                                                   | Ce que c'est                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `countdownSource({ zero?, ident? })` (`web/mixer`)       | une `IImageSource` générée. Sans `zero` : « 10 » et `ident`. Avec `zero` (s de régie, `mixer.now()`) : un chiffre par seconde de 9 à 3, chacun sur SA case ; à `zero − 2`, UNE image de blanc 100 % (Y 235, le flash) ; puis le noir (Y 16), jusqu'au 0 et après. Lancer, recaler, arrêter : `mixer.add` de nouveau sous le même `id`. Image seule ; jamais en défaut (le secours ne la surveille pas) |
+| `blip({ sampleRate, rate?, crest? })` (`media/generate`) | `Float32Array` : 1 kHz pendant une image (`rate` : 25), phase 0 au premier échantillon, crête 1/8 (`EBU_R68_CREST`). À 25 et 50 i/s, un nombre entier de périodes : il finit sur un zéro. `GenerateError` `option` hors bornes                                                                                                                                                                         |
+| `LEADER_S`, `LEADER_FLASH_S`, `LEADER_LAST_DIGIT`        | 10, 2, 3 : la durée de l'amorce, le flash compté avant le 0, le dernier chiffre montré                                                                                                                                                                                                                                                                                                                 |
+| `timecodeToSeconds(text, fps = 25)` (`web/clock`)        | `hh:mm:ss:ii` → secondes de régie ; NaN si illisible ou hors bornes. L'inverse de `timecodeOf`                                                                                                                                                                                                                                                                                                         |
+
+- **Chaque image porte son instant** : le mélangeur la fait 1,5 s d'avance et la garde jusqu'à sa
+  case, comme l'image d'un fichier (voir plus haut). Le flash tombe sur la case de `zero − 2`
+  sans dépendre d'un minuteur ni d'un message entre fils. Une image et un réveil par seconde ;
+  rien par image.
+- **La règle de l'instant du blip** : `round((zero − 2 − offset) × fréquence) / fréquence`, en
+  secondes du contexte — `offset` est `regie.offset` (régie − contexte). Arrondir soi-même à
+  l'échantillon : ne pas dépendre de ce que fait le navigateur d'un départ entre deux
+  échantillons. À reprogrammer si `offset` change (`onLine`) ; sans `offset` (roue libre) :
+  aucun blip plutôt qu'un blip à côté.
+- **L'entrée et la sortie sont à l'application** : `countdownSource` n'arme rien. Entrer à
+  `zero − LEADER_S` par une coupe armée — l'image d'attente EST le « 10 », rien à synchroniser
+  pour la première case.
+- **Exactitude** : le flash et le noir sont des aplats I420 (plage réduite), exacts seuls à
+  l'antenne ; les chiffres sont dessinés (un canvas), police sans empattement du système.
+- Preuves : `tests/clientMediaMixerGenerated.test.ts` « l'amorce faite par le cœur »,
+  `tests/clientMediaGenerate.test.ts` « le blip de l'amorce » ; banc `synchro`
+  (`references/mesures.md`).
+
 ### Le secours et l'écran PRÊT : le mélangeur les tient
 
 - **Le secours** : chaque source d'image (vidéo, piste) est surveillée par un `Watchdog`
