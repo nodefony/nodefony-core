@@ -4423,7 +4423,7 @@ tampon, donc sans latence : un choix de l'auteur, pas pris ici. Une image
 donnée par une page en retard de plus de son avance (100 ms) sort à son
 arrivée. Pi 3 et Safari : non mesurés.
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21 ; étape 6 faite le 2026-12-21 : `normes.md`, `api.md` et `MIGRATION.md`]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
@@ -4580,7 +4580,11 @@ norme ; ce qui n'en a pas est marqué [A].
 5. Le décompte et le banc « synchro » — après les gestes datés (D18,
    étape 3).
 6. Skill (`references/normes.md` : les normes de la veille, références
-   seules ; `api.md`) et `MIGRATION.md`.
+   seules ; `api.md`) et `MIGRATION.md`. [Faite le 2026-12-21 : neuf normes
+   ajoutées à `normes.md`, avec la section qui fonde chaque choix ; `api.md`
+   documente `media/generate` en entier, et `colorBarsSource` et
+   `plugeSource` du mélangeur ; `MIGRATION.md` dit ce qui couvre D19 sous Node
+   et quels bancs restent dans l'application.]
 
 **Écarté** : dessiner la mire dans un canvas (le −2 % disparaît) ; un
 `OscillatorNode` avec des coupures programmées (à replanifier sans fin, et

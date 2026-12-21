@@ -790,6 +790,70 @@ de page (levier, voyants) se fait en CSS à partir de l'état reçu, pas à chaq
   `requestAnimationFrame`), donc rien ne tourne quand rien ne change. Preuves :
   `tests/clientMediaFollowImage.test.ts`.
 
+## `nodefony/media/generate` — les sources générées (isomorphe)
+
+La mire, le PLUGE, le son d'alignement, le bruit de réglage et le blip de l'amorce (ADR
+`0034-media-contrat.md`, D19) : des tableaux typés calculés UNE fois, rien du DOM — la page, le
+Worker du mélangeur ou un serveur les emploient de même. Chaque choix cite sa norme
+(`references/normes.md`) ; ce que la norme ne dit pas est marqué [A] dans le code.
+
+```ts
+import { colorBars, lineup, EBU_R68_CREST } from "nodefony/media/generate";
+
+// L'image : trois plans I420 décrits pour WebCodecs.
+const bars = colorBars({ width: 1920, height: 1080 }); // RP 219-1, 8 bits
+const frame = new VideoFrame(bars.data, {
+  format: bars.format,
+  codedWidth: bars.width,
+  codedHeight: bars.height,
+  layout: [...bars.layout],
+  colorSpace: bars.colorSpace,
+  timestamp: 0,
+});
+
+// Le son : un tampon à lire EN BOUCLE (phase continue d'un tour à l'autre).
+const l = lineup({ sampleRate: ctx.sampleRate, channels: "7.1" }); // séquence UER
+const buffer = new AudioBuffer({
+  numberOfChannels: l.channels.length,
+  length: l.channels[0].length,
+  sampleRate: l.sampleRate,
+});
+l.channels.forEach((c, i) => buffer.copyToChannel(c, i));
+const src = new AudioBufferSourceNode(ctx, { buffer, loop: true });
+// l.crest (1/8 par défaut, EBU_R68_CREST) se DÉCLARE avec le signal (UIT-R BS.1726).
+```
+
+| Fonction                                                                                | Rend                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `colorBars({ width, height, bits?, sampleRateHz?, …IColorBarsLook })`                   | `IYuvImage` : la mire en Y'CbCr — SMPTE RP 219-1 (défaut) ou les barres UER 100/0/75/0 (`pattern: "ebu"`). Calculée en Y'CbCr et non dessinée en RGB : le PLUGE −2 % et les options sous le noir / au-dessus du blanc sont hors de ce qu'un RGB 0–255 porte. Taille paire ; 8 (défaut), 10 ou 12 bits. `sampleRateHz` : 74,25 MHz pour 1920 et 1280 de large, la forme des fronts en dépend                                        |
+| `IColorBarsLook`                                                                        | l'allure, sans la taille : `pattern` (`rp219` \| `ebu`), `gray1` (40 %), `gray4` (15 %), `chroma` (`white75` \| `white100` \| `+I` \| `-I`, ce dernier met +Q en `*3`), `extremes` (sous-motifs `*5` et `*6` ensemble), `riseNs` (55). `checkColorBarsLook(look)` la vérifie SANS le calcul (le mélangeur refuse dans la page, calcule dans son Worker)                                                                            |
+| `pluge({ width, height, bits? })`                                                       | `IYuvImage` : le PLUGE de UIT-R BT.814-4 (annexe 2) — fond noir, carré blanc 100 %, plages et fines bandes à ±2 % du noir                                                                                                                                                                                                                                                                                                          |
+| `yuvImage(width, height, bits, data)`                                                   | `IYuvImage` : décrit pour WebCodecs (`format`, `layout` en octets, `colorSpace` BT.709 plage réduite) trois plans I420 qu'on a calculés soi-même                                                                                                                                                                                                                                                                                   |
+| `lineup({ sampleRate, channels?, sequence?, crest? })`                                  | `ILineup` (`channels: Float32Array[]`, `seconds` d'un tour, `crest`) : mono 1 kHz (R 49 Table 1) ; stéréo, la gauche coupée 0,25 s toutes les 3 s (R 49 Table 2, en fin de période : Tech 3304 Figure 1) ; 5.1 BLITS (Tech 3304 §4.1, défaut) ou `sequence: "ebu"` ; 7.1 la séquence UER (§4.2 : L, C, R, SR, BR, BL, SL ; LFE 80 Hz). Les voies dans l'ordre de la lib (D14). Toutes les coupures tombent sur un passage par zéro |
+| `calibrationNoise({ sampleRate, color?, rmsDbfs?, channels?, lowHz?, highHz?, seed? })` | `INoise` : bruit rose (défaut) ou blanc, ST 2095-1 Table 1 ; voies DÉCORRÉLÉES ; périodique (la période est le tampon, ≥ 10 s : la boucle n'a pas de jointure) ; déterministe (même `seed`, même signal)                                                                                                                                                                                                                           |
+| `blip({ sampleRate, rate?, crest? })`                                                   | le blip de l'amorce : voir « L'amorce » sous `web/mixer`                                                                                                                                                                                                                                                                                                                                                                           |
+
+| Constante                                         | Valeur, source                                                                           |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `EBU_R68_CREST`                                   | 1/8 de la pleine échelle en crête, −18,06 dBFS (UER R 68, Table 1 et note 2)             |
+| `SMPTE_RP155_CREST`                               | 0,1, −20 dBFS (SMPTE RP 155 §2.1)                                                        |
+| `ST2095_RMS_DBFS`                                 | −21,5 dBFS RMS, le bruit rose de ST 2095-1                                               |
+| `ALIGNMENT_RMS_DBFS`                              | −18 dBFS RMS, le niveau d'alignement de l'écoute de référence (Tech 3276 §2.5) [A : RMS] |
+| `LEADER_S`, `LEADER_FLASH_S`, `LEADER_LAST_DIGIT` | 10, 2, 3 : l'amorce de R 49 (8 s d'appel, 2 s de noir), le dernier chiffre affiché       |
+
+**Erreurs** : `GenerateError`, `fault` `"size"` (taille impaire, nulle, trop grande) ou
+`"option"` (réglage hors bornes, BLITS demandé hors 5.1). Le type ne protège pas un appelant
+JavaScript ni un message reçu : chaque entrée est revérifiée.
+
+**Pièges** :
+
+- un `IYuvImage` en 10 ou 12 bits est un `Uint16Array` au boutisme de la machine — ce
+  qu'attend `VideoFrame` (`I420P10`, `I420P12`) ;
+- la mire n'est EXACTE qu'en passage direct : une mise à l'échelle, un fondu ou un encodeur
+  RGB l'abîment (le sous-noir de Chrome sur macOS : voir `web/mixer`) ;
+- le niveau d'alignement est une CRÊTE (R 68, RP 155), le bruit une valeur EFFICACE (ST 2095-1) :
+  à −18 dBFS de crête, un sinus est à −21 dBFS RMS.
+
 ## `nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
 
 Des sources d'images mélangées en UNE sortie d'antenne (ADR `0034-media-contrat.md`, D16), l'état
@@ -830,6 +894,28 @@ cible, sans image tenue ni sautée ; un fichier programmé (`play(at − offset)
 armée à `at` montre son image 0 à la case de la coupe. Sans `offset` (ou en roue libre) : à
 sa date, au bruit d'un relevé d'horloge près. Rien à faire côté application que passer les
 quatre nombres (ADR D18, amendement du 2026-12-20 ; banc `calee`).
+
+### La mire et le PLUGE : `colorBarsSource`, `plugeSource` (ADR D19)
+
+```ts
+import { colorBarsSource, plugeSource } from "nodefony/media/web/mixer";
+
+mixer.add("mire", colorBarsSource()); // RP 219-1, à la taille de la sortie
+mixer.add("mire", colorBarsSource({ pattern: "ebu" })); // barres UER 100/0/75/0
+mixer.add("pluge", plugeSource()); // BT.814-4 : régler le noir, puis le blanc
+```
+
+| Fonction                 | Rend                                                                                                                                                                                                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `colorBarsSource(look?)` | une `IImageSource` générée : la mire faite par le mélangeur DANS SON WORKER, à la taille de sa sortie, en I420 8 bits. `look` est vérifié dans la page (`checkColorBarsLook` : `GenerateError` `option`) et COPIÉ : changer l'objet ensuite ne change pas l'image |
+| `plugeSource()`          | la même chose pour le PLUGE                                                                                                                                                                                                                                       |
+
+- **Exactes seules à l'antenne** : le mélangeur sort alors l'image en passage direct, ses
+  codes intacts jusqu'à l'encodeur (le PLUGE −2 % compris). Dans un fondu, une incrustation
+  ou une mosaïque, elles sont composées comme toute image.
+- **Images fixes** : jamais en défaut, le secours ne les surveille pas.
+- **Le son de la mire est à part** : `lineup` (`media/generate`), joué par la page — la
+  console le choisit d'après le master (stéréo R 49, 5.1 BLITS, 7.1 la séquence UER).
 
 ### L'amorce : `countdownSource`, `blip`, et un timecode saisi (ADR D19, étape 5)
 
