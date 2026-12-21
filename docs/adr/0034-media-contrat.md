@@ -4590,9 +4590,18 @@ BT.2111) tant que la lib sort du BT.709 — un chantier à part, voir
 l'amendement.
 
 **Questions ouvertes** : le nom de l'entrée et son budget ; un ident écrit
-(nom de la régie, heure) au-dessus de la mire, ou rien ; la séquence
-multicanal UER pour 7.1 (ordre exact des voies latérales et arrière : la
-Figure 3 ne montre que le 5.1).
+(nom de la régie, heure) au-dessus de la mire, ou rien.
+
+**Tranché le 2026-12-21 — l'ordre des voies de la séquence UER en 7.1.** La
+Figure 3 de Tech 3304 ne montre que le 5.1 ; le texte de §4.2 suffit : « dans
+l'ordre horaire depuis l'avant gauche ». Une fois les angles posés (D14 : avant
+±30°, latéraux ±90°, arrières ±135°, BS.2051-3 système I), l'ordre est fixé
+par la géométrie : **L, C, R, SR, BR, BL, SL** (canaux 0, 2, 1, 7, 5, 4, 6 de
+la lib), le LFE à 80 Hz continu à part ; identification de 8 s (note 1), tour
+de 11 s [A : lecture du texte, la figure ne le montre pas]. Code :
+`generate/lineup.ts` (tri horaire par azimut) ; test :
+`clientMediaGenerate.test.ts`, « séquence UER en 7.1 ». Reste l'essai à
+l'oreille sur l'ampli (D21, étape 1).
 
 #### Amendement du 2026-12-18 — les signaux de réglage (étape 3, élargie par l'auteur)
 
