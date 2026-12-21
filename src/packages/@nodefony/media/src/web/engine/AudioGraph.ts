@@ -324,12 +324,17 @@ export interface IAudioGraph {
  *
  * @throws MediaGraphError `unsupported` : pas une permutation
  */
-export function checkPatch(map: readonly number[] | null): readonly number[] | null {
+export function checkPatch(
+  map: readonly number[] | null,
+): readonly number[] | null {
   const n = map?.length ?? 1;
   // Une permutation de 0 … N − 1 (1 à 32 canaux) : chaque canal une fois.
   if (
     map !== null &&
-    (n < 1 || n > 32 || new Set(map).size !== n || !map.every((c) => Number.isInteger(c) && c >= 0 && c < n))
+    (n < 1 ||
+      n > 32 ||
+      new Set(map).size !== n ||
+      !map.every((c) => Number.isInteger(c) && c >= 0 && c < n))
   )
     throw new MediaGraphError("unsupported", "brassage invalide");
   return map === null || map.every((c, k) => c === k) ? null : map;
