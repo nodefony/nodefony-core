@@ -676,9 +676,10 @@ jamais figée dans le texte.
   (`@grpc/grpc-js` et `grpcurl`).
 - **conformité** — `npm run test:grpc-conformance` : la suite officielle de Connect contre le
   serveur de développement démarré.
-- **charge** — `grpc-unary-overhead.mjs` (surcoût par appel, débit des refus), skill
-  `nodefony-load-test`. **Ce qui manque** : un banc de débit d'un flux serveur face à la socket
-  binaire, à charge utile égale.
+- **charge** — `grpc-unary-overhead.mjs` (surcoût par appel, débit des refus) et
+  `grpc-stream-throughput.mjs` (débit d'un flux serveur face à la socket binaire et à HTTP/2 nu,
+  à charge utile égale), skill `nodefony-load-test`. Les chiffres publiés : [Analyses de
+  performance](../../../../../docs/performance/analyses.md), § « Le binaire temps réel ».
 
 Couverture : `npm run coverage` dans `@nodefony/framework` et `@nodefony/http`.
 
