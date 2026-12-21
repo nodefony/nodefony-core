@@ -218,6 +218,38 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
     sautée sans bruit (mesuré : un fichier jamais préroulé, 2 à 3 passages sur 5 sous Safari).
   - **Un `AudioBufferSourceNode` ne part qu'une fois** : un blip par décompte, c'est un nœud
     par décompte (le tampon, lui, est fait une fois). L'annuler : `stop()` avant son départ.
+- **Sources générées — mire, PLUGE, son d'alignement, bruits, amorce** (`references/api.md`
+  `nodefony/media/generate`, ADR D19 ; modèle : `consoleCalibration.ts` et `MixingConsole.svelte`
+  de l'application d'origine) :
+  - **La mire n'est exacte que SEULE à l'antenne** (passage direct, codes intacts jusqu'à
+    l'encodeur). Dans un fondu, une mise à l'échelle ou une incrustation, elle est recomposée :
+    ne pas la juger là. Et l'encodeur H.264 matériel de Chrome sur macOS, après une image RGB,
+    écrêtait le sous-noir des images I420 suivantes (ticket Chromium 598655800) : `web/capture`
+    ouvre un encodeur neuf au changement — un encodeur à soi doit faire de même.
+  - **Image et son de la mire : UNE tranche** `broadcast` (un signal d'alignement ne se retouche
+    pas), fader à 0 dB (le master lit le niveau d'alignement), le son qui suit l'image. Séparer
+    l'image de son son la déstabilise.
+  - **Le son de la mire suit le master** : stéréo → R 49, 5.1 → BLITS, 7.1 → la séquence UER.
+    Un autre son est une autre disposition, donc une AUTRE tranche : `removeChannel` puis
+    `addChannel(id, { …, layout })`, ses réglages reposés (fader, mute, solo, affectations),
+    l'ancien son arrêté APRÈS le fondu des câbles (8 τ ≈ 80 ms ; 250 ms dans l'app). Un tampon à
+    N voies est dans l'ordre de la lib (D14) : la tranche DÉCLARE sa `layout`. BLITS hors 5.1 :
+    `GenerateError` `option`.
+  - **Changer de niveau ne recalcule rien** : le tampon est calculé une fois (crête R 68 ; bruit à
+    `ALIGNMENT_RMS_DBFS`), le niveau est un `GainNode` derrière lui (`SMPTE_RP155_CREST /
+EBU_R68_CREST` ; un bruit : `10^(Δ/20)`), en `setTargetAtTime` τ 10 ms — un gain linéaire
+    garde la forme et le facteur de crête, et le son ne coupe pas.
+  - **Un bruit pèse** : 2^19 points de FFT inverse, ≈ 2 Mo par voie, un instant de calcul.
+    Le garder par (couleur, fréquence d'échantillonnage) ; charger `media/generate` par
+    `import()` au premier branchement (une console qui n'en branche aucun n'en paie rien) ; un
+    second clic pendant le calcul ne doit pas en faire deux.
+  - **Un bruit arrive COUPÉ** : tranche `music` mono, mute à l'arrivée, envoyée vers UNE enceinte
+    (placement, balance) avant d'ouvrir — un bruit rose sur toute la salle d'un coup n'aide à
+    rien régler.
+  - **Le PLUGE est une image seule** : aucune tranche son.
+  - **Une vignette** de la mire ou du PLUGE : `new VideoFrame(img.data, { format, codedWidth,
+codedHeight, layout: [...img.layout], colorSpace, timestamp: 0 })`, `drawImage` dans un
+    canvas 2D (le navigateur convertit en BT.709), `close()` dans un `finally`.
 - **Appareils de capture, changement en direct** (`references/api.md` « Changer de micro ou de
   caméra en direct », `…/web/engine/Devices.ts`, `AudioGraph.replaceInput`) :
   - **Safari ne tient qu'UNE capture par type** : ouvrir un 2ᵉ micro termine ou coupe le premier

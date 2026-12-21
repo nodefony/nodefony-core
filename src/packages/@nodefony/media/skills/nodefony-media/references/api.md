@@ -850,7 +850,7 @@ JavaScript ni un message reçu : chaque entrée est revérifiée.
 - un `IYuvImage` en 10 ou 12 bits est un `Uint16Array` au boutisme de la machine — ce
   qu'attend `VideoFrame` (`I420P10`, `I420P12`) ;
 - la mire n'est EXACTE qu'en passage direct : une mise à l'échelle, un fondu ou un encodeur
-  RGB l'abîment (le sous-noir de Chrome sur macOS : voir `web/mixer`) ;
+  RGB l'abîment (le sous-noir de Chrome sur macOS : `references/pieges.md` « Sources générées ») ;
 - le niveau d'alignement est une CRÊTE (R 68, RP 155), le bruit une valeur EFFICACE (ST 2095-1) :
   à −18 dBFS de crête, un sinus est à −21 dBFS RMS.
 
