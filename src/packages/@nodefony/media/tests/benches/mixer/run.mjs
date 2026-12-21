@@ -43,6 +43,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
 import { checkMire } from "./mire.check.mjs";
+import { checkSynchro } from "./synchro.check.mjs";
 
 const BENCHES = {
   mixer: { q: "worker=1,worker=0,worker=1&rec=1", timeoutS: 40 },
@@ -86,6 +87,12 @@ const BENCHES = {
   decompte: {
     q: "cas=fichier,cas=tc,cas=canvas,cas=paspret,cas=tard,cas=perdu,cas=main",
     timeoutS: 30,
+  },
+  // ADR D19 étape 5 : l'amorce enregistrée, le flash contre le blip (UER R 37).
+  synchro: {
+    q: "worker=1,worker=0,annule=5,pret=0",
+    timeoutS: 40,
+    check: checkSynchro,
   },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
@@ -262,8 +269,16 @@ const pageUrl = (q, click) =>
   `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
 const show = (q, value) => {
+  // Ce que le lanceur relit dans le fichier déposé compte dans le verdict.
+  let checked;
+  if (bench.check !== undefined)
+    try {
+      checked = bench.check(uploads, value);
+    } catch (e) {
+      checked = { ok: false, illisible: e.message };
+    }
   if (typeof value === "object" && value !== null && "ok" in value)
-    verdicts.push([q, value.ok === true]);
+    verdicts.push([q, value.ok === true && checked?.ok !== false]);
   else if (typeof value === "string") verdicts.push([q, false]);
   // Les points à vérifier ne s'affichent pas : le lanceur les relit.
   const shown =
@@ -273,14 +288,10 @@ const show = (q, value) => {
   console.log(
     `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(shown, null, 1)}`,
   );
-  if (bench.check !== undefined)
-    try {
-      console.log(
-        `▸ ${name} ${q} — le fichier\n${JSON.stringify(bench.check(uploads, value), null, 1)}`,
-      );
-    } catch (e) {
-      console.log(`▸ ${name} ${q} — fichier illisible : ${e.message}`);
-    }
+  if (checked !== undefined)
+    console.log(
+      `▸ ${name} ${q} — le fichier\n${JSON.stringify(checked, null, 1)}`,
+    );
 };
 
 // ── Chrome (CDP) ─────────────────────────────────────────────────────────
