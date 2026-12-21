@@ -101,7 +101,13 @@ describe("repli sqlite — refusé sur des entités d'un autre dialecte, annonc�
       if (saved[v] === undefined) delete process.env[v];
       else process.env[v] = saved[v];
     }
-    for (const r of roots) rmSync(r, { recursive: true, force: true });
+    for (const r of roots)
+      rmSync(r, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
   });
 
   it("isDialectFallback : seul le connecteur principal sans rien d'écrit ni d'infra se replie", () => {

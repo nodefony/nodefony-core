@@ -30,7 +30,12 @@ describe("sonde de schéma — un état sain ne se répète pas", () => {
     await terminate?.();
     await service?.disconnectAll();
     ormRegistry.unregister("default");
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
   });
 
   it("« schéma à jour » une fois au démarrage, pas à chaque passage de la surveillance", async () => {

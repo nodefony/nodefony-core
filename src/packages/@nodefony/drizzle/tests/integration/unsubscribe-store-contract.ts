@@ -55,7 +55,13 @@ export function runUnsubscribeStoreContractOn(
     await orm?.disconnect();
     entityRegistry.unregister(UNSUBSCRIBE_ENTITY, connector);
     ormRegistry.unregister(connector);
-    if (dir !== null) rmSync(dir, { recursive: true, force: true });
+    if (dir !== null)
+      rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
   });
 
   runUnsubscribeStoreContract({

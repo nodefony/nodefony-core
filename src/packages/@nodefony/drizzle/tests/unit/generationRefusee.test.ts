@@ -21,7 +21,12 @@ const temporaire = (dossier: string): string => {
 };
 afterAll(() => {
   for (const dossier of aSupprimer)
-    rmSync(dossier, { recursive: true, force: true });
+    rmSync(dossier, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
 });
 
 /**

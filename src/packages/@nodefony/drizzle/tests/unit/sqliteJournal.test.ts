@@ -17,7 +17,12 @@ describe("mise en WAL — ouvertures concurrentes", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const d of dirs.splice(0))
-      fs.rmSync(d, { recursive: true, force: true });
+      fs.rmSync(d, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
   });
   const freshFile = (): string => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-wal-"));

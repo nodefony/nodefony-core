@@ -70,7 +70,13 @@ export function runDeliveryOutboxContractOn(
     entityRegistry.unregister(DELIVERY_OUTBOX_ENTITY, peerConnector);
     ormRegistry.unregister(connector);
     ormRegistry.unregister(peerConnector);
-    if (dir !== null) rmSync(dir, { recursive: true, force: true });
+    if (dir !== null)
+      rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
   });
 
   runDeliveryOutboxContract<ITransaction>({

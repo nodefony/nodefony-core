@@ -71,7 +71,12 @@ describe("migrations — le connecteur secondaire ne reçoit que les siennes", (
     await service?.disconnectAll();
     ormRegistry.unregister("default");
     ormRegistry.unregister("analytics");
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
   });
 
   it("les sources : complètes pour « default », son SEUL dossier pour un secondaire", async () => {
@@ -252,7 +257,12 @@ describe("migrations — le connecteur secondaire ne reçoit que les siennes", (
     } finally {
       await service?.disconnectAll();
       service = null;
-      rmSync(appRoot, { recursive: true, force: true });
+      rmSync(appRoot, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
     }
   });
 
