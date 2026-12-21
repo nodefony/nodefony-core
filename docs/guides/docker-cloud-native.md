@@ -297,32 +297,45 @@ dedans. Après une retouche, `systemd-analyze verify <app>.service` le relit.
 ## Démarrer plus vite — le cache de compilation de Node
 
 À chaque lancement, Node recompile le JavaScript de l'application et du framework. Node sait
-garder ce travail sur disque, et le reprendre au lancement suivant : c'est le **cache de
-compilation**, et il s'allume par **une variable d'environnement, sans une ligne de code** :
+garder ce travail sur disque et le reprendre au lancement suivant : c'est le **cache de
+compilation**. Il s'allume par **une variable d'environnement, sans une ligne de code** :
 `NODE_COMPILE_CACHE=<dossier>`. Il vaut pour tout ce que lance `node` : le serveur, et chaque
 commande (`orm:migrate`, `orm:migrate:status`…).
 
-Mesuré sur un Mac (Node 26.14, `orm:migrate:status --json`, médiane de 3 à 5 passes) : **−4,5 %**,
-pour un cache de 9,5 Mo. Sur une machine lente (Raspberry Pi, carte SD), le gain reste à mesurer :
-c'est là qu'il compte, et c'est à mesurer sur la vôtre avant de le garder.
+Il ne rapporte que dans **un** décor : **une machine qui redémarre l'application SUR PLACE, avec un
+dossier de cache qui persiste d'un lancement à l'autre**. Ailleurs, il coûte. Le framework ne
+l'active donc pas de lui-même.
 
-Le dossier doit être **inscriptible par l'utilisateur du service**, et c'est la seule règle :
+| Décor (mesuré)                                                  | Effet du cache                                        | Conduite             |
+| --------------------------------------------------------------- | ----------------------------------------------------- | -------------------- |
+| systemd sur Raspberry Pi 3 B+, carte SD, Node 26.15, à chaud    | **−35 %** sur `orm:migrate:status` (11,4 → 7,4 s)     | **l'activer**        |
+| même Pi, juste après la mise sous tension                       | −4 % (12,6 → 12,1 s) : la lecture de la carte domine  | sans effet néfaste   |
+| conteneur **neuf** (image distroless, Node 24.22)               | **+28 %** jusqu'à `/readyz` (1,9 → 2,5 s), +2 à 4 Mio | **ne pas l'activer** |
+| même conteneur **redémarré sur place**, cache plein             | aucun gain mesurable, +3 à 7 Mio                      | sans intérêt         |
+| poste de développement (Mac, Node 26.14), chargement du serveur | −10 % une fois rempli, +48 % au remplissage           | au choix             |
 
-- **systemd** — l'unité générée rend tout le système en lecture seule (`ProtectSystem=strict`).
-  `CacheDirectory=` crée un dossier à lui et l'ouvre en écriture :
+**Pourquoi un conteneur y perd.** Le premier lancement REMPLIT le cache, et le remplir coûte plus
+que compiler sans cache. Node n'écrit le cache qu'à la **sortie** du processus : un pod neuf
+(déploiement, montée en charge) paie le remplissage à chaque fois, puis jette le cache avec
+lui. Ne posez donc pas `NODE_COMPILE_CACHE` dans une image ni dans un manifeste Kubernetes.
 
-  ```ini
-  CacheDirectory=<app>
-  Environment=NODE_COMPILE_CACHE=/var/cache/<app>
-  ```
+**Sur une machine à vous (systemd)**, le dossier doit être **inscriptible par l'utilisateur du
+service**, et c'est la seule règle. L'unité générée rend tout le système en lecture seule
+(`ProtectSystem=strict`) ; `CacheDirectory=` crée un dossier à lui et l'ouvre en écriture :
 
-- **conteneur** — sous `/app/tmp`, le seul dossier inscriptible de l'image avec `var/` :
-  `NODE_COMPILE_CACHE=/app/tmp/node-compile-cache`. Le cache vit autant que ce dossier : rempli au
-  premier démarrage, perdu avec le conteneur (ou le volume `emptyDir`). Le gain ne vaut donc que
-  pour les redémarrages en place.
+```ini
+CacheDirectory=<app>
+Environment=NODE_COMPILE_CACHE=/var/cache/<app>
+```
 
-Un dossier qui n'est pas inscriptible ne casse rien : Node démarre sans cache, sans un mot.
-Vérifier qu'il se remplit (`ls /var/cache/<app>`) après un premier démarrage.
+- **Il se remplit à l'arrêt, pas au démarrage.** Après un premier `systemctl restart <app>`,
+  `ls /var/cache/<app>` doit montrer des fichiers. Un arrêt brutal (`SIGKILL`, plantage)
+  n'écrit rien.
+- **Une commande lancée hors de l'unité** (`orm:migrate` au déploiement) n'en profite que si elle
+  reçoit la même variable, sous le même utilisateur :
+  `systemd-run --uid <app> -p Environment=NODE_COMPILE_CACHE=/var/cache/<app> …`.
+- **Un dossier qui n'est pas inscriptible ne casse rien** : Node démarre sans cache, sans un mot.
+  Vérifiez donc le contenu du dossier, jamais la seule présence de la ligne dans l'unité.
 
 ## 📖 Lexique
 
