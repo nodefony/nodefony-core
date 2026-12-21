@@ -94,14 +94,23 @@ start(async () => {
   mixer.add("c", fromCanvas(src));
 
   let rec: ReturnType<typeof createMp4Capture> | null = null;
+  let context: AudioContext | null = null;
+  /** Les états du contexte audio de la prise, datés (ms depuis le départ). */
+  const audioStates: string[] = [];
   if (query.has("rec")) {
-    const context = new AudioContext();
-    await context.resume();
-    const node = new OscillatorNode(context, { frequency: 440 });
+    context = new AudioContext();
+    const audio = context;
+    const t = performance.now();
+    audioStates.push(`0 ${audio.state}`);
+    audio.addEventListener("statechange", () =>
+      audioStates.push(`${Math.round(performance.now() - t)} ${audio.state}`),
+    );
+    await audio.resume();
+    const node = new OscillatorNode(audio, { frequency: 440 });
     node.start();
     rec = createMp4Capture({
       sink: memorySink(),
-      audio: { node, context },
+      audio: { node, context: audio },
       video: mixer.output,
       videoBitrate: 2_500_000,
       worker: query.get("capworker") !== "0",
@@ -155,7 +164,28 @@ start(async () => {
   };
   P.statsFin = await mixer.stats();
   if (rec !== null) {
-    const r = await rec.stop();
+    // Ce que la prise et le son montraient à l'arrêt : si elle tombe
+    // (`empty` : aucune piste n'a dit sa configuration, le son ou l'image),
+    // l'erreur dit laquelle manquait au lieu d'un mot seul.
+    const seen = {
+      secondes: Math.round(rec.seconds * 1000) / 1000,
+      octets: rec.bytes,
+      images: rec.videoFrames,
+      encodage: rec.encoding,
+      contexte: context?.state,
+      contexteS: Math.round((context?.currentTime ?? 0) * 1000) / 1000,
+      etatsDuSon: audioStates,
+      sortiesDuMelangeur: mixer.outputs,
+    };
+    let r: Awaited<ReturnType<typeof rec.stop>>;
+    try {
+      r = await rec.stop();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      throw new Error(`${message} — à l'arrêt : ${JSON.stringify(seen)}`, {
+        cause: e,
+      });
+    }
     P.prise = {
       secondes: r.seconds,
       images: r.frames,
