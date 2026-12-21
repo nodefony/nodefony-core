@@ -281,7 +281,7 @@ d'abord, bords internes expérimentaux.
 ### S-ag-31 — Sortie de l'expérimental de `@nodefony/ai`
 
 - **Situation** : à sens unique : elle fige d'un coup tout ce que l'hôte y a mis (`docs/guides/compatibilite.md` § Surfaces expérimentales).
-- **Tient si** : l'ADR dit QUAND, et sous quelle preuve (deux moteurs réels traversés).
+- **Tient si** : l'ADR dit QUAND, et sous quelle preuve (deux exemples de moteurs différents traversent D1), et la voie d'agents porte sa PROPRE étiquette `@experimental`, détachée du statut du paquet — gardée par un test du `.d.ts` bâti.
 - **A fait changer** : D4
 
 ### S-ag-32 — Symbole expérimental dans un paquet stable

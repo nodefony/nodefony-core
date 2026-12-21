@@ -182,11 +182,35 @@ jetons (S-ag-9, S-ag-19).
 - le contradicteur rappelle qu'AG-UI est la norme d'une société, vieille de trois mois, sans copie
   hors ligne (S-ag-33).
 
-### D4 — Emplacement : `@nodefony/ai`, expérimental
+### D4 — Emplacement : `@nodefony/ai`, expérimental par son propre symbole
 
-Aucun paquet nouveau ([ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md) a écarté « un paquet par
-capacité »). **Sortie de l'expérimental** : pas avant que deux moteurs réels aient traversé D1
-(S-ag-31).
+**Décision (validée par l'auteur le 2026-12-21) :** la fonction de D1 vit dans `@nodefony/ai`,
+exportée par l'entrée RACINE. Aucun paquet nouveau ([ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md)
+a écarté « un paquet par capacité »), aucun sous-chemin neuf dans `exports`. Elle porte **sa
+propre** étiquette `@experimental`, avec sa propre raison, **détachée du statut du paquet**.
+
+- **Pourquoi détachée** : `@nodefony/ai` est expérimental pour suivre la spécification MCP
+  (`nodefony.stability`, notice de `index.ts#AiModule`). Ce statut prend fin au rythme de MCP,
+  pas à celui des agents. Lier les deux, c'est soit retenir le paquet pour une raison qui n'est
+  pas la sienne, soit stabiliser la voie d'agents sans l'avoir décidé — la sortie est à sens unique
+  (`docs/guides/compatibilite.md`, § « Surfaces expérimentales »). Le jour où le paquet sort, la
+  fonction reste un symbole expérimental d'un paquet stable, cas que la politique prévoit déjà.
+- **Sortie de l'expérimental de la fonction** (S-ag-31) : pas avant que **deux exemples de moteurs
+  différents** appellent les outils par elle — l'exemple LangChain (D7) et l'exemple Vercel AI SDK
+  (#1025). Un seul moteur ferait épouser à la fonction ses habitudes ; le second révèle ce qui
+  était propre au premier.
+
+**Garde à coder** : un test du paquet lit le `.d.ts` BÂTI de l'entrée racine
+(`api-diff-core.mjs#readTypeSurface`, le lecteur unique de la surface) et exige l'étiquette
+`@experimental` sur la fonction, quel que soit le statut du paquet — vu rouge une fois (étiquette
+retirée). Raison : `check-symbol-stability.mjs` **saute les paquets expérimentaux**
+(`packageStability(pkg) !== "stable"`) ; il ne voit donc pas l'étiquette aujourd'hui, et à la
+sortie du paquet il n'exige une ligne au tableau de la politique QUE si l'étiquette est encore
+là — une étiquette oubliée stabiliserait la fonction en silence. Après la sortie du paquet, ce
+contrôle prend le relais.
+
+- **Scénarios** : S-ag-31 (sortie de l'expérimental), S-ag-32 (symbole expérimental d'un paquet
+  stable).
 
 ### D5 — A2A : une porte entrante déclarée, d'abord
 
