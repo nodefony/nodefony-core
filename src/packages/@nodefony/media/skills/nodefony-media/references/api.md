@@ -1728,7 +1728,8 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
     les canaux en trop au master, muets ;
 - `dispose()` retire tout ce que la console a posé, et rend à la destination ses canaux. (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
   `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `afv(0…1)`, `replaceInput(entrée)`, `solo(on)`, `fader(db)`,
-  `assign(busId, on)`, `duck(spec | null)`, `place(patch)`, `diffuse(diffusion | null, matrix?)`,
+  `assign(busId, on)`, `duck(spec | null)`, `dialogue(on)` (le dialogue en avant : présence sur
+  ½(G + D) d'une stéréo, sur C d'une multicanale), `place(patch)`, `diffuse(diffusion | null, matrix?)`,
   `headphones("virtual" | "downmix")` (une tranche multicanale au casque, D21 : enceintes
   virtuelles ou descente stéréo ; `MediaPolicyError` `channels` hors multicanal),
   `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut` ;
@@ -1771,6 +1772,57 @@ le worklet de détection) ; les contrôles sont faits avant, et lèvent tout de 
 
 Tranche seule : `createChannelStrip(ctx, kind, options?)` ; logique de solo : `soloFeeds`,
 `monitorSource`.
+
+### La tranche multicanale — 5.1, 7.1 (ADR D21)
+
+```ts
+// Un fichier 5.1 : le conteneur NOMME la disposition quand l'ordre des canaux est établi.
+desk.addChannel("film", {
+  node: piste.node,
+  kind: "music",
+  label: "Film",
+  layout: "5.1",
+});
+desk.channel("film")?.place({ azimuth: 90 }); // toute la scène tourne de 90° (le LFE ne tourne pas)
+desk.channel("film")?.dialogue(true); // présence sur C, les autres canaux baissés
+desk.channel("film")?.headphones("downmix"); // au casque : la descente stéréo plutôt que les enceintes virtuelles
+```
+
+- **La disposition se DÉCLARE** (`layout: "5.1" | "7.1"` dans la `SourceSpec`), jamais devinée du
+  nombre de canaux. Les canaux sont dans l'ordre de la lib (`SPEAKER_LAYOUTS`, D14) : 5.1 = L, R,
+  C, LFE, SL, SR ; 7.1 = L, R, C, LFE, BL, BR, SL, SR. `openContainerSource` nomme une piste
+  dont l'ordre est établi ; un ordre inconnu reste un NOMBRE de canaux, et passe par la descente.
+- **Qui peut être multicanal** : `music` et `broadcast` (la mire). Une `voice` nommée est
+  refusée (`MediaPolicyError` `channels`) : une voix est un point.
+- **La tranche à N canaux** : entrée, coupe-bas, intensité, égaliseur, pré-fader, fader, mute, son
+  qui suit l'image, envois et dialogue — chaque nœud à N canaux `explicit` `discrete`, mêmes
+  rampes et mêmes bornes que la stéréo. Les écoutes PFL / AFL et les envois passent par la
+  descente stéréo. Un vumètre par canal (`meterChannels`).
+- **Refusés à N canaux** (`MediaPolicyError` `channels`, un refus codé) : la balance et le mono
+  (des formules de paire ; `StereoPannerNode` borné à 2 canaux), la nuit (`DynamicsCompressorNode`
+  aussi ; un compresseur LIÉ sur N canaux demande un `AudioWorklet`, chantier à part), la
+  diffusion, et le dialogue d'une disposition sans C. **`allows(traitement)` le dit avant** :
+  l'interface grise le bouton au lieu d'attraper l'erreur.
+- **Ce que devient la source selon l'écoute** :
+
+  | Écoute                       | Sans `place`                                                                                                                                                                                    | Avec `place({ azimuth })`                                                                                       |
+  | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+  | enceintes, MÊME disposition  | l'identité : aucun nœud                                                                                                                                                                         | la scène tourne : chaque canal principal à l'angle de son enceinte + la rotation, en VBAP à puissance constante |
+  | enceintes, autre disposition | une matrice fixe (VBAP, LFE au LFE)                                                                                                                                                             | idem                                                                                                            |
+  | stéréo                       | la descente ITU-R BS.775 (`downmixMatrix`)                                                                                                                                                      | sans effet                                                                                                      |
+  | casque (`binaural`)          | `headphones("virtual")` (défaut) : chaque canal principal encodé à l'angle de son enceinte dans le bus ambisonique, rendu par le décodeur du master (D22), LFE omis ; `"downmix"` : la descente | la rotation tourne les enceintes virtuelles ; sans effet en descente                                            |
+
+- **La rotation** ne prend que l'azimut (ni hauteur ni distance) ; elle glisse comme une voix
+  (D14 : puissance constante pendant le trajet — des rampes gain par gain perdraient 0,4 dB sur un
+  pas de 15°). Le LFE ne tourne jamais.
+- **Ne jamais laisser le navigateur convertir** : au-delà du 5.1, `channelInterpretation`
+  `"speakers"` retombe sur `"discrete"` (la spécification ne définit rien d'autre) ; la lib pose
+  ses propres matrices, en `discrete`.
+- **`broadcast` multicanal** (la mire, BLITS, la séquence UER) : câbles directs, fader et mute
+  seulement, comme toute `broadcast`.
+- Preuves : `tests/clientMediaSpatialConsole.test.ts`
+  (hors ligne : 5.1 sur 5.1 à 0 dB, 5.1 ↔ 7.1 à puissance constante, coefficients de la descente,
+  aucun saut aux changements de mode, rotation de 0° et 360°) ; banc `clientMediaMultichannelChrome`.
 
 ### Points de mesure (taps)
 

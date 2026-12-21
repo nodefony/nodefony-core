@@ -4,6 +4,13 @@
 > porte le détail (§ 5).
 
 - **Spatialisation** (`references/api.md`, `…/web/spatial` et `…/web/spatial/ui`) :
+  - **Une source 5.1 ou 7.1 non déclarée est une stéréo mal faite** : sans `layout`, la tranche
+    est stéréo et le navigateur réduit les canaux à sa façon. Déclarer `layout: "5.1" | "7.1"`,
+    dans l'ordre de la lib (`SPEAKER_LAYOUTS`) ; un fichier dont l'ordre n'est pas établi reste
+    un nombre de canaux — ne pas le nommer à la main sur une supposition.
+  - **Une tranche multicanale refuse balance, mono, nuit et diffusion** (`MediaPolicyError`
+    `channels`) : lire `allows()` pour griser le bouton. La nuit n'existe pas encore à N canaux
+    (un compresseur lié demande un `AudioWorklet`).
   - **5.1 ou 7.1 sans la sortie qui va avec** : `listen("speakers")` lève `SpatialError`
     `channels` si `destination.maxChannelCount` ne suffit pas — jamais un repli silencieux. Lire
     `maxChannelCount` d'abord : il vaut ce que le système déclare pour la sortie (un ampli en HDMI

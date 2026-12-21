@@ -5123,6 +5123,13 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
      vérifie que la scène ne fait pas pire que la voix.
 4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`
    25 Ko, `web/spatial` 6 Ko), un dépassement soumis à l'auteur.
+   **Faite le 2026-12-21** : `api.md` « La tranche multicanale » (déclarer, refus et
+   `allows`, ce que devient la source selon l'écoute, rotation, preuves), `dialogue(on)`
+   ajouté aux méthodes de la tranche, `pieges.md` et `SKILL.md` § 3. Les budgets ont été
+   relevés depuis avec l'accord de l'auteur (`web` 27 Ko, `web/spatial` 7,5 Ko : tableau de
+   `MIGRATION.md`). Depuis D22, le casque d'une tranche multicanale passe par l'encodeur
+   ambisonique et le décodeur du master, plus par un `PannerNode` par canal : la mesure
+   « × 4,0 au casque » de l'étape 3 est celle du `PannerNode`, à refaire sur le binaural.
 
 **Critères de test.** Hors ligne (`OfflineAudioContext`) : 5.1 sur 5.1 à
 0 dB, chaque canal identique à l'entrée (à l'arrondi flottant) et nul
