@@ -92,7 +92,12 @@ describe("@nodefony/drizzle — config (Zod, alignement ORM 2026-06)", () => {
           assert.equal(c.connectors.default!.filename, undefined);
         });
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        });
       }
     });
 

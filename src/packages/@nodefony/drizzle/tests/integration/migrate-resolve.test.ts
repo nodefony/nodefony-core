@@ -145,7 +145,12 @@ describe("migrations — le mode de schéma se résout par environnement", () =>
     assert.equal(appVersionsMigrations(path.join(racine, "migrations")), true);
     // Sans dossier connu (aucun kernel), on ne bascule pas.
     assert.equal(appVersionsMigrations(undefined), false);
-    rmSync(racine, { recursive: true, force: true });
+    rmSync(racine, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
   });
 
   it("la sonde retient la mise en service en production, avertit ailleurs", () => {

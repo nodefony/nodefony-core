@@ -65,7 +65,12 @@ describe("sealGeneratedSql — le passage obligé de toute migration générée"
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-seal-"));
   });
   afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
   });
 
   it("scelle un fichier neuf : marqueur posé ET clé primaire trop longue rendue anonyme", () => {
