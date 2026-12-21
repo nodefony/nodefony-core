@@ -177,3 +177,40 @@ export function lineup(options: ILineupOptions): ILineup {
     if (v.speaker.lfe === true) tone(v.data, rate, 80, a, 0, seconds);
   return done(list, seconds);
 }
+
+/** Durée de l'amorce (s) : 8 s d'appel puis 2 s de noir et de silence (UER R 49, Table 2). */
+export const LEADER_S = 10;
+/** Le flash et le blip, comptés avant le 0 (s) : là où commencent les 2 s de noir (UER R 37 : flash + blip). */
+export const LEADER_FLASH_S = 2;
+/** Le dernier chiffre montré par l'amorce ; le flash prend la place du « 2 ». */
+export const LEADER_LAST_DIGIT = 3;
+
+export interface IBlipOptions {
+  /** Fréquence d'échantillonnage du contexte audio, Hz. */
+  readonly sampleRate: number;
+  /** Cadence de l'image, i/s : le blip dure UNE image. 25 par défaut. */
+  readonly rate?: number;
+  /** Crête, en fraction de la pleine échelle : {@link EBU_R68_CREST} par défaut. */
+  readonly crest?: number;
+}
+
+/**
+ * Le blip de l'amorce : 1 kHz pendant une image, la phase à 0 au premier
+ * échantillon — à poser, à l'échantillon, sur le début de la case du flash.
+ * À 25 et 50 i/s il fait un nombre entier de périodes et finit sur un zéro ;
+ * à une autre cadence il est coupé net [A]. Lève {@link GenerateError} `option`.
+ */
+export function blip(options: IBlipOptions): Float32Array {
+  const rate = options.sampleRate;
+  const fps = options.rate ?? 25;
+  const a = options.crest ?? EBU_R68_CREST;
+  if (
+    !(Number.isInteger(rate) && rate >= 8000) ||
+    !(a > 0 && a <= 1) ||
+    !(fps >= 1 && fps <= 120)
+  )
+    throw new GenerateError("option", "blip : réglage hors de ses bornes");
+  const out = new Float32Array(Math.round(rate / fps));
+  tone(out, rate, 1000, a, 0, 1);
+  return out;
+}

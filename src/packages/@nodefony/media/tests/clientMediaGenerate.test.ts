@@ -7,9 +7,13 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  blip,
   colorBars,
   EBU_R68_CREST,
   GenerateError,
+  LEADER_FLASH_S,
+  LEADER_LAST_DIGIT,
+  LEADER_S,
   lineup,
   SMPTE_RP155_CREST,
 } from "../src/generate";
@@ -512,6 +516,43 @@ describe("media/generate — son d'alignement (D19)", () => {
     // Horaire depuis L : L, C, R, SR, SL.
     expect(peak(span(s.channels[5], 48_000, 6.5, 7))).toBeCloseTo(0.125, 3);
     expect(peak(span(s.channels[4], 48_000, 7.5, 8))).toBeCloseTo(0.125, 3);
+  });
+});
+
+describe("media/generate — le blip de l'amorce (D19 5)", () => {
+  it("48 kHz, 25 i/s : une image (1 920 échantillons), 40 périodes de 1 kHz, crête 1/8 (R 68), de zéro à zéro", () => {
+    const b = blip({ sampleRate: 48_000 });
+    expect(b.length).toBe(1920);
+    expect(b[0]).toBe(0);
+    expect(b[1]).toBeCloseTo(
+      0.125 * Math.sin((2 * Math.PI * 1000) / 48_000),
+      7,
+    );
+    expect(b[12]).toBeCloseTo(0.125, 6);
+    expect(peak(b)).toBeCloseTo(0.125, 6);
+    // Le dernier échantillon précède un passage par zéro montant : la suite (du silence) ne claque pas.
+    expect(b[1919]).toBeCloseTo(
+      -0.125 * Math.sin((2 * Math.PI * 1000) / 48_000),
+      6,
+    );
+    expect(crossings(b)).toBeGreaterThanOrEqual(78);
+    expect(crossings(b)).toBeLessThanOrEqual(80);
+  });
+
+  it("44,1 kHz : 1 764 échantillons ; 50 i/s : 960 ; crête au choix", () => {
+    expect(blip({ sampleRate: 44_100 }).length).toBe(1764);
+    expect(blip({ sampleRate: 48_000, rate: 50 }).length).toBe(960);
+    expect(peak(blip({ sampleRate: 48_000, crest: 0.1 }))).toBeCloseTo(0.1, 6);
+  });
+
+  it("l'amorce : 10 s, flash et blip à 2 s du 0, dernier chiffre 3 (R 49 Table 2 ; R 37)", () => {
+    expect([LEADER_S, LEADER_FLASH_S, LEADER_LAST_DIGIT]).toEqual([10, 2, 3]);
+  });
+
+  it("refuse un réglage hors bornes", () => {
+    expect(() => blip({ sampleRate: 100 })).toThrow(GenerateError);
+    expect(() => blip({ sampleRate: 48_000, crest: 2 })).toThrow(GenerateError);
+    expect(() => blip({ sampleRate: 48_000, rate: 0 })).toThrow(GenerateError);
   });
 });
 
