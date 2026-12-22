@@ -678,6 +678,38 @@ describe("écrans — le départ de la régie, et son plein écran", () => {
     expect(host.last.delegated).toHaveLength(1);
   });
 
+  it("image → mosaïque → image : la MÊME fenêtre, toujours en plein écran", async () => {
+    const { host, screens } = await twoScreens();
+    const out = screens.output({
+      id: "a",
+      screen: screens.list[1],
+      image: null,
+    });
+    host.grantsFullscreen = true;
+    expect(await out.fullscreen()).toBe(true);
+    const feed = new FakeFeed();
+    const solo = new FakeFeed();
+    const mosaic = out.showMosaic({
+      tiles: [
+        { id: "antenne", label: "ANTENNE", image: feedImage(feed) },
+        { id: "cam", label: "Caméra", image: null },
+      ],
+    });
+    expect([out.mosaic, out.image, out.via]).toEqual([mosaic, null, null]);
+    expect(mosaic.tiles).toEqual(["antenne", "cam"]);
+    out.setImage(feedImage(solo));
+    expect([out.mosaic, out.via]).toEqual([null, "canvas"]);
+    expect([feed.subscribers.size, solo.subscribers.size]).toEqual([0, 1]);
+    // La mosaïque quittée ne touche plus la fenêtre.
+    expect(mosaic.tiles).toEqual([]);
+    expect(() => {
+      mosaic.setTile({ id: "cam", label: "Caméra", image: null });
+    }).toThrow(expect.objectContaining({ fault: "closed" }));
+    expect([host.windows.length, out.state]).toEqual([1, "fullscreen"]);
+    out.close();
+    expect(solo.subscribers.size).toBe(0);
+  });
+
   it("sans geste à déléguer, ou refusé : faux, la consigne reste", async () => {
     const { host, screens } = await twoScreens();
     const out = screens.output({

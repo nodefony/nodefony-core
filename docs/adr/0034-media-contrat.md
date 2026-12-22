@@ -6247,7 +6247,12 @@ L'interface de l'application reste à câbler.
   - `screens.output({ id, label?, screen?, image, sound? })` rend une
     `IScreenOutput` : une image en plein écran, et son son.
   - `screens.multiview({ id, label?, screen?, tiles, columns? })` rend une
-    `IMultiview` : une mosaïque dans une seule fenêtre.
+    `IMultiview` : une fenêtre qui n'est QUE mosaïque.
+  - `output.showMosaic({ tiles, columns? })` : la même sortie passe d'une
+    image à une mosaïque, et `setImage` en revient, SANS changer de fenêtre
+    (2026-12-22). Ouvrir une fenêtre consomme le geste de la personne : en
+    changer pour le multiview lui coûtait son plein écran. Une fenêtre par
+    écran, seul son contenu change : plein écran, son et calage restent.
   - Toute sortie : `state` (`open`, `fullscreen`, `closed`), `hint`,
     `placed`, `lost`, `stats`, `fullscreen()`, `on()`, `close()`.
 - **(a) Le modèle de sortie image + son.**

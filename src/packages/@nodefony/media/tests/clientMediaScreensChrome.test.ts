@@ -666,8 +666,9 @@ describe.skipIf(!runnable)(
         // Un autre geste : l'ouverture de la fenêtre a consommé le premier.
         const r = await page<{ ok: boolean; state: string; at: number[] }>(
           `(async () => {
+            // Prise AVANT : la rechercher par window.open fait quitter le plein écran.
+            const w = globalThis.tvWindow = bench.windowOf("tv");
             const ok = await tv.fullscreen();
-            const w = bench.windowOf("tv");
             const state = tv.state;
             // La fenêtre prend la taille de l'écran un peu après l'accord.
             for (let i = 0; i < 50 && w.innerHeight !== 1080; i++) await bench.wait(20);
@@ -679,6 +680,39 @@ describe.skipIf(!runnable)(
           ok: true,
           state: "fullscreen",
           at: [1600, 1920, 1080],
+        });
+        expect(await pages()).toBe(base + 1);
+      },
+    );
+
+    it(
+      "la TV en plein écran passe d'une image au multiview et revient, sans quitter le plein écran",
+      LIFE,
+      async () => {
+        const r = await page<{
+          mosaic: string[];
+          during: [string, boolean, number];
+          after: [string, boolean, number];
+        }>(
+          `(async () => {
+            const w = globalThis.tvWindow;
+            const seen = () => [tv.state, w.document.fullscreenElement !== null, w.document.querySelectorAll("[data-tile]").length];
+            const m = tv.showMosaic({ tiles: [
+              { id: "a", label: "ANTENNE", image: null },
+              { id: "b", label: "Caméra", image: null },
+            ] });
+            const mosaic = [...m.tiles];
+            await bench.wait(200);
+            const during = seen();
+            tv.setImage(null);
+            await bench.wait(200);
+            return { mosaic, during, after: seen() };
+          })()`,
+        );
+        expect(r).toEqual({
+          mosaic: ["a", "b"],
+          during: ["fullscreen", true, 2],
+          after: ["fullscreen", true, 1],
         });
         expect(await pages()).toBe(base + 1);
       },

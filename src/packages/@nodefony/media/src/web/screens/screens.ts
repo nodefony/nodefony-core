@@ -6,7 +6,10 @@
  *   seulement, sur permission) et tient les sorties ouvertes ;
  * - `screens.output(spec)` : UNE image en plein écran — l'ANTENNE, le PRÊT,
  *   ou l'image d'une tranche (le retour caméra, sans titres) — et son son ;
- * - `screens.multiview(spec)` : une mosaïque dans une seule fenêtre — la
+ * - `output.showMosaic(spec)` : la MÊME sortie passe en mosaïque, et revient
+ *   à une image par `setImage` : sa fenêtre, son plein écran, son son et son
+ *   calage restent (rouvrir une fenêtre perdrait le geste de la personne) ;
+ * - `screens.multiview(spec)` : une fenêtre qui n'est QUE mosaïque — la
  *   grille de `grid.ts`, qu'une page pose aussi chez elle (`mountGrid`) ;
  * - le calage : `output.calibrate(écart mesuré)` pose le retard du son et
  *   `output.sync` dit le reste contre EBU R 37 (`sync.ts`).
@@ -84,6 +87,14 @@ export interface IScreenOutput extends IScreenWindow {
    * autre tranche). Refusée, l'ancienne reste.
    */
   setImage(image: ScreenImage | null): void;
+  /** La mosaïque montrée ; `null` : une image seule. */
+  readonly mosaic: IMosaic | null;
+  /**
+   * Montre une mosaïque à la place de l'image, dans la MÊME fenêtre. Une
+   * case refusée : la sortie garde ce qu'elle montrait. `setImage` revient
+   * à une image ; la mosaïque rendue ici est alors `closed`.
+   */
+  showMosaic(spec: IMosaicSpec): IMosaic;
   readonly sound: IScreenSoundState | null;
   /**
    * Branche, change ou retire (`null`) le son de la sortie.
@@ -113,17 +124,20 @@ export interface IMultiviewTile {
   readonly image: ScreenImage | null;
 }
 
-export interface IMultiviewSpec {
-  readonly id: string;
-  readonly label?: string;
-  readonly screen?: IScreenInfo;
+export interface IMosaicSpec {
   readonly tiles: readonly IMultiviewTile[];
   /** Colonnes de la mosaïque ; par défaut la plus petite grille carrée. */
   readonly columns?: number;
 }
 
-/** Une mosaïque : plusieurs images dans UNE fenêtre. */
-export interface IMultiview extends IScreenWindow {
+export interface IMultiviewSpec extends IMosaicSpec {
+  readonly id: string;
+  readonly label?: string;
+  readonly screen?: IScreenInfo;
+}
+
+/** Les cases d'une mosaïque. */
+export interface IMosaic {
   readonly tiles: readonly string[];
   /** Pose ou remplace une case (elle garde sa place). */
   setTile(tile: IMultiviewTile): void;
@@ -133,6 +147,9 @@ export interface IMultiview extends IScreenWindow {
   /** Par où passe l'image d'une case. */
   via(id: string): "canvas" | "stream" | "element" | null;
 }
+
+/** Une fenêtre qui n'est que mosaïque : plusieurs images dans UNE fenêtre. */
+export interface IMultiview extends IScreenWindow, IMosaic {}
 
 export interface IScreensOptions {
   /** `window` par défaut. */
@@ -191,6 +208,9 @@ const sinkable = (
   el: HTMLAudioElement,
 ): el is HTMLAudioElement & ISinkElement =>
   "setSinkId" in el && typeof el.setSinkId === "function";
+
+/** La case d'une image seule. */
+const SOLO = "image";
 
 interface IPlayed {
   readonly state: IScreenSoundState;
@@ -346,7 +366,9 @@ export async function openScreens(
     },
     output(spec) {
       const core = open(spec.id, spec.label, spec.screen);
+      const grid = core.grid;
       let image: ScreenImage | null = null;
+      let mosaic: IMosaic | null = null;
       let played: IPlayed | null = null;
       /** Le retard auquel le reste est connu, et ce reste ; NaN : rien de mesuré. */
       let refDelay = Number.NaN;
@@ -392,11 +414,60 @@ export async function openScreens(
           return image;
         },
         get via() {
-          return core.grid.via("image");
+          return mosaic === null ? grid.via(SOLO) : null;
         },
         setImage(next) {
-          core.grid.setTile({ id: "image", image: next });
+          // Une case de la mosaïque peut porter ce nom : son libellé part avec elle.
+          if (mosaic !== null) grid.removeTile(SOLO);
+          grid.setTile({ id: SOLO, image: next });
           image = next;
+          if (mosaic === null) return;
+          mosaic = null;
+          for (const id of grid.tiles) if (id !== SOLO) grid.removeTile(id);
+          grid.columns(null);
+        },
+        get mosaic() {
+          return mosaic;
+        },
+        showMosaic(m) {
+          const before = new Set(grid.tiles);
+          const wanted = new Set(m.tiles.map((t) => t.id));
+          try {
+            for (const t of m.tiles) grid.setTile(t);
+          } catch (e) {
+            // Les cases neuves repartent : la sortie garde ce qu'elle montrait.
+            for (const id of grid.tiles)
+              if (!before.has(id)) grid.removeTile(id);
+            throw e;
+          }
+          for (const id of before) if (!wanted.has(id)) grid.removeTile(id);
+          grid.columns(m.columns ?? null);
+          image = null;
+          const guard = (): void => {
+            if (mosaic !== shown)
+              throw new ScreenError(
+                "closed",
+                `écran « ${spec.id} » : cette mosaïque n'est plus montrée`,
+              );
+          };
+          const shown: IMosaic = {
+            get tiles() {
+              return mosaic === shown ? grid.tiles : [];
+            },
+            setTile(t) {
+              guard();
+              grid.setTile(t);
+            },
+            removeTile(id) {
+              if (mosaic === shown) grid.removeTile(id);
+            },
+            tally(id, tally) {
+              if (mosaic === shown) grid.tally(id, tally);
+            },
+            via: (id) => (mosaic === shown ? grid.via(id) : null),
+          };
+          mosaic = shown;
+          return shown;
         },
         get sound() {
           return played?.state ?? null;
