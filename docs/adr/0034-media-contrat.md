@@ -6308,7 +6308,7 @@ L'interface de l'application reste à câbler.
 - **Taille** : `nodefony/media/web/screens` pèse 3,80 Ko gzip.
   `nodefony/media/web` est inchangé.
 
-**Proposé avec l'étape 4, à trancher par l'auteur.**
+**Proposé avec l'étape 4 ; les six points tranchés par l'auteur le 2026-12-22.**
 
 1. **Le budget de `nodefony/media/web/screens`** : **5 Ko, décidé par
    l'auteur le 2026-12-22** (3,80 Ko mesurés ; un dépassement revient à
@@ -6319,17 +6319,31 @@ L'interface de l'application reste à câbler.
    comme dans une fenêtre, pour servir à la future visio (voir « Le
    multiview et la visio » plus bas).
 3. **L'image d'un fichier ou d'une source générée** (la mire) n'a ni piste ni
-   `<video>` : elle ne va pas seule sur un écran aujourd'hui. Elle y va par
-   l'antenne. Proposition : lui donner un flux d'images quand le besoin
-   vient ; cela touche `web/container` et `web/mixer`.
+   `<video>` : elle ne va pas seule sur un écran aujourd'hui. **Décidé par
+   l'auteur le 2026-12-22 : TOUTE tranche à image se câble sur un écran,
+   fichier et mire compris, à faire maintenant** (un écran par tranche,
+   comme en régie ; des clips d'un spectacle sur des écrans séparés). Cela
+   touche `web/container` et `web/mixer` : taille mesurée, et soumise à
+   l'auteur si `web` passe 30 Ko.
 4. **Le PRÊT avec ses titres** : le mélangeur n'a pas de sortie PRÊT en flux
-   d'images. Proposition : rester à l'image de la source PRÊTE.
+   d'images. **Décidé par l'auteur le 2026-12-22 : la source PRÊTE seule
+   maintenant ; un PRÊT complet (titres, incrustations), en option, quand
+   la composition arrivera (D16)** — comme la sortie « Preview » des
+   mélangeurs, à côté de leurs « clean feed » (manuels ATEM, aide vMix,
+   rapporté). Un second rendu complet coûte la carte graphique à chaque
+   image : à mesurer ce jour-là.
 5. **Une mesure automatique de l'écart** (micro et caméra de la régie devant
-   l'écran, sur le flash et le blip) : possible, non étudiée. À ouvrir si
-   la mesure à la main ne suffit pas.
+   l'écran, sur le flash et le blip) : possible, non étudiée. **Décidé par
+   l'auteur le 2026-12-22 : la mesure à la main maintenant ; le calage
+   automatique est un CHANTIER FUTUR, veille d'abord** (la webcam et le micro
+   ont leur propre retard, à calibrer avant de mesurer ; précision visée :
+   une image). Utile à la box de spectacle : installer, « caler », fini.
 6. **Trouver l'appareil audio d'un écran** : aucune API ne relie un écran à
-   son appareil audio. Proposition : l'interface le propose par le nom
-   (l'écran et l'appareil portent souvent le même), l'auteur confirme.
+   son appareil audio. **Décidé par l'auteur le 2026-12-22 : l'interface
+   propose l'appareil au nom proche, en tête du choix Son, avec un repère ;
+   l'opérateur confirme d'un clic ; le choix est RETENU** (le même écran
+   rebranché retrouve son son). Jamais de branchement automatique : un son
+   de programme dans le mauvais appareil est l'erreur à ne pas faire.
 
 **Le multiview et la visio : une grille réutilisable** [décidé par
 l'auteur le 2026-12-22 : « […] »].
