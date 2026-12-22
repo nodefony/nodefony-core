@@ -52,6 +52,23 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -rtsp_transport udp -fflags
 > `-hls_time 1` donne la durée de son intervalle d'images clés (`iInterval` de `probe.mjs`), pas
 > une seconde garantie.
 
+### Une source abîmée ne doit pas arrêter le direct
+
+Constaté sur un direct reçu en UDP, puis refait en abîmant un flux enregistré (ffmpeg 9.0.1) :
+
+- **Une seule image sans date fige la sortie fMP4** (`-hls_segment_type fmp4`) : ffmpeg la date à
+  0, et le muxeur ne coupe plus de segment avant d'avoir rattrapé la durée déjà jouée. Les sorties
+  TS du même processus continuent. N'arrive que si l'image commence après le son. Sur la vidéo
+  copiée, `-bsf:v` avec `setts` date cette image à la suite de la précédente :
+  ```text
+  setts=dts='if(eq(DTS,NOPTS),if(eq(PREV_OUTDTS,NOPTS),NOPTS,PREV_OUTDTS+max(DURATION,1)),DTS)':pts='if(eq(PTS,NOPTS),if(eq(DTS,NOPTS),if(eq(PREV_OUTDTS,NOPTS),NOPTS,PREV_OUTDTS+max(DURATION,1)),DTS),PTS)'
+  ```
+- **Un paquet AAC vide arrête ffmpeg ENTIER** (« AAC packet too short » du muxeur TS), image et
+  toutes les langues. Sur le son copié : `-bsf:a "noise=drop='lt(size,2)+eq(pts,nopts)'"`.
+- **Surveiller chaque liste, pas une seule** : toutes arrêtées, son compris, la source est muette
+  (relancer vite) ; une seule, c'est un muxeur. Une session RTSP sans signe de vie peut être
+  coupée sans aucun message (le délai est le `timeout` de l'en-tête `Session`, RFC 2326 §12.37).
+
 ## 2. Plusieurs langues : un rendu par piste
 
 Ajouter, dans la même commande, une sortie HLS par piste son (copiée, en TS) :
