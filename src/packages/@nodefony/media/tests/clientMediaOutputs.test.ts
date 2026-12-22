@@ -1668,6 +1668,308 @@ describe("sorties (D25, étape 2) — le repli du LFE au casque : coupé par dé
   });
 });
 
+describe("sorties (D25, étape 3) — les retours : un auxiliaire, un mix-minus, le casque vers des CANAUX de la carte", () => {
+  /** Une carte à 12 canaux. */
+  const CARD: ISceneOptions = { channels: 12, spatial: true, sinks: true };
+  const toCard = (
+    channels: readonly number[],
+  ): { kind: "context"; channels: readonly number[] } => ({
+    kind: "context",
+    channels,
+  });
+  const silent = (x: Float32Array[], c: number): boolean =>
+    peakIn(ch(x, c), 0, 0.39) === 0;
+
+  it("un auxiliaire en stéréo sur les canaux 4 et 5 : ce qui sort est le bus, À L'ÉCHANTILLON ; le programme ne change pas ; les autres canaux restent muets", async () => {
+    const scene = (withReturn: boolean): Promise<Float32Array[]> =>
+      render(0.4, CARD, (s) => {
+        s.desk.addAux("x1");
+        s.a.send("x1", { db: -6 });
+        if (!withReturn) return;
+        const out = s.desk.addOutput("retour", {
+          source: "x1",
+          destination: toCard([4, 5]),
+          format: "stereo",
+        });
+        tap(s.ctx, out.output, 8);
+        expect(out.aligned).toBe(true);
+        expect(out.destination).toEqual({ kind: "context", channels: [4, 5] });
+        expect(out.channels).toBe(2);
+        expect(out.stream).toBeNull();
+        // Aucun faux flux : la sortie ne passe pas par un MediaStream.
+        expect(s.sinks).toHaveLength(0);
+      });
+    const x = await scene(true);
+    const alone = await scene(false);
+    expect(peakIn(ch(x, 4), 0.1, 0.39)).toBeGreaterThan(0.01);
+    // Le même échantillon au même instant : aucune latence, aucun rééchantillonnage.
+    for (const c of [0, 1])
+      expect(maxDifference(ch(x, 4 + c), ch(x, 8 + c))).toBe(0);
+    // Le programme (canaux 0 et 1) : celui de la scène sans retour, au bit près.
+    for (const c of [0, 1]) {
+      expect(peakIn(ch(x, c), 0.1, 0.39)).toBeGreaterThan(0.01);
+      expect(maxDifference(ch(x, c), ch(alone, c))).toBe(0);
+    }
+    for (const c of [2, 3, 6, 7, 10, 11]) expect(silent(x, c)).toBe(true);
+  });
+
+  it("le programme sur SES canaux : un retour du master n'est pas remplacé par un solo écouté sur les haut-parleurs", async () => {
+    const x = await render(0.5, { ...CARD, live: true }, (s, at) => {
+      const b = s.desk.addChannel("b", {
+        node: player(s.ctx, sine(300, -20, 0.5, SR)),
+        kind: "music",
+      });
+      s.desk.addOutput("antenne", {
+        source: "master",
+        destination: toCard([4, 5]),
+        format: "stereo",
+      });
+      at(0.2, () => {
+        b.solo(true);
+      });
+      for (let k = 0; k < 49; k++)
+        at((k + 0.5) / 100, () => {
+          s.clock.flush();
+        });
+    });
+    // Sur les haut-parleurs, le solo a remplacé le mix : plus de 1 kHz (dBFS).
+    expect(ampIn(ch(x, 0), 1000, 0.05, 0.15)).toBeGreaterThan(-30);
+    expect(ampIn(ch(x, 0), 1000, 0.4, 0.49)).toBeLessThan(-80);
+    expect(ampIn(ch(x, 0), 300, 0.4, 0.49)).toBeGreaterThan(-30);
+    // Sur ses canaux, le programme porte toujours les deux tranches, au même niveau.
+    for (const hz of [1000, 300]) {
+      expect(ampIn(ch(x, 4), hz, 0.05, 0.15)).toBeGreaterThan(-30);
+      expect(
+        Math.abs(
+          ampIn(ch(x, 4), hz, 0.4, 0.49) - ampIn(ch(x, 4), hz, 0.05, 0.15),
+        ),
+      ).toBeLessThan(0.01);
+    }
+  });
+
+  it("mono sur un canal : ce que porterait un flux mono du même bus, au bit près ; un mix-minus sur un canal : de même", async () => {
+    const x = await render(0.4, CARD, (s) => {
+      const aux = s.desk.addAux("x1");
+      s.a.send("x1", { db: -6 });
+      s.a.pan(-0.5);
+      const mono = s.desk.addOutput("m", {
+        source: "x1",
+        destination: toCard([3]),
+      });
+      const mm = s.desk.createMixMinus(
+        "mm",
+        { from: "master", exclude: [] },
+        { destination: toCard([2]) },
+      );
+      // Le témoin : la même sortie vers un flux (son faux flux, mesuré).
+      s.desk.addOutput("flux", { source: "x1", destination: STREAM });
+      tap(s.ctx, lastSink(s), 8);
+      s.desk.createMixMinus("mm2", { from: "master", exclude: [] });
+      tap(s.ctx, lastSink(s), 10);
+      expect(aux.id).toBe("x1");
+      expect(mono.channels).toBe(1);
+      expect(mm.aligned).toBe(true);
+      expect(mm.destination).toEqual({ kind: "context", channels: [2] });
+    });
+    expect(peakIn(ch(x, 3), 0.1, 0.39)).toBeGreaterThan(0.005);
+    expect(maxDifference(ch(x, 3), ch(x, 8))).toBe(0);
+    expect(peakIn(ch(x, 2), 0.1, 0.39)).toBeGreaterThan(0.005);
+    expect(maxDifference(ch(x, 2), ch(x, 10))).toBe(0);
+    expect(silent(x, 4)).toBe(true);
+  });
+
+  it("le casque de la régie sur deux canaux de la carte, la salle en 5.1 : les deux oreilles, à l'échantillon", async () => {
+    const x = await render(0.4, CARD, (s) => {
+      s.desk.listen(FIVE);
+      s.a.place({ azimuth: -60 });
+      const out = s.desk.addOutput("casque", {
+        source: "master",
+        destination: toCard([6, 7]),
+        format: "binaural",
+        decoder: KU100,
+      });
+      tap(s.ctx, out.output, 8);
+      expect(out.aligned).toBe(true);
+      expect(out.format).toBe("binaural");
+    });
+    for (const c of [0, 1]) {
+      expect(peakIn(ch(x, 6 + c), 0.2, 0.39)).toBeGreaterThan(0.001);
+      expect(maxDifference(ch(x, 6 + c), ch(x, 8 + c))).toBe(0);
+    }
+    // À gauche : l'oreille gauche plus forte que la droite.
+    expect(peakIn(ch(x, 6), 0.2, 0.39)).toBeGreaterThan(
+      peakIn(ch(x, 7), 0.2, 0.39),
+    );
+  });
+
+  it("les témoins (`aligned`, `cardChannels`) et les refus codés : canal absent, tenu par l'écoute, tenu par un autre retour ; l'écoute ne prend pas un canal tenu ; UNE baie pour tous", () => {
+    const s = open(0.1, CARD);
+    s.desk.addAux("x1");
+    const was = s.ctx.destination.channelInterpretation;
+    const mergers = vi.spyOn(s.ctx, "createChannelMerger");
+    const free = (): (string | null)[] => [...s.desk.cardChannels];
+    expect(free()).toEqual([
+      MONITOR_SOURCE,
+      MONITOR_SOURCE,
+      ...Array.from({ length: 10 }, () => null),
+    ]);
+    const pick = [4, 5];
+    const out = s.desk.addOutput("retour", {
+      source: "x1",
+      destination: toCard(pick),
+      format: "stereo",
+    });
+    // Le tableau passé peut changer : pas les canaux tenus.
+    pick[0] = 9;
+    expect(out.destination).toEqual({ kind: "context", channels: [4, 5] });
+    expect(free()[4]).toBe("retour");
+    expect(free()[5]).toBe("retour");
+    expect(free()[9]).toBeNull();
+    expect(s.ctx.destination.channelInterpretation).toBe("discrete");
+    // Un flux n'est pas calé : un autre appareil, un autre quartz.
+    const flow = s.desk.addOutput("flux", {
+      source: "x1",
+      destination: STREAM,
+    });
+    expect(flow.aligned).toBe(false);
+    s.desk.removeOutput("flux");
+    const before = JSON.stringify([s.graph.dump(), free()]);
+    const stereo = (id: string, channels: readonly number[]): string =>
+      faultOf(() =>
+        s.desk.addOutput(id, {
+          source: "x1",
+          destination: toCard(channels),
+          format: "stereo",
+        }),
+      );
+    // La carte a 12 canaux : 12 n'existe pas.
+    expect(stereo("a", [11, 12])).toBe("unsupported");
+    // Les canaux de l'écoute (stéréo : 0 et 1).
+    expect(stereo("a", [1, 2])).toBe("unsupported");
+    // Un canal d'un autre retour.
+    expect(stereo("a", [5, 6])).toBe("unsupported");
+    // Autant de canaux que la sortie en a ; pas deux fois le même ; des entiers.
+    expect(stereo("a", [6])).toBe("unsupported");
+    expect(stereo("a", [6, 6])).toBe("unsupported");
+    expect(stereo("a", [6.5, 7])).toBe("unsupported");
+    expect(stereo("a", [-1, 7])).toBe("unsupported");
+    expect(
+      faultOf(() =>
+        s.desk.createMixMinus(
+          "a",
+          { from: "master", exclude: [] },
+          { destination: toCard([4]) },
+        ),
+      ),
+    ).toBe("unsupported");
+    // Un refus ne laisse rien : ni bus, ni câble, ni canal tenu, ni sortie.
+    expect(JSON.stringify([s.graph.dump(), free()])).toBe(before);
+    expect(s.desk.outputs.map((o) => o.id)).toEqual(["retour"]);
+    // L'écoute en 5.1 prendrait les canaux 0 à 5 : le 4 est tenu.
+    expect(faultOf(() => s.desk.listen(FIVE))).toBe("unsupported");
+    expect(free()[2]).toBeNull();
+    // Un second retour : la même baie.
+    s.desk.addOutput("b", { source: "x1", destination: toCard([8]) });
+    expect(mergers).toHaveBeenCalledTimes(1);
+    s.desk.removeOutput("retour");
+    s.desk.removeOutput("b");
+    expect(free().filter((o) => o !== null)).toHaveLength(2);
+    expect(s.ctx.destination.channelInterpretation).toBe(was);
+    // Les canaux rendus, l'écoute les prend ; un retour va au-delà.
+    s.desk.listen(FIVE);
+    expect(free().slice(0, 7)).toEqual([
+      ...Array.from({ length: 6 }, () => MONITOR_SOURCE),
+      null,
+    ]);
+    expect(stereo("a", [5, 6])).toBe("unsupported");
+    s.desk.addOutput("r2", {
+      source: "x1",
+      destination: toCard([6, 7]),
+      format: "stereo",
+    });
+    expect(free().slice(6, 8)).toEqual(["r2", "r2"]);
+  });
+
+  it("mémoire : 200 cycles (auxiliaire stéréo retardé et mesuré, mix-minus mono, casque sur la carte, réglages en cours au retrait) — chaque nœud débranché, la baie rendue, rien ne grossit", async () => {
+    const s = open(0.1, { ...CARD, live: true, liveGraph: true });
+    s.desk.addAux("x1");
+    const was = s.ctx.destination.channelInterpretation;
+    const cuts: { mock: { calls: unknown[] } }[] = [];
+    const watch = <N extends AudioNode>(node: N): N => {
+      const seen: AudioNode = node;
+      cuts.push(vi.spyOn(seen, "disconnect"));
+      return node;
+    };
+    const gain = s.ctx.createGain.bind(s.ctx);
+    const delay = s.ctx.createDelay.bind(s.ctx);
+    const splitter = s.ctx.createChannelSplitter.bind(s.ctx);
+    const merger = s.ctx.createChannelMerger.bind(s.ctx);
+    vi.spyOn(s.ctx, "createGain").mockImplementation(() => watch(gain()));
+    vi.spyOn(s.ctx, "createDelay").mockImplementation((max) =>
+      watch(delay(max)),
+    );
+    vi.spyOn(s.ctx, "createChannelSplitter").mockImplementation((n) =>
+      watch(splitter(n)),
+    );
+    const bays = vi
+      .spyOn(s.ctx, "createChannelMerger")
+      .mockImplementation((n) => watch(merger(n)));
+    const listen = vi.spyOn(s.ctx, "addEventListener");
+    const unlisten = vi.spyOn(s.ctx, "removeEventListener");
+    const state = (): string =>
+      JSON.stringify([
+        s.graph.dump(),
+        s.graph.buses.map((b) => b.id),
+        s.desk.outputs.length,
+        s.desk.cardChannels,
+      ]);
+    const before = state();
+    const perCycle: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      const from = cuts.length;
+      const outs = s.clock.capture(() => [
+        s.desk.addOutput("retour", {
+          source: "x1",
+          destination: toCard([4, 5]),
+          format: "stereo",
+          delayMs: 20,
+        }),
+        s.desk.createMixMinus(
+          "mm",
+          { from: "master", exclude: [] },
+          { destination: toCard([6]) },
+        ),
+        s.desk.addOutput("casque", {
+          source: MONITOR_SOURCE,
+          destination: toCard([8, 9]),
+          format: "binaural",
+          decoder: KU100,
+        }),
+      ]);
+      for (const out of outs) await out.openMeter({ loudness: false });
+      for (const out of outs) expect(out.output).toBeDefined();
+      s.clock.capture(() => {
+        for (const out of outs) {
+          out.delay(40);
+          out.fader(-3);
+          out.mute(true);
+        }
+        for (const out of outs) s.desk.removeOutput(out.id);
+      });
+      s.clock.flush(true);
+      expect(s.clock.pending()).toBe(0);
+      perCycle.push(cuts.length - from);
+    }
+    // Une baie par cycle : posée au premier retour, rendue au dernier.
+    expect(bays).toHaveBeenCalledTimes(200);
+    expect(cuts.filter((c) => c.mock.calls.length === 0)).toHaveLength(0);
+    expect(state()).toBe(before);
+    expect(new Set(perCycle).size).toBe(1);
+    expect(listen.mock.calls.length).toBe(unlisten.mock.calls.length);
+    expect(s.ctx.destination.channelInterpretation).toBe(was);
+  });
+});
+
 describe("sorties (D25) — le point de sortie est STABLE : une dérivation survit au retard et au mode d'écoute", () => {
   it("flux : le même nœud d'un retard à l'autre, et la dérivation porte toujours exactement ce qui part dans le flux", async () => {
     const x = await render(1.3, { ...LIVE_STREAM, channels: 6 }, (s, at) => {

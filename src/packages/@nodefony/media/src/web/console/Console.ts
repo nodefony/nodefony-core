@@ -372,12 +372,24 @@ export const OUTPUT_DELAY_MAX_MS = 1000;
 
 /**
  * Où part une sortie (ADR D25, décision 4) :
- *  - `context` : la sortie du contexte audio, la seule calée à l'échantillon ;
- *  - `stream` : un `MediaStream` (pair WebRTC, enregistreur), stéréo au plus
- *    (RFC 7587).
+ *  - `context` : la sortie du contexte audio, la seule calée à l'échantillon.
+ *    Sans `channels`, le PROGRAMME (les canaux de l'écoute) ; avec, un
+ *    RETOUR sur ces canaux de la carte (comptés depuis 0), calé à
+ *    l'échantillon sur le programme ;
+ *  - `stream` : un `MediaStream` (pair WebRTC, enregistreur, ou un autre
+ *    appareil par un `<audio>` : un autre quartz, donc NON calé), stéréo au
+ *    plus (RFC 7587).
  */
 export type OutputDestination =
-  { readonly kind: "context" } | { readonly kind: "stream" };
+  | { readonly kind: "context"; readonly channels?: readonly number[] }
+  | { readonly kind: "stream" };
+
+/** Des canaux de la carte, pour un retour ({@link ICardOutputSpec}). */
+export interface ICardDestination {
+  readonly kind: "context";
+  /** Un canal de la sortie du contexte par canal de la sortie, comptés depuis 0. */
+  readonly channels: readonly number[];
+}
 
 /** Le format qu'on demande à une sortie en flux. */
 export type StreamFormat = "mono" | "stereo";
@@ -411,12 +423,34 @@ export interface IStreamOutputSpec {
 }
 
 /**
+ * Un RETOUR à ouvrir (ADR D25, étape 3) : un bus (auxiliaire, sous-groupe,
+ * master) ou un mix-minus vers des CANAUX de la carte — la sortie du
+ * contexte, donc calé à l'échantillon sur le programme. Mono (un canal) ou
+ * stéréo (deux). Les canaux de l'écoute (`listen`) et ceux d'un autre
+ * retour sont pris : refus codé ; au-delà des canaux de la carte
+ * (`destination.maxChannelCount`) : refus codé. Vers un AUTRE appareil : une
+ * sortie `stream`, jouée par un `<audio>` (`createOutputPlayer`), non calée.
+ */
+export interface ICardOutputSpec {
+  readonly source: OutputSource;
+  readonly destination: ICardDestination;
+  readonly label?: string;
+  /** `mono` (le défaut) ou `stereo` : autant de canaux que `destination.channels`. */
+  readonly format?: StreamFormat;
+  /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
+  readonly delayMs?: number;
+}
+
+/**
  * La sortie PROGRAMME à ouvrir : le master vers la sortie du contexte audio.
  * Son format est celui du mode d'écoute.
  */
 export interface IContextOutputSpec {
   readonly source: typeof MASTER_BUS;
-  readonly destination: { readonly kind: "context" };
+  readonly destination: {
+    readonly kind: "context";
+    readonly channels?: undefined;
+  };
   readonly label?: string;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
   readonly delayMs?: number;
@@ -437,8 +471,11 @@ export interface IBinauralOutputSpec {
    * de prendre est actif, quel que soit `soloRoute`.
    */
   readonly source: typeof MASTER_BUS | typeof MONITOR_SOURCE;
-  /** Un flux à deux canaux, les deux oreilles. */
-  readonly destination: { readonly kind: "stream" };
+  /**
+   * Un flux à deux canaux, les deux oreilles — ou deux canaux de la carte
+   * (le casque de la régie calé à l'échantillon sur la salle).
+   */
+  readonly destination: { readonly kind: "stream" } | ICardDestination;
   readonly format: "binaural";
   readonly label?: string;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
@@ -482,10 +519,21 @@ export interface IBinauralOutput extends IConsoleOutput {
 
 /** Une sortie à ouvrir ({@link IConsole.addOutput}). */
 export type OutputSpec =
-  IStreamOutputSpec | IContextOutputSpec | IBinauralOutputSpec;
+  | IStreamOutputSpec
+  | IContextOutputSpec
+  | ICardOutputSpec
+  | IBinauralOutputSpec;
 
-/** Les options d'un mix-minus ({@link IConsole.createMixMinus}). */
-export type MixMinusOptions = Omit<IStreamOutputSpec, "source" | "destination">;
+/**
+ * Les options d'un mix-minus ({@link IConsole.createMixMinus}) ;
+ * `destination` : un flux (le défaut) ou des canaux de la carte.
+ */
+export type MixMinusOptions = Omit<
+  IStreamOutputSpec,
+  "source" | "destination"
+> & {
+  readonly destination?: { readonly kind: "stream" } | ICardDestination;
+};
 
 /** Ce qu'on ouvre de la mesure d'une sortie. */
 export interface IOutputMeterOptions {
@@ -518,6 +566,14 @@ export interface IConsoleOutput {
   readonly label: string;
   readonly source: OutputSource;
   readonly destination: OutputDestination;
+  /**
+   * Le TÉMOIN du calage : vrai pour une sortie `context` (le programme, un
+   * retour sur des canaux de la carte) — une seule horloge, à l'échantillon.
+   * Faux pour un flux : joué par un autre appareil, il a un autre quartz et
+   * quelques dizaines de ms de plus (ADR D25, décision 4). À afficher
+   * (« non calé »).
+   */
+  readonly aligned: boolean;
   readonly format: OutputFormat;
   /** Canaux de ce qui sort. */
   readonly channels: number;
@@ -637,6 +693,14 @@ export interface IConsole {
   /** Les sorties (ADR D25), mix-minus compris. */
   readonly outputs: readonly IConsoleOutput[];
   /**
+   * Le TÉMOIN des canaux de la carte : par canal de la sortie du contexte
+   * (`destination.maxChannelCount` entrées), qui le tient — `monitor` pour
+   * les canaux de l'écoute (`listen`), l'identifiant d'un retour, ou `null` :
+   * libre. Un tableau neuf à chaque lecture : à lire sur un geste, pas par
+   * image.
+   */
+  readonly cardChannels: readonly (string | null)[];
+  /**
    * Ouvre une sortie (ADR D25) :
    *  - `destination: { kind: "stream" }` : un `MediaStream` qui copie un bus
    *    (`master`, un sous-groupe, un auxiliaire) ou porte un mix-minus
@@ -657,7 +721,8 @@ export interface IConsole {
    *   d'un flux autre que mono ou stéréo, destination inconnue, sortie
    *   `context` d'une autre source que `master` ou en double, sortie
    *   `binaural` d'une autre source que `master` ou `monitor`, ou d'une
-   *   console sans `spatial`)
+   *   console sans `spatial` ; retour sur un canal que la carte n'a pas,
+   *   que l'écoute tient, ou qu'un autre retour tient)
    * @throws SpatialError `option` : sortie `binaural` sans filtres, ou mal
    *   formés
    */
@@ -823,11 +888,10 @@ export interface IConsoleOptions {
  */
 export const LISTEN_DIP_S = 8 * RAMP_TAU_S;
 
-/** La sortie demandée part-elle dans un flux ? */
-const toStream = (
-  spec: OutputSpec,
-): spec is IStreamOutputSpec | IBinauralOutputSpec =>
-  spec.destination.kind === "stream";
+/** La sortie demandée est-elle le programme (le contexte, sans canaux choisis) ? */
+const isProgram = (spec: OutputSpec): spec is IContextOutputSpec =>
+  spec.destination.kind === "context" &&
+  spec.destination.channels === undefined;
 /** La sortie demandée est-elle binaurale ? */
 const toEars = (spec: OutputSpec): spec is IBinauralOutputSpec =>
   "format" in spec && spec.format === "binaural";
@@ -839,6 +903,9 @@ const STREAM_FORMATS: ReadonlySet<string> = new Set<StreamFormat>([
 ]);
 const STREAM: OutputDestination = Object.freeze({ kind: "stream" });
 const CONTEXT: OutputDestination = Object.freeze({ kind: "context" });
+
+/** Le plus grand nombre d'entrées d'un `ChannelMergerNode` (Web Audio §1.11) : la baie des retours. */
+const CARD_CHANNELS_MAX = 32;
 
 /** Un contexte qui sait faire un flux (temps réel) : celui du graphe. */
 const streams = (ctx: BaseAudioContext): ctx is AudioContext =>
@@ -860,6 +927,18 @@ export function createConsole(
   let wantedPatch: readonly number[] | null = null;
   /** Canaux de la sortie du mode en service (posés au fond du creux). */
   let modeChannels = 2;
+  /** Canaux des bus du mode DEMANDÉ (`listening`), dès `listen`. */
+  let listenChannels = 2;
+  /** Les canaux de la carte tenus par des retours (D25, étape 3) : canal → sortie. */
+  const cardTaken = new Map<number, string>();
+  /** La baie des retours : un canal de la carte par entrée ; `null` sans retour. */
+  let cardBay: ChannelMergerNode | null = null;
+  /** Un de plus que le plus haut canal tenu par un retour (0 : aucun). */
+  const cardTop = (): number => {
+    let top = 0;
+    for (const c of cardTaken.keys()) if (c >= top) top = c + 1;
+    return top;
+  };
   /** La destination telle qu'avant le premier mode d'enceintes. */
   let destination: {
     count: number;
@@ -1355,25 +1434,46 @@ export function createConsole(
   const openStream = (
     id: string,
     source: OutputSource,
-    asked: Omit<MixMinusOptions, "format"> & { readonly format?: OutputFormat },
+    asked: {
+      readonly label?: string;
+      readonly format?: OutputFormat;
+      readonly delayMs?: number;
+    },
     ears = false,
+    card?: readonly number[],
   ): { output: IConsoleOutput; bus: IBus } => {
     const format: OutputFormat = ears ? "binaural" : (asked.format ?? "mono");
     if (!ears && !STREAM_FORMATS.has(format))
       throw refused(
-        `format « ${format} » : une sortie en flux est mono ou stéréo (RFC 7587)`,
+        card === undefined
+          ? `format « ${format} » : une sortie en flux est mono ou stéréo (RFC 7587)`
+          : `format « ${format} » : un retour sur la carte est mono ou stéréo`,
       );
     let wanted = delayOf(asked.delayMs);
     const label = asked.label ?? id;
     const count = format === "mono" ? 1 : 2;
+    // Vérifié d'abord : un refus ne laisse rien dans le graphe. (Une copie :
+    // changer le tableau passé ne change pas les canaux tenus.)
+    if (card !== undefined) checkCard(id, count, card);
+    const pick = card === undefined ? null : Object.freeze([...card]);
     const bus = graph.createBus(id, label);
     // Seul un contexte qui sait faire un flux en fait un (comme le graphe).
-    const node = streams(ctx) ? ctx.createMediaStreamDestination() : null;
-    if (node !== null) {
-      node.channelCount = count;
-      node.channelCountMode = "explicit";
-      node.channelInterpretation = "speakers";
+    const flow =
+      card === undefined && streams(ctx)
+        ? ctx.createMediaStreamDestination()
+        : null;
+    if (flow !== null) {
+      flow.channelCount = count;
+      flow.channelCountMode = "explicit";
+      flow.channelInterpretation = "speakers";
     }
+    const taken = pick === null ? null : takeCard(id, pick);
+    /** Là où finit la sortie : le flux, ou l'entrée de ses canaux de la carte. */
+    const node: AudioNode | null = taken?.input ?? flow;
+    const where: OutputDestination =
+      pick === null
+        ? STREAM
+        : Object.freeze({ kind: "context", channels: pick });
     /** Le retard posé (−1 : rien encore), et sa ligne (aucune à 0). */
     let posed = -1;
     let line: DelayNode | null = null;
@@ -1410,10 +1510,11 @@ export function createConsole(
       id,
       label,
       source,
-      destination: STREAM,
+      destination: where,
+      aligned: card !== undefined,
       format,
       channels: count,
-      stream: node?.stream ?? null,
+      stream: flow?.stream ?? null,
       get delayMs() {
         return wanted;
       },
@@ -1462,7 +1563,8 @@ export function createConsole(
         meter.close(true);
         point.close();
         line?.disconnect();
-        node?.disconnect();
+        flow?.disconnect();
+        taken?.release();
         graph.removeBus(id);
       },
     });
@@ -1476,7 +1578,15 @@ export function createConsole(
     asked: MixMinusOptions,
   ): IMixMinus => {
     busOf(spec.from);
-    const { output: o, bus } = openStream(id, spec, asked);
+    const { output: o, bus } = openStream(
+      id,
+      spec,
+      asked,
+      false,
+      asked.destination?.kind === "context"
+        ? asked.destination.channels
+        : undefined,
+    );
     const mm = {
       spec: { from: spec.from, exclude: [...spec.exclude] },
       bus,
@@ -1488,6 +1598,7 @@ export function createConsole(
       id,
       label: o.label,
       destination: o.destination,
+      aligned: o.aligned,
       format: o.format,
       channels: o.channels,
       stream: o.stream,
@@ -1568,7 +1679,15 @@ export function createConsole(
     let stage = placement.virtual(ctx, listening, filters, lfeDb);
     let opened: { output: IConsoleOutput; bus: IBus };
     try {
-      opened = openStream(id, spec.source, spec, true);
+      opened = openStream(
+        id,
+        spec.source,
+        spec,
+        true,
+        spec.destination.kind === "context"
+          ? spec.destination.channels
+          : undefined,
+      );
     } catch (error) {
       stage?.disconnect();
       throw error;
@@ -1586,6 +1705,7 @@ export function createConsole(
       label: o.label,
       source: o.source,
       destination: o.destination,
+      aligned: o.aligned,
       format: o.format,
       channels: o.channels,
       stream: o.stream,
@@ -1791,6 +1911,7 @@ export function createConsole(
       label,
       source: MASTER_BUS,
       destination: CONTEXT,
+      aligned: true,
       stream: null,
       get format() {
         if (listening.mode !== "speakers") return listening.mode;
@@ -1960,7 +2081,9 @@ export function createConsole(
       interpretation: d.channelInterpretation,
     };
     const speakers = mode.mode === "speakers";
-    const count = speakers ? n : destination.count;
+    // Les retours sur la carte (D25, étape 3) : la destination garde leurs canaux.
+    const top = cardTop();
+    const count = Math.max(speakers ? n : destination.count, top);
     // Celle d'un `OfflineAudioContext` est fixée à sa construction (et lève).
     if (d.channelCount !== count)
       try {
@@ -1969,7 +2092,94 @@ export function createConsole(
         // Hors ligne : la destination garde ses canaux ; « discrete » suffit.
       }
     d.channelInterpretation =
-      speakers && n > 2 ? "discrete" : destination.interpretation;
+      (speakers && n > 2) || top > 0 ? "discrete" : destination.interpretation;
+  };
+  /** Canaux de la carte tenus par l'écoute d'un mode à `n` canaux de bus. */
+  const heardOn = (mode: ListeningMode, n: number): number =>
+    mode.mode === "speakers" ? n : 2;
+  /**
+   * Vérifie les canaux demandés par un retour, sans rien toucher : autant
+   * que la sortie en a, des canaux que la carte a, que ni l'écoute ni un
+   * autre retour ne tient.
+   */
+  const checkCard = (
+    id: string,
+    count: number,
+    picked: readonly number[],
+  ): void => {
+    if (!Array.isArray(picked) || picked.length !== count)
+      throw refused(
+        `sortie « ${id} » : ${count} canal(aux) de la carte attendu(s) dans \`destination.channels\``,
+      );
+    const has = Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX);
+    const heardTop = heardOn(listening, listenChannels);
+    for (let i = 0; i < count; i++) {
+      const c: unknown = picked[i];
+      if (typeof c !== "number" || !Number.isInteger(c) || c < 0)
+        throw refused(
+          `sortie « ${id} » : canal de la carte « ${String(c)} » — un entier, compté depuis 0`,
+        );
+      if (c >= has)
+        throw refused(
+          `sortie « ${id} » : canal ${c} absent — la carte a ${has} canaux`,
+        );
+      if (c < heardTop)
+        throw refused(
+          `sortie « ${id} » : canal ${c} tenu par l'écoute (${heardTop} canaux)`,
+        );
+      const owner = cardTaken.get(c);
+      if (owner !== undefined)
+        throw refused(
+          `sortie « ${id} » : canal ${c} tenu par la sortie « ${owner} »`,
+        );
+      if (picked.indexOf(c) !== i)
+        throw refused(`sortie « ${id} » : canal ${c} demandé deux fois`);
+    }
+  };
+  /**
+   * Prend des canaux de la carte (vérifiés) : rend l'entrée qui y mène, et
+   * de quoi les rendre. Un nœud d'entrée aux canaux de la sortie (un bus
+   * mono y monte en stéréo, comme vers un flux), un séparateur s'il y a deux
+   * canaux, et UNE baie commune à tous les retours — posée au premier,
+   * rendue au dernier. Rien par tranche.
+   */
+  const takeCard = (
+    id: string,
+    picked: readonly number[],
+  ): { readonly input: AudioNode; release(): void } => {
+    if (cardBay === null) {
+      cardBay = ctx.createChannelMerger(
+        Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX),
+      );
+      cardBay.connect(ctx.destination);
+    }
+    const bay = cardBay;
+    const input = ctx.createGain();
+    input.channelCount = picked.length;
+    input.channelCountMode = "explicit";
+    input.channelInterpretation = "speakers";
+    let split: ChannelSplitterNode | null = null;
+    if (picked.length === 1) input.connect(bay, 0, picked[0]);
+    else {
+      split = ctx.createChannelSplitter(picked.length);
+      input.connect(split);
+      for (let i = 0; i < picked.length; i++) split.connect(bay, i, picked[i]);
+    }
+    for (const c of picked) cardTaken.set(c, id);
+    setDestination(listening, listenChannels);
+    return {
+      input,
+      release() {
+        input.disconnect();
+        split?.disconnect();
+        for (const c of picked) cardTaken.delete(c);
+        if (cardTaken.size === 0) {
+          bay.disconnect();
+          cardBay = null;
+        }
+        setDestination(listening, listenChannels);
+      },
+    };
   };
   /** Le brassage en service : celui demandé, si le mode d'enceintes a ses canaux. */
   const patchFor = (): readonly number[] | null =>
@@ -2054,20 +2264,24 @@ export function createConsole(
   function addOutput(id: string, spec: IBinauralOutputSpec): IBinauralOutput;
   function addOutput(id: string, spec: OutputSpec): IConsoleOutput;
   function addOutput(id: string, spec: OutputSpec): IConsoleOutput {
-    if (spec.destination.kind === "context")
+    if (isProgram(spec))
       return openProgram(id, spec.source, spec.label ?? id, spec.delayMs);
-    if (!toStream(spec))
-      throw refused(
-        `destination « ${String(spec.destination.kind)} » inconnue`,
-      );
+    const kind: string = spec.destination.kind;
+    if (kind !== "stream" && kind !== "context")
+      throw refused(`destination « ${kind} » inconnue`);
     if (toEars(spec)) return openEars(id, spec);
+    // Les canaux de la carte d'un retour ; aucun : un flux.
+    const card =
+      spec.destination.kind === "context"
+        ? spec.destination.channels
+        : undefined;
     const feed = spec.source;
     if (typeof feed !== "string") return openMinus(id, feed, spec);
     const source =
       feed === MASTER_BUS ? master : (groups.get(feed) ?? auxes.get(feed));
     if (source === undefined)
       throw new MediaGraphError("unknown", `bus « ${feed} » inconnu`);
-    const { output, bus } = openStream(id, feed, spec);
+    const { output, bus } = openStream(id, feed, spec, false, card);
     // Câble fixe : la sortie EST le bus copié, bit pour bit. Hors du mode
     // stéréo, un master ou un sous-groupe y passe par son jumeau stéréo :
     // le mix tel qu'il sonnerait en mode stéréo (D14, choix 6).
@@ -2899,6 +3113,15 @@ export function createConsole(
       return [...outputs.values()].map((o) => o.output);
     },
 
+    get cardChannels() {
+      const has = Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX);
+      const heardTop = heardOn(listening, listenChannels);
+      const owners: (string | null)[] = [];
+      for (let c = 0; c < has; c++)
+        owners.push(c < heardTop ? MONITOR_SOURCE : (cardTaken.get(c) ?? null));
+      return owners;
+    },
+
     addOutput,
 
     createMixMinus(id, spec, asked = {}) {
@@ -2960,6 +3183,13 @@ export function createConsole(
       }
       // Tout se vérifie et se prépare d'abord : un refus ne change rien.
       const n = kit.channels(mode, ctx.destination.maxChannelCount);
+      // L'écoute ne prend pas un canal de la carte qu'un retour tient.
+      const heardTop = heardOn(mode, n);
+      for (const [c, owner] of cardTaken)
+        if (c < heardTop)
+          throw refused(
+            `ce mode d'écoute prend ${heardTop} canaux de la carte : le canal ${c} est tenu par la sortie « ${owner} »`,
+          );
       // Au casque sans `decoder` : celui qui est en service (un choix déjà
       // fait explicitement, D22 point 14) ; aucun en service : refus codé.
       const filters =
@@ -2984,6 +3214,7 @@ export function createConsole(
       // Une copie gelée : changer l'objet passé ne change pas le mode en service.
       const now = frozen(mode);
       listening = now;
+      listenChannels = n;
       const gen = ++modeGeneration;
       const start = ctx.currentTime;
       // Le creux : le master et le bus de solo descendent, et remontent
