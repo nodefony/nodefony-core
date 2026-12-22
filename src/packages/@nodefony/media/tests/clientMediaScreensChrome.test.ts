@@ -131,6 +131,10 @@ describe.skipIf(!runnable)(
       await chrome.evaluate(
         await bundleIife(entry("web/screens/index.ts"), "Screens"),
       );
+      // Les images générées dans la page (la mire, l'amorce) : le morceau que `generatedFeed` charge.
+      await chrome.evaluate(
+        await bundleIife(entry("web/mixer/solo.ts"), "Generated"),
+      );
       await chrome.evaluate(PAGE);
       base = await pages();
     }, LIFE.timeout);
@@ -410,6 +414,119 @@ describe.skipIf(!runnable)(
           before.JSEventListeners ?? 0,
         );
         expect(after.Nodes).toBeLessThanOrEqual((before.Nodes ?? 0) + 20);
+      },
+    );
+
+    it(
+      "la mire SEULE sur un écran (sans mélangeur) : UNE image faite, UN dessin, puis rien ; ses barres à l'écran ; tout fermé",
+      LIFE,
+      async () => {
+        const r = await page<{
+          via: string | null;
+          stats: { frames: number; draws: number; skipped: number };
+          idle: number;
+          size: number[];
+          white: number[];
+          blue: number[];
+          failed: boolean;
+          second: number;
+        }>(`(async () => {
+        const feed = Generated.generatedFeed({ type: "bars", look: {} }, { width: 640, height: 360 });
+        const out = screens.output({ id: "mire", image: { kind: "feed", feed } });
+        const w = bench.windowOf("mire");
+        // L'image est faite dans une promesse : attendue, puis dessinée.
+        for (let i = 0; i < 50 && out.stats.draws === 0; i++) await bench.refreshed(w);
+        const stats = { ...out.stats };
+        for (let i = 0; i < 20; i++) await bench.refreshed(w);
+        const idle = out.stats.draws - stats.draws + out.stats.frames - stats.frames;
+        const canvas = w.document.querySelector("canvas");
+        const g = canvas.getContext("2d");
+        // SMPTE RP 219 : dans la bande haute, la 2e barre est blanche à 75 %, la dernière des sept est bleue.
+        const at = (x) => [...g.getImageData(Math.round(640 * x), 60, 1, 1).data].slice(0, 3);
+        const r = { via: out.via, stats, idle, size: [canvas.width, canvas.height], white: at(0.19), blue: at(0.82), failed: feed.failed };
+        // Un second écran sur la même mire : sa copie de poignée, son dessin — aucune image refaite.
+        let second = 0;
+        const off = feed.subscribe((f) => { second++; f.close(); });
+        off();
+        r.second = second;
+        out.close();
+        feed.close();
+        return r;
+      })()`);
+        console.info(
+          `mire sur un écran : ${r.stats.frames} image, ${r.stats.draws} dessin ; vingt rafraîchissements de plus : ${r.idle} ; 75 % blanc ${r.white.join(",")}, bleu ${r.blue.join(",")}`,
+        );
+        expect(r.failed).toBe(false);
+        expect(r.via).toBe("canvas");
+        expect(r.stats).toEqual({ frames: 1, draws: 1, skipped: 0 });
+        expect(r.idle).toBe(0);
+        expect(r.size).toEqual([640, 360]);
+        // Blanc 75 % : trois composantes égales, autour de 191 ; bleu : le bleu seul.
+        expect(Math.max(...r.white) - Math.min(...r.white)).toBeLessThanOrEqual(
+          4,
+        );
+        expect(r.white[0]).toBeGreaterThan(170);
+        expect(r.white[0]).toBeLessThan(210);
+        expect(r.blue[2]).toBeGreaterThan(150);
+        expect(Math.max(r.blue[0] ?? 255, r.blue[1] ?? 255)).toBeLessThan(40);
+        expect(r.second).toBe(1);
+        expect(await pages()).toBe(base);
+      },
+    );
+
+    it(
+      "l'amorce SEULE sur un écran : « 3 », le flash, le noir — chaque image à son instant, jamais avant ; dessinée une fois ; fermée en route, rien ne reste",
+      LIFE,
+      async () => {
+        const r = await page<{
+          stats: { frames: number; draws: number; skipped: number };
+          late: number[];
+          luma: number[];
+          after: number;
+        }>(`(async () => {
+        // Le temps de régie du banc : l'horloge de la page, en secondes.
+        const now = () => performance.now() / 1000;
+        // Lancée en retard : le 0 dans 3,5 s — « 10 » d'abord, « 3 » à 0,5 s, le flash à 1,5 s, le noir une image après.
+        const zero = now() + 3.5;
+        const feed = Generated.generatedFeed({ type: "countdown", zero, zeroAt: NaN, rate: 25, ident: "BANC" }, { width: 640, height: 360, rate: 25, now });
+        const out = screens.output({ id: "amorce", image: { kind: "feed", feed } });
+        const w = bench.windowOf("amorce");
+        // Un témoin : l'instant d'arrivée de chaque image, contre sa date ; et le centre de l'image (blanc au flash).
+        const late = [];
+        const luma = [];
+        const probe = new OffscreenCanvas(8, 8).getContext("2d");
+        const off = feed.subscribe((f, at) => {
+          late.push(performance.now() - at);
+          probe.drawImage(f, 0, 0, 8, 8);
+          luma.push(probe.getImageData(0, 0, 1, 1).data[0]);
+          f.close();
+        });
+        await bench.wait(2000);
+        await bench.refreshed(w);
+        const stats = { ...out.stats };
+        off();
+        out.close();
+        feed.close();
+        // Fermée : plus aucune image ne vient (un réveil laissé en donnerait).
+        let after = 0;
+        feed.subscribe((f) => { after++; f.close(); });
+        await bench.wait(300);
+        return { stats, late, luma, after };
+      })()`);
+        console.info(
+          `amorce sur un écran : ${r.stats.frames} images, ${r.stats.draws} dessins, ${r.stats.skipped} sautées ; retard à l'arrivée (ms) : ${r.late.map((l) => l.toFixed(1)).join(" ")}`,
+        );
+        // « 10 », « 3 », le flash, le noir.
+        expect(r.stats.frames).toBe(4);
+        expect(r.stats.draws + r.stats.skipped).toBe(4);
+        // Le coin de l'image : noir, noir, BLANC (le flash), noir.
+        expect(
+          r.luma.map((v) => (v > 200 ? "blanc" : v < 40 ? "noir" : "?")),
+        ).toEqual(["noir", "noir", "blanc", "noir"]);
+        // Jamais avant son instant (le minuteur ne réveille pas en avance, à 1 ms près).
+        expect(Math.min(...r.late)).toBeGreaterThan(-1);
+        expect(r.after).toBe(0);
+        expect(await pages()).toBe(base);
       },
     );
 

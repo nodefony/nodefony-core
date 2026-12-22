@@ -12,7 +12,10 @@
  * - le saut montre l'image exacte, les images décodées avant le point jetées ;
  * - une image non voulue n'est pas poussée ; voulue plus tard, elle l'est ;
  * - après un saut, rien n'est décodé avant une image clé ;
- * - la liste de montage décale les instants (`startTicks`).
+ * - la liste de montage décale les instants (`startTicks`) ;
+ * - l'image SEULE (`feed`, ADR D25 étape 4 : une tranche sur un écran) :
+ *   chaque image montrée, une fois, à son instant, que le mélangeur la
+ *   veuille ou non ; rien sans abonné ; tout fermé.
  * Le vrai décodeur et la vraie horloge : banc Chrome.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -233,6 +236,9 @@ function rig(
     wanted(on: boolean) {
       want = on;
     },
+    /** L'instant du fichier que le son joue maintenant (s). */
+    mediaNow: () =>
+      running ? media + (performance.now() - base) / 1000 : media,
   };
 }
 
@@ -440,6 +446,159 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
     r.dec().emit(2);
     r.dec().init.error(new DOMException("décodeur", "EncodingError"));
     expect(r.lane.failed).toBeInstanceOf(DOMException);
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+});
+
+describe("l'image d'un fichier — seule, hors du mélangeur (`feed` : une tranche sur un écran, ADR D25 étape 4)", () => {
+  /** Un abonné comme la vue d'un écran : il note, et FERME. */
+  const reader = (r: ReturnType<typeof rig>) => {
+    const got: { ts: number; at: number; lateUs: number }[] = [];
+    const off = r.lane.feed.subscribe((frame, at) => {
+      got.push({
+        ts: frame.timestamp,
+        at,
+        lateUs: r.mediaNow() * 1e6 - frame.timestamp,
+      });
+      frame.close();
+    });
+    return { got, off };
+  };
+
+  it("chaque image MONTRÉE, une fois, dans l'ordre, à son instant — jamais d'avance, alors que le mélangeur reçoit les siennes d'avance", () => {
+    const r = rig({ context: true });
+    for (const s of samples(50)) r.lane.submit(s);
+    r.dec().emit();
+    const { got } = reader(r);
+    // À l'arrêt : l'image tenue, tout de suite.
+    expect(got.map((g) => g.ts)).toEqual([0]);
+    r.play();
+    const t0 = performance.now();
+    for (let i = 0; i < 60; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+    }
+    const ts = got.map((g) => g.ts);
+    // 600 ms de lecture : les images 0 … 15.
+    expect(ts.length).toBeGreaterThanOrEqual(15);
+    expect(ts).toEqual(ts.toSorted((a, b) => a - b));
+    expect(new Set(ts).size).toBe(ts.length);
+    for (const g of got.slice(1)) {
+      // Donnée à son instant (le mélangeur, lui, la reçoit d'avance) : jamais avant, jamais une image en retard.
+      expect(g.lateUs).toBeGreaterThanOrEqual(-1);
+      expect(g.lateUs).toBeLessThan(TICK * 1e6);
+      // Sa date : l'instant où le son la joue, sur l'horloge de la page.
+      expect(g.at - t0).toBeCloseTo(g.ts / 1000, 6);
+    }
+    // Le mélangeur, lui, a reçu les siennes D'AVANCE, par le même passage : les deux chemins ne se gênent pas.
+    expect(r.pushed.filter((p) => p.lead > 1).length).toBeGreaterThan(10);
+    expect(new Set(r.pushed.map((p) => p.ts)).size).toBe(r.pushed.length);
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+
+  it("sans le mélangeur du tout (`image.stop()`), et à deux abonnés : chacun SA poignée, la même image", () => {
+    const r = rig();
+    r.lane.image.stop();
+    for (const s of samples(50)) r.lane.submit(s);
+    r.dec().emit();
+    const a = reader(r);
+    const b = reader(r);
+    r.play();
+    for (let i = 0; i < 30; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+    }
+    expect(a.got.length).toBeGreaterThanOrEqual(7);
+    expect(b.got.map((g) => g.ts)).toEqual(a.got.map((g) => g.ts));
+    expect(r.pushed).toEqual([]);
+    // Le même abonné deux fois : une seule fois servi.
+    const again = vi.fn<(frame: VideoFrame, at: number) => void>((f) => {
+      f.close();
+    });
+    const off1 = r.lane.feed.subscribe(again);
+    r.lane.feed.subscribe(again)();
+    expect(again).toHaveBeenCalledTimes(1);
+    off1();
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+
+  it("en pause puis un saut : l'image EXACTE du point, une fois — pas celles décodées depuis l'image clé", () => {
+    const r = rig();
+    for (const s of samples(25)) r.lane.submit(s);
+    r.dec().emit();
+    const { got } = reader(r);
+    vi.advanceTimersByTime(2000);
+    expect(got.map((g) => g.ts)).toEqual([0]);
+    // Saut à 0,4 s (image 10), à l'arrêt.
+    r.at(0.4);
+    r.lane.reset();
+    for (const s of samples(25)) r.lane.submit(s);
+    for (let i = 0; i < 30; i++) {
+      r.dec().emit(1);
+      vi.advanceTimersByTime(10);
+    }
+    r.lane.end();
+    vi.advanceTimersByTime(500);
+    expect(got.map((g) => g.ts)).toEqual([0, 400_000]);
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+
+  it("le mélangeur n'en veut pas : l'abonné reçoit quand même ; sans abonné : aucune poignée de plus ; désabonné : plus rien ; fermée : un abonnement ne tient rien", () => {
+    const r = rig({ maxFrames: 4 });
+    r.wanted(false);
+    for (const s of samples(100)) r.lane.submit(s);
+    r.dec().emit();
+    r.play();
+    const { got, off } = reader(r);
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+    }
+    off();
+    off();
+    const n = got.length;
+    // 200 ms de lecture : cinq images au moins, quand le mélangeur n'a eu que son image d'entretien.
+    expect(n).toBeGreaterThanOrEqual(5);
+    expect(r.pushed.length).toBeLessThan(3);
+    for (let i = 0; i < 100; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+      // 4 d'avance + l'image tenue (+ l'image d'entretien du mélangeur, une par seconde) : aucune copie pour personne.
+      expect(r.frames.alive).toBeLessThanOrEqual(5);
+    }
+    expect(got.length).toBe(n);
+    r.lane.close();
+    const late = vi.fn<(frame: VideoFrame, at: number) => void>();
+    r.lane.feed.subscribe(late)();
+    expect(late).not.toHaveBeenCalled();
+    expect(r.frames.alive).toBe(0);
+  });
+
+  it("mémoire : 200 cycles brancher / débrancher en lecture — chaque image reçue fermée, rien ne s'empile", () => {
+    const r = rig({ maxFrames: 4 });
+    for (const s of samples(400)) r.lane.submit(s);
+    r.dec().emit();
+    r.play();
+    let received = 0;
+    for (let i = 0; i < 200; i++) {
+      const offs = [0, 1, 2].map(() =>
+        r.lane.feed.subscribe((frame) => {
+          received++;
+          frame.close();
+        }),
+      );
+      vi.advanceTimersByTime(40);
+      r.dec().emit();
+      for (const off of offs) off();
+      // 4 d'avance + l'image tenue : le 200e cycle comme le premier.
+      expect(r.frames.alive).toBeLessThanOrEqual(5);
+    }
+    // 8 s de lecture à 25 i/s, trois abonnés : chaque image à chacun (plus l'image tenue à chaque branchement).
+    expect(received).toBeGreaterThanOrEqual(3 * 195);
     r.lane.close();
     expect(r.frames.alive).toBe(0);
   });

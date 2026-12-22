@@ -13,6 +13,7 @@ import type { IFrameWatch } from "../engine/frames";
 import { checkColorBarsLook } from "../../generate/look";
 import type { IColorBarsLook } from "../../generate/look";
 import type { IGeneratedImage } from "./generated";
+import type { IGeneratedFeed, IGeneratedFeedOptions } from "./solo";
 
 /** Pourquoi une source ne donnera pas d'image. */
 export type MixerFault = "unsupported" | "origin" | "webgl" | "state";
@@ -317,4 +318,22 @@ export function plugeSource(): IImageSource {
     start: () => undefined,
     stop: () => undefined,
   };
+}
+
+/**
+ * Une source générée SEULE, en flux d'images (ADR D25, étape 4 : la mire, le
+ * PLUGE ou l'amorce sur un écran sans passer par l'antenne —
+ * `screens.output({ image: { kind: "feed", feed } })` de
+ * `media/web/screens`). L'image est faite dans la page, par le même code
+ * que celle du mélangeur, chargé à la demande. À FERMER (`feed.close()`).
+ *
+ * @throws MixerError `state` : la source n'est pas une source générée
+ */
+export async function generatedFeed(
+  source: IImageSource,
+  options?: IGeneratedFeedOptions,
+): Promise<IGeneratedFeed> {
+  const image = source.generated;
+  if (image === undefined) throw new MixerError("state");
+  return (await import("./solo")).generatedFeed(image, options);
 }

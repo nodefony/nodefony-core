@@ -64,6 +64,9 @@ const WAVE = fileURLToPath(
 const ENTRY = fileURLToPath(
   new URL("../src/web/container/index.ts", import.meta.url),
 );
+const SCREENS = fileURLToPath(
+  new URL("../src/web/screens/index.ts", import.meta.url),
+);
 /** Une prise réelle de la console, relue si elle existe (lecture seule). */
 const REC =
   process.env["NODEFONY_REC_MP4"] ??
@@ -488,6 +491,7 @@ describe.skipIf(!runnable)(
       await openBenchPage(chrome, home.origin);
       await page(await bundleIife(ENTRY, "Container"));
       await page(await bundleIife(WAVE, "Wave"));
+      await page(await bundleIife(SCREENS, "Screens"));
     }, 180_000);
 
     afterAll(async () => {
@@ -944,6 +948,82 @@ describe.skipIf(!runnable)(
       expect(r.seeked).toHaveLength(1);
       expect(r.seeked[0]).toBeCloseTo(2.52, 3);
       expect(r.thumb).toBe(true);
+    });
+
+    it("l'image du fichier SEULE sur un écran (`video.feed`, ADR D25 étape 4) : sans mélangeur, un dessin par image montrée, à son instant sur le son, chaque VideoFrame fermée", async () => {
+      const r = await run<{
+        seen: number[];
+        via: string | null;
+        stats: { frames: number; draws: number; skipped: number };
+        idle: number;
+        lags: number[];
+        open: number;
+        given: number;
+        shown: boolean;
+        paused: number;
+        size: number[];
+      }>(`
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        await ctx.resume();
+        const src = await open("av.mp4", ctx, { video: true });
+        for (const t of src.tracks) t.node.connect(ctx.destination);
+        const v = src.video;
+        // Les images données à l'écran, comptées : elles doivent toutes finir fermées.
+        const given = [];
+        const counted = { width: v.feed.width, height: v.feed.height, subscribe: (l) => v.feed.subscribe((f, at) => { given.push(f); l(f, at); }) };
+        // Sans Window Management (aucune permission demandée) : la fenêtre s'ouvre où Chrome veut.
+        const screens = await Screens.openScreens({ host: { open: (...a) => window.open(...a), document } });
+        const out = screens.output({ id: "clip", image: { kind: "feed", feed: counted } });
+        const w = window.open("", "nodefony-screen-clip");
+        const refreshed = () => new Promise((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+        // Un second abonné, témoin : l'instant que le son joue quand l'image arrive.
+        const lags = [];
+        const seen = [];
+        const off = v.feed.subscribe((f) => { seen.push(Math.round(f.timestamp / 40000)); if (src.state === "playing") lags.push(src.position - f.timestamp / 1e6); f.close(); });
+        src.play();
+        await sleep(1500);
+        src.pause();
+        await sleep(200);
+        await refreshed();
+        const stats = { ...out.stats };
+        // En pause : dix rafraîchissements, aucun dessin, aucune image.
+        for (let i = 0; i < 10; i++) await refreshed();
+        const idle = out.stats.draws - stats.draws + out.stats.frames - stats.frames;
+        const canvas = w.document.querySelector("canvas");
+        const px = canvas.getContext("2d").getImageData(160, 90, 1, 1).data;
+        // Un saut à l'arrêt : UNE image de plus à l'écran.
+        await src.seek(2.52);
+        await sleep(600);
+        await refreshed();
+        const paused = out.stats.frames - stats.frames;
+        const res = { seen, via: out.via, stats, idle, lags: lags.slice(1), shown: px[0] + px[1] + px[2] > 0, paused, size: [canvas.width, canvas.height] };
+        off();
+        out.close();
+        screens.close();
+        await src.close();
+        await ctx.close();
+        res.given = given.length;
+        res.open = given.filter((f) => f.format !== null).length;
+        return res;
+      `);
+      const sorted = r.lags.toSorted((a, b) => a - b);
+      measures.push(
+        `image du fichier sur un écran : ${String(r.stats.frames)} images reçues, ${String(r.stats.draws)} dessins, ${String(r.stats.skipped)} sautées ; au repos ${String(r.idle)} ; images du fichier non montrées en lecture (minuteur en retard de plus d'une image) : ${String(r.seen.slice(1, -1).reduce((n, k, i, a) => n + (i === 0 ? 0 : k - (a[i - 1] ?? k) - 1), 0))} ; son joué − image à l'arrivée : médiane ${((sorted[sorted.length >> 1] ?? NaN) * 1000).toFixed(1)} ms, de ${((sorted[0] ?? NaN) * 1000).toFixed(1)} à ${((sorted.at(-1) ?? NaN) * 1000).toFixed(1)} ms`,
+      );
+      expect(r.via).toBe("canvas");
+      expect(r.size).toEqual([320, 180]);
+      // Des images, sans compter la cadence de la machine ; chacune dessinée ou sautée, jamais deux fois.
+      expect(r.stats.frames).toBeGreaterThanOrEqual(10);
+      expect(r.stats.draws + r.stats.skipped).toBe(r.stats.frames);
+      expect(r.stats.draws).toBeGreaterThan(0);
+      expect(r.idle).toBe(0);
+      expect(r.shown).toBe(true);
+      expect(r.paused).toBe(1);
+      // À son instant : jamais avant le son (au relevé d'horloge près), jamais deux images après.
+      expect(Math.min(...r.lags)).toBeGreaterThan(-0.02);
+      expect(Math.max(...r.lags)).toBeLessThan(0.08);
+      expect(r.given).toBeGreaterThanOrEqual(r.stats.frames);
+      expect(r.open).toBe(0);
     });
 
     it("la fin de la présentation (`end`) et l'instant du contexte d'un instant du fichier (`contextTimeAt`, NaN quand l'horloge ne court pas)", async () => {

@@ -352,6 +352,9 @@ const ZONES: {
         "web/mixer/sources.ts",
         // Le bout qui envoie les canaux directs (`output.pipe`).
         "web/mixer/outlets.ts",
+        // Le seul TYPE d'un flux d'images : une image générée seule, vers
+        // un écran (`generatedFeed`, D25 étape 4).
+        "web/mixer/solo.ts",
       ],
     },
   },
@@ -369,6 +372,9 @@ const ZONES: {
       "../engine/clock": ["web/container/live.ts", "web/container/source.ts"],
       // Le seul TYPE d'une source du mélangeur (effacé à la compilation).
       "../mixer/sources": "web/container/video.ts",
+      // Le seul TYPE d'un flux d'images : l'image du fichier seule, vers un
+      // écran (`video.feed`, D25 étape 4).
+      "../engine/frames": "web/container/video.ts",
     },
   },
   {

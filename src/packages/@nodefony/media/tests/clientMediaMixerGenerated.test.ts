@@ -16,10 +16,14 @@ import type {
   IMixerCoreHost,
 } from "../src/web/mixer/core";
 import { generatedSources } from "../src/web/mixer/generated";
+import { soloGenerated } from "../src/web/mixer/solo";
 import type { IGeneratedImage } from "../src/web/mixer/generated";
 import {
+  MixerError,
   colorBarsSource,
   countdownSource,
+  fromCanvas,
+  generatedFeed,
 } from "../src/web/mixer/sources";
 import { GenerateError } from "../src/generate";
 
@@ -569,5 +573,198 @@ describe("mélangeur — colorBarsSource (D19)", () => {
     const lazy = chunks.filter((c) => !c.isEntry);
     expect(entry?.code).not.toContain("dimensions paires");
     expect(lazy.some((c) => c.code.includes("dimensions paires"))).toBe(true);
+  });
+});
+
+// ── L'image générée SEULE (ADR D25, étape 4 : la mire ou l'amorce sur un écran) ──
+
+function soloBench(image: IGeneratedImage, fail = false) {
+  alive = new Set<Frame>();
+  let now = 0;
+  let timers: { at: number; fn: () => void; live: boolean }[] = [];
+  let made = 0;
+  let clones = 0;
+  const solo = soloGenerated<Frame>(image, {
+    make(_image, step) {
+      made++;
+      if (fail) return Promise.reject(new Error("refus"));
+      return Promise.resolve(
+        new Frame(
+          image.type === "countdown" ? `pas${String(step ?? 10)}` : "mire",
+        ),
+      );
+    },
+    clone: (f) => {
+      clones++;
+      return new Frame(f.name);
+    },
+    close: (f) => {
+      f.close();
+    },
+    now: () => now,
+    later(fn, ms) {
+      const t = { at: now + ms, fn, live: true };
+      timers.push(t);
+      return () => {
+        t.live = false;
+      };
+    },
+  });
+  /** Un abonné comme la vue d'un écran : il note, et FERME. */
+  const reader = () => {
+    const got: string[] = [];
+    const off = solo.subscribe((frame, at) => {
+      got.push(`${frame.name}@${String(Math.round(at * 1000) / 1000)}`);
+      // Jamais avant son instant.
+      expect(at).toBeLessThanOrEqual(now);
+      frame.close();
+    });
+    return { got, off };
+  };
+  const advance = async (to: number): Promise<void> => {
+    for (;;) {
+      const due = timers
+        .filter((t) => t.live && t.at <= to)
+        .toSorted((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      due.live = false;
+      now = Math.max(now, due.at);
+      due.fn();
+      // L'image d'un pas est « faite » dans une promesse.
+      await settle();
+    }
+    timers = timers.filter((t) => t.live);
+    now = to;
+  };
+  return {
+    solo,
+    reader,
+    advance,
+    get made() {
+      return made;
+    },
+    get clones() {
+      return clones;
+    },
+    get waking() {
+      return timers.filter((t) => t.live).length;
+    },
+  };
+}
+
+const soloLeader = (zero: number, zeroAt: number): IGeneratedImage => ({
+  type: "countdown",
+  zero,
+  zeroAt,
+  rate: 25,
+  ident: "",
+});
+
+describe("image générée seule, hors du mélangeur (D25 étape 4 : la mire ou l'amorce sur un écran)", () => {
+  it("la mire : UNE image faite, une copie de poignée par abonné à son arrivée, puis RIEN — aucun réveil, aucune image par seconde", async () => {
+    const b = soloBench({ type: "bars", look: {} });
+    const early = b.reader();
+    // Pas encore faite : rien ; faite : donnée à qui attendait.
+    expect(early.got).toEqual([]);
+    await settle();
+    expect(early.got).toEqual(["mire@0"]);
+    await b.advance(60_000);
+    const late = b.reader();
+    expect(late.got).toEqual(["mire@0"]);
+    expect(early.got).toHaveLength(1);
+    // Une copie de poignée pour l'image tenue, une par abonné.
+    expect([b.made, b.clones, b.waking]).toEqual([1, 3, 0]);
+    // Deux poignées sur la MÊME image vivent (celle du gestionnaire, celle montrée) : les abonnés ont fermé la leur.
+    expect(alive.size).toBe(2);
+    b.solo.close();
+    b.solo.close();
+    expect(alive.size).toBe(0);
+  });
+
+  it("l'amorce lancée : « 10 », un chiffre par seconde de 9 à 3, le flash UNE image à zéro − 2, puis le noir — chacune à son instant, jamais avant", async () => {
+    const b = soloBench(soloLeader(100, 12_000));
+    const { got } = b.reader();
+    await settle();
+    expect(got).toEqual(["pas10@0"]);
+    let aheadMax = 0;
+    for (let t = 100; t <= 13_000; t += 100) {
+      await b.advance(t);
+      aheadMax = Math.max(aheadMax, b.waking);
+    }
+    expect(got).toEqual([
+      "pas10@0",
+      "pas9@3000",
+      "pas8@4000",
+      "pas7@5000",
+      "pas6@6000",
+      "pas5@7000",
+      "pas4@8000",
+      "pas3@9000",
+      // Le flash : une image (40 ms à 25 i/s), puis le noir.
+      "pas2@10000",
+      "pas1@10040",
+    ]);
+    // Le réveil du gestionnaire et, au plus, les images d'avance (« 3 », le flash, le noir).
+    expect(aheadMax).toBeLessThanOrEqual(4);
+    b.solo.close();
+    expect([alive.size, b.waking]).toEqual([0, 0]);
+  });
+
+  it("un abonné qui arrive en route reçoit l'image de l'instant ; fermée en route, tout est rendu — images d'avance et réveils compris", async () => {
+    const b = soloBench(soloLeader(100, 12_000));
+    await settle();
+    await b.advance(5500);
+    const { got } = b.reader();
+    expect(got).toEqual(["pas7@5000"]);
+    // « 6 » est fait, en attente de son instant.
+    expect(alive.size).toBeGreaterThan(1);
+    b.solo.close();
+    expect([alive.size, b.waking]).toEqual([0, 0]);
+    await b.advance(13_000);
+    expect(got).toEqual(["pas7@5000"]);
+    // Fermée : un abonnement ne tient rien.
+    const none = b.reader();
+    expect(none.got).toEqual([]);
+    expect(alive.size).toBe(0);
+  });
+
+  it("l'image n'a pas pu être faite : dit par `failed`, rien n'est donné, rien ne lève", async () => {
+    const b = soloBench({ type: "bars", look: {} }, true);
+    const { got } = b.reader();
+    await settle();
+    expect([b.solo.failed, got.length, alive.size]).toEqual([true, 0, 0]);
+    b.solo.close();
+  });
+
+  it("mémoire : 200 cycles brancher / débrancher sur la mire, puis 200 amorces ouvertes et fermées en route — chaque image fermée une fois, aucun réveil laissé", async () => {
+    const b = soloBench({ type: "bars", look: {} });
+    await settle();
+    for (let i = 0; i < 200; i++) {
+      const offs = [b.reader(), b.reader(), b.reader()];
+      for (const r of offs) r.off();
+      expect(alive.size).toBe(2);
+    }
+    expect([b.made, b.clones, b.waking]).toEqual([1, 601, 0]);
+    b.solo.close();
+    expect(alive.size).toBe(0);
+    for (let i = 0; i < 200; i++) {
+      const l = soloBench(soloLeader(100, 12_000));
+      const r = l.reader();
+      await settle();
+      // Fermée à un instant différent à chaque cycle : avant, pendant, après le flash.
+      await l.advance(i * 65);
+      if (i % 2 === 0) r.off();
+      l.solo.close();
+      expect([alive.size, l.waking]).toEqual([0, 0]);
+    }
+  });
+
+  it("`generatedFeed` : refuse, codé, une source qui n'est pas générée, et une amorce lancée sans temps de régie", async () => {
+    await expect(
+      generatedFeed(fromCanvas({} as HTMLCanvasElement)),
+    ).rejects.toThrow(MixerError);
+    await expect(generatedFeed(countdownSource({ zero: 12 }))).rejects.toThrow(
+      RangeError,
+    );
   });
 });

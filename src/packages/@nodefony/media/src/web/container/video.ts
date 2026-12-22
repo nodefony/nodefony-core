@@ -41,6 +41,7 @@
  * telle que décodée), une piste vidéo sans aucune piste son.
  */
 import type { ISample, IVideoTrack } from "../../format/core/types";
+import type { IFrameFeed } from "../engine/frames";
 import type { IImageSource } from "../mixer/sources";
 
 /** La surface d'un `VideoDecoder` dont la lib se sert (un faux, au banc Node). */
@@ -64,6 +65,17 @@ export interface IContainerVideo {
   readonly height: number;
   /** La source du mélangeur (`mixer.add(id, video.image)`). */
   readonly image: IImageSource;
+  /**
+   * L'image du fichier SEULE, hors du mélangeur (ADR D25, étape 4 : une
+   * tranche sur un écran — `screens.output({ image: { kind: "feed", feed } })`
+   * de `media/web/screens`) : chaque image MONTRÉE, à son instant sur
+   * l'horloge du son, datée sur l'horloge de la page (ms). L'abonné reçoit
+   * une copie de la POIGNÉE (`clone()`, mêmes points) et la FERME ; il
+   * reçoit d'abord l'image tenue (un fichier en pause montre la sienne).
+   * Sans abonné : rien. Elle ne passe ni par `image` ni par `wants` : le
+   * mélangeur n'en sait rien.
+   */
+  readonly feed: IFrameFeed;
   /**
    * Une vignette : l'image montrée dessinée dans `canvas` (2D), au plus
    * toutes les `everyMs` ms en lecture, tout de suite à l'arrêt ou après un
@@ -219,6 +231,11 @@ export function videoLane(
   let failed: Error | null = null;
   let epoch = 0;
 
+  /** Les abonnés de `feed`, en tableau : parcouru sans itérateur à chaque image. */
+  const subs: ((frame: VideoFrame, at: number) => void)[] = [];
+  /** L'image tenue n'a pas encore été donnée aux abonnés. */
+  let feedDirty = false;
+
   let thumbCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
   let thumbCtx:
     CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
@@ -284,7 +301,7 @@ export function videoLane(
       // Donnée d'avance : le mélangeur l'a déjà, à sa date.
       fresh = f.timestamp > sentUs;
       if (!fresh && f.timestamp === sentUs) given = false;
-      thumbDirty = true;
+      thumbDirty = feedDirty = true;
       // L'instant de `performance` où le graphe calcule cette image.
       heldAt = on ? now - (t - f.timestamp) / 1000 : now;
     }
@@ -293,6 +310,12 @@ export function videoLane(
     // sinon chaque image décodée depuis l'image clé défilerait à l'écran.
     if (!on && count === 0 && !drained()) return;
     drawThumb(now, !on);
+    if (feedDirty) {
+      feedDirty = false;
+      if (held !== null)
+        for (let i = 0; i < subs.length; i++)
+          subs.at(i)?.(held.clone(), heldAt);
+    }
     if (push === null) return;
     if (held !== null && fresh && (wants === null || wants())) {
       // Jamais une date qui recule : le mélangeur et la prise les ordonnent.
@@ -472,11 +495,26 @@ export function videoLane(
     },
   };
 
+  const alone: IFrameFeed = {
+    width,
+    height,
+    subscribe(listener) {
+      if (closed || subs.includes(listener)) return () => undefined;
+      subs.push(listener);
+      if (held !== null && !feedDirty) listener(held.clone(), heldAt);
+      return () => {
+        const at = subs.indexOf(listener);
+        if (at >= 0) subs.splice(at, 1);
+      };
+    },
+  };
+
   return {
     track,
     width,
     height,
     image,
+    feed: alone,
     get failed() {
       return failed;
     },
@@ -542,6 +580,7 @@ export function videoLane(
       waiting.length = 0;
       push = null;
       wants = null;
+      subs.length = 0;
       thumbCanvas = null;
       thumbCtx = null;
     },

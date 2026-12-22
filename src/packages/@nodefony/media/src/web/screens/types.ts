@@ -29,10 +29,15 @@ export class ScreenError extends Error {
 
 /**
  * L'image d'une sortie :
- * - `feed` : un flux d'images toutes faites — l'ANTENNE (`mixer.output`),
- *   avec ses transitions ; chaque image est dessinée une fois puis fermée ;
+ * - `feed` : un flux d'images toutes faites, chacune dessinée une fois puis
+ *   fermée — l'ANTENNE (`mixer.output`), avec ses transitions ; l'image
+ *   d'un FICHIER seule (`source.video.feed` de `media/web/container`) ;
+ *   une source GÉNÉRÉE seule, mire, PLUGE ou amorce (`generatedFeed` de
+ *   `media/web/mixer`) ;
  * - `track` : une piste vidéo (webcam, partage d'écran, participant) ;
- * - `video` : la `<video>` d'une tranche (la TV, un fichier joué).
+ * - `video` : la `<video>` d'une tranche (la TV).
+ *
+ * Toute tranche à image a donc sa forme (D25, étape 4, décision 3).
  *
  * Une piste ou une `<video>` sont l'image de la SOURCE, sans les titres du
  * master : le retour caméra d'une régie (D25, décision 5).
