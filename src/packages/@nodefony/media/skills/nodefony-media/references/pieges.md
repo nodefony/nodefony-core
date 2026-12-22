@@ -363,6 +363,19 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   - **Non vérifié sur une carte réelle** : le graphe est prouvé hors ligne (canaux, échantillon,
     refus, mémoire). Écouter sur la carte visée avant un direct : un navigateur peut brasser une
     destination « discrete » autrement que prévu.
+- **Sources de la console** (`references/api.md`, `nodefony/media/web/sources` ; ADR
+  `0034-media-contrat.md`, D26) :
+  - **`prepare()` avant le geste** : `open` sans lui attend le code du pilote, le geste expire, et le
+    navigateur refuse le micro, le partage ou le son.
+  - **Un micro entre FERMÉ** : `openStrip(…, { closed: true })`. Vumètre d'entrée allumé et master
+    muet, c'est voulu (larsen) : ouvrir le fader.
+  - **Une radio muette dans Safari** : un `<audio>` sans fin n'y donne que du silence à Web Audio,
+    même origine comprise. `sound: "auto"` décode alors le flux ; l'hôte doit être dans
+    `connect-src` ET autoriser la lecture (CORS).
+  - **Lâcher n'est pas fermer** : `strip.close()` rend la tranche, pas la source. La fermer quand
+    `holders(source)` est vide, sinon le micro ou la place du boîtier reste pris.
+  - **Partage d'écran, « Timeout starting video source »** : ordinateur trop chargé, ou autorisation
+    du système en attente. Demander une image plus petite n'y change rien (mesuré).
 - **Sorties vers un écran** (`references/api.md`, `nodefony/media/web/screens` ; ADR
   `0034-media-contrat.md`, D25, étape 4) :
   - **Une fenêtre par geste** : Chrome n'ouvre qu'UNE fenêtre par geste de la personne ; la

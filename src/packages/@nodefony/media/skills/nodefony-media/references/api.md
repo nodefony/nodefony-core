@@ -1141,6 +1141,89 @@ grid.unmount(); // rend vues, flux, feuille de style
   `tests/clientMediaScreensChrome.test.ts` et `tests/clientMediaContainerChrome.test.ts` (Chrome :
   dessins comptés, images fermées). Pièges : `pieges.md`, « Sorties vers un écran ».
 
+## `nodefony/media/web/sources` — les sources de la console (navigateur)
+
+Navigateur seul (ADR `0034-media-contrat.md`, D26). Une source est un OBJET (son, image, lecture, état),
+un type de source est un PILOTE, et un registre les ouvre toutes de la même façon. Le code de chaque
+pilote se charge à la demande. Budget : 5 Ko gzip (4,64 Ko mesurés, 2026-12-22).
+
+```ts
+import {
+  createSources,
+  httpStreamDriver,
+  isSourceError,
+  micDriver,
+  openStrip,
+} from "nodefony/media/web/sources";
+
+const sources = createSources(
+  {
+    context: graph.context,
+    element: (element, transport) => graph.elementNode({ element, transport }),
+    input: (input) => graph.inputNode(input),
+  },
+  {
+    radio: httpStreamDriver({ label: "Radios", offers: async () => stations }),
+    mic: micDriver("Micros"),
+  },
+);
+
+await sources.types.radio.prepare(); // à l'ouverture du choix, AVANT le geste
+button.onclick = async () => {
+  try {
+    const radio = await sources.types.radio.open({ url, label }); // DANS le geste
+    const strip = openStrip(desk, "radio", { source: radio }, { sources });
+    await radio.load({ url: other, label: "Une autre" }); // même source, en fondu
+    await strip.setInput({ source: mic }, { closed: true }); // une autre source, même tranche
+  } catch (e) {
+    if (isSourceError(e)) show(e.fault); // le code seul est du contrat
+  }
+};
+```
+
+### Le registre et la source
+
+| Export                                                               | Ce que c'est                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createSources(host, drivers)` → `ISources`                          | `types` (une étagère par type : `label`, `room()`, `offers`, `prepare()`, `holder(ask)`, `open(ask, signal?)`), `list`, `opening` (`id`, `type`, `cancel()`), `hold(source, who)`, `holders(source)`, `onChange(fn)`, `close()`. Il COMPTE qui tient une source, il n'en ferme aucune |
+| `IConsoleSource`                                                     | `id`, `type`, `label`, `kind` (fixe), `sound` (pistes, ou `null`), `image` (`mixer`, `screen`, `thumbnail`, ou `null`), `transport` (un fichier, ou `null`), `state`, `onChange(fn)`, `close()`                                                                                       |
+| `state.phase`                                                        | `ready`, `waiting`, `lost` (`loss` : `gone`, `network`, `format`, `origin`), `closed`. Perdue, une source en direct ou un appareil se reprend seul                                                                                                                                    |
+| `onChange(fact)`                                                     | `state`, `label`, `sound`, `image`, `transport`, `settings`, `stream` : ce qu'il faut relire                                                                                                                                                                                          |
+| `ITunable` : `settings`, `tune(patch)` ; `IReloadable` : `load(ask)` | régler à chaud ; changer de matière dans la MÊME source. Rendent `applied` ou `superseded` (la dernière demande gagne)                                                                                                                                                                |
+| `SourceError` (`fault`), `isSourceError(e)`                          | `denied`, `missing`, `limit`, `busy` (déjà ouverte : `holder(ask)` la rend), `unsupported`, `format`, `network`, `aborted`, `failed`                                                                                                                                                  |
+
+Les listes de mots peuvent s'allonger : garder un cas par défaut.
+
+### Les pilotes
+
+| Pilote                                                    | La demande                                           | Ce que sa source ajoute                                                                                                                   |
+| --------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `httpStreamDriver({ label?, offers?, sound? })`           | `{ url, label, kind? }` ; `broadcast` par défaut     | un son sans fin (radio) : `load`. `sound` : `auto`, `element`, `decode` (AAC en ADTS et MP3 décodés par la lib ; choisi seul sous WebKit) |
+| `hlsDriver({ label?, offers?, sound?, entry?, player? })` | `{ url, label, kind? }` ; `music` par défaut         | un flux HLS (RFC 8216), image et son : `variants`, `audioRenditions`, `playlistType`, `endList` ; `tune({ variant, audio })`              |
+| `micDriver(label?)`                                       | `{ label?, kind?, layout?, settings? }`              | `track` ; `tune({ device, echoCancellation, noiseSuppression, autoGainControl })`                                                         |
+| `cameraDriver(label?)`                                    | `{ label?, kind?, settings? }`                       | l'image et son micro : `soundRefusal`, `micTrack` ; `tune({ device, sound, width, height, frameRate })`                                   |
+| `shareDriver(label?)`                                     | `{ label?, kind?, sound? }`                          | `surface`. Arrêté par la personne, il est FERMÉ                                                                                           |
+| `fileDriver(label?)`                                      | `{ media, label?, kind? }` (`Blob` ou `IByteSource`) | `transport` (lecture, pause, saut), `content` ; une piste de source par piste son                                                         |
+| `barsDriver`, `plugeDriver`, `noiseDriver`                | tout est facultatif                                  | mire et son d'alignement, PLUGE (sans son), bruit rose ou blanc                                                                           |
+
+- **Un pilote à soi** : `lazyDriver({ label, load, keyOf?, room?, offers? })` ; dedans,
+  `sourceLife(undo)` tient l'état et la fermeture, `settleOnAbort` rend ce que le navigateur donne
+  trop tard.
+- **Un fournisseur au-dessus du HLS** (les chaînes d'un boîtier) COMPOSE : `hlsParts(options)` rend
+  `openHls(ask, host)` → `{ source, load }` et `extendSource`. La norme reste dans la lib, le
+  fournisseur dans l'application.
+
+### La tranche : `openStrip`
+
+`openStrip(desk, id, input, { sources?, closed?, after? })` → `ISourceStrip` : `channel` (la tranche
+de la console EN SERVICE), `input`, `track`, `label`, `setInput(input | null, { closed? })`,
+`onChange(fn)`, `close()`. `input` est `{ source, track? }`, ou `{ expects: { kind, layout } }` pour une
+tranche vide.
+
+- Même `kind`, même disposition : fondu de 30 ms, la tranche n'est pas touchée. Sinon elle est
+  refaite, avec un silence d'environ 0,2 s ; les réglages interdits sont retenus et reviennent.
+- Après un fait `channel`, reprendre `strip.channel` : l'ancienne poignée n'est plus en service.
+
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
 | Exports                                                                                                                                                                        | Sert à                                                                   |
