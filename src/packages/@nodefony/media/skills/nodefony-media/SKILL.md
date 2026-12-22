@@ -127,8 +127,9 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`                                                                                             |
 | écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                                                                                                       |
 | une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                                                                       |
-| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                                                          |
+| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, { source: "master", destination: { kind: "stream" }, format: "stereo" })` → `.stream`                                                                 |
 | un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                                                              |
+| retarder, couper, mesurer ce qui sort du master (programme)             | `console.addOutput(id, { source: "master", destination: { kind: "context" }, delayMs })` → `delay` · `fader` · `mute` · `openMeter()`                                        |
 | le son qui suit l'image (régie vidéo, AFV)                              | `followImage(mixer, (id) => desk.channel(id), [[id, afvDefault(kind)]])` — `references/api.md` « Le son suit l'image »                                                       |
 | une source d'image figée (le secours), l'écran PRÊT                     | `mixer.on("fault")`, `mixer.showPreview(canvas)` — `references/api.md` « Le secours et l'écran PRÊT »                                                                        |
 | changer de micro ou de caméra en direct, écouter avant                  | `channel.replaceInput(entrée)`, `desk.audition(entrée)`, `exclusiveCapture()`, `deviceOf` — `references/api.md` « Changer de micro… »                                        |
@@ -204,8 +205,11 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 - **`engine.graph` vaut `null` avant le premier `unlock()`** : `createConsole(graph)` se construit
   DANS le geste, après `unlock()`, jamais au chargement du module.
 - **Une sortie en flux est MONO par défaut** (`addOutput`, `createMixMinus`) : demander
-  `{ layout: "stereo" }` pour un mix. Son `.stream` vaut `null` hors temps réel
+  `format: "stereo"` pour un mix. Son `.stream` vaut `null` hors temps réel
   (`OfflineAudioContext`).
+- **`output.output` change de nœud** à chaque changement de retard (`delay(ms)` pose une ligne
+  neuve), et pour la sortie programme à chaque `listen` : une dérivation posée dessus se repose
+  après. La mesure de la sortie (`openMeter()`) suit toute seule.
 - **Les points de mesure à worklet sont asynchrones et peuvent lever** (`createLoudnessTap`,
   `createVoiceActivityTap`, `createPeakBank`) : `await`, et un `try` qui laisse l'écran vivre sans
   la mesure (§ 5, contexte non sécurisé).

@@ -348,11 +348,15 @@ import {
   memorySink,
 } from "nodefony/media/web/capture";
 
-const out = desk.addOutput("rec-mp4", "master", { layout: "stereo" }); // le mix tel qu'en stéréo
+const out = desk.addOutput("rec-mp4", {
+  source: "master",
+  destination: { kind: "stream" },
+  format: "stereo", // le mix tel qu'en stéréo
+});
 const handle = await window.showSaveFilePicker({ suggestedName: "prise.mp4" }); // à l'application
 const capture = createMp4Capture({
   sink: await fileSystemSink(handle), // ou memorySink() → .blob()
-  audio: { node: out.bus.output, context: ctx },
+  audio: { node: out.output, context: ctx },
   video, // facultatif : <video>, <canvas> ou OffscreenCanvas (la sortie, jamais une source du mélange)
   text: { language: "fra", label: "Français" }, // facultatif : une piste tx3g (+ role?, default?)
 });
@@ -1702,10 +1706,35 @@ après `unlock()` :
   sous-groupe ou d'un auxiliaire), `audition(entrée | null)` (écouter avant de prendre), `setSoloRoute("speakers" | "separate")`, `soloBus`, `soloing`,
   `soloMode`, `soloRoute`, `soloedGroups`, `auditioning` (l'état de l'écoute),
   `monitor` ;
-- sorties : `addOutput(id, feed, { label?, layout? })` (un `IStreamOutput` qui copie `master`, un
-  sous-groupe ou un auxiliaire — **mono par défaut**), `createMixMinus(id, { from, exclude },
-options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `outputs` ;
-  `IStreamOutput.stream` est un `MediaStream`, ou `null` hors temps réel ;
+- sorties (ADR D25) : `addOutput(id, spec)` rend une `IConsoleOutput`, `removeOutput(id)` la
+  démonte en entier, `outputs` les liste ;
+  - `spec` : `{ source, destination, label?, format?, delayMs? }`. `destination:
+{ kind: "stream" }` : un `MediaStream` qui copie un bus (`source` : `master`, un sous-groupe, un
+    auxiliaire) ou porte un mix-minus (`source: { from, exclude }`) ; `format` `mono` (le
+    défaut, RFC 7587) ou `stereo`. `destination: { kind: "context" }`, `source: "master"` : la
+    sortie PROGRAMME, une seule — le chemin du master vers la sortie du contexte audio ; son
+    format est celui du mode d'écoute ;
+  - `IConsoleOutput` : `id`, `label`, `source`, `destination`, `format`, `channels`,
+    `delayMs` et `delay(ms)` (0 à `OUTPUT_DELAY_MAX_MS`, 1 000 ms ; arrondi à l'échantillon ;
+    aucun `DelayNode` à 0), `faderDb` et `fader(db)`, `muted` et `mute(on)` (en fondu),
+    `output` (le nœud d'où part la destination, après le retard), `stream` (un `MediaStream` ;
+    `null` pour le programme et hors temps réel), `meter` et `openMeter({ loudness?, weights?,
+fftSize?, buffer? })` ;
+  - `openMeter()` rend (promesse) une `IOutputMeter` : `read(out)`, `readPeak(out)` (sans
+    allocation), `loudness` (un `ILoudnessTap`, ou `null` avec `loudness: false`), `remove()`.
+    Elle mesure ce qui SORT : après le retard, le fader et le mute. Fermée, elle ne pose aucun
+    nœud ;
+  - changer un retard ne claque pas : une sortie en flux se tait le temps de vider l'ancienne
+    ligne et de remplir la nouvelle ; le programme passe d'un câble à l'autre en fondu croisé ;
+  - la sortie programme ne pose aucun nœud sans retard : son fader et son mute sont le niveau du
+    câble du master vers les haut-parleurs. Un solo écouté sur les haut-parleurs la remplace le
+    temps du solo ; sans sortie programme, le master sort tel quel ;
+  - `createMixMinus(id, { from, exclude }, { label?, format?, delayMs? })` : le mix-minus en
+    flux, typé `IMixMinus` (rend aussi `spec`, `members` et `exclude(ids)`) ;
+  - refus codés (`MediaGraphError`) : `unknown` (bus absent), `duplicate` (identifiant pris),
+    `unsupported` (retard hors bornes, format d'un flux autre que mono ou stéréo, destination
+    inconnue, seconde sortie programme ou programme d'une autre source que `master`, sonie
+    refusée par le contexte) ;
 - placement (D14), seulement avec `spatial: consolePlacement` (de `media/web/spatial`) ; sans lui,
   la console est la console stéréo, et `place`, `diffuse`, `listen` autre que `stereo` lèvent
   `MediaGraphError` `unsupported` :
