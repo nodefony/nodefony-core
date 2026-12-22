@@ -6310,10 +6310,14 @@ L'interface de l'application reste à câbler.
 
 **Proposé avec l'étape 4, à trancher par l'auteur.**
 
-1. **Le budget de `nodefony/media/web/screens`** : 5 Ko proposés, pour
-   3,80 Ko mesurés.
+1. **Le budget de `nodefony/media/web/screens`** : **5 Ko, décidé par
+   l'auteur le 2026-12-22** (3,80 Ko mesurés ; un dépassement revient à
+   l'auteur avec le chiffre).
 2. **« Un dessin pour toutes » tenu par le compositeur du navigateur**, et
-   non par un canvas unique : proposé tel que codé.
+   non par un canvas unique : **décidé par l'auteur le 2026-12-22**, avec une
+   condition : la grille devient une brique autonome, posable dans une page
+   comme dans une fenêtre, pour servir à la future visio (voir « Le
+   multiview et la visio » plus bas).
 3. **L'image d'un fichier ou d'une source générée** (la mire) n'a ni piste ni
    `<video>` : elle ne va pas seule sur un écran aujourd'hui. Elle y va par
    l'antenne. Proposition : lui donner un flux d'images quand le besoin
@@ -6326,6 +6330,38 @@ L'interface de l'application reste à câbler.
 6. **Trouver l'appareil audio d'un écran** : aucune API ne relie un écran à
    son appareil audio. Proposition : l'interface le propose par le nom
    (l'écran et l'appareil portent souvent le même), l'auteur confirme.
+
+**Le multiview et la visio : une grille réutilisable** [décidé par
+l'auteur le 2026-12-22 : « […] »].
+
+Une galerie de visio (participants en mosaïque, celui qui parle encadré,
+plusieurs pages quand ils sont nombreux) et le multiview de la régie sont
+le même objet : une grille de cases qui montrent chacune une image, avec un
+témoin par case. Ce paragraphe dit ce que la visio reprendra, pour qu'elle
+parte de là et ne refasse rien.
+
+| Ce que la visio demandera | Ce qui existe (ou est décidé) | Où |
+| --- | --- | --- |
+| montrer l'image d'un participant sans coût | `createView` : une piste vidéo (`{ kind: "track", track }`, ce que rend WebRTC pour un participant distant) devient une `<video>` ; le navigateur compose seul, AUCUN dessin de la lib par image | `web/screens/view.ts` |
+| une mosaïque de N participants | la grille du multiview : colonnes, une case par image, libellé par case | aujourd'hui dans la fenêtre d'écran (`screens.multiview`) ; à SORTIR en brique autonome posable dans un élément de la page (forme proposée : `mountGrid(conteneur, cases)`), le multiview l'appelant dans sa fenêtre |
+| encadrer celui qui parle | le témoin de case (`tally(id, …)`) : le rouge ANTENNE / vert PRÊT de la régie devient « parle » ; un changement de classe, aucun dessin | `web/screens` |
+| savoir qui parle | le flux de niveaux partagé des vumètres (`ILevelFeed`), un seul ticker pour toutes les mesures | `web` (console) |
+| beaucoup de participants | les pages de tranches : remplissage par la largeur, voyants par page (`packPages`) — même logique pour des pages de participants | `frontend/src/consolePages.ts` (application) |
+| des participants qui arrivent et repartent | `setTile` / `removeTile` par identifiant ; une case partie libère sa place | `web/screens` |
+| l'orateur en grand, les autres en vignettes | une DISPOSITION est une fonction pure qui calcule des rectangles (déjà prévu pour la composition, D16 « des calques, prête pour la visio ») | D16 |
+| envoyer l'antenne dans la visio comme une caméra | une SORTIE RÉSEAU de la console, dans la logique des sorties D25 : l'antenne en piste vidéo (`MediaStreamTrackGenerator`, sinon `captureStream()` du canvas d'antenne), la pièce que D16 dit obligatoire avant le pont de visio | à faire avec WebRTC (mediasoup) |
+
+Ce que la grille ne fait PAS, et ne fera pas : enregistrer ou diffuser la
+mosaïque comme UNE image. Une mosaïque à enregistrer ou à envoyer est une
+COMPOSITION du mélangeur (D16) ; la grille est une vue de contrôle, dessinée
+par le navigateur. Les deux se rejoignent par les mêmes dispositions (fonctions
+pures), pas par le même rendu.
+
+Ce qui restera propre à la visio, posé AU-DESSUS de la grille sans la
+changer : la détection de l'orateur (seuil et anti-rebond sur les niveaux),
+l'épinglage d'un participant, les modes galerie / orateur, la bande passante
+(demander une couche plus petite d'un participant montré en vignette,
+simulcast, D16).
 
 **L'interface de l'application** (maquettes validées par l'auteur le
 2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;
