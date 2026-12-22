@@ -6195,6 +6195,138 @@ enceintes virtuelles.
      chercher la cause.
    - Tenu par `clientMediaHarness.test.ts`.
 
+**Étape 4 FAITE dans la lib (2026-12-22).** L'image et le son vers un écran.
+L'interface de l'application reste à câbler.
+
+- **L'entrée** : `nodefony/media/web/screens`, chargée à la demande
+  (`await import()`), quand une sortie vers un écran s'ouvre.
+  `nodefony/media/web` n'en porte rien (gardé par
+  `clientMediaScreens.test.ts`).
+- **L'API** :
+  - `openScreens({ host?, texts? })` rend le gestionnaire `IScreens` :
+    `placement`, `placementFault`, `list`, `outputs`, `on`, `close`.
+  - `screens.output({ id, label?, screen?, image, sound? })` rend une
+    `IScreenOutput` : une image en plein écran, et son son.
+  - `screens.multiview({ id, label?, screen?, tiles, columns? })` rend une
+    `IMultiview` : une mosaïque dans une seule fenêtre.
+  - Toute sortie : `state` (`open`, `fullscreen`, `closed`), `hint`,
+    `placed`, `lost`, `stats`, `fullscreen()`, `on()`, `close()`.
+- **(a) Le modèle de sortie image + son.**
+  - **L'image** (`ScreenImage`) a trois formes :
+    - `{ kind: "feed", feed }` : un flux d'images toutes faites. C'est
+      l'ANTENNE, `mixer.output`, avec ses transitions ;
+    - `{ kind: "track", track }` : une piste vidéo (webcam, partage) ;
+    - `{ kind: "video", element }` : la `<video>` d'une tranche (la TV).
+  - **Le PRÊT** : `followPreview(output, mixer, imageOf)` montre l'image de
+    la source PRÊTE et la suit quand la régie en change. C'est l'image de la
+    source, sans titres, comme l'écran PRÊT de la console.
+  - **Où la lib prend l'image, sans copie** :
+    - l'antenne : la `VideoFrame` que le mélangeur donne à chaque abonné
+      (une poignée sur l'image du GPU, pas ses points) ;
+    - une piste : la piste elle-même, jouée par une `<video>` de la fenêtre ;
+    - une `<video>` : son flux (`captureStream`, W3C Media Capture from DOM
+      Elements §2), joué de même.
+  - **La fenêtre** : `window.open` sur la zone utile de l'écran (`left` et
+    `top` comptés depuis l'origine commune des écrans, W3C Window Management
+    §3.2.8), sur permission « window-management » (§3.7).
+  - **Le plein écran** : `requestFullscreen({ screen })` est une préférence
+    (§3.5) et demande un geste (§4). La lib le tente à l'ouverture. Refusé,
+    la fenêtre affiche la consigne ; un clic DANS la fenêtre la met en plein
+    écran.
+  - **Sans Window Management** (Safari, Firefox) ou permission refusée : la
+    fenêtre s'ouvre sur l'écran de la régie, avec la consigne « glissez cette
+    fenêtre sur l'écran voulu, puis cliquez ». `placementFault` dit
+    `unsupported` ou `denied`.
+  - **Le son** (`sound: { output, sinkId? }`, `output` étant une sortie de
+    la console) a trois routes, dites par `output.sound.route` :
+    - `card` : des canaux de la carte (étape 3), calés à l'échantillon ;
+    - `screen` : l'écran lui-même, par un `<audio>` dirigé vers son
+      appareil (`setSinkId`). C'est un autre quartz : NON calé ;
+    - `app` : un flux sans appareil, que l'application joue.
+  - **Un écran débranché** (`screenschange`, §3.3.3) : `output.lost` passe
+    à vrai, les abonnés sont prévenus. C'est une alarme à montrer.
+  - **Refus codés** (`ScreenError`) : `blocked` (fenêtre non ouverte),
+    `duplicate`, `unsupported` (pas de `setSinkId`, pas de flux, pas de
+    canvas 2D), `closed`. Une sortie refusée ne laisse rien.
+- **(b) Le calage.**
+  - `output.calibrate(écart)` : l'écart son − image MESURÉ à l'écran, au
+    flash et au blip du décompte (D19). Positif : le blip avant le flash
+    (convention d'ITU-R BT.1359-1). La lib pose le retard du son
+    (`delayMs`, arrondi à la ms, 0 à 1 000) et rend le reste.
+  - `output.sync` : le reste, jugé contre EBU R 37 de bout en bout :
+    `in`, `audio-early` (plus de 40 ms d'avance) ou `audio-late` (plus de
+    60 ms de retard). `null` tant que rien n'est mesuré. Hors cible,
+    l'interface le dit.
+  - **Limite écrite : pas de retard d'IMAGE.** Un son en retard qui n'a plus
+    de retard à retirer reste en retard. `sync.imageDelayMs` dit de combien
+    l'image devrait attendre ; la lib ne le fait pas.
+  - **La mesure reste à la main** : aucune API ne donne la latence d'un
+    écran. On lit l'écart sur un appareil de mesure, ou on règle le retard à
+    l'œil sur le décompte puis on déclare `calibrate(0)`.
+- **(c) Une tranche par écran** : une sortie dont l'image est la piste ou la
+  `<video>` de la tranche. La piste appartient à la tranche : fermer la
+  sortie ne l'arrête pas.
+- **(d) Le multiview** : UNE fenêtre, une grille de cases (libellé, témoin
+  rouge ou vert par `tally(id, …)`, posé sur un geste).
+  - **« Un dessin pour toutes » est tenu par le navigateur** : il compose
+    la fenêtre une fois par rafraîchissement. La lib ne dessine que les cases
+    en flux d'images (l'antenne), une fois par image neuve.
+  - **Écarté : un seul canvas en mosaïque.** Il imposerait un dessin de la
+    lib par case et par image, là où une piste n'en demande aucun.
+- **Le coût, compté** (banc Chrome, `clientMediaScreensChrome.test.ts`) :
+  - l'antenne : 50 images, 50 dessins ; au repos, 0 dessin ; 5 images dans le
+    même rafraîchissement, 1 dessin, les 4 autres fermées ;
+  - une piste : 0 dessin de la lib, aucun code par image ;
+  - le multiview de 4 cases : 25 images d'antenne, 25 dessins ;
+  - **aucune allocation par image** : une image reçue est tenue, dessinée
+    au rafraîchissement suivant de la fenêtre par le même rappel, puis
+    fermée. Fenêtre cachée : une seule image tenue, aucune file.
+- **Mémoire** : 200 cycles ouvrir / fermer (antenne, piste, multiview, image
+  en attente au retrait).
+  - Dans Chrome (600 fenêtres) : documents 2 → 2, écouteurs 1 → 1, nœuds
+    29 → 29, fenêtres 2 → 2 ; chaque `VideoFrame` fermée.
+  - Par les faux stricts : écouteurs, rappels d'affichage, flux tirés d'une
+    `<video>` et `<audio>` tous rendus, que la sortie soit fermée par le
+    code ou par la personne.
+- **Constaté au banc** (Chrome sans écran) :
+  - **Chrome n'ouvre qu'UNE fenêtre par geste** : la seconde est refusée
+    (`blocked`), sauf si le site est autorisé à ouvrir des fenêtres. Une
+    sortie par clic, ou cette autorisation.
+  - Le plein écran demandé depuis la page de la régie est refusé : le clic
+    dans la fenêtre reste nécessaire.
+- **Non vérifié** :
+  - aucun second écran au banc : le placement réel, le plein écran sur un
+    écran externe et Safari restent à constater ;
+  - aucune durée mesurée : le Mac était sur batterie, en mode économie
+    d'énergie. Le coût en temps d'un dessin et la latence de bout en bout
+    restent à mesurer sur secteur ;
+  - le coût de `captureStream` sur une `<video>` de TV, et de N écrans sur
+    la box ;
+  - le texte d'EBU R 37 et de BT.1359-1 n'a pas été relu ici : les seuils
+    viennent de la veille du 2026-12-21. Window Management a été relu par
+    extraits (brouillon de l'éditeur du 2026-12-11).
+- **Taille** : `nodefony/media/web/screens` pèse 3,80 Ko gzip.
+  `nodefony/media/web` est inchangé.
+
+**Proposé avec l'étape 4, à trancher par l'auteur.**
+
+1. **Le budget de `nodefony/media/web/screens`** : 5 Ko proposés, pour
+   3,80 Ko mesurés.
+2. **« Un dessin pour toutes » tenu par le compositeur du navigateur**, et
+   non par un canvas unique : proposé tel que codé.
+3. **L'image d'un fichier ou d'une source générée** (la mire) n'a ni piste ni
+   `<video>` : elle ne va pas seule sur un écran aujourd'hui. Elle y va par
+   l'antenne. Proposition : lui donner un flux d'images quand le besoin
+   vient ; cela touche `web/container` et `web/mixer`.
+4. **Le PRÊT avec ses titres** : le mélangeur n'a pas de sortie PRÊT en flux
+   d'images. Proposition : rester à l'image de la source PRÊTE.
+5. **Une mesure automatique de l'écart** (micro et caméra de la régie devant
+   l'écran, sur le flash et le blip) : possible, non étudiée. À ouvrir si
+   la mesure à la main ne suffit pas.
+6. **Trouver l'appareil audio d'un écran** : aucune API ne relie un écran à
+   son appareil audio. Proposition : l'interface le propose par le nom
+   (l'écran et l'appareil portent souvent le même), l'auteur confirme.
+
 **L'interface de l'application** (maquettes validées par l'auteur le
 2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;
 ce ne sont pas des spécifications) :

@@ -1,0 +1,412 @@
+/**
+ * Les sorties vers un écran au banc Chrome (ADR `0034-media-contrat.md`, D25,
+ * étape 4 ; `media/web/screens`) : de vraies fenêtres, de vraies
+ * `VideoFrame`, le vrai canvas.
+ *
+ * Ce banc ne juge que des COMPTES — dessins, images fermées, fenêtres,
+ * documents, écouteurs — qui ne dépendent ni de la charge ni de
+ * l'alimentation de la machine : aucune durée, aucun critère de temps réel.
+ *
+ * Chrome sans écran n'a qu'UN écran : le placement sur un second écran et le
+ * plein écran réel sur un écran externe ne sont pas prouvés ici (à constater
+ * sur une machine à deux écrans). Ce que Chrome répond au plein écran est
+ * écrit, pas jugé.
+ *
+ * Sans Chrome : sauté, en le disant.
+ */
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  CHROME_REQUIRED_ENV,
+  findChrome,
+  launchChrome,
+  type IHeadlessChrome,
+} from "./headlessChrome";
+import { LIFE } from "./patience";
+import { bundleIife, openBenchPage, serve, type IBench } from "./playerBench";
+
+const entry = (path: string): string =>
+  fileURLToPath(new URL(`../src/${path}`, import.meta.url));
+
+const lookup = findChrome();
+const runnable = lookup.path !== null;
+
+if (!runnable && !lookup.required)
+  console.warn(
+    `\n⚠  sorties vers un écran au banc Chrome : tests SAUTÉS, rien n'est vérifié — ${lookup.reason}.\n`,
+  );
+
+if (!runnable && lookup.required)
+  describe("sorties vers un écran au banc Chrome", () => {
+    it(`Chrome est exigé (${CHROME_REQUIRED_ENV}=1)`, () => {
+      expect.fail(lookup.reason);
+    });
+  });
+
+/** Dans la page : une source d'images (un flux et ses `VideoFrame` comptées) et des aides. */
+const PAGE = `
+(() => {
+  const source = document.createElement("canvas");
+  source.width = 320; source.height = 180;
+  const paint = source.getContext("2d");
+  const subscribers = new Set();
+  const given = [];
+  let n = 0;
+  globalThis.bench = {
+    source,
+    given,
+    feed: {
+      width: 320, height: 180,
+      subscribe(l) { subscribers.add(l); return () => subscribers.delete(l); },
+    },
+    subscribers,
+    /** Une image neuve, d'un gris qui dit son rang, donnée à chaque abonné (chacun la sienne). */
+    emit() {
+      const v = (++n * 5) % 256;
+      paint.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+      paint.fillRect(0, 0, 320, 180);
+      for (const l of subscribers) {
+        const frame = new VideoFrame(source, { timestamp: n * 40000 });
+        given.push(frame);
+        l(frame, performance.now());
+      }
+      return v;
+    },
+    /** Un rafraîchissement de la fenêtre \`w\` (deux, pour que le premier dessin soit passé). */
+    refreshed: (w) => new Promise((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(r))),
+    /** Les images données encore ouvertes (une image fermée n'a plus de format). */
+    open: () => given.filter((f) => f.format !== null).length,
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    windowOf: (id) => window.open("", "nodefony-screen-" + id),
+  };
+  return true;
+})()
+`;
+
+describe.skipIf(!runnable)(
+  runnable
+    ? "sorties vers un écran au banc Chrome (fenêtres, images et dessins comptés)"
+    : `sorties vers un écran au banc Chrome — SAUTÉ : ${lookup.reason}`,
+  () => {
+    let chrome: IHeadlessChrome | null = null;
+    let home: IBench | null = null;
+    /** Les fenêtres de Chrome avant toute sortie (sa page vide, celle du banc). */
+    let base = 0;
+    const page = <T>(expression: string): Promise<T> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      return chrome.evaluate<T>(expression);
+    };
+    /** Les compteurs de Blink pour la page de la régie, après un ramasse-miettes. */
+    const counted = async (): Promise<Record<string, number>> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      await chrome.cdp("HeapProfiler.collectGarbage");
+      const { metrics } = (await chrome.cdp("Performance.getMetrics")) as {
+        metrics: { name: string; value: number }[];
+      };
+      return Object.fromEntries(metrics.map((m) => [m.name, m.value]));
+    };
+    /** Les fenêtres ouvertes dans ce Chrome. */
+    const pages = async (): Promise<number> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      const { targetInfos } = (await chrome.cdp(
+        "Target.getTargets",
+        {},
+        "browser",
+      )) as { targetInfos: { type: string }[] };
+      return targetInfos.filter((t) => t.type === "page").length;
+    };
+
+    beforeAll(async () => {
+      chrome = await launchChrome(lookup.path ?? "", []);
+      home = await serve(tmpdir());
+      await openBenchPage(chrome, home.origin);
+      // W3C Window Management §3.7 : la permission « window-management ».
+      await chrome.cdp(
+        "Browser.grantPermissions",
+        { permissions: ["windowManagement"], origin: home.origin },
+        "browser",
+      );
+      await chrome.cdp("Performance.enable");
+      await chrome.evaluate(
+        await bundleIife(entry("web/screens/index.ts"), "Screens"),
+      );
+      await chrome.evaluate(PAGE);
+      base = await pages();
+    }, LIFE.timeout);
+
+    afterAll(async () => {
+      await chrome?.close();
+      await home?.close();
+    });
+
+    it(
+      "lit les écrans (permission accordée) et ouvre une fenêtre par sortie",
+      LIFE,
+      async () => {
+        const r = await page<{
+          placement: boolean;
+          fault: string | null;
+          screens: number;
+          current: number;
+          placed: boolean;
+          state: string;
+          fullscreen: boolean;
+          title: string;
+        }>(`(async () => {
+        const screens = globalThis.screens = await Screens.openScreens();
+        const out = screens.output({ id: "antenne", label: "ANTENNE", screen: screens.list[0], image: null });
+        const fullscreen = await out.fullscreen();
+        const r = {
+          placement: screens.placement, fault: screens.placementFault,
+          screens: screens.list.length, current: screens.list.filter((s) => s.current).length,
+          placed: out.placed, state: out.state, fullscreen,
+          title: bench.windowOf("antenne").document.title,
+        };
+        out.close();
+        return r;
+      })()`);
+        console.info(
+          `écrans : placement ${String(r.placement)} (${r.fault ?? "accordé"}), ${r.screens} écran(s) ; plein écran demandé depuis la page de la régie : ${r.fullscreen ? "accordé" : "refusé"} (état « ${r.state} ») — Chrome sans écran, à constater sur deux écrans`,
+        );
+        expect(r).toMatchObject({
+          placement: true,
+          fault: null,
+          current: 1,
+          placed: true,
+          title: "ANTENNE",
+        });
+        expect(r.screens).toBeGreaterThanOrEqual(1);
+        expect(await pages()).toBe(base);
+      },
+    );
+
+    it(
+      "deux fenêtres dans le même geste : ce que Chrome en fait est écrit ; refusée, la seconde ne laisse rien",
+      LIFE,
+      async () => {
+        const r = await page<{ second: string; outputs: number }>(`(() => {
+        const one = screens.output({ id: "un", image: null });
+        let second = "ouverte";
+        try { screens.output({ id: "deux", image: null }).close(); } catch (e) { second = e.fault ?? String(e); }
+        const outputs = screens.outputs.length;
+        one.close();
+        return { second, outputs };
+      })()`);
+        console.info(
+          `deux fenêtres dans un geste : la seconde est « ${r.second} » (bloqueur de fenêtres de Chrome : une par geste, sauf site autorisé)`,
+        );
+        expect(["ouverte", "blocked"]).toContain(r.second);
+        expect(r.outputs).toBe(1);
+        expect(await pages()).toBe(base);
+      },
+    );
+
+    it(
+      "l'antenne : un dessin par image neuve, aucun sans image, chaque VideoFrame fermée, les points à l'écran",
+      LIFE,
+      async () => {
+        const r = await page<{
+          via: string;
+          stats: { frames: number; draws: number; skipped: number };
+          idle: number;
+          open: number;
+          shown: number;
+          last: number;
+          size: number[];
+          burst: { frames: number; draws: number; skipped: number };
+          openAfterBurst: number;
+          subscribers: number;
+        }>(`(async () => {
+        const out = screens.output({ id: "a", image: { kind: "feed", feed: bench.feed } });
+        const w = bench.windowOf("a");
+        let last = 0;
+        for (let i = 0; i < 50; i++) { last = bench.emit(); await bench.refreshed(w); }
+        const stats = { ...out.stats };
+        // Rien n'arrive pendant dix rafraîchissements : aucun dessin de plus.
+        for (let i = 0; i < 10; i++) await bench.refreshed(w);
+        const idle = out.stats.draws - stats.draws;
+        const canvas = w.document.querySelector("canvas");
+        const shown = canvas.getContext("2d").getImageData(160, 90, 1, 1).data[0];
+        const open = bench.open();
+        // Cinq images d'un coup, dans le même rafraîchissement : un seul dessin.
+        const before = { ...out.stats };
+        for (let i = 0; i < 5; i++) bench.emit();
+        await bench.refreshed(w);
+        const burst = { frames: out.stats.frames - before.frames, draws: out.stats.draws - before.draws, skipped: out.stats.skipped - before.skipped };
+        // Une image en attente à la fermeture : fermée elle aussi.
+        bench.emit();
+        out.close();
+        return { via: out.via ?? "fermée", stats, idle, open, shown, last, size: [canvas.width, canvas.height], burst, openAfterBurst: bench.open(), subscribers: bench.subscribers.size };
+      })()`);
+        console.info(
+          `antenne : ${r.stats.frames} images, ${r.stats.draws} dessins, ${r.stats.skipped} sautées ; au repos ${r.idle} dessin ; rafale de 5 : ${r.burst.draws} dessin`,
+        );
+        // Tout ce qui arrive est dessiné ou sauté, jamais dessiné deux fois.
+        expect(r.stats.frames).toBe(50);
+        expect(r.stats.draws + r.stats.skipped).toBe(50);
+        expect(r.stats.draws).toBeGreaterThan(0);
+        expect(r.idle).toBe(0);
+        expect(r.open).toBe(0);
+        expect(r.size).toEqual([320, 180]);
+        // Le gris de la dernière image est à l'écran (à l'arrondi de la conversion près).
+        expect(Math.abs(r.shown - r.last)).toBeLessThanOrEqual(3);
+        expect(r.burst).toEqual({ frames: 5, draws: 1, skipped: 4 });
+        expect(r.openAfterBurst).toBe(0);
+        expect(r.subscribers).toBe(0);
+        expect(await pages()).toBe(base);
+      },
+    );
+
+    it(
+      "une tranche en piste : la <video> de la fenêtre la montre, la lib ne dessine rien",
+      LIFE,
+      async () => {
+        const r = await page<{
+          via: string | null;
+          shown: number;
+          width: number;
+          draws: number;
+          live: string;
+        }>(`(async () => {
+        const stream = bench.source.captureStream(25);
+        const track = stream.getVideoTracks()[0];
+        const out = screens.output({ id: "cam", image: { kind: "track", track } });
+        const w = bench.windowOf("cam");
+        const video = w.document.querySelector("video");
+        let shown = 0;
+        const count = () => { shown++; video.requestVideoFrameCallback(count); };
+        video.requestVideoFrameCallback(count);
+        // La source change d'image : la piste en donne une à chaque fois.
+        for (let i = 0; i < 40 && shown < 5; i++) { bench.emit(); await bench.wait(50); }
+        const r = { via: out.via, shown, width: video.videoWidth, draws: out.stats.draws };
+        out.close();
+        r.live = track.readyState;
+        track.stop();
+        return r;
+      })()`);
+        console.info(
+          `piste : ${r.shown} images montrées par la <video> de la fenêtre, ${r.draws} dessin de la lib`,
+        );
+        expect(r.via).toBe("stream");
+        expect(r.shown).toBeGreaterThanOrEqual(5);
+        expect(r.width).toBe(320);
+        expect(r.draws).toBe(0);
+        // La piste appartient à sa tranche : la sortie fermée ne l'arrête pas.
+        expect(r.live).toBe("live");
+      },
+    );
+
+    it(
+      "le multiview : UNE fenêtre, quatre cases ; les dessins de la lib ne dépendent pas du nombre de cases",
+      LIFE,
+      async () => {
+        const before = await pages();
+        const r = await page<{
+          vias: (string | null)[];
+          cells: number;
+          columns: string;
+          stats: { frames: number; draws: number; skipped: number };
+          videos: number;
+        }>(`(async () => {
+        const tracks = [0, 1, 2].map(() => bench.source.captureStream(25).getVideoTracks()[0]);
+        const view = globalThis.view = screens.multiview({ id: "mv", label: "MULTIVIEW", tiles: [
+          { id: "antenne", label: "ANTENNE", image: { kind: "feed", feed: bench.feed } },
+          ...tracks.map((track, i) => ({ id: "cam" + i, label: "CAM " + (i + 1), image: { kind: "track", track } })),
+        ] });
+        globalThis.tracks = tracks;
+        const w = bench.windowOf("mv");
+        for (let i = 0; i < 25; i++) { bench.emit(); await bench.refreshed(w); }
+        view.tally("antenne", "program");
+        view.tally("cam0", "preview");
+        return {
+          vias: view.tiles.map((id) => view.via(id)),
+          cells: w.document.body.firstElementChild.children.length,
+          columns: w.document.body.firstElementChild.style.gridTemplateColumns,
+          stats: { ...view.stats },
+          videos: w.document.querySelectorAll("video").length,
+        };
+      })()`);
+        expect(await pages()).toBe(before + 1);
+        const closed = await page<{ open: number; live: string[] }>(`(() => {
+        view.close();
+        const live = tracks.map((t) => t.readyState);
+        for (const t of tracks) t.stop();
+        return { open: bench.open(), live };
+      })()`);
+        console.info(
+          `multiview : 4 cases, 1 fenêtre, ${r.stats.frames} images d'antenne, ${r.stats.draws} dessins de la lib`,
+        );
+        expect(r.vias).toEqual(["canvas", "stream", "stream", "stream"]);
+        expect([r.cells, r.videos]).toEqual([4, 3]);
+        expect(r.columns).toBe("repeat(2, 1fr)");
+        expect(r.stats.frames).toBe(25);
+        expect(r.stats.draws + r.stats.skipped).toBe(25);
+        expect(closed).toEqual({ open: 0, live: ["live", "live", "live"] });
+        expect(await pages()).toBe(before);
+      },
+    );
+
+    it(
+      "mémoire : 200 cycles ouvrir / fermer (antenne + piste + multiview) ne laissent ni fenêtre, ni document, ni écouteur, ni image",
+      LIFE,
+      async () => {
+        // Chrome n'ouvre qu'UNE fenêtre par geste : une évaluation (un geste) par sortie.
+        const cycle = async (n: number): Promise<number> => {
+          await page<boolean>(
+            "(globalThis.cam = bench.source.captureStream(25).getVideoTracks()[0], true)",
+          );
+          for (let i = 0; i < n; i++) {
+            await page<boolean>(
+              `(globalThis.a = screens.output({ id: "a", image: { kind: "feed", feed: bench.feed } }), true)`,
+            );
+            await page<boolean>(
+              `(globalThis.b = screens.output({ id: "b", image: { kind: "track", track: cam } }), true)`,
+            );
+            await page<boolean>(`(async () => {
+              const mv = screens.multiview({ id: "mv", tiles: [
+                { id: "x", label: "X", image: { kind: "feed", feed: bench.feed } },
+                { id: "y", label: "Y", image: { kind: "track", track: cam } },
+              ] });
+              bench.emit();
+              await bench.refreshed(bench.windowOf("a"));
+              // Une image en attente au retrait.
+              bench.emit();
+              a.close(); b.close(); mv.close();
+              return true;
+            })()`);
+          }
+          return page<number>(
+            "(cam.stop(), bench.given.length = 0, globalThis.a = globalThis.b = null, screens.outputs.length)",
+          );
+        };
+        // Un tour d'échauffement : ce que Chrome garde une fois pour toutes.
+        expect(await cycle(5)).toBe(0);
+        const before = await counted();
+        const pagesBefore = await pages();
+        expect(await cycle(200)).toBe(0);
+        expect(await page<number>("bench.open()")).toBe(0);
+        expect(await page<number>("bench.subscribers.size")).toBe(0);
+        const after = await counted();
+        console.info(
+          `mémoire, 200 cycles (600 fenêtres) : documents ${before.Documents} → ${after.Documents}, écouteurs ${before.JSEventListeners} → ${after.JSEventListeners}, nœuds ${before.Nodes} → ${after.Nodes}, fenêtres ${pagesBefore} → ${await pages()}`,
+        );
+        expect(await pages()).toBe(pagesBefore);
+        expect(after.Documents).toBeLessThanOrEqual(
+          (before.Documents ?? 0) + 1,
+        );
+        expect(after.JSEventListeners).toBeLessThanOrEqual(
+          before.JSEventListeners ?? 0,
+        );
+        expect(after.Nodes).toBeLessThanOrEqual((before.Nodes ?? 0) + 20);
+      },
+    );
+
+    it("ferme le gestionnaire : plus aucune fenêtre", LIFE, async () => {
+      expect(
+        await page<number>("(screens.close(), screens.outputs.length)"),
+      ).toBe(0);
+      expect(await pages()).toBe(base);
+    });
+  },
+);

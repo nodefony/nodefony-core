@@ -379,6 +379,16 @@ const ZONES: {
     packages: { "../engine/clock": "web/clock/clock.ts" },
   },
   {
+    // Les sorties vers un écran (D25, étape 4) : elles-mêmes, et le seul
+    // TYPE d'un flux d'images (l'antenne du mélangeur, effacé à la
+    // compilation) ; ni la console ni le mélangeur — l'application les y
+    // branche par leur forme.
+    name: "media/web/screens",
+    files: () => filesOf(path.join("web", "screens")),
+    inside: ["web/screens"],
+    packages: { "../engine/frames": "web/screens/types.ts" },
+  },
+  {
     // Le Web Component : le moteur, rien d'autre.
     name: "media/web/player/element",
     files: () => filesOf(path.join("web", "player", "element")),
@@ -396,7 +406,8 @@ const ZONES: {
           !show(f).startsWith("web/capture/") &&
           !show(f).startsWith("web/container/") &&
           !show(f).startsWith("web/mixer/") &&
-          !show(f).startsWith("web/clock/"),
+          !show(f).startsWith("web/clock/") &&
+          !show(f).startsWith("web/screens/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
