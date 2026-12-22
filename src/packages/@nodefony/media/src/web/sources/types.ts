@@ -39,7 +39,10 @@ export interface ISourceImage {
   readonly thumbnail: ((canvas: HTMLCanvasElement | null) => void) | null;
 }
 
-/** La lecture d'un fichier : la forme même de la source de conteneur (D15). */
+/**
+ * La lecture d'un fichier : la forme même de la source de conteneur (D15).
+ * Source fermée : `play` et `pause` ne font plus rien, `seek` est refusé.
+ */
 export type SourceTransport = Pick<
   IContainerSource,
   | "play"
@@ -104,7 +107,9 @@ export type SourceState =
 /**
  * Ce qui a changé dans une source, à relire :
  * - `state` : sa phase ; `label` : son nom ;
- * - `sound` : ses pistes (liste, disposition ou nœud) ; `image` : son image ;
+ * - `sound` : ses pistes (liste, disposition ou nœud) ;
+ * - `image` : son image. L'ancienne s'arrête dès que les écouteurs ont rendu
+ *   la main : qui la montre prend la neuve dans l'appel même ;
  * - `transport` : la lecture d'un fichier (partie, en pause, finie, déplacée),
  *   jamais sa position qui avance ;
  * - `settings` : ses réglages ({@link ITunable}) ;
@@ -134,7 +139,11 @@ export interface IConsoleSource {
   readonly close: () => Promise<void>;
 }
 
-/** Des réglages à chaud. Une seule file de commandes par source : la dernière demande gagne. */
+/**
+ * Des réglages à chaud. Une seule file de commandes par source : la dernière
+ * demande gagne. Le fait `settings` CLÔT un réglage : ceux qu'il entraîne
+ * (`sound`, `image`, `label`) le précèdent.
+ */
 export interface ITunable<Settings extends object> {
   readonly settings: Readonly<Settings>;
   readonly tune: (

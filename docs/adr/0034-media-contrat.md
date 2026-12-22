@@ -6668,7 +6668,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source et le flux de son par adresse (étapes 1 à 4) ; rien n'est encore branché dans l'application]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source, le flux de son par adresse, le micro, la caméra, le partage et le fichier (étapes 1 à 5) ; rien n'est encore branché dans l'application]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -6749,7 +6749,10 @@ export interface ISourceImage {
   readonly thumbnail: ((canvas: HTMLCanvasElement | null) => void) | null;
 }
 
-/** La lecture d'un fichier : la forme même de la source de conteneur (D15). */
+/**
+ * La lecture d'un fichier : la forme même de la source de conteneur (D15).
+ * Source fermée : `play` et `pause` ne font plus rien, `seek` est refusé.
+ */
 export type SourceTransport = Pick<
   IContainerSource,
   | "play"
@@ -6814,7 +6817,9 @@ export type SourceState =
 /**
  * Ce qui a changé dans une source, à relire :
  * - `state` : sa phase ; `label` : son nom ;
- * - `sound` : ses pistes (liste, disposition ou nœud) ; `image` : son image ;
+ * - `sound` : ses pistes (liste, disposition ou nœud) ;
+ * - `image` : son image. L'ancienne s'arrête dès que les écouteurs ont rendu
+ *   la main : qui la montre prend la neuve dans l'appel même ;
  * - `transport` : la lecture d'un fichier (partie, en pause, finie, déplacée),
  *   jamais sa position qui avance ;
  * - `settings` : ses réglages ({@link ITunable}) ;
@@ -6844,7 +6849,11 @@ export interface IConsoleSource {
   readonly close: () => Promise<void>;
 }
 
-/** Des réglages à chaud. Une seule file de commandes par source : la dernière demande gagne. */
+/**
+ * Des réglages à chaud. Une seule file de commandes par source : la dernière
+ * demande gagne. Le fait `settings` CLÔT un réglage : ceux qu'il entraîne
+ * (`sound`, `image`, `label`) le précèdent.
+ */
 export interface ITunable<Settings extends object> {
   readonly settings: Readonly<Settings>;
   readonly tune: (
@@ -7149,6 +7158,34 @@ pistes tient plusieurs tranches, par `IChannelInput.track`.
   rend sa place et son appareil.
 - **Mesuré avant et après**, banc `consoleTake` : processeur et carte
   graphique avec 1 puis 8 sources ; aucune tâche longue à l'échange.
+
+#### D26 — les appareils et le fichier, codés [2026-12-22 ; relus deux fois par Fable, essayés dans Chrome avec de faux appareils ; Safari et Firefox non essayés]
+
+- **L'état se LIT sur les pistes**, il ne se déduit pas des événements : une
+  fin de piste pendant un réglage serait perdue (première écriture : une
+  caméra débranchée restait « prête »). `ended`, `mute` et `unmute` ne font
+  que faire relire.
+- **Un réglage à la fois** par source. Sous WebKit, deux `getUserMedia`
+  ensemble se coupent l'un l'autre ; le dernier demandé gagne.
+- **Changer d'appareil ne change pas le nœud** : le neuf s'ouvre, puis les
+  deux se croisent. Jugé sur un sinus continu : ni creux ni clic.
+- **Débranché** : `lost` (`gone`). La source écoute `devicechange` tant qu'il
+  lui manque un appareil, jamais au repos, et le rouvre à son retour. Un
+  regard immédiat rattrape un branchement annoncé AVANT la fin de la piste,
+  au plus une fois par 10 s : un appareil qui meurt sitôt rouvert se
+  rouvrirait sans fin (114 fois en 0,4 s à la relecture).
+- **Une caméra est UNE source, image et son** : le micro du même appareil
+  (`groupId`), un autre, ou aucun. Micro refusé : l'image reste, et
+  `soundRefusal` le dit.
+- **WebKit ne tient qu'une capture par type** : `room` vaut 1, puis 0, et la
+  seconde est refusée (`limit`) au lieu de couper la première.
+- **Le partage** demande une surface NUE (Safari ne répond pas à une demande
+  chargée), puis borne la taille sur la piste ; le son, seulement où le
+  navigateur sait le couper dans l'onglet (`suppressLocalAudioPlayback`).
+  Arrêté par la personne, il est fermé : lui seul peut en rouvrir un.
+- **Le fichier** est la source de conteneur (D15) derrière le contrat commun ;
+  `content` garde ce que le conteneur en dit. Une panne de lecture des octets
+  est `network`, une panne du conteneur ou du décodeur `format`.
 
 #### D26 — chaque source suit sa norme ; un fournisseur ne fait qu'ajouter [demandé par l'auteur le 2026-12-22]
 

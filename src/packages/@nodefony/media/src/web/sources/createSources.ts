@@ -6,14 +6,14 @@
  * quand une source s'ouvre ou se ferme.
  */
 import { tellAll } from "./lifecycle";
-import { SourceError, isSourceError } from "./types";
+import { refusalOf } from "./refusal";
+import { SourceError } from "./types";
 import type {
   IAnySourceDriver,
   IConsoleSource,
   ISourceOffer,
   ISources,
   SourceDrivers,
-  SourceRefusal,
   SourcesHost,
 } from "./types";
 
@@ -44,38 +44,6 @@ interface IAnySources {
 
 const aborted = (): SourceError =>
   new SourceError("aborted", "ouverture annulée");
-
-/**
- * Les refus que le navigateur nomme (W3C Media Capture and Streams,
- * `getUserMedia` ; HTML, `play()`). `AbortError` n'y est pas : il dit
- * une panne du matériel, pas une annulation.
- */
-const NAMED: ReadonlyMap<string, SourceRefusal> = new Map([
-  ["NotAllowedError", "denied"],
-  ["SecurityError", "denied"],
-  ["NotFoundError", "missing"],
-  ["OverconstrainedError", "missing"],
-  ["NotSupportedError", "unsupported"],
-]);
-
-const nameOf = (e: unknown): string =>
-  typeof e === "object" &&
-  e !== null &&
-  "name" in e &&
-  typeof e.name === "string"
-    ? e.name
-    : "";
-/** Toute panne d'un pilote devient une erreur à code (D11) ; l'origine reste dans `cause`. */
-const refusalOf = (e: unknown): SourceError =>
-  isSourceError(e)
-    ? e
-    : e instanceof Error
-      ? new SourceError(NAMED.get(nameOf(e)) ?? "failed", e.message, {
-          cause: e,
-        })
-      : new SourceError(NAMED.get(nameOf(e)) ?? "failed", "source refusée", {
-          cause: e,
-        });
 
 /** Ferme une source qu'on n'a pas gardée, quoi qu'elle réponde. */
 const giveBack = async (source: IConsoleSource): Promise<void> => {

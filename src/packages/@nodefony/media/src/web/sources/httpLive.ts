@@ -21,16 +21,12 @@ import type {
   IHttpStreamAsk,
   IHttpStreamSource,
 } from "./http";
+import { FADED_MS, fadeTo, pause } from "./fades";
 import { sourceLife } from "./lifecycle";
 import { settleOnAbort } from "./settleOnAbort";
 import { SourceError } from "./types";
 import type { ISourceHost, SourceLoss, SourceTracks } from "./types";
 
-/** Constante de temps du fondu (s) ; à 8 τ, −70 dB : on peut couper. */
-const TAU_S = 0.01;
-/** Le fondu part après l'avance du rendu sur `currentTime` (s) : jamais dans son passé. */
-const LEAD_S = 0.02;
-const FADED_MS = 110;
 /** Ce qu'un élément doit avoir joué pour qu'on le dise audible (s). */
 const SOUNDING_S = 0.1;
 /** Une adresse qui accepte sans jamais rien envoyer (ms). */
@@ -39,19 +35,6 @@ const SILENT_MS = 15_000;
 const FOUGHT_MS = 2000;
 /** Les attentes avant de reprendre un flux perdu (ms) ; la dernière se répète. */
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000] as const;
-
-/** Attend `ms`, ou l'annulation. */
-const pause = (ms: number, signal?: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done);
-    if (signal?.aborted === true) done();
-  });
 
 /** Une connexion qui joue, muette tant qu'on ne la monte pas. */
 interface IDeck {
@@ -174,7 +157,7 @@ export async function openHttpStream(
     { id: "main", label: "Son", lang: null, layout: "stereo", node: out },
   ];
   const fade = (d: IDeck, to: 0 | 1): void => {
-    d.gain.gain.setTargetAtTime(to, context.currentTime + LEAD_S, TAU_S);
+    fadeTo(context, d.gain, to);
   };
 
   /** La connexion en cours d'essai (chargement ou reprise) : la suivante l'annule. */

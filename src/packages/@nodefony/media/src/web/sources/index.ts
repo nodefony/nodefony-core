@@ -3,6 +3,8 @@
  * D26) : une source est un objet, un type de source est un pilote. Aucun
  * effet à l'import ; le code de chaque pilote se charge à la demande.
  */
+export * from "./capture";
+export * from "./file";
 export { createSources } from "./createSources";
 export * from "./generated";
 export * from "./http";

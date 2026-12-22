@@ -37,6 +37,7 @@ import type {
   IPlugeSource,
 } from "./generated";
 import { sourceLife } from "./lifecycle";
+import { patched } from "./patched";
 import type { ISourceHost, ISourceImage, SourceTracks } from "./types";
 
 const WIDTH = 1920;
@@ -333,7 +334,7 @@ export async function openBars(
     close: life.close,
     async tune(patch) {
       if (life.state.phase === "closed") return "superseded";
-      const next = { ...settings, ...patch };
+      const next = patched(settings, patch);
       checkCrest(next.crest);
       // Ce qui peut être refusé d'abord : refusé, rien n'a changé.
       const seen = patch.look === undefined ? null : picture(next.look);
@@ -440,7 +441,7 @@ export async function openNoise(
     close: life.close,
     async tune(patch) {
       if (life.state.phase === "closed") return "superseded";
-      const next = { ...settings, ...patch };
+      const next = patched(settings, patch);
       check(next);
       if (next.color !== settings.color) out.play(signal(next.color));
       if (next.rmsDbfs !== settings.rmsDbfs) out.level(gainOf(next.rmsDbfs));

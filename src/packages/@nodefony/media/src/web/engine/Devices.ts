@@ -28,12 +28,10 @@
  *
  * Rien n'est lu au chargement du module : le DOM n'est touché qu'à l'appel.
  */
-import { DEFAULT_DEVICE } from "./AudioOutputs";
-import { deviceEntry } from "./deviceEntry";
+import { DEFAULT_DEVICE, deviceEntry } from "./deviceEntry";
 import type { IDeviceInfo, IDeviceList, IOutputDevice } from "./AudioOutputs";
 
-/** La valeur de `navigator.vendor` sous WebKit (HTML Living Standard). */
-const WEBKIT_VENDOR = "Apple Computer, Inc.";
+export { exclusiveCapture } from "./deviceEntry";
 
 /** Ce que `listVideoDevices` lit de `navigator.mediaDevices`. */
 export interface IDeviceLister {
@@ -96,17 +94,6 @@ export function watchDevices(
   return () => {
     media.removeEventListener("devicechange", listener);
   };
-}
-
-/**
- * Le navigateur ne tient-il qu'UNE capture par type à la fois (WebKit) ? Vrai :
- * n'ouvrir aucun 2ᵉ micro (ni 2ᵉ caméra) pendant que le premier sert — un
- * essai couperait celui qui est à l'antenne.
- */
-export function exclusiveCapture(
-  nav: { readonly vendor: string } = navigator,
-): boolean {
-  return nav.vendor === WEBKIT_VENDOR;
 }
 
 /** Ce qu'un micro donne vraiment, lu sur sa piste. */

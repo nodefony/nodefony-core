@@ -29,10 +29,8 @@
  * Rien n'est lu au chargement du module : le DOM n'est touché qu'à l'appel.
  */
 import type { IInlet } from "./AudioGraph";
-import { deviceEntry } from "./deviceEntry";
-
-/** L'appareil par défaut du système (valeur `""` de la spécification). */
-export const DEFAULT_DEVICE = "";
+import { DEFAULT_DEVICE, deviceEntry } from "./deviceEntry";
+export { DEFAULT_DEVICE };
 
 /** Un appareil de sortie, tel que le navigateur le nomme. */
 export interface IOutputDevice {

@@ -10,8 +10,10 @@
  * Sans Chrome : sauté, en le disant.
  */
 import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -22,6 +24,7 @@ import {
 } from "./headlessChrome";
 import { LIFE } from "./patience";
 import { bundleIife, openBenchPage, serve, type IBench } from "./playerBench";
+import { benchSources, SR, type IHeard } from "./sourceBench";
 
 const entry = (path: string): string =>
   fileURLToPath(new URL(`../src/${path}`, import.meta.url));
@@ -38,9 +41,53 @@ if (!runnable && lookup.required)
     });
   });
 
-const SR = 48_000;
+const MP4 = fileURLToPath(new URL("fixtures/mp4", import.meta.url));
+/** Les faux appareils de Chrome (un bip par seconde, une mire animée), accordés sans question. */
+const FAKE_DEVICES = [
+  "--use-fake-device-for-media-stream=device-count=2",
+  "--use-fake-ui-for-media-stream",
+  // Sur macOS, le service audio enfermé ne peut pas lire le fichier du faux micro.
+  "--disable-features=AudioServiceSandbox",
+];
+/** Le faux micro joue ce sinus sans fin : un creux ou un clic s'y voit. */
+const MIC_HZ = 500;
+const DRIVERS = `{
+  radio: Sources.httpStreamDriver(), noise: Sources.noiseDriver(),
+  mic: Sources.micDriver(), camera: Sources.cameraDriver(),
+  share: Sources.shareDriver(), file: Sources.fileDriver(),
+}`;
 const AMP = 0.2;
 const slope = (hz: number): number => (2 * Math.PI * hz * AMP) / SR;
+
+/** L'en-tête d'un WAV (PCM 16 bits, stéréo) de `bytes` octets de son. */
+const wavHead = (bytes: number): Buffer => {
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(bytes + 36, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(2, 22);
+  head.writeUInt32LE(SR, 24);
+  head.writeUInt32LE(SR * 4, 28);
+  head.writeUInt16LE(4, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(bytes, 40);
+  return head;
+};
+/** `frames` trames du sinus `hz`, à partir de la trame `from`. */
+const sine = (hz: number, from: number, frames: number): Buffer => {
+  const pcm = Buffer.alloc(Math.round(frames) * 4);
+  for (let i = 0; i < pcm.length; i += 4) {
+    const v = Math.round(
+      32767 * AMP * Math.sin((2 * Math.PI * hz * (from + i / 4)) / SR),
+    );
+    pcm.writeInt16LE(v, i);
+    pcm.writeInt16LE(v, i + 2);
+  }
+  return pcm;
+};
 
 /** Les fausses stations : `/<hz>` joue ce sinus ; `/<hz>?s=2` se coupe après 2 s. */
 async function stations(): Promise<{
@@ -63,32 +110,12 @@ async function stations(): Promise<{
       ...(closed ? {} : { "access-control-allow-origin": "*" }),
     });
     listeners++;
-    // En-tête WAV (PCM 16 bits, stéréo) à la plus grande taille : un flux.
-    const head = Buffer.alloc(44);
-    head.write("RIFF", 0);
-    head.writeUInt32LE(0x7fffff00, 4);
-    head.write("WAVEfmt ", 8);
-    head.writeUInt32LE(16, 16);
-    head.writeUInt16LE(1, 20);
-    head.writeUInt16LE(2, 22);
-    head.writeUInt32LE(SR, 24);
-    head.writeUInt32LE(SR * 4, 28);
-    head.writeUInt16LE(4, 32);
-    head.writeUInt16LE(16, 34);
-    head.write("data", 36);
-    head.writeUInt32LE(0x7ffffe00, 40);
-    res.write(head);
+    // À la plus grande taille : un flux.
+    res.write(wavHead(0x7ffffe00));
     let n = 0;
     const send = (seconds: number): void => {
-      const pcm = Buffer.alloc(Math.round(SR * seconds) * 4);
-      for (let i = 0; i < pcm.length; i += 4, n++) {
-        const v = Math.round(
-          32767 * AMP * Math.sin((2 * Math.PI * hz * n) / SR),
-        );
-        pcm.writeInt16LE(v, i);
-        pcm.writeInt16LE(v, i + 2);
-      }
-      res.write(pcm);
+      res.write(sine(hz, n, SR * seconds));
+      n += Math.round(SR * seconds);
     };
     // De l'avance, puis le rythme du direct.
     const limit = Number(url.searchParams.get("s") ?? Infinity);
@@ -115,65 +142,10 @@ async function stations(): Promise<{
   };
 }
 
-/** Dans la page : le graphe, la console, les sources, et l'oreille du banc. */
-const PAGE = (origin: string): string => `
-(async () => {
-  const ctx = new AudioContext({ sampleRate: ${String(SR)} });
-  await ctx.resume();
-  const graph = Media.createAudioGraph(ctx);
-  const desk = Media.createConsole(graph);
-  const sources = Sources.createSources({
-    context: ctx,
-    element: (element) => ctx.createMediaElementSource(element),
-    input: (i) => graph.inputNode(i),
-  }, { radio: Sources.httpStreamDriver(), noise: Sources.noiseDriver() });
-  await sources.types.radio.prepare();
-  let heard = null;
-  // Dans le fil audio : une page occupée ne fait perdre aucun échantillon.
-  const code = "registerProcessor('ear', class extends AudioWorkletProcessor {" +
-    " process([i]) { this.port.postMessage(i[0] ? i[0].slice() : new Float32Array(128)); return true; } })";
-  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
-  const ear = new AudioWorkletNode(ctx, "ear", { channelCount: 2, channelCountMode: "explicit" });
-  ear.port.onmessage = (e) => { heard?.push(e.data); };
-  desk.master.output.connect(ear);
-  ear.connect(ctx.destination);
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  globalThis.bench = {
-    ctx, desk, sources, wait,
-    at: (hz, more = "") => ({ url: "${origin}/" + hz + more, label: String(hz) }),
-    /** Écoute pendant \`act\` : le plus grand écart, le plus faible niveau sur 10 ms, la crête. */
-    async listen(act, after = 400) {
-      heard = [];
-      await act();
-      await wait(after);
-      const parts = heard; heard = null;
-      const all = new Float32Array(parts.length * 128);
-      parts.forEach((p, i) => all.set(p, i * 128));
-      let step = 0, low = Infinity, peak = 0;
-      for (let i = 1; i < all.length; i++) step = Math.max(step, Math.abs(all[i] - all[i - 1]));
-      for (let i = 0; i + 480 <= all.length; i += 480) {
-        let m = 0;
-        for (let k = i; k < i + 480; k++) m = Math.max(m, Math.abs(all[k]));
-        low = Math.min(low, m); peak = Math.max(peak, m);
-      }
-      return { step, low, peak, seconds: all.length / ctx.sampleRate };
-    },
-    fault: (p) => p.then(() => "ouverte", (e) => e.fault ?? String(e)),
-  };
-  return ctx.sampleRate;
-})()
-`;
-
-interface IHeard {
-  readonly step: number;
-  readonly low: number;
-  readonly peak: number;
-  readonly seconds: number;
-}
-
 describe.skipIf(!runnable)("sources au banc Chrome", () => {
   let chrome: IHeadlessChrome | null = null;
   let home: IBench | null = null;
+  let dir = "";
   let radio: Awaited<ReturnType<typeof stations>> | null = null;
   const page = <T>(expression: string): Promise<T> => {
     if (chrome === null) throw new Error("Chrome n'est pas lancé");
@@ -182,20 +154,31 @@ describe.skipIf(!runnable)("sources au banc Chrome", () => {
 
   beforeAll(async () => {
     radio = await stations();
-    chrome = await launchChrome(lookup.path ?? "", []);
-    home = await serve(tmpdir());
+    dir = mkdtempSync(join(tmpdir(), "nodefony-sources-"));
+    const voice = join(dir, "micro.wav");
+    // Des périodes entières : Chrome le rejoue en boucle sans couture.
+    writeFileSync(
+      voice,
+      Buffer.concat([wavHead(SR * 8), sine(MIC_HZ, 0, SR * 2)]),
+    );
+    chrome = await launchChrome(lookup.path ?? "", [
+      ...FAKE_DEVICES,
+      `--use-file-for-fake-audio-capture=${voice}`,
+    ]);
+    home = await serve(MP4);
     await openBenchPage(chrome, home.origin);
     await chrome.evaluate(await bundleIife(entry("web/index.ts"), "Media"));
     await chrome.evaluate(
       await bundleIife(entry("web/sources/index.ts"), "Sources"),
     );
-    await chrome.evaluate(PAGE(radio.origin));
+    await chrome.evaluate(benchSources(radio.origin, DRIVERS));
   }, LIFE.timeout);
   afterAll(async () => {
     await chrome?.close();
     await home?.close();
     radio?.server.closeAllConnections();
     radio?.server.close();
+    if (dir !== "") rmSync(dir, { recursive: true, force: true });
   }, LIFE.timeout);
 
   it(
@@ -277,6 +260,174 @@ describe.skipIf(!runnable)("sources au banc Chrome", () => {
       await r.load(bench.at(600));
       return h;`);
       expect(heard.peak).toBeGreaterThan(0.01);
+    },
+  );
+
+  it(
+    "le micro : entendu ; changer d'appareil ne coupe pas et ne claque pas ; fermé, tout est rendu",
+    LIFE,
+    async () => {
+      const out = await page<{
+        offers: string[];
+        first: IHeard;
+        swap: IHeard;
+        labels: string[];
+        ended: boolean;
+        ear: boolean;
+      }>(`
+      const { mic } = bench.sources.types;
+      const m = await mic.open({});
+      const offers = (await mic.offers(new AbortController().signal)).map((o) => o.ask.settings.device);
+      await strip.setInput({ source: m });
+      strip.channel.fader(0);
+      const labels = [m.label];
+      const first = await bench.listen(() => bench.wait(2200));
+      const old = m.track;
+      const swap = await bench.listen(async () => {
+        for (const device of [offers.at(-1), offers.at(-2), offers.at(-1)]) {
+          await m.tune({ device });
+          await bench.wait(300);
+        }
+      }, 1200);
+      labels.push(m.settings.device, m.track.getSettings().deviceId);
+      const { track } = m;
+      await strip.setInput({ source: r });
+      await m.close();
+      return { offers, first, swap, labels, ended: old.readyState === "ended", ear: track.readyState === "live" };`);
+      expect(out.offers.length).toBeGreaterThanOrEqual(3);
+      // Un sinus continu : un creux ou un saut ne peuvent venir que du changement.
+      expect(out.first.low).toBeGreaterThan(out.first.peak * 0.8);
+      expect(out.swap.low).toBeGreaterThan(out.first.peak * 0.2);
+      expect(out.swap.step).toBeLessThan(out.first.step * 1.5);
+      expect(out.labels.slice(1)).toEqual([
+        out.offers.at(-1),
+        out.offers.at(-1),
+      ]);
+      expect([out.ended, out.ear]).toEqual([true, false]);
+    },
+  );
+
+  it(
+    "la caméra : l'image et son micro ; une autre caméra arrive avant que l'ancienne s'arrête",
+    LIFE,
+    async () => {
+      const out = await page<{
+        size: number[];
+        frames: number[];
+        sound: number;
+        refusal: string | null;
+        alive: boolean;
+        after: string[];
+        closed: string;
+      }>(`
+      const { camera } = bench.sources.types;
+      const c = await camera.open({});
+      const devices = (await camera.offers(new AbortController().signal)).map((o) => o.ask.settings.device);
+      const size = [c.image.width, c.image.height, c.image.frameRate];
+      const before = c.image.screen.track;
+      const other = devices.find((d) => d !== "" && d !== before.getSettings().deviceId);
+      // Des images, comptées : une piste vivante peut être noire.
+      const seen = async () => {
+        let n = 0;
+        const { mixer } = c.image;
+        mixer.start((frame) => { n++; frame.close(); });
+        const until = Date.now() + 5000;
+        while (n < 5 && Date.now() < until) await bench.wait(20);
+        mixer.stop();
+        return n;
+      };
+      const frames = [await seen()];
+      let alive = false;
+      const off = c.onChange((f) => {
+        if (f === "image") alive = before.readyState === "live" && c.image.screen.track.readyState === "live";
+      });
+      await c.tune({ device: other });
+      off();
+      frames.push(await seen());
+      const after = [before.readyState, c.image.screen.track.readyState];
+      const last = c.image.screen.track;
+      const sound = c.sound?.length ?? 0;
+      const refusal = c.soundRefusal;
+      await c.close();
+      return { size, frames, sound, refusal, alive, after, closed: last.readyState };`);
+      expect(out.size[0]).toBeGreaterThan(0);
+      expect(out.size[0]).toBeLessThanOrEqual(1280);
+      expect(out.size[2]).toBeGreaterThan(0);
+      expect(out.size[2]).toBeLessThanOrEqual(25);
+      expect(Math.min(...out.frames)).toBeGreaterThanOrEqual(5);
+      expect([out.sound, out.refusal]).toEqual([1, null]);
+      expect(out.alive).toBe(true);
+      expect(out.after).toEqual(["ended", "live"]);
+      expect(out.closed).toBe("ended");
+    },
+  );
+
+  it(
+    "le partage : une surface nommée, rendue à la fermeture",
+    LIFE,
+    async () => {
+      const out = await page<{
+        surface: string | null;
+        label: string;
+        end: string;
+      }>(`
+      const s = await bench.sources.types.share.open({});
+      const { track } = s.image.screen;
+      await s.close();
+      return { surface: s.surface, label: s.label, end: track.readyState };`);
+      expect(["monitor", "window", "browser"]).toContain(out.surface);
+      expect(out.label).not.toBe("");
+      expect(out.end).toBe("ended");
+    },
+  );
+
+  it(
+    "un fichier : son et image d'une seule source, lu, arrêté, déplacé, fini",
+    LIFE,
+    async () => {
+      const out = await page<{
+        name: string;
+        facts: string[];
+        states: string[];
+        heard: IHeard;
+        cut: IHeard;
+        frames: number;
+        at: number;
+        size: number[];
+        wrong: string;
+      }>(`
+      const get = async (name) => new File([await (await fetch("/" + name)).blob()], name);
+      const f = await bench.sources.types.file.open({ media: await get("avc-aac-progressive.mp4") });
+      await strip.setInput({ source: f });
+      strip.channel.fader(0);
+      const facts = [], states = [];
+      f.onChange((x) => { facts.push(x); states.push(f.transport.state); });
+      let frames = 0;
+      const off = f.image.screen.feed.subscribe((frame) => { frames++; frame.close(); });
+      const heard = await bench.listen(async () => {
+        f.transport.play();
+        const until = Date.now() + 20000;
+        while (f.transport.state !== "ended" && Date.now() < until) await bench.wait(20);
+      }, 0);
+      off();
+      const at = await f.transport.seek(0.1);
+      const size = [f.image.width, f.image.height];
+      // Fermée en pleine lecture : le fondu, pas un clic.
+      f.transport.play();
+      const cut = await bench.listen(async () => { await bench.wait(250); await f.close(); }, 100);
+      await strip.setInput({ source: r });
+      const wrong = await bench.fault(bench.sources.types.file.open({ media: new Blob(["ceci n'est pas un film, juste du texte"]) }));
+      return { name: f.label, facts: [...new Set(facts)], states: [...new Set(states)], heard, cut, frames, at, size, wrong };`);
+      expect(out.name).toBe("avc-aac-progressive");
+      expect(out.facts).toContain("transport");
+      expect(out.states).toEqual(expect.arrayContaining(["playing", "ended"]));
+      expect(out.heard.peak).toBeGreaterThan(0.01);
+      expect(out.cut.peak).toBeGreaterThan(0.01);
+      expect(out.cut.step).toBeLessThan(out.heard.step * 1.2);
+      expect(out.frames).toBeGreaterThan(3);
+      expect(out.at).toBeCloseTo(0.1, 2);
+      expect(Math.min(...out.size)).toBeGreaterThan(0);
+      expect(out.wrong).toBe("format");
     },
   );
 
