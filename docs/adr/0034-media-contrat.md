@@ -6663,7 +6663,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [PROPOSÉ le 2026-12-22, demandé par l'auteur ; maquette `maquettes/sources-tranche.html` ; rien n'est codé]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; rien n'est codé]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -7001,10 +7001,12 @@ export interface ITvSource extends IHlsSource<ITvSettings> {
 - Compilé : une source TV est acceptée partout où l'on attend du HLS ;
   l'inverse, et `quality` sur une source HLS nue, sont refusés.
 
-**À décider par l'auteur** : la forme (maquette) ; les réglages gardés au
-changement de source ; la confirmation à l'antenne ; le budget, sur mesure
-(`nodefony/media/web` est à 29,87 Ko pour 30 : une entrée à part,
-`web/sources`, est le choix proposé).
+**Validé par l'auteur le 2026-12-22** : la forme (maquette, à corriger à
+l'usage) ; les réglages gardés au changement de source, fader fermé pour un
+micro ou une caméra ; la confirmation à l'antenne.
+
+**Reste à décider** : le budget de l'entrée `nodefony/media/web/sources`, sur
+mesure (`nodefony/media/web` est à 29,87 Ko pour 30).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
