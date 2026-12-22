@@ -334,6 +334,14 @@ const CLEAR = "\x1b[2J";
 const FRAME_INTERVAL_MS = 16;
 
 /**
+ * Sans geste depuis ce délai, le suivant réécrit l'image entière : le terminal
+ * a pu effacer l'écran sans nous (⌘K). Lu sur l'horloge À LA FRAPPE, jamais
+ * par un minuteur — un Deck qu'on ne touche pas n'en paie rien, et une frappe
+ * continue garde le dessin par différence.
+ */
+const REPAINT_PAUSE_MS = 2000;
+
+/**
  * Délai dans lequel un SECOND Ctrl+C, sur une invite vide, arrête le
  * superviseur. Le premier ne fait que prévenir : un Ctrl+C réflexe — pour
  * couper une commande déjà finie, ou deux fois par habitude — ne tue plus le
@@ -639,6 +647,13 @@ interface IFullscreenState {
   lastFrameAt: number;
   /** L'image à l'écran — `null` : tout redessiner. */
   frame: IFrame | null;
+  /**
+   * L'écran a pu être effacé sans nous : la prochaine image réécrit toutes ses
+   * lignes, SANS vider l'écran d'abord — rien ne clignote.
+   */
+  repaint: boolean;
+  /** Instant (`Date.now`) du dernier geste reçu — cf {@link REPAINT_PAUSE_MS}. */
+  lastInputAt: number;
   /** Les onglets de la ligne à l'écran, dans son ordre — ce qu'un clic vise. */
   tabViews: readonly DevView[];
   statusBar: StatusBarCache;
@@ -1090,6 +1105,17 @@ export class DevTerminal {
   }
 
   /**
+   * Réécrit l'image entière à la prochaine occasion, sans vider l'écran : le
+   * terminal a pu effacer ce que le dessin par différence croit affiché.
+   * Hors plein écran : sans effet.
+   */
+  repaint(): void {
+    if (!this.#full) return;
+    this.#full.repaint = true;
+    this.#scheduleFrame();
+  }
+
+  /**
    * Le sens de `ESC[2J` : sur la surface `inline`, l'écran visible est remis
    * à zéro (l'historique du terminal reste) — la page propre de #533. En
    * plein écran, le direct ne montre plus rien d'antérieur ; remonter le
@@ -1364,6 +1390,17 @@ export class DevTerminal {
   dispatch(event: InputEvent): boolean {
     const full = this.#full;
     if (!full) return false;
+    // Ctrl+L redessine, quel que soit le foyer : question, panneau, bande.
+    if (
+      event.kind === "key" &&
+      event.ctrl &&
+      !event.alt &&
+      !event.shift &&
+      event.key === "l"
+    ) {
+      this.repaint();
+      return true;
+    }
     for (const focus of full.foci) {
       if (focus.handle(event)) return true;
     }
@@ -1534,6 +1571,8 @@ export class DevTerminal {
       frameTimer: null,
       lastFrameAt: 0,
       frame: null,
+      repaint: false,
+      lastInputAt: Date.now(),
       tabViews: [],
       statusBar: new StatusBarCache(),
       foci: [],
@@ -1736,6 +1775,10 @@ export class DevTerminal {
     const events = full.decoder.feed(chunk);
     full.wheelBurst = isArrowBurst(events);
     this.#observeMouse(full, events);
+    // Le premier geste après une pause répare un écran effacé sans nous.
+    const now = Date.now();
+    if (now - full.lastInputAt >= REPAINT_PAUSE_MS) this.repaint();
+    full.lastInputAt = now;
     for (const event of events) this.dispatch(event);
     full.wheelBurst = false;
     // Un Échap seul est indiscernable d'un début de séquence : il attend un
@@ -3712,12 +3755,16 @@ export class DevTerminal {
     const frame = renderFrame(this.#model(full, views), this.#size());
     const previous = full.frame;
     const { shift, changes } =
-      full.paint === "scroll"
+      full.paint === "scroll" && !full.repaint
         ? diffFrameScrolled(previous, frame)
         : {
             shift: 0,
-            changes: diffFrame(full.paint === "full" ? null : previous, frame),
+            changes: diffFrame(
+              full.paint === "full" || full.repaint ? null : previous,
+              frame,
+            ),
           };
+    full.repaint = false;
     full.frame = frame;
     full.tabViews = views;
     this.#active.markSeen();

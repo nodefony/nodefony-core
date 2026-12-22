@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  followTerminalSize,
   fullscreenOptions,
   mouseAllowed,
   negotiateFullscreen,
@@ -124,6 +125,29 @@ describe("devTerminalSetup — le nom du projet dans la barre", () => {
       const dir = project(manifest);
       expect(readProjectName(dir)).to.equal(path.basename(dir));
     }
+  });
+});
+
+describe("devTerminalSetup — la taille du terminal (#1386)", () => {
+  it("🔴 SIGWINCH redessine même quand Node n'émet pas `resize` ; seul `resize` relaie la taille", () => {
+    const stdout = Object.assign(new EventEmitter(), { columns: 80, rows: 24 });
+    const signals = new EventEmitter();
+    const calls: string[] = [];
+    followTerminalSize(
+      { stdout, signals },
+      {
+        resize: () => calls.push("resize"),
+        repaint: () => calls.push("repaint"),
+      },
+      (columns, rows) => calls.push(`${columns}x${rows}`),
+    );
+    signals.emit("SIGWINCH");
+    expect(calls).to.deep.equal(["repaint"]);
+    stdout.emit("resize");
+    expect(calls).to.deep.equal(["repaint", "resize", "80x24"]);
+    stdout.columns = 0;
+    stdout.emit("resize");
+    expect(calls.slice(3)).to.deep.equal(["resize"]);
   });
 });
 

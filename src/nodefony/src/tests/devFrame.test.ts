@@ -933,26 +933,27 @@ describe("renderFrame — la bande (#903)", () => {
       mouse: true,
       close: () => {},
     });
-    expect(help.height(120)).to.equal(6);
-    expect(help.height(40)).to.equal(11);
+    expect(help.height(120)).to.equal(7);
+    expect(help.height(40)).to.equal(12);
     const narrow = help.render({
       kind: "band",
       row: 0,
       column: 0,
       width: 40,
-      height: 11,
+      height: 12,
     });
-    expect(narrow).to.have.length(11);
+    expect(narrow).to.have.length(12);
     expect(narrow.join("\n")).to.include("arrêter le serveur");
     const wide = help.render({
       kind: "band",
       row: 0,
       column: 0,
       width: 120,
-      height: 6,
+      height: 7,
     });
-    expect(wide).to.have.length(6);
+    expect(wide).to.have.length(7);
     expect(wide.join("\n")).to.include("arrêter le serveur");
+    expect(wide.join("\n")).to.include("redessiner l'écran");
   });
 
   const band = (height: number, drawn: readonly string[]) => ({

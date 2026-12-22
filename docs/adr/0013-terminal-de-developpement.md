@@ -1022,6 +1022,11 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   l'invite.
 - **Redimensionnement** : regroupé comme une image, il invalide les hauteurs mémoïsées et redessine
   tout ; la fenêtre reste ancrée sur la même entrée (`seq`), pas sur le même numéro de ligne.
+- **Écran effacé sans nous** (#1386) : le terminal peut vider l'écran sans le dire (⌘K sous
+  Terminal.app, aller-retour de taille que Node ne signale pas), et le dessin par différence ne
+  rendrait alors que les lignes qui changent. L'image entière est réécrite, sans vider l'écran, sur
+  Ctrl+L, sur chaque `SIGWINCH`, et au premier geste après deux secondes sans geste. Aucun minuteur :
+  un terminal qu'on ne touche pas ne paie rien.
 - Tout mode posé à l'entrée est coupé à la sortie — souris comprise, et même s'il n'a pas été
   posé : couper un mode absent est sans effet, en oublier un laisse le shell recevoir des
   séquences à chaque clic.
