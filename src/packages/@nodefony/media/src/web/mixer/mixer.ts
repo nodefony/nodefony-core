@@ -35,7 +35,7 @@ import type { IEngineIo, IEngineLink } from "./link";
 import { tagged } from "./protocol";
 import type { FromMixer, IMixerStats, ToMixer } from "./protocol";
 import { MixerError } from "./sources";
-import type { IImageSource } from "./sources";
+import type { FaultCause, IImageSource } from "./sources";
 
 export interface IMixerOptions {
   /** Taille de l'image de sortie ; 1920 × 1080 par défaut. */
@@ -65,8 +65,16 @@ export interface IMixerEvents {
   readonly take: ITake;
   /** La fin d'un geste armé : parti, désarmé, débordé par un geste à la main, sans objet. */
   readonly armed: IArmedEnd;
-  /** Une source surveillée (vidéo, piste) entre en défaut (`stalled`), ou en sort (`null`). */
-  readonly fault: { readonly id: string; readonly fault: Fault };
+  /**
+   * Une source surveillée (vidéo, piste) entre en défaut (`stalled`), ou en
+   * sort (`null`) ; `cause` : pourquoi, quand la source le sait (`hidden` :
+   * mise en pause par le navigateur, page cachée), à l'instant du défaut.
+   */
+  readonly fault: {
+    readonly id: string;
+    readonly fault: Fault;
+    readonly cause: FaultCause | null;
+  };
 }
 
 export interface IMixer {
@@ -155,6 +163,8 @@ export interface IMixer {
   afvGain(id: string): number;
   /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas, l'image d'un fichier ne sont jamais en défaut ; une mire seulement si son image n'a pu être faite. */
   fault(id: string): Fault;
+  /** La cause du défaut d'une source, lue maintenant (`hidden` : sa `<video>` en pause, page cachée) ; `null` sinon, et sans défaut. */
+  cause(id: string): FaultCause | null;
   /**
    * L'écran PRÊT : un canvas de la page où le mélangeur montre la source
    * PRÊTE (dessinée par lui, dans son Worker : la page ne copie rien ; une
@@ -396,6 +406,9 @@ export async function createMixer(
   const sources = new Map<string, IImageSource>();
   /** Les sources qui disent elles-mêmes leur santé : de quoi les débrancher. */
   const health = new Map<string, () => void>();
+  /** La cause d'un défaut : la source est-elle suspendue par le navigateur (`IImageSource.suspended`) ? */
+  const causeOf = (id: string): FaultCause | null =>
+    faults.has(id) && sources.get(id)?.suspended?.() === true ? "hidden" : null;
   let previewShown = false;
   let state = initialState(options);
   /** La droite de régie lue par `now` (ms de `performance` ; NaN : le système), et celle qui attend l'état de son `rebase`. */
@@ -462,7 +475,8 @@ export async function createMixer(
     fault(id, fault) {
       if (fault === null) faults.delete(id);
       else faults.set(id, fault);
-      for (const l of listeners.fault) l({ id, fault });
+      const cause = causeOf(id);
+      for (const l of listeners.fault) l({ id, fault, cause });
     },
     output(frame, at, repeat) {
       outputs++;
@@ -678,6 +692,7 @@ export async function createMixer(
     share: (id) => shareAt(state, id, now()),
     afvGain: (id) => afvGainAt(state, id, now()),
     fault: (id) => faults.get(id) ?? null,
+    cause: causeOf,
     async showPreview(canvas) {
       if (closed) throw new MixerError("state");
       const ok = await engine.preview(canvas);

@@ -158,6 +158,31 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     et la confie aussitôt : elle était refusée en `origin`, et l'application perdait TOUT le
     master image. Remède : aucun jugement d'origine tant que `readyState < HAVE_CURRENT_DATA` ;
     et côté application, une source refusée est dite sans fermer le mélangeur.
+  - **Safari date l'image d'un flux en direct sur l'horloge de la MACHINE** : une `<video>` qui
+    montre une piste de visio (`srcObject`, boucle WebRTC — la webcam passe par le même lecteur,
+    non mesurée) rend `new VideoFrame(video).timestamp` = 760 012 238 000 µs (le temps depuis le
+    démarrage du Mac) quand son rappel d'image dit `mediaTime` 0 et `currentTime` 0,06 (Safari
+    27.2, mesuré le 2026-12-22 ; `presentedFrames`, lui, compte juste). Datée de l'écart des
+    deux, l'image partait 8,8 JOURS dans l'avenir : le secours la croyait toujours fraîche, et
+    comme aucune sortie ne recule, l'antenne se FIGEAIT sur sa dernière image dès qu'on la
+    quittait (CUT, MIX), sans défaut, l'état disant la bonne source — constaté chez l'auteur.
+    Remèdes : l'instant du rappel ne sert que s'il est sur la ligne des instants de l'image
+    (`JUMP_S`, `engine/frames`) ; et le cœur date de son arrivée toute image « vue maintenant »
+    datée à plus d'1 s dans l'avenir (`FUTURE_MS`). Banc : `run.mjs figee`.
+    Ce que Safari 27.2 donne, par sorte de `<video>` (même mesure) : MSE — `timestamp` =
+    `mediaTime` ; fichier — `timestamp` 0, `mediaTime` juste ; `captureStream()` d'un canvas —
+    les DEUX à 0 (la lib n'en tirait qu'UNE image, puis « figée » : chaque image comptée par
+    `presentedFrames` passe maintenant, datée de l'instant où elle est vue) ; piste de visio —
+    ci-dessus. Dans les quatre, `expectedDisplayTime` est sur l'horloge de la machine.
+  - **Le rappel d'image d'une `<video>` SURVIT à un rechargement et à la page cachée** (Safari
+    27.2, mesuré le 2026-12-22, pour ne plus le soupçonner) : un `requestVideoFrameCallback` posé
+    sur un élément SANS source (`readyState` 0), puis `src` d'un `MediaSource` neuf — il part
+    (93 images en 4 s) ; posé puis `removeAttribute("src")`, `load()`, source neuve — il part ;
+    source remplacée en lecture, page visible ou cachée — il continue. Une `<video>` MSE qui a
+    du son non muet joue et rappelle page cachée ; une `<video>` MUETTE (celle d'une webcam, un
+    fichier) est mise en PAUSE par Safari dès que la page est cachée (onglet derrière, fenêtre
+    recouverte) et relancée par lui au retour (`pause` puis `play`, sans geste : aucun `play()`
+    à faire). Le mélangeur la dit figée à 2 s, cause `hidden` (`IMixer.cause`).
   - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
     une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
 timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de

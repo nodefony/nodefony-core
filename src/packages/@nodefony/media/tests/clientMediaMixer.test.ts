@@ -5,7 +5,7 @@
  * (Chrome, Safari).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMixerCore } from "../src/web/mixer/core";
+import { createMixerCore, FUTURE_MS } from "../src/web/mixer/core";
 import type {
   ICoreImage,
   IMixerCoreHost,
@@ -1588,5 +1588,230 @@ describe("mélangeur — la santé d'un écran partagé", () => {
   it("une webcam (sans `displaySurface`) : jugée au rythme de ses images, pas de santé dite", () => {
     const source = fromTrack(as<MediaStreamTrack>(new FakeTrack({})));
     expect(source.health).toBeUndefined();
+  });
+});
+
+describe("mélangeur — une date d'image hors de l'horloge (Safari 27.2, 2026-12-22 : l'antenne figée sans défaut)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("le cœur : une image VUE maintenant, datée des jours trop loin, est datée de son arrivée — quitter cette source ne gèle pas l'antenne, et figée, elle se dit", () => {
+    const b = bench();
+    b.core.add("cam");
+    b.core.add("tv");
+    /** L'horloge de la machine prise pour celle de la page : 8,8 jours d'avance. */
+    const AHEAD = 760_012_000;
+    for (let i = 1; i <= 25; i++) {
+      b.advance(i * 40 - 1);
+      b.core.frame("cam", new FakeImage(`c${i}`), i * 40 + AHEAD);
+      b.core.frame("tv", new FakeImage(`t${i}`), i * 40);
+    }
+    // La webcam mène : ses sorties sont datées de l'horloge du cœur.
+    expect(b.outputs.every((at) => at <= 1000 + 1)).toBe(true);
+    b.core.gesture({ g: "cutTo", id: "tv" });
+    const before = b.outputs.length;
+    for (let i = 26; i <= 50; i++) {
+      b.advance(i * 40 - 1);
+      b.core.frame("tv", new FakeImage(`t${i}`), i * 40);
+    }
+    // La TV sort à sa cadence, et c'est elle qu'on dessine.
+    expect(b.outputs.length - before).toBeGreaterThanOrEqual(24);
+    expect(b.draws.at(-1)?.a).toBe("tv");
+    // La webcam ne donne plus rien (en pause, page cachée) : dite figée à 2 s, pas dans 8 jours.
+    b.advance(3100);
+    expect(b.core.fault("cam")).toBe("stalled");
+    expect(b.core.fault("tv")).toBeNull();
+    b.core.stop();
+  });
+
+  it("le cœur : une date à moins d'une seconde devant (l'affichage attendu, la gigue) est gardée telle quelle ; l'instant d'arrivée donné par l'hôte sert de borne", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.advance(39);
+    b.core.frame("tv", new FakeImage("t1"), 40 + FUTURE_MS - 100);
+    expect(b.outputs.at(-1)).toBe(40 + FUTURE_MS - 100);
+    // L'hôte dit l'instant où il la voit (un seul relevé par image, `host.ts`).
+    b.advance(1200);
+    b.core.frame("tv", new FakeImage("t2"), 99_000, undefined, 1200);
+    expect(b.outputs.at(-1)).toBe(1200);
+    b.core.stop();
+  });
+
+  /** Une `<video>` factice : ses rappels d'image, joués à la main. */
+  const fakeVideo = () => {
+    let cb: VideoFrameRequestCallback | null = null;
+    const listeners = new Map<string, Set<(e: Event) => void>>();
+    const el = {
+      readyState: 4,
+      videoWidth: 1280,
+      videoHeight: 720,
+      requestVideoFrameCallback(fn: VideoFrameRequestCallback) {
+        cb = fn;
+        return 1;
+      },
+      cancelVideoFrameCallback: () => {
+        cb = null;
+      },
+      addEventListener(type: string, fn: (e: Event) => void) {
+        let set = listeners.get(type);
+        if (set === undefined) listeners.set(type, (set = new Set()));
+        set.add(fn);
+      },
+      removeEventListener(type: string, fn: (e: Event) => void) {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    return {
+      el: as<HTMLVideoElement>(el),
+      /** Le navigateur présente une image : `now` (ms), l'instant du rappel (s), son rang. */
+      present(now: number, mediaTime: number, presentedFrames: number): void {
+        const fn = cb;
+        cb = null;
+        fn?.(
+          now,
+          as<VideoFrameCallbackMetadata>({
+            mediaTime,
+            presentedFrames,
+            expectedDisplayTime: now,
+          }),
+        );
+      },
+      emit(type: string): void {
+        for (const fn of listeners.get(type) ?? []) fn(as<Event>({ type }));
+      },
+      listening: () =>
+        [...listeners.values()].reduce((n, set) => n + set.size, 0),
+      pending: () => cb !== null,
+    };
+  };
+  /** `VideoFrame` factice : son `timestamp` (µs) est celui que le « navigateur » donne à l'image suivante. */
+  const stubFrames = (): { next: number; open: number } => {
+    const state = { next: 0, open: 0 };
+    vi.stubGlobal(
+      "VideoFrame",
+      class {
+        readonly timestamp = state.next;
+        constructor() {
+          state.open++;
+        }
+        close(): void {
+          state.open--;
+        }
+      },
+    );
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    return state;
+  };
+
+  it("Safari, un flux en direct (webcam, visio) : l'image datée de l'horloge de la machine quand le rappel dit 0 — elle sort à l'instant où elle est vue, à sa cadence", () => {
+    const frames = stubFrames();
+    const v = fakeVideo();
+    const src = fromVideo(v.el, { mode: "display" });
+    const got: number[] = [];
+    src.start((f, at) => {
+      got.push(at);
+      f.close();
+    });
+    for (let i = 0; i < 50; i++) {
+      // 760 012 s d'horloge machine, une image toutes les 40 ms, vues avec 3 ms de gigue.
+      frames.next = 760_012_000_000 + i * 40_000;
+      v.present(5000 + i * 40 + (i % 2) * 3, 0, i + 1);
+    }
+    expect(got).toHaveLength(50);
+    // À l'heure de la page (pas des jours plus loin), et régulières (les instants de l'image).
+    expect(Math.abs((got[0] ?? 0) - 5000)).toBeLessThan(1);
+    const steps = got.slice(1).map((at, i) => at - (got[i] ?? 0));
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThan(0.5);
+    expect(Math.abs((got.at(-1) ?? 0) - (5000 + 49 * 40))).toBeLessThan(5);
+    src.stop();
+    expect(frames.open).toBe(0);
+  });
+
+  it("Safari, un flux sans dates (`captureStream` d'un canvas) : rappel et image à 0 — chaque image COMPTÉE par le navigateur passe, datée de l'instant où elle est vue ; la même image redite, une fois", () => {
+    const frames = stubFrames();
+    const v = fakeVideo();
+    const src = fromVideo(v.el, { mode: "display" });
+    const got: number[] = [];
+    src.start((f, at) => {
+      got.push(at);
+      f.close();
+    });
+    frames.next = 0;
+    for (let i = 0; i < 10; i++) v.present(1000 + i * 40, 0, i + 1);
+    expect(got).toEqual([...Array(10).keys()].map((i) => 1000 + i * 40));
+    // Le même rang, le même instant : la même image.
+    v.present(1400, 0, 10);
+    expect(got).toHaveLength(10);
+    // Sans rang (un navigateur qui ne compte pas) : le même instant reste la même image.
+    v.present(1440, 0, Number.NaN);
+    expect(got).toHaveLength(10);
+    expect(v.pending()).toBe(true);
+    src.stop();
+    expect(frames.open).toBe(0);
+  });
+
+  it("un fichier, une chaîne : l'instant de l'image et celui du rappel sur la même ligne — datée de leur écart, comme avant (un rappel en retard d'une image compris)", () => {
+    const frames = stubFrames();
+    const v = fakeVideo();
+    const src = fromVideo(v.el, { mode: "display" });
+    const got: number[] = [];
+    src.start((f, at) => {
+      got.push(at);
+      f.close();
+    });
+    for (let i = 0; i < 20; i++) {
+      // L'image 7 : le rappel est en retard, l'image prise est déjà la suivante.
+      frames.next = (i === 7 ? i + 1 : i) * 40_000 + 12_000_000;
+      v.present(2000 + i * 40, 12 + i * 0.04, i + 1);
+    }
+    // L'image 8, déjà prise au rappel de la 7, n'est pas donnée deux fois.
+    expect(got).toHaveLength(19);
+    // Celle prise en avance porte SA date : 40 ms après l'instant du rappel.
+    expect((got[7] ?? 0) - (got[6] ?? 0)).toBeCloseTo(80, 3);
+    expect((got[8] ?? 0) - (got[7] ?? 0)).toBeCloseTo(40, 3);
+    src.stop();
+  });
+
+  it("suspendue : une `<video>` en pause page CACHÉE (le navigateur) ; en pause page visible, ou qui joue page cachée : non", () => {
+    const v = fakeVideo();
+    const el = Object.assign(v.el, { paused: false });
+    const doc = { visibilityState: "visible" };
+    vi.stubGlobal("document", doc);
+    const src = fromVideo(el, { mode: "display" });
+    expect(src.suspended?.()).toBe(false);
+    el.paused = true;
+    expect(src.suspended?.()).toBe(false);
+    doc.visibilityState = "hidden";
+    expect(src.suspended?.()).toBe(true);
+    el.paused = false;
+    expect(src.suspended?.()).toBe(false);
+    // Rien n'est écouté : rien à débrancher.
+    expect(v.listening()).toBe(0);
+  });
+
+  it("une piste : suspendue comme la `<video>` que la lib crée pour elle (Safari) ; sans cette `<video>` (pas lancée, ou lue par son flux), jamais", () => {
+    stubFrames();
+    const v = fakeVideo();
+    const el = Object.assign(v.el, {
+      paused: true,
+      play: () => Promise.resolve(),
+      pause: () => undefined,
+    });
+    vi.stubGlobal("document", {
+      visibilityState: "hidden",
+      createElement: () => el,
+    });
+    vi.stubGlobal("MediaStream", class {});
+    const track = as<MediaStreamTrack>({
+      kind: "video",
+      getSettings: () => ({}),
+    });
+    const src = fromTrack(track);
+    expect(src.suspended?.()).toBe(false);
+    src.start(() => undefined);
+    expect(src.suspended?.()).toBe(true);
+    src.stop();
+    expect(src.suspended?.()).toBe(false);
   });
 });

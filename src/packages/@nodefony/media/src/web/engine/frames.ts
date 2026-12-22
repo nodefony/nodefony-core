@@ -76,7 +76,9 @@ export const frameInit = (el: FrameElement): VideoFrameInit => {
  * - `frame` : l'image, que le destinataire FERME ;
  * - `at` : l'instant où elle est vue, horloge de la page (ms) ;
  * - `shown` : l'instant de média de l'image que la page MONTRAIT à `at` (s ;
- *   le rappel d'image le dit ; un rappel en retard trouve déjà la suivante) ;
+ *   le rappel d'image le dit ; un rappel en retard trouve déjà la suivante) —
+ *   NaN aussi quand il n'est pas sur la ligne des instants de `media` (à
+ *   plus de {@link JUMP_S} : l'image prise date alors seule) ;
  * - `media` : l'instant de média de l'image prise (s), si la source en a un.
  */
 export type FrameListener = (
@@ -202,12 +204,13 @@ export function watchFrames(
   let callback = 0;
   let raf = 0;
   let lastMedia = NaN;
+  let lastPresented = NaN;
   let stream: MediaStream | null = null;
   let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
   let reading = 0;
   let onVisibility: (() => void) | null = null;
 
-  const take = (shown: number, at: number): void => {
+  const take = (shown: number, at: number, presented: number): void => {
     if (wants !== undefined && !wants()) return;
     let frame: VideoFrame;
     try {
@@ -225,11 +228,35 @@ export function watchFrames(
     const stamped = frame.timestamp / 1e6;
     const media = stamped === 0 && !Number.isNaN(shown) ? shown : stamped;
     if (media === lastMedia) {
-      frame.close();
+      // Le même instant : la même image (un rappel en retard avait déjà
+      // pris celle-ci) — sauf quand l'instant n'est que celui du RAPPEL
+      // (l'image n'en porte pas) et que le navigateur compte une AUTRE image
+      // (`presentedFrames`, WICG video-rvfc §2.1). Safari 27.2 laisse à 0
+      // l'instant du rappel ET celui de l'image d'un flux sans dates
+      // (`srcObject` d'un `canvas.captureStream()`, mesuré le 2026-12-22) :
+      // la source n'a pas d'instant de média, chaque image est datée de
+      // l'instant où elle est vue — au lieu d'une seule image à jamais.
+      if (
+        stamped !== 0 ||
+        Number.isNaN(presented) ||
+        presented === lastPresented
+      ) {
+        frame.close();
+        return;
+      }
+      lastPresented = presented;
+      onFrame(frame, at, NaN, NaN);
       return;
     }
     lastMedia = media;
-    onFrame(frame, at, shown, media);
+    lastPresented = presented;
+    // L'instant du rappel ne vaut que sur la ligne des instants de l'image.
+    // Safari 27.2 date l'image d'un flux en direct (`srcObject` d'une piste
+    // de visio, d'une webcam) sur l'horloge de la MACHINE (760 012 s, mesuré
+    // le 2026-12-22) quand son rappel dit 0 : daté de l'écart des deux,
+    // l'image partait des JOURS dans le futur, et l'antenne se figeait sans
+    // défaut dès qu'on la quittait.
+    onFrame(frame, at, Math.abs(media - shown) < JUMP_S ? shown : NaN, media);
   };
 
   const ask = (): void => {
@@ -239,7 +266,8 @@ export function watchFrames(
   const onShown = (at: number, meta?: VideoFrameCallbackMetadata): void => {
     if (stopped) return;
     ask();
-    take(meta === undefined ? NaN : meta.mediaTime, shownAt(at, meta));
+    if (meta === undefined) take(NaN, at, NaN);
+    else take(meta.mediaTime, shownAt(at, meta), meta.presentedFrames);
   };
 
   const follow = (

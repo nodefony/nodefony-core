@@ -29,6 +29,16 @@ export class MixerError extends Error {
   }
 }
 
+/**
+ * Pourquoi une source est en défaut, quand la lib le sait. `hidden` : le
+ * navigateur a mis sa `<video>` en pause parce que la page est cachée
+ * (onglet derrière un autre, fenêtre recouverte ou réduite) — Safari 27.2 le
+ * fait d'une `<video>` muette, celle d'une webcam comprise, et la relance
+ * seul quand la page revient (mesuré le 2026-12-22) ; Chrome, d'une vidéo
+ * muette en arrière-plan. La source n'est pas en panne : elle reprendra.
+ */
+export type FaultCause = "hidden";
+
 /** Une source d'images, quelle que soit sa forme. */
 export interface IImageSource {
   /**
@@ -75,6 +85,13 @@ export interface IImageSource {
    * ses images.
    */
   health?(report: (fault: Fault) => void): () => void;
+  /**
+   * Le navigateur a-t-il SUSPENDU la source — sa `<video>` en pause, page
+   * cachée ? Lu quand le secours la dit figée : c'est alors la CAUSE du
+   * défaut (`hidden` : `IMixer.cause`, l'événement `fault`). Rien n'est
+   * écouté ni relevé par image.
+   */
+  suspended?(): boolean;
 }
 
 /**
@@ -149,6 +166,7 @@ export function fromVideo(
     refresh() {
       watch?.refresh?.();
     },
+    suspended: () => video.paused && document.visibilityState === "hidden",
   };
 }
 
@@ -247,6 +265,8 @@ export function fromTrack(track: MediaStreamTrack): IImageSource {
     refresh() {
       hidden?.source.refresh?.();
     },
+    // La `<video>` de la lib (Safari) : sa pause page cachée se dit.
+    suspended: () => hidden?.source.suspended?.() === true,
   };
 }
 

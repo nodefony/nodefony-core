@@ -977,8 +977,11 @@ mixer.add("amorce", countdownSource()); // arrêter : de nouveau à l'arrêt
 - **Le secours** : chaque source d'image (vidéo, piste) est surveillée par un `Watchdog`
   (`nodefony/media/switcher`) DANS le mélangeur — là où les images arrivent, sans un message
   de plus. Pas d'image depuis `stallS` (2 s ; une source qui n'en a JAMAIS donné aussi, une
-  webcam qui ne démarre pas) : `on("fault", { id, fault: "stalled" })`, une fois ; à la
-  première image revenue, `fault: null`. `mixer.fault(id)` rend l'état. Un `fromCanvas`
+  webcam qui ne démarre pas) : `on("fault", { id, fault: "stalled", cause })`, une fois ; à la
+  première image revenue, `fault: null`. `mixer.fault(id)` rend l'état. `cause` (et
+  `mixer.cause(id)`, lue à l'instant) : `"hidden"` quand la `<video>` de la source est en pause
+  page CACHÉE — le navigateur l'a suspendue (Safari : toute vidéo muette, la webcam comprise),
+  elle reprendra seule ; `null` sinon. Une source à soi le dit par `suspended()`. Un `fromCanvas`
   n'est pas surveillé (une scène peut ne rien redessiner sans être en panne), ni l'image d'un
   fichier (`video.image` : en pause, elle TIENT son image ; sa panne est `video.failed`). Retirée : oubliée.
 - **L'écran PRÊT** : `await mixer.showPreview(canvas)` confie un 2ᵉ canvas au mélangeur, qui y

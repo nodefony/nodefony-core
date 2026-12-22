@@ -94,6 +94,12 @@ const BENCHES = {
     timeoutS: 40,
     check: checkSynchro,
   },
+  // Un flux daté sur une autre horloge (webcam, visio sous Safari) : pris à
+  // l'antenne puis quitté, l'antenne suit — et après un changement de chaîne.
+  figee: {
+    q: "cas=flux,cas=video,cas=canvas,cas=flux&worker=0",
+    timeoutS: 40,
+  },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.

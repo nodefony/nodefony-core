@@ -216,9 +216,12 @@ export interface IMixerCore<F extends ICoreImage> {
    * (une source qui date ses images d'avance, un fichier) : son instant
    * exact sur le temps de régie (s), NaN si elle n'en a pas — alors une date
    * `at` à venir est GARDÉE jusque-là ({@link AHEAD} au plus par source).
-   * Sans `when` : une image vue maintenant, quelle que soit sa date.
+   * Sans `when` : une image vue maintenant — une date à plus de
+   * {@link FUTURE_MS} dans l'avenir n'est pas de l'horloge du cœur, l'image
+   * est datée de `seen` (l'instant où le cœur la reçoit ; absent : lu sur
+   * son horloge).
    */
-  frame(id: string, image: F, at: number, when?: number): void;
+  frame(id: string, image: F, at: number, when?: number, seen?: number): void;
   gesture(g: MixerGesture): boolean;
   /** L'écran PRÊT branché, ou débranché (`null`). */
   preview(screen: ICorePreview<F> | null): void;
@@ -271,6 +274,18 @@ interface ISlot<F> {
   readonly qa: number[];
   readonly qw: number[];
 }
+
+/**
+ * Une image VUE maintenant, datée à plus de tant de ms dans l'avenir : sa
+ * date n'est pas sur l'horloge du cœur (la borne de `SANE_CLOCK_MS`,
+ * `engine/frames` : dix fois le saut qu'un datage régulier absorbe, 100 ms,
+ * et la moitié du délai du secours). Admise telle quelle, elle gelait la
+ * sortie sans défaut jusqu'à cette date — aucune sortie ne recule
+ * (`lastOut`), le secours la croit fraîche : mesuré sous Safari 27.2 le
+ * 2026-12-22, l'image d'un flux datée de l'horloge de la machine, 8 jours
+ * trop loin.
+ */
+export const FUTURE_MS = 1000;
 
 /** Images gardées d'avance par source au plus : au-delà, la plus ancienne cède. */
 export const AHEAD = 4;
@@ -817,7 +832,7 @@ export function createMixerCore<F extends ICoreImage>(
       screen?.forget(id);
       sw.remove(id, swNow(regieAt(host.now())));
     },
-    frame(id, image, at, when) {
+    frame(id, image, at, when, seen = host.now()) {
       const slot = slots.get(id);
       if (slot !== undefined) slot.received++;
       if (stopped || slot === undefined) {
@@ -826,7 +841,7 @@ export function createMixerCore<F extends ICoreImage>(
         return;
       }
       if (when === undefined) {
-        accept(id, slot, image, at);
+        accept(id, slot, image, at - seen > FUTURE_MS ? seen : at);
         return;
       }
       // Son instant de régie connu : sa date est CELLE-LÀ, sur la droite des

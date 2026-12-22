@@ -2987,6 +2987,45 @@ change d'appareil à l'antenne, sans toucher à la tranche.
   d'ouverture d'office). Normes : W3C Media Capture and Streams §4.3.1.2, §4.3.8, §9.2.2, §9.3,
   §9.5 ; WHATWG HTML §8.10.1.1.
 
+#### Amendement du 2026-12-22 — une date d'image hors de l'horloge ne gèle plus l'antenne ; la cause d'un défaut
+
+**Constaté** (Safari 27.2, console réelle) : webcam à l'antenne, MIX vers la TV — l'état dit
+la TV, l'antenne reste sur la dernière image de la webcam, aucun défaut. **Cause, reproduite
+sans caméra** (banc `figee`, une piste de boucle WebRTC) : Safari date l'image d'un flux en
+direct sur l'horloge de la machine (760 012 s) quand le rappel d'image dit 0 ; `mediaDating`
+ajoutait l'écart des deux, l'image partait 8,8 jours dans l'avenir ; le cœur, qui ne recule
+jamais (`lastOut`), refusait ensuite toute sortie, et son secours croyait la source fraîche.
+Les deux pistes de départ — un rappel d'image perdu au rechargement de la source ou page
+cachée — sont mesurées FAUSSES (`pieges.md`, « Le rappel d'image … SURVIT »).
+
+**Décisions** :
+
+1. **La source** (`engine/frames`) : l'instant du rappel (`mediaTime`) ne date une image que
+   s'il est sur la ligne des instants de l'image — à moins de `JUMP_S` (0,1 s, le saut au-delà
+   duquel `mediaDating` repart déjà de l'observation). Sinon l'image date seule. Un flux sans
+   aucun instant (les deux à 0) : chaque image que le navigateur COMPTE (`presentedFrames`,
+   WICG video-rvfc §2.1) passe, datée de l'instant où elle est vue.
+2. **Le cœur** (`FUTURE_MS`, 1000 ms) : une image « vue maintenant » ne date pas de l'avenir —
+   au-delà, elle est datée de son arrivée. La borne est celle de `SANE_CLOCK_MS` (la date
+   d'affichage attendue refusée à plus d'1 s, mesure du 2026-12-12) : dix fois `JUMP_S`, la
+   moitié du délai du secours (2 s) — une date fausse ne peut donc plus le tromper. Aucun
+   relevé d'horloge de plus par image : l'hôte passe celui qu'il fait déjà (le trajet).
+3. **Le délai du secours reste 2 s** (`stallS`, D16) : c'est lui, le garde « joue mais ne
+   donne plus d'image » ; il était seulement aveuglé par la date. Pas de réarmement du rappel
+   d'image : rien ne le perd (mesuré), ce serait du code mort.
+4. **La cause d'un défaut** : `fault` reste `stalled` (les écrans de l'application le
+   montrent déjà), accompagné de `cause: "hidden"` quand la `<video>` de la source est en
+   pause page cachée — lu à l'instant du défaut (`IImageSource.suspended`), sans écouteur ni
+   relevé par image. Aucun `play()` au retour : WebKit relance seul (mesuré). Limite assumée :
+   une `<video>` de la page mise en pause par elle PUIS cachée est dite `hidden` aussi.
+
+**Mesures** (Safari 27.2, fenêtre à soi, 2026-12-22) : avant — après MIX, 0 sortie neuve, image
+de la webcam, aucun défaut ; après — l'antenne suit dans les deux sens ; vidéo muette cachée :
+`stalled`, cause `hidden`, 1,7 à 1,8 s après la pause, levé 0,1 s après le retour. Chrome 159,
+banc `figee` : les quatre cas suivent (machine chargée : 24 à 50 sorties par fenêtre de 2 s).
+Tailles : `web/mixer` 8,38 → 8,50 Ko (budget 8,5), son Worker 7,98 → 7,99 Ko (budget 8) — les
+deux au plafond.
+
 ### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
@@ -6442,16 +6481,16 @@ le même objet : une grille de cases qui montrent chacune une image, avec un
 témoin par case. Ce paragraphe dit ce que la visio reprendra, pour qu'elle
 parte de là et ne refasse rien.
 
-| Ce que la visio demandera | Ce qui existe (ou est décidé) | Où |
-| --- | --- | --- |
-| montrer l'image d'un participant sans coût | `createView` : une piste vidéo (`{ kind: "track", track }`, ce que rend WebRTC pour un participant distant) devient une `<video>` ; le navigateur compose seul, AUCUN dessin de la lib par image | `web/screens/view.ts` |
-| une mosaïque de N participants | la grille `mountGrid(conteneur, { tiles })` : colonnes, une case par image, libellé par case ; posable dans un élément de la page (FAIT le 2026-12-22) ; le multiview l'appelle dans sa fenêtre | `web/screens/grid.ts` |
-| encadrer celui qui parle | le témoin de case (`grid.tally(id, nom)`) : le rouge ANTENNE / vert PRÊT de la régie devient « parle » (la classe `nf-tally-<nom>`, dont la règle est à l'application) ; un changement de classe, aucun dessin | `web/screens/grid.ts` |
-| savoir qui parle | le flux de niveaux partagé des vumètres (`ILevelFeed`), un seul ticker pour toutes les mesures | `web` (console) |
-| beaucoup de participants | les pages de tranches : remplissage par la largeur, voyants par page (`packPages`) — même logique pour des pages de participants | `frontend/src/consolePages.ts` (application) |
-| des participants qui arrivent et repartent | `setTile` / `removeTile` par identifiant ; une case partie libère sa place | `web/screens` |
-| l'orateur en grand, les autres en vignettes | une DISPOSITION est une fonction pure qui calcule des rectangles (déjà prévu pour la composition, D16 « des calques, prête pour la visio ») | D16 |
-| envoyer l'antenne dans la visio comme une caméra | une SORTIE RÉSEAU de la console, dans la logique des sorties D25 : l'antenne en piste vidéo (`MediaStreamTrackGenerator`, sinon `captureStream()` du canvas d'antenne), la pièce que D16 dit obligatoire avant le pont de visio | à faire avec WebRTC (mediasoup) |
+| Ce que la visio demandera                        | Ce qui existe (ou est décidé)                                                                                                                                                                                                   | Où                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| montrer l'image d'un participant sans coût       | `createView` : une piste vidéo (`{ kind: "track", track }`, ce que rend WebRTC pour un participant distant) devient une `<video>` ; le navigateur compose seul, AUCUN dessin de la lib par image                                | `web/screens/view.ts`                        |
+| une mosaïque de N participants                   | la grille `mountGrid(conteneur, { tiles })` : colonnes, une case par image, libellé par case ; posable dans un élément de la page (FAIT le 2026-12-22) ; le multiview l'appelle dans sa fenêtre                                 | `web/screens/grid.ts`                        |
+| encadrer celui qui parle                         | le témoin de case (`grid.tally(id, nom)`) : le rouge ANTENNE / vert PRÊT de la régie devient « parle » (la classe `nf-tally-<nom>`, dont la règle est à l'application) ; un changement de classe, aucun dessin                  | `web/screens/grid.ts`                        |
+| savoir qui parle                                 | le flux de niveaux partagé des vumètres (`ILevelFeed`), un seul ticker pour toutes les mesures                                                                                                                                  | `web` (console)                              |
+| beaucoup de participants                         | les pages de tranches : remplissage par la largeur, voyants par page (`packPages`) — même logique pour des pages de participants                                                                                                | `frontend/src/consolePages.ts` (application) |
+| des participants qui arrivent et repartent       | `setTile` / `removeTile` par identifiant ; une case partie libère sa place                                                                                                                                                      | `web/screens`                                |
+| l'orateur en grand, les autres en vignettes      | une DISPOSITION est une fonction pure qui calcule des rectangles (déjà prévu pour la composition, D16 « des calques, prête pour la visio »)                                                                                     | D16                                          |
+| envoyer l'antenne dans la visio comme une caméra | une SORTIE RÉSEAU de la console, dans la logique des sorties D25 : l'antenne en piste vidéo (`MediaStreamTrackGenerator`, sinon `captureStream()` du canvas d'antenne), la pièce que D16 dit obligatoire avant le pont de visio | à faire avec WebRTC (mediasoup)              |
 
 Ce que la grille ne fait PAS, et ne fera pas : enregistrer ou diffuser la
 mosaïque comme UNE image. Une mosaïque à enregistrer ou à envoyer est une

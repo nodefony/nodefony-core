@@ -181,8 +181,10 @@ export function browserCore(
   return {
     core,
     frame(id, frame, at, sent, when) {
-      transit.add(now() - sent);
-      core.frame(id, frame, at, when);
+      // Un seul relevé d'horloge par image : le trajet, et l'instant où elle est vue.
+      const seen = now();
+      transit.add(seen - sent);
+      core.frame(id, frame, at, when, seen);
     },
     generate(id, image) {
       if (generated !== null) {
