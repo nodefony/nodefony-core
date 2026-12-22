@@ -18,7 +18,9 @@
   - **Le binaural est pour un casque, et c'est le mode du master** : `listen({ mode: "binaural" })`
     rend tout le master pour deux oreilles. Envoyé aux haut-parleurs d'une salle, il sonne coloré
     et sans effet ; le dire à l'écran (l'application de référence affiche « CASQUE SEULEMENT »
-    sur le master). Auxiliaires, N-1, solo, flux et enregistrement restent en stéréo.
+    sur le master). Auxiliaires, N-1, solo, flux et enregistrement restent en stéréo. Pour un
+    casque de régie PENDANT que la salle joue en 5.1 ou 7.1, ce n'est pas ce mode : c'est une
+    sortie `format: "binaural"` (enceintes virtuelles, ADR D25), qui laisse le master aux enceintes.
   - **Le décodeur se charge à la demande** : `await import("…/web/spatial/ku100")` au premier
     passage au casque, jamais au démarrage (17,3 Ko gzip). Un échec de chargement : rester dans le
     mode en cours et le dire ; `listen` sans `decoder` ni décodeur en service lève

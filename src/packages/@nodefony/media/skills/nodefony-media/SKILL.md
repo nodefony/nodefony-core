@@ -130,6 +130,7 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, { source: "master", destination: { kind: "stream" }, format: "stereo" })` → `.stream`                                                                 |
 | un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                                                              |
 | retarder, couper, mesurer ce qui sort du master (programme)             | `console.addOutput(id, { source: "master", destination: { kind: "context" }, delayMs })` → `delay` · `fader` · `mute` · `openMeter()`                                        |
+| le casque de la régie pendant que la salle reste en 5.1 ou 7.1          | `console.addOutput(id, { source: "monitor", destination: { kind: "stream" }, format: "binaural", decoder: KU100 })` → `.stream`                                              |
 | le son qui suit l'image (régie vidéo, AFV)                              | `followImage(mixer, (id) => desk.channel(id), [[id, afvDefault(kind)]])` — `references/api.md` « Le son suit l'image »                                                       |
 | une source d'image figée (le secours), l'écran PRÊT                     | `mixer.on("fault")`, `mixer.showPreview(canvas)` — `references/api.md` « Le secours et l'écran PRÊT »                                                                        |
 | changer de micro ou de caméra en direct, écouter avant                  | `channel.replaceInput(entrée)`, `desk.audition(entrée)`, `exclusiveCapture()`, `deviceOf` — `references/api.md` « Changer de micro… »                                        |
@@ -207,9 +208,16 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 - **Une sortie en flux est MONO par défaut** (`addOutput`, `createMixMinus`) : demander
   `format: "stereo"` pour un mix. Son `.stream` vaut `null` hors temps réel
   (`OfflineAudioContext`).
-- **`output.output` change de nœud** à chaque changement de retard (`delay(ms)` pose une ligne
-  neuve), et pour la sortie programme à chaque `listen` : une dérivation posée dessus se repose
-  après. La mesure de la sortie (`openMeter()`) suit toute seule.
+- **`output.output` est un point STABLE** : le même nœud tant que la sortie existe, quels que
+  soient `delay(ms)` et `listen` — une dérivation (spectre, enregistreur) y reste branchée. Il
+  n'est posé qu'à la première lecture (un `GainNode` en dérivation, hors du chemin de la sortie) :
+  le lire UNE fois et garder le nœud, ne pas le lire « pour voir ». Quand le retard ou le mode du
+  programme change, il passe de l'ancien chemin au nouveau en fondu (un creux de 80 ms, pas de clic).
+- **Le casque de la régie est une SORTIE, pas un mode** quand la salle est en enceintes :
+  `addOutput(id, { source: "monitor", format: "binaural", destination: { kind: "stream" }, decoder })`.
+  Ne pas passer la console en `listen({ mode: "binaural" })` pour écouter au casque : la salle
+  recevrait le binaural. Son `.stream` se joue dans un `<audio>` (`setSinkId` vers le casque) :
+  un autre appareil, donc NON calé à l'échantillon sur la salle (ADR D25, décision 4).
 - **Les points de mesure à worklet sont asynchrones et peuvent lever** (`createLoudnessTap`,
   `createVoiceActivityTap`, `createPeakBank`) : `await`, et un `try` qui laisse l'écran vivre sans
   la mesure (§ 5, contexte non sécurisé).

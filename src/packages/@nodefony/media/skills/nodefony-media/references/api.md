@@ -1016,21 +1016,21 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 
 ## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
 
-| Exports                                                                                                                                                                                                   | Sert à                                                                                                                      |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                      | placer UNE source dans un mode d'écoute, et la déplacer (`place`)                                                           |
-| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                            | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`                                                    |
-| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                           | le vocabulaire : mode déclaré, position, disposition                                                                        |
-| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                  | la géométrie, pure (serveur compris)                                                                                        |
-| `LFE_CUTOFF_HZ`, `LFE_BUTTERWORTH_Q_DB`, `LFE_SEND_DB`, `lfeChannel`                                                                                                                                      | l'envoi LFE d'une tranche (D24) : coupure 120 Hz, `Q` Butterworth en dB, niveau proposé −10 dB, canal LFE d'un mode         |
-| `decorrelationFilters`, `decorrelationFilter`, `IDecorrelationFilter`, `bs2051Name`, `DECORRELATION_SIZE`, `DECORRELATION_DELAY`                                                                          | la part diffuse : les filtres de décorrélation de l'ITU-R BS.2127 §7.4 (D23 bis), purs                                      |
-| `bs2127Panner`, `IBs2127Panner`, `extentMod`, `admDistance`, `BS2127_LAYER_ELEVATION`, `MAX_EXTENT`                                                                                                       | la hauteur et l'étendue sur les enceintes : le rendu des objets de l'ITU-R BS.2127 (D23), pur                               |
-| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                       | vérifier une disposition ou une sortie, refus codés (D11)                                                                   |
-| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `IMatrixSettings`, `carriesDiffusion`                                                                              | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)                                                  |
-| `discreteRoute`, `IDiscreteRoute`, `centreChannel`, `HeadphonesRender`, `createDiscrete`, `createScene`                                                                                                   | une source multicanale 5.1/7.1 (D21) : sa matrice vers le mode, son canal central, son rendu au casque, sa scène qui tourne |
-| `createBinauralDecoder`, `IBinauralDecoder`, `IBinauralFilters`, `binauralFiltersAt`, `sphericalHarmonics`, `AMBISONIC_ORDER`, `busChannels`, `HEADPHONE_DIRECT`, `HEADPHONE_BUS_CHANNELS`                | le binaural (D22) : encodeur ambisonique d'ordre 3, bus casque, décodeur                                                    |
-| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                              | le placement de la console (injecté), routage d'une stéréo, vumètres par canal                                              |
-| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                                                                       |
+| Exports                                                                                                                                                                                                                                 | Sert à                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                                    | placer UNE source dans un mode d'écoute, et la déplacer (`place`)                                                           |
+| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                          | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`                                                    |
+| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                         | le vocabulaire : mode déclaré, position, disposition                                                                        |
+| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                                                | la géométrie, pure (serveur compris)                                                                                        |
+| `LFE_CUTOFF_HZ`, `LFE_BUTTERWORTH_Q_DB`, `LFE_SEND_DB`, `lfeChannel`                                                                                                                                                                    | l'envoi LFE d'une tranche (D24) : coupure 120 Hz, `Q` Butterworth en dB, niveau proposé −10 dB, canal LFE d'un mode         |
+| `decorrelationFilters`, `decorrelationFilter`, `IDecorrelationFilter`, `bs2051Name`, `DECORRELATION_SIZE`, `DECORRELATION_DELAY`                                                                                                        | la part diffuse : les filtres de décorrélation de l'ITU-R BS.2127 §7.4 (D23 bis), purs                                      |
+| `bs2127Panner`, `IBs2127Panner`, `extentMod`, `admDistance`, `BS2127_LAYER_ELEVATION`, `MAX_EXTENT`                                                                                                                                     | la hauteur et l'étendue sur les enceintes : le rendu des objets de l'ITU-R BS.2127 (D23), pur                               |
+| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                                     | vérifier une disposition ou une sortie, refus codés (D11)                                                                   |
+| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `IMatrixSettings`, `carriesDiffusion`                                                                                                            | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)                                                  |
+| `discreteRoute`, `IDiscreteRoute`, `centreChannel`, `HeadphonesRender`, `createDiscrete`, `createScene`                                                                                                                                 | une source multicanale 5.1/7.1 (D21) : sa matrice vers le mode, son canal central, son rendu au casque, sa scène qui tourne |
+| `createBinauralDecoder`, `IBinauralDecoder`, `createVirtualSpeakers`, `IVirtualSpeakers`, `IBinauralFilters`, `binauralFiltersAt`, `sphericalHarmonics`, `AMBISONIC_ORDER`, `busChannels`, `HEADPHONE_DIRECT`, `HEADPHONE_BUS_CHANNELS` | le binaural (D22) : encodeur ambisonique d'ordre 3, bus casque, décodeur                                                    |
+| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                                                            | le placement de la console (injecté), routage d'une stéréo, vumètres par canal                                              |
+| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR`                               | conventions et bornes                                                                                                       |
 
 - **Hauteur et étendue sur les enceintes** (D23, [`bs2127.md`](bs2127.md)) : `ISourcePosition`
   porte `width` et `height` (degrés, 0 … 360, absents : source ponctuelle). Sur une disposition
@@ -1103,6 +1103,12 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
   au premier passage au casque — `const { KU100 } = await import("nodefony/media/web/spatial/ku100")`.
   Tout jeu de même forme la remplace : une autre tête, des HRTF mesurées sur l'auditeur. Un
   décodeur d'ordre plus bas ne lit que les premiers canaux du bus (l'encodeur reste d'ordre 3).
+- **Les enceintes virtuelles** (D25) : `createVirtualSpeakers(ctx, filtres, disposition)` →
+  `IVirtualSpeakers` (`input` : les N canaux de la disposition, `discrete` ; `output` : 2
+  canaux ; `disconnect()`). Le mix d'une disposition d'enceintes rendu au casque : la matrice
+  statique « canal → son enceinte dans le bus ambisonique » et le décodeur fixe, multipliés une
+  fois — un `ConvolverNode` stéréo par enceinte de placement (5 en 5.1, 7 en 7.1), LFE omis,
+  enceintes hautes sans filtre. C'est l'étage d'une sortie `binaural` de la console.
 - `binauralFiltersAt(filtres, rate)` : le jeu à la fréquence du contexte (lui-même, ou sa copie
   rééchantillonnée, calculée une fois par jeu et par fréquence) ; le même retard à toute
   fréquence (0,02 dB au pire tiers d'octave à 44,1 et 96 kHz). Jeu mal formé : `SpatialError`
@@ -1717,9 +1723,22 @@ après `unlock()` :
   - `IConsoleOutput` : `id`, `label`, `source`, `destination`, `format`, `channels`,
     `delayMs` et `delay(ms)` (0 à `OUTPUT_DELAY_MAX_MS`, 1 000 ms ; arrondi à l'échantillon ;
     aucun `DelayNode` à 0), `faderDb` et `fader(db)`, `muted` et `mute(on)` (en fondu),
-    `output` (le nœud d'où part la destination, après le retard), `stream` (un `MediaStream` ;
+    `output` (le point STABLE d'où dériver ce qui sort, après le retard : le même nœud malgré
+    `delay` et `listen`, posé à la première lecture, rendu au retrait), `stream` (un `MediaStream` ;
     `null` pour le programme et hors temps réel), `meter` et `openMeter({ loudness?, weights?,
 fftSize?, buffer? })` ;
+  - sortie BINAURALE (`IBinauralOutputSpec`, D25 décision 2) : `{ source: "master" | "monitor",
+destination: { kind: "stream" }, format: "binaural", decoder?, label?, delayMs? }` — le
+    casque de la régie pendant que la salle reste en enceintes. En mode `speakers`, le master y
+    est rendu par ses ENCEINTES VIRTUELLES (chaque canal à l'angle de son enceinte, filtres du
+    `decoder` ; LFE omis ; un filtre stéréo par enceinte, posé UNE fois derrière le master :
+    aucun nœud par tranche). Elle suit `listen` au fond du creux : en `stereo`, la stéréo telle
+    quelle ; en `binaural`, ce que rend le décodeur du master. `source: "monitor"`
+    (`MONITOR_SOURCE`) : l'écoute de la régie — le bus de solo (PFL, AFL, `audition`) remplace
+    le master en fondu tant qu'un solo est actif, quel que soit `soloRoute`, sans filtre (au
+    centre de la tête) ; `source: "master"` : le mix, toujours. `decoder` absent : les filtres
+    du mode casque en service, sinon `SpatialError` `option`. Deux canaux ; retard, fader,
+    mute, mesure et `.stream` comme toute sortie en flux. Exige `spatial: consolePlacement` ;
   - `openMeter()` rend (promesse) une `IOutputMeter` : `read(out)`, `readPeak(out)` (sans
     allocation), `loudness` (un `ILoudnessTap`, ou `null` avec `loudness: false`), `remove()`.
     Elle mesure ce qui SORT : après le retard, le fader et le mute. Fermée, elle ne pose aucun
@@ -1734,7 +1753,8 @@ fftSize?, buffer? })` ;
   - refus codés (`MediaGraphError`) : `unknown` (bus absent), `duplicate` (identifiant pris),
     `unsupported` (retard hors bornes, format d'un flux autre que mono ou stéréo, destination
     inconnue, seconde sortie programme ou programme d'une autre source que `master`, sonie
-    refusée par le contexte) ;
+    refusée par le contexte, sortie binaurale d'une autre source que `master` ou `monitor` ou
+    d'une console sans `spatial`) ;
 - placement (D14), seulement avec `spatial: consolePlacement` (de `media/web/spatial`) ; sans lui,
   la console est la console stéréo, et `place`, `diffuse`, `listen` autre que `stereo` lèvent
   `MediaGraphError` `unsupported` :
