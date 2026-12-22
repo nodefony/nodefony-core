@@ -46,6 +46,7 @@ export function loudnessWorkletMain(
   class LoudnessProcessor extends scope.AudioWorkletProcessor {
     meter: ILoudnessMeter;
     sent: number;
+    alive: boolean;
     constructor(options?: { processorOptions?: unknown }) {
       super();
       const o = options?.processorOptions;
@@ -62,6 +63,7 @@ export function loudnessWorkletMain(
         weights,
       );
       this.sent = 0;
+      this.alive = true;
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
       // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
@@ -69,6 +71,9 @@ export function loudnessWorkletMain(
           this.meter.reset();
           this.sent = 0;
         }
+        // « stop » : `process` rend `false`, le nœud peut être libéré. Sans
+        // lui, un nœud débranché calculerait jusqu'à la fin du contexte.
+        if (e.data === "stop") this.alive = false;
       };
     }
     process(inputs: Float32Array[][]): boolean {
@@ -90,7 +95,7 @@ export function loudnessWorkletMain(
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage(message);
       }
-      return true;
+      return this.alive;
     }
   }
   scope.registerProcessor(name, LoudnessProcessor);

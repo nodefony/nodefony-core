@@ -71,6 +71,9 @@ export async function createVoiceActivityTap(
     onChange: null,
     remove() {
       node.port.removeEventListener("message", onMessage);
+      // Le calcul s'arrête, le nœud peut être libéré (avant de fermer le port).
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
+      node.port.postMessage("stop");
       node.port.close();
       // Le point mesuré a pu quitter le graphe avant sa mesure (source
       // retirée, tous ses câbles avec), ou `remove()` être appelé deux fois :

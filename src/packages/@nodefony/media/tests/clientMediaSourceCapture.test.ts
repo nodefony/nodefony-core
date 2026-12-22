@@ -127,6 +127,8 @@ class FakeDevices extends EventTarget {
   async getDisplayMedia(c: { audio?: unknown }): Promise<FakeStream> {
     await Promise.resolve();
     if (deny === "share") throw new DOMException("non", "NotAllowedError");
+    if (deny === "slow")
+      throw new DOMException("Timeout starting video source", "AbortError");
     return new FakeStream([
       new FakeTrack("video", "surface", { displaySurface: "browser" }),
       ...(shareSound && c.audio !== undefined
@@ -580,6 +582,12 @@ describe("le partage", () => {
     deny = "share";
     await expect(s.types.share.open({})).rejects.toMatchObject({
       fault: "denied",
+    });
+    // Choisi, mais jamais démarré : dit autrement qu'une annulation.
+    deny = "slow";
+    await expect(s.types.share.open({})).rejects.toMatchObject({
+      fault: "failed",
+      message: expect.stringContaining("autorisation"),
     });
     await s.close();
   });

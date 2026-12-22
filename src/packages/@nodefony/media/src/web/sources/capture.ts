@@ -73,6 +73,11 @@ export interface ICameraSource
    * l'est pas. Annoncé par le fait `sound`.
    */
   readonly soundRefusal: SourceRefusal | null;
+  /**
+   * La piste du micro ouvert ; `null` : aucun. Change au fait `sound`. Elle
+   * est à la source : ne pas l'arrêter, la cloner pour l'écouter ailleurs.
+   */
+  readonly micTrack: MediaStreamTrack | null;
 }
 
 export interface IShareAsk {

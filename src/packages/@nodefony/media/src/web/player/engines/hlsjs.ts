@@ -264,6 +264,8 @@ export function createHlsEngine(
   let detachTimeshift: (() => void) | null = null;
   let segments: readonly ISegmentMark[] = [];
   let tracks: readonly IPlayerAudioTrack[] = [];
+  /** Le rang gardé (`IEngineLoad.level`), changé à chaud ou non. */
+  let level: number | null = null;
   /** Débit mesuré (moyenne glissante, 1/5 par segment) ; 0 : rien reçu. */
   let bps = 0;
   /** Durée cible des segments du direct (`#EXT-X-TARGETDURATION`). */
@@ -291,6 +293,7 @@ export function createHlsEngine(
     load(request) {
       unload();
       bps = 0;
+      ({ level } = request);
       const target = request.startAt >= 0 ? segmentAt(request.startAt) : null;
       const plan: IEntryPlan = {
         lastSn: -2,
@@ -334,6 +337,7 @@ export function createHlsEngine(
         target: () => targetDuration,
       });
       p.on(Events.MANIFEST_PARSED, (_e, data) => {
+        if (level !== null) p.loadLevel = level;
         host.levels(
           data.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),
         );
@@ -406,6 +410,10 @@ export function createHlsEngine(
         hls.trigger(Events.AUDIO_TRACKS_UPDATED, { audioTracks: all });
       }
       hls.audioTrack = Number(id);
+    },
+    selectLevel(rank) {
+      level = rank;
+      if (hls !== null) hls.nextLevel = rank ?? -1;
     },
     latency: () => (hls === null ? null : hls.latency),
     // Les sous-titres d'un HLS (`EXT-X-MEDIA TYPE=SUBTITLES`) : pas encore (D7).

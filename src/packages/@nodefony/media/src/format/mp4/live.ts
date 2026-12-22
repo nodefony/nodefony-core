@@ -15,8 +15,10 @@
  * - la liste de montage et l'amorçage du `moov` ne sont PAS appliqués (MSE ne
  *   les applique pas à la présentation [NV : comportement des navigateurs non
  *   mesuré ici] ; hls.js n'en écrit pas) : `delay` vaut `null`.
- * - ce qui a plus de `retainS` secondes de retard sur le plus récent est
- *   oublié : la mémoire reste bornée, quelle que soit la durée du direct.
+ * - ce qui a plus de `retainS` secondes de retard sur l'endroit JOUÉ
+ *   (`playedS`) est oublié, jamais ce qui reste à jouer : un lecteur prend
+ *   l'avance qu'il veut, et c'est elle qui borne la mémoire. Sans `playedS`,
+ *   le retard se compte du plus récent.
  *
  * `samples()` attend les ajouts : l'itération ne finit qu'à `close()`.
  * Aucun accès au DOM : le même code tourne sous Node.
@@ -49,8 +51,10 @@ export type LiveAppend =
   | "skipped";
 
 export interface ILiveMp4Options {
-  /** Mémoire du direct, en s de retard sur l'échantillon le plus récent ; 30 par défaut. */
+  /** Mémoire du direct, en s de retard sur ce qui est joué (`playedS`) ; 30 par défaut. */
   readonly retainS?: number;
+  /** L'instant de l'élément (s) qui se joue ; absent : le plus récent reçu. */
+  readonly playedS?: () => number;
   /**
    * Les pistes à garder ; toutes par défaut. Un direct où son et image
    * voyagent ensemble ne garde que ce qu'on lit : 30 s d'image HD pèsent
@@ -67,6 +71,26 @@ interface IKept {
 }
 
 const RETAIN_S = 30;
+/** Au-delà, deux échantillons ne se suivent plus (s) ; un AAC en dure 0,02 à 0,04. */
+const HOLE_S = 0.1;
+
+/**
+ * Les échantillons lus sont des VUES sur leur fragment : en garder un garde
+ * tout, image comprise (41 Mo pour 0,9 Mo de son, mesuré sur 60 s mêlées à
+ * 6 Mbit/s). S'ils en sont la petite part, ils sont recopiés ensemble.
+ */
+const packed = (fresh: IKept[], fragment: number): IKept[] => {
+  let size = 0;
+  for (const { sample } of fresh) size += sample.data.byteLength;
+  if (size * 2 > fragment) return fresh;
+  const all = new Uint8Array(size);
+  let at = 0;
+  return fresh.map(({ t, sample }) => {
+    all.set(sample.data, at);
+    const data = all.subarray(at, (at += sample.data.byteLength));
+    return { t, sample: { ...sample, data } };
+  });
+};
 
 const kind = (bytes: Uint8Array): string =>
   bytes.length < 8 ? "" : String.fromCharCode(...bytes.subarray(4, 8));
@@ -114,6 +138,7 @@ const fail = (fault: "state" | "aborted"): FormatError =>
 
 export class LiveMp4Demuxer implements IDemuxer {
   readonly #retainS: number;
+  readonly #playedS: () => number;
   readonly #limits: Partial<IFormatLimits>;
   readonly #keep: (track: ITrack) => boolean;
   #init: Uint8Array | null = null;
@@ -130,6 +155,7 @@ export class LiveMp4Demuxer implements IDemuxer {
 
   constructor(options: ILiveMp4Options = {}) {
     this.#retainS = options.retainS ?? RETAIN_S;
+    this.#playedS = options.playedS ?? (() => Infinity);
     this.#limits = options.limits ?? {};
     this.#keep = options.keep ?? (() => true);
   }
@@ -224,7 +250,7 @@ export class LiveMp4Demuxer implements IDemuxer {
     }
     // `close()` a pu tomber pendant la lecture.
     if (this.#isClosed() || fresh.length === 0) return "media";
-    this.#merge(fresh);
+    this.#merge(packed(fresh, whole.length));
     this.#notify();
     return "media";
   }
@@ -287,7 +313,8 @@ export class LiveMp4Demuxer implements IDemuxer {
     kept.push(...fresh);
     kept.sort((a, b) => a.t - b.t || a.sample.trackId - b.sample.trackId);
     const newest = kept.at(-1)?.t ?? 0;
-    const oldest = newest - this.#retainS;
+    const played = this.#playedS() - (this.#base ?? 0);
+    const oldest = Math.min(newest, played) - this.#retainS;
     const cut = kept.findIndex((k) => k.t >= oldest);
     this.#kept = cut > 0 ? kept.slice(cut) : kept;
   }
@@ -368,18 +395,23 @@ export class LiveMp4Demuxer implements IDemuxer {
 
   /**
    * Le prochain itérateur part du dernier point d'accès ≤ `seconds` (s
-   * rebasées) gardé ; avant tout ce qui est gardé, du plus ancien ; sans
-   * rien de gardé, de `seconds`. Rend l'instant de départ.
+   * rebasées) d'où l'on y arrive SANS TROU ; sinon (rien là encore, un saut
+   * plus loin que le reçu) de `seconds`, et il attend. Franchir un trou
+   * daterait trop tôt tout ce qui suit : le décodé se pose bout à bout.
+   * Rend l'instant de départ.
    */
   seek(seconds: number): Promise<number> {
     if (this.#closed) return Promise.reject(fail("state"));
-    let at: number | null = null;
-    for (const k of this.#kept) {
-      if (k.t > seconds) break;
-      if (k.sample.key) at = k.t;
+    const scales = new Map(this.#info?.tracks.map((t) => [t.id, t.timescale]));
+    let from = seconds;
+    let reach = -Infinity;
+    for (const { t, sample } of this.#kept) {
+      if (t > seconds) break;
+      if (sample.key || t - reach > HOLE_S) from = t;
+      const end = t + sample.duration / (scales.get(sample.trackId) ?? 1);
+      reach = Math.max(reach, end);
     }
-    at ??= this.#kept.at(0)?.t ?? seconds;
-    this.#from = Math.min(at, seconds);
+    this.#from = seconds - reach > HOLE_S ? seconds : from;
     return Promise.resolve(this.#from);
   }
 

@@ -188,6 +188,36 @@ describe.skipIf(!FFMPEG)("LiveMp4Demuxer : le direct au fil des ajouts", () => {
     expect(to).toBeGreaterThan(5.9);
   });
 
+  it("ce qui reste à jouer n'est jamais oublié, si loin que le lecteur ait chargé", async () => {
+    let played = 10;
+    const d = new LiveMp4Demuxer({ retainS: 1, playedS: () => played });
+    await d.append(stereo.init);
+    for (const f of stereo.fragments) await d.append(f, 10);
+    expect(d.span?.[0]).toBeLessThan(0.1);
+    // L'endroit joué avance : ce qui est loin derrière part au prochain ajout.
+    played = 14;
+    await d.append(stereo.fragments.at(-1) ?? new Uint8Array(), 10);
+    expect(d.span?.[0]).toBeGreaterThan(2.9);
+    expect(d.span?.[0]).toBeLessThan(3.1);
+  });
+
+  it("un saut plus loin que le reçu ne franchit pas le trou : il attend la suite", async () => {
+    const d = new LiveMp4Demuxer();
+    await d.append(stereo.init);
+    const [first] = stereo.fragments;
+    if (first === undefined) throw new Error("aucun fragment");
+    await d.append(first);
+    expect(await d.seek(40)).toBe(40);
+    const next = take(d.samples(), 1);
+    await d.append(first, 40);
+    const [s] = await next;
+    expect((s?.pts ?? 0) / 48_000).toBeGreaterThanOrEqual(39.99);
+    // Et de part et d'autre du trou, chacun sa suite.
+    expect(await d.seek(0.5)).toBeLessThanOrEqual(0.5);
+    expect(await d.seek(20)).toBe(20);
+    expect(await d.seek(40.5)).toBeGreaterThan(40.4);
+  });
+
   it("flush retire une plage, en instants de l'élément", async () => {
     const d = new LiveMp4Demuxer();
     await d.append(stereo.init);

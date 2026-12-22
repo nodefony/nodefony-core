@@ -58,6 +58,7 @@ export function voiceActivityWorkletMain(
   class VoiceActivityProcessor extends scope.AudioWorkletProcessor {
     detector: IVoiceActivityDetector;
     sent: number;
+    alive: boolean;
     constructor(options?: { processorOptions?: IVoiceActivityOptions }) {
       super();
       this.detector = kernel.createDetector(
@@ -65,12 +66,16 @@ export function voiceActivityWorkletMain(
         options?.processorOptions ?? {},
       );
       this.sent = 0;
+      this.alive = true;
       // Réglage à chaud de l'enveloppe : `{ configure: { attackMs, … } }`.
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
       // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         const d = e.data;
-        if (typeof d === "object" && d !== null && "configure" in d) {
+        // « stop » : `process` rend `false`, le nœud peut être libéré. Sans
+        // lui, un nœud débranché calculerait jusqu'à la fin du contexte.
+        if (d === "stop") this.alive = false;
+        else if (typeof d === "object" && d !== null && "configure" in d) {
           const o: unknown = d.configure;
           if (typeof o === "object" && o !== null) this.detector.configure(o);
         }
@@ -94,7 +99,7 @@ export function voiceActivityWorkletMain(
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage(message);
       }
-      return true;
+      return this.alive;
     }
   }
   scope.registerProcessor(name, VoiceActivityProcessor);

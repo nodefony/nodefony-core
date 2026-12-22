@@ -428,7 +428,6 @@ const ZONES: {
       "../player/hlsAudioFeed": "web/sources/hlsLive.ts",
       "../player/types": "web/sources/hlsLive.ts",
       "../container/live": "web/sources/hlsLive.ts",
-      "hls.js": "web/sources/hlsLive.ts",
       "../engine/frames": "web/sources/signals.ts",
       "../mixer/solo": "web/sources/signals.ts",
       "../mixer/sources": [

@@ -139,8 +139,17 @@ export interface IPlayer {
    * relancée sans `reload()` est rattrapée par le chien de garde.
    */
   suspend(): void;
-  /** Choisir une piste son, par `id` ou par langue : bascule à chaud, sans relance. */
-  setAudioTrack(idOrLang: string): void;
+  /**
+   * Choisir une piste son, par `id` ou par langue : bascule à chaud, sans
+   * relance. `null` : plus de langue préférée au prochain chargement ; la
+   * piste jouée reste.
+   */
+  setAudioTrack(idOrLang: string | null): void;
+  /**
+   * Garder une qualité, par son rang dans `levels` ; `null` : au débit. Sans
+   * coupure ; gardée par `reload()` et les relances.
+   */
+  setLevel(rank: number | null): void;
   /** Choisir les sous-titres montrés, par `id` ou par langue ; `null` : aucun. */
   setTextTrack(idOrLang: string | null): void;
   /** Relancer, compteur de relances à zéro (« Réessayer »). */
@@ -214,6 +223,8 @@ export function createPlayer(
   let destroyed = false;
   let wantPlay = options.autoplay ?? true;
   let audioLang = options.audioLang ?? null;
+  /** La qualité gardée d'un chargement à l'autre ; `null` : au débit. */
+  let level: number | null = null;
   /** `undefined` : aucun choix, la source décide (cf `textLang`). */
   let textLang: string | null | undefined = options.textLang;
   const attached: { stop(): void }[] = [];
@@ -378,6 +389,7 @@ export function createPlayer(
       startAt: at,
       entry: source.entry === true && engine.kind === "hlsjs",
       audioLang,
+      level,
       text: textLang,
       timeshift: source.live ? Math.max(0, options.timeshift ?? 0) : 0,
     });
@@ -668,6 +680,10 @@ export function createPlayer(
       if (edge !== null) video.currentTime = edge;
     },
     setAudioTrack(idOrLang) {
+      if (idOrLang === null) {
+        audioLang = null;
+        return;
+      }
       const track =
         tracks.find((t) => t.id === idOrLang) ??
         tracks.find((t) => t.lang === idOrLang);
@@ -677,6 +693,10 @@ export function createPlayer(
       // repartent d'un moteur neuf sur cette langue.
       audioLang = track.lang;
       engine.selectAudio(track.id);
+    },
+    setLevel(rank) {
+      level = rank;
+      engine?.selectLevel(rank);
     },
     setTextTrack(idOrLang) {
       const track =

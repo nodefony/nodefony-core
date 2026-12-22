@@ -781,6 +781,8 @@ export async function openContainerSource(
       if (state === "closed") return;
       state = "closed";
       post({ t: "stop" });
+      // Un port qui écoute garde tout ce que son écouteur atteint.
+      worklet.port.close();
       worklet.disconnect();
       for (const t of tracks) t.node.disconnect();
       for (const s of states) if (s.dec?.state !== "closed") s.dec?.close();
@@ -790,6 +792,7 @@ export async function openContainerSource(
       poke();
       await demuxer.close();
       emit("state", "closed");
+      listeners.clear();
     },
     on(type, listener) {
       let set = listeners.get(type);

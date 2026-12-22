@@ -7,6 +7,7 @@ export * from "./capture";
 export * from "./file";
 export { createSources } from "./createSources";
 export * from "./generated";
+export * from "./hls";
 export * from "./http";
 export { lazyDriver } from "./lazyDriver";
 export type { ILazyDriver } from "./lazyDriver";

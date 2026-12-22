@@ -972,7 +972,7 @@ describe.skipIf(!runnable)(
         const given = [];
         const counted = { width: v.feed.width, height: v.feed.height, subscribe: (l) => v.feed.subscribe((f, at) => { given.push(f); l(f, at); }) };
         // Sans Window Management (aucune permission demandée) : la fenêtre s'ouvre où Chrome veut.
-        const screens = await Screens.openScreens({ host: { open: (...a) => window.open(...a), document } });
+        const screens = await Screens.openScreens({ host: { open: (...a) => window.open(...a), document, addEventListener: (...a) => window.addEventListener(...a), removeEventListener: (...a) => window.removeEventListener(...a) } });
         const out = screens.output({ id: "clip", image: { kind: "feed", feed: counted } });
         const w = window.open("", "nodefony-screen-clip");
         const refreshed = () => new Promise((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));

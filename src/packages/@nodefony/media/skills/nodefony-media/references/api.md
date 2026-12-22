@@ -654,7 +654,8 @@ await live.close(); // rend à l'élément son `muted` d'avant
 
 Le lecteur, isomorphe : `LiveMp4Demuxer` (`…/format/mp4/live`, `IDemuxer`) — `append(octets,
 offsetS?)` rend `init`, `same-init`, `reconfigure`, `media` ou `skipped` ; un fragment qui recouvre
-REMPLACE (W3C MSE §3.5.8), `flush(de, à)` comme `SourceBuffer.remove`, `retainS` (30 s), `keep`
+REMPLACE (W3C MSE §3.5.8), `flush(de, à)` comme `SourceBuffer.remove`, `retainS` (30 s derrière `playedS`,
+l'instant joué ; ce qui reste à jouer n'est jamais oublié), `keep`
 (les pistes gardées), `base` (l'instant de l'élément qui vaut 0), `span` ; `samples()` attend les
 ajouts jusqu'à `close()`.
 

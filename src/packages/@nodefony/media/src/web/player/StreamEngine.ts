@@ -22,6 +22,8 @@ export interface IEngineLoad {
   readonly entry: boolean;
   /** Langue son préférée, prise dès le départ ; ensuite, `selectAudio` la change à chaud. */
   readonly audioLang: string | null;
+  /** Rang de la qualité à garder ; `null` : le moteur choisit au débit. */
+  readonly level: number | null;
   /**
    * Sous-titres à montrer dès qu'ils sont lus (id ou langue) ; `null` :
    * aucun ; `undefined` : aucun choix, ceux que la source marque par défaut.
@@ -66,6 +68,11 @@ export interface IStreamEngine {
    * si le moteur n'expose pas de pistes (HLS natif) ou n'a rien en cours.
    */
   selectAudio(id: string): void;
+  /**
+   * Garde la qualité `rank` (dans `levels`), `null` : au débit. La lecture ne
+   * s'interrompt pas. Sans effet si le moteur n'expose pas de qualités.
+   */
+  selectLevel(rank: number | null): void;
   /**
    * Montre les sous-titres `id` (`null` : aucun), à chaud. Sans effet si le
    * moteur n'en lit pas (HLS : pas encore).

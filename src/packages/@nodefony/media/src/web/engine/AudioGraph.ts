@@ -290,6 +290,15 @@ export interface IAudioGraph {
    * @throws MediaGraphError `unsupported` : flux hors temps réel
    */
   inputNode(input: SourceInput): AudioNode;
+  /**
+   * Le nœud du son d'un élément média, sans le brancher (un seul par élément,
+   * pour toujours). L'élément ne va plus aux haut-parleurs : à l'appelant de
+   * brancher le nœud, et de l'en débrancher.
+   *
+   * @throws MediaGraphError `unsupported` : ce graphe n'a pas de moteur
+   * @throws MediaRouteError : son que Web Audio n'aurait pas (CORS, HLS natif), moteur éteint
+   */
+  elementNode(spec: Pick<IElementSource, "element" | "transport">): AudioNode;
   /** Retire la source et tous ses câbles. */
   detachSource(id: string): void;
   createBus(id: string, label?: string): IBus;
@@ -612,6 +621,11 @@ export function createAudioGraph(
     inputNode(input) {
       // Le `kind` ne joue pas : `rawNode` ne lit que l'origine.
       return rawNode({ ...input, kind: "voice" });
+    },
+
+    elementNode(spec) {
+      // Le `kind` ne joue pas : `rawNode` ne lit que l'origine.
+      return rawNode({ ...spec, kind: "music" });
     },
 
     replaceInput(id, input, fadeS = INPUT_SWAP_S) {

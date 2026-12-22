@@ -6668,7 +6668,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source, le flux de son par adresse, le micro, la caméra, le partage et le fichier (étapes 1 à 5) ; rien n'est encore branché dans l'application]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source, le flux de son par adresse, le micro, la caméra, le partage et le fichier (étapes 1 à 5), le HLS et la chaîne du boîtier (étape 6), la console branchée (étape 7) ; reste la radio dans Safari, et l'étape 8]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -7312,8 +7312,39 @@ export interface ITvSource extends IHlsSource, IReloadable<ITvAsk> {
 l'usage) ; les réglages gardés au changement de source, fader fermé pour un
 micro ou une caméra ; la confirmation à l'antenne.
 
-**Reste à décider** : le budget de l'entrée `nodefony/media/web/sources`, sur
-mesure (`nodefony/media/web` est à 29,87 Ko pour 30).
+#### D26 — le HLS, la chaîne du boîtier et la console, codés [2026-12-22 ; relus par Fable ; essayés dans Chrome, et dans Safari 27.2 pour la chaîne]
+
+- **Le HLS** compose le lecteur (`createPlayer`) et n'en montre que les mots
+  de la norme. La liste maîtresse est lue par `model/hlsPlaylist.ts`,
+  isomorphe ; les nombres sont stricts (RFC 8216 §4.2).
+- **Deux chemins pour le son** : l'élément (Chrome) ou le décodage par la lib
+  (WebKit, D15). La console ne voit pas la différence.
+- **Onglet caché** : Chrome met en pause un élément muet et ne décode plus
+  d'image. La source n'est jamais dite prête sans jouer, ne recharge pas pour
+  rien, et repart au retour.
+- **La chaîne du boîtier** (application) étend la source HLS sur l'objet même.
+  Boîtier plein : le refus est `limit`, avec les mots du serveur, à
+  l'ouverture. Un changement de chaîne garde sa place : refusé, il dit
+  `network`.
+- **La console** : `SourceBoard` relie registre, tranches et mélangeur, sans
+  connaître aucun type ; les fiches (`ISourceMenu`) portent les types. Une
+  source du même type se recharge sur place, une autre s'ouvre avant que
+  l'ancienne parte. Débrancher puis choisir aussitôt : la nouvelle gagne.
+- **Un worklet qui rend toujours `true` tourne sans fin, même débranché.** La
+  détection de voix et la mesure d'intensité gardaient ainsi le fil audio
+  occupé après chaque micro retiré. Un ordre `stop` les arrête.
+- **Un partage choisi mais jamais démarré** (`AbortError`) est `failed`, et
+  dit de chercher la demande d'autorisation du système.
+- **Coût** (Mac Intel i9-8950HK, Chrome 159) : ouvrir 5 µs, changer 0,2 ms de
+  fil principal, seize tranches × 1,12 au rendu, 8 flux HLS 720p 8 % du fil
+  principal, 17 % quand la lib décode le son.
+- **Défaut connu** : dans Safari 27.2, un flux HTTP d'une autre origine joue
+  mais ne donne que du silence à Web Audio (AAC et MP3, sans la lib aussi). La
+  source se dit prête et ne s'entend pas. Origine ou flux sans fin : pas
+  encore séparés.
+
+**Budget** de `nodefony/media/web/sources` : 5 Ko, décidé par l'auteur le
+2026-12-22 (mesuré : 4,64 Ko).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

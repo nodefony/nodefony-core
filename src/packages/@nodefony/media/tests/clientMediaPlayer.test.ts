@@ -178,6 +178,9 @@ class FakeHls {
   recovered = 0;
   liveSyncPosition: number | null = null;
   latency = 0;
+  /** La qualité gardée : au départ (`loadLevel`), puis à chaud (`nextLevel`). */
+  loadLevel = -1;
+  nextLevel = -1;
   /** Les pistes demandées par `hls.audioTrack = n`, dans l'ordre. */
   readonly audioTrackSets: number[] = [];
   set audioTrack(id: number) {
@@ -1227,6 +1230,28 @@ describe("player — pistes son et qualités", () => {
       audioPreference: { lang: "qaa" },
     });
   });
+
+  it("la qualité gardée : à chaud sans relance, reprise au chargement suivant, rendue au débit", async () => {
+    const r = await rig();
+    const parsed = {
+      levels: [
+        { height: 1080, bitrate: 8e6 },
+        { height: 720, bitrate: 3e6 },
+      ],
+    };
+    const h = lastHls();
+    h.emit(FakeHls.Events.MANIFEST_PARSED, parsed);
+    expect(h.loadLevel).toBe(-1);
+    r.player.setLevel(1);
+    expect([h.nextLevel, h.destroyed]).toEqual([1, false]);
+    r.player.reload();
+    const next = lastHls();
+    expect(next).not.toBe(h);
+    next.emit(FakeHls.Events.MANIFEST_PARSED, parsed);
+    expect(next.loadLevel).toBe(1);
+    r.player.setLevel(null);
+    expect(next.nextLevel).toBe(-1);
+  });
 });
 
 // ── Cycle de vie ──
@@ -1383,6 +1408,7 @@ describe("player — adaptateur natif", () => {
       startAt: 90,
       entry: false,
       audioLang: null,
+      level: null,
       text: null,
       timeshift: 0,
     });
@@ -1421,6 +1447,7 @@ describe("player — adaptateur natif", () => {
       startAt: 30,
       entry: false,
       audioLang: null,
+      level: null,
       text: null,
       timeshift: 0,
     });
@@ -1434,6 +1461,7 @@ describe("player — adaptateur natif", () => {
       startAt: -1,
       entry: false,
       audioLang: null,
+      level: null,
       text: null,
       timeshift: 0,
     });

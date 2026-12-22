@@ -1165,6 +1165,9 @@ export function createConsole(
     afterFade(() => {
       for (const output of ducker.inputs.values()) unplug(output, ducker.node);
       ducker.node.disconnect();
+      // Le calcul s'arrête, le nœud peut être libéré (avant de fermer le port).
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
+      ducker.node.port.postMessage("stop");
       ducker.node.port.close();
     });
   };

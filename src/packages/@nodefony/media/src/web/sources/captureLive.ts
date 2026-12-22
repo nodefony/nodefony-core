@@ -51,9 +51,16 @@ const trackIn = (
   throw new SourceError("missing", "l'appareil ne donne rien");
 };
 /** Ce que la piste dit d'elle-même fait relire son état : aucun événement ne porte la décision. */
-const follow = (track: MediaStreamTrack, check: () => void): void => {
-  for (const type of ["ended", "mute", "unmute"])
-    track.addEventListener(type, check);
+const follower = (check: () => void) => {
+  let now: MediaStreamTrack | null = null;
+  /** Suit cette piste, et lâche celle d'avant : l'écouter la garderait en mémoire. */
+  return (next: MediaStreamTrack | null): void => {
+    for (const type of ["ended", "mute", "unmute"]) {
+      now?.removeEventListener(type, check);
+      next?.addEventListener(type, check);
+    }
+    now = next;
+  };
 };
 /** Vivante, elle parle ou se tait : la phase de la source le suit. */
 const breathe = (life: ISourceLife, track: MediaStreamTrack): void => {
@@ -371,6 +378,7 @@ export async function openMic(
 
   const life = sourceLife(async () => {
     back.rest();
+    follow(null);
     await out.close();
     free();
   });
@@ -382,6 +390,7 @@ export async function openMic(
       back.watch();
     }
   };
+  const follow = follower(check);
   const turns = turnsOf(
     first,
     host,
@@ -395,7 +404,7 @@ export async function openMic(
       const opened = trackIn(stream, "audio");
       out.put(stream);
       track = opened;
-      follow(track, check);
+      follow(track);
       label = named();
       life.tell("label");
       return true;
@@ -409,7 +418,7 @@ export async function openMic(
         : null,
     turns,
   );
-  follow(track, check);
+  follow(track);
   check();
   const sound: SourceTracks = [
     { id: "main", label: "Micro", lang: null, layout, node: out.node },
@@ -543,12 +552,14 @@ export async function openCameraSource(
     ear?.free();
     ear = next;
     soundRefusal = refused ? heard.fault : null;
-    if (out.track !== undefined) follow(out.track, check);
+    followEar(out.track ?? null);
     life.tell("sound");
   };
 
   const life = sourceLife(async () => {
     back.rest();
+    followView(null);
+    followEar(null);
     view.stop();
     await out.close();
     ear?.free();
@@ -566,6 +577,8 @@ export async function openCameraSource(
       back.watch();
     }
   };
+  const followView = follower(check);
+  const followEar = follower(check);
   const turns = turnsOf(
     first,
     host,
@@ -603,7 +616,7 @@ export async function openCameraSource(
       if (seen !== null) {
         const old = view;
         view = seen;
-        follow(view, check);
+        followView(view);
         image = imageOf(view);
         label = named();
         life.tell("image");
@@ -626,7 +639,7 @@ export async function openCameraSource(
     };
   }, turns);
 
-  follow(view, check);
+  followView(view);
   try {
     hear(await settleOnAbort(listen(first, view), host.signal, drop));
   } catch (e) {
@@ -650,6 +663,9 @@ export async function openCameraSource(
     transport: null,
     get soundRefusal() {
       return soundRefusal;
+    },
+    get micTrack() {
+      return ear === null ? null : (out.track ?? null);
     },
     get settings() {
       return turns.settings;
@@ -707,6 +723,15 @@ export async function openShare(
       stop,
     );
   } catch (e) {
+    // Choisi, mais aucune image n'est venue à temps (`AbortError`, W3C Media
+    // Capture and Streams, `getUserMedia`) : souvent une demande du système,
+    // restée sans réponse derrière une fenêtre.
+    if (e instanceof DOMException && e.name === "AbortError")
+      throw new SourceError(
+        "failed",
+        "l'écran choisi n'a pas démarré : le système attend peut-être votre autorisation, derrière une fenêtre",
+        { cause: e },
+      );
     throw refusalOf(e);
   }
   const out = soundOf(host, 2);
@@ -741,13 +766,15 @@ export async function openShare(
           ];
     const image = imageOf(view);
     const life = sourceLife(async () => {
+      follow(null);
       view.stop();
       await out.close();
     });
-    follow(view, () => {
+    const follow = follower(() => {
       if (!live(view)) void life.close();
       else if (life.state.phase !== "closed") breathe(life, view);
     });
+    follow(view);
     if (!live(view)) throw new SourceError("aborted", "partage déjà arrêté");
     return {
       id: host.id,

@@ -48,7 +48,7 @@ export interface ILiveAudioOptions {
   readonly element: HTMLMediaElement;
   /** Fenêtre décodée d'avance, en s ; 2 par défaut. */
   readonly aheadS?: number;
-  /** Mémoire du direct, en s ; 30 par défaut. */
+  /** Mémoire du direct, en s derrière l'image ; 30 par défaut. */
   readonly retainS?: number;
   /** Écart son/image toléré avant recalage, en s ; 0,045 par défaut. */
   readonly toleranceS?: number;
@@ -120,6 +120,8 @@ const SETTLE_MS = 500;
 const SANE_CLOCK_MS = 1000;
 /** Une image vue il y a plus longtemps ne date plus l'élément (ms). */
 const FRESH_MS = 250;
+/** Un départ dont les données ne viennent pas se vise de nouveau après ce délai (ms). */
+const STUCK_MS = 2000;
 /** Réouvertures tolérées par minute avant de rendre l'erreur. */
 const REOPENS_PER_MIN = 5;
 /** `HTMLMediaElement.HAVE_FUTURE_DATA` (HTML §4.8.11.7). */
@@ -170,6 +172,7 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
   function fresh(): LiveMp4Demuxer {
     return new LiveMp4Demuxer({
       ...(options.retainS === undefined ? {} : { retainS: options.retainS }),
+      playedS: () => el.currentTime,
       keep: (t) => t.kind === "audio",
     });
   }
@@ -318,14 +321,20 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
       setState("paused");
       return;
     }
+    // Contexte suspendu : son heure n'avance pas, tout départ viserait à côté.
+    if (ctx.state !== "running") return;
     if (!want) {
       start(src);
       return;
     }
     if (!frames) measure(performance.now(), el.currentTime);
     if (src.state === "playing") setState("playing");
-    if (reads.length < MIN_READS || performance.now() - startedAt < SETTLE_MS)
+    const since = performance.now() - startedAt;
+    if (src.state === "waiting" && since > STUCK_MS) {
+      start(src);
       return;
+    }
+    if (reads.length < MIN_READS || since < SETTLE_MS) return;
     const d = median(reads);
     driftMs = Math.round(d * 1000);
     if (Math.abs(d) > toleranceS) {
@@ -343,10 +352,13 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
   let frameRequest = 0;
   const onFrame = (now: number, meta: VideoFrameCallbackMetadata): void => {
     if (ended() || video === null) return;
-    const expected = meta.expectedDisplayTime;
-    const shown = Math.abs(expected - now) < SANE_CLOCK_MS ? expected : now;
-    lastFrame = { perf: shown, media: meta.mediaTime };
-    measure(shown, meta.mediaTime);
+    // Pendant un saut, c'est encore l'image d'avant.
+    if (!video.seeking) {
+      const expected = meta.expectedDisplayTime;
+      const shown = Math.abs(expected - now) < SANE_CLOCK_MS ? expected : now;
+      lastFrame = { perf: shown, media: meta.mediaTime };
+      measure(shown, meta.mediaTime);
+    }
     frameRequest = video.requestVideoFrameCallback(onFrame);
   };
   if (frames) frameRequest = video.requestVideoFrameCallback(onFrame);
@@ -361,6 +373,12 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
     "emptied",
   ] as const;
   for (const e of EVENTS) el.addEventListener(e, tick);
+  /** Un saut ou un rechargement : l'image d'avant ne date plus rien. */
+  const forget = (): void => {
+    lastFrame = null;
+  };
+  el.addEventListener("seeking", forget);
+  el.addEventListener("emptied", forget);
   const timer = setInterval(tick, options.everyMs ?? 200);
 
   const handle: ILiveAudio = {
@@ -404,6 +422,8 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
       clearInterval(timer);
       if (frames) video.cancelVideoFrameCallback(frameRequest);
       for (const e of EVENTS) el.removeEventListener(e, tick);
+      el.removeEventListener("seeking", forget);
+      el.removeEventListener("emptied", forget);
       if (mute) el.muted = wasMuted;
       const src = source;
       source = null;

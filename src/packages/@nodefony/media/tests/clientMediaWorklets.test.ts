@@ -377,6 +377,15 @@ describe("processeur d'intensité (loudness.worklet)", () => {
     expect(boot().scope.registered).toBe("nodefony-loudness");
   });
 
+  it("« stop » : process rend false, plus rien ne calcule", () => {
+    const { scope, processor } = boot();
+    scope.port.deliver("reset");
+    expect(processor.process([[new Float32Array(128)]], [])).toBe(true);
+    scope.port.deliver("stop");
+    expect(processor.process([[new Float32Array(128)]], [])).toBe(false);
+    expect(processor.process([], [])).toBe(false);
+  });
+
   it("un relevé par bloc de 100 ms ; le momentané (400 ms) suit la formule de BS.1770", () => {
     const { scope, processor } = boot();
     // 1 kHz à −23 dBFS sur les deux canaux, 2 s : 750 blocs de 128.
@@ -567,6 +576,15 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
 
   it("s'enregistre sous son nom", () => {
     expect(boot().scope.registered).toBe("nodefony-voice-activity");
+  });
+
+  it("« stop » : process rend false, plus rien ne calcule ; un réglage, non", () => {
+    const { scope, processor } = boot();
+    scope.port.deliver({ configure: { holdMs: 200 } });
+    expect(processor.process([[new Float32Array(128)]], [])).toBe(true);
+    scope.port.deliver("stop");
+    expect(processor.process([[new Float32Array(128)]], [])).toBe(false);
+    expect(processor.process([], [])).toBe(false);
   });
 
   it("un message par CHANGEMENT d'état, daté à l'horloge du contexte : la voix s'allume en 2 trames, tient 400 ms", () => {
