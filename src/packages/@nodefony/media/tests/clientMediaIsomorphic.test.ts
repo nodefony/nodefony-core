@@ -2,13 +2,16 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { LIFE } from "./patience";
 
 /**
- * Chaque cas compile tout ou partie de la lib par l'API de TypeScript : une
- * à quelques secondes au calme, bien plus sur une machine chargée. Le délai
- * par défaut (5 s) ferait échouer une passe lente, pas une passe fausse.
+ * Chaque cas compile tout ou partie de la lib par l'API de TypeScript : du
+ * calcul, d'une à huit secondes au calme, plus de 60 s sur une machine
+ * saturée (mesuré le 22/12, trois suites en parallèle). Un délai ferait
+ * échouer une passe LENTE, pas une passe fausse : il n'est ici qu'une borne
+ * de vie (`patience.ts`).
  */
-const COMPILE = { timeout: 60_000 };
+const COMPILE = LIFE;
 
 /**
  * Ce que ce test prouve : la partie ISOMORPHE de la lib média (`media`,
@@ -792,13 +795,9 @@ describe(
       ...filesOf("web"),
     ];
 
-    it(
-      "aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir",
-      { timeout: 60_000 },
-      () => {
-        expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
-      },
-    );
+    it("aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir", () => {
+      expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
+    });
 
     it("le contrôle mord : un accès indexé non gardé et une variable inutile sont refusés", () => {
       const probe = path.join(MEDIA, "format", "__probe__.ts");

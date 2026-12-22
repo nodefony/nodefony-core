@@ -59,6 +59,7 @@ import {
   sine,
 } from "../src/web/testing/signals";
 import { renderChannels, renderScene } from "./offlineRender";
+import { cpuMs, LIFE_MS } from "./patience";
 import {
   binauralFiltersAt,
   createBinauralDecoder,
@@ -66,7 +67,10 @@ import {
 import { KU100 } from "../src/web/spatial/ku100";
 import type { IBinauralFilters } from "../src/model/spatial";
 
-vi.setConfig({ testTimeout: 30_000 });
+// Ce fichier est du CALCUL (rendus hors ligne à 8 canaux, convolutions) : le
+// délai de vitest n'y est qu'une borne de vie (`patience.ts`) — 5 s, puis
+// 30 s, rougissaient sous charge sans rien juger.
+vi.setConfig({ testTimeout: LIFE_MS });
 
 const SR = 48_000;
 const SEVEN_ONE: ListeningMode = { mode: "speakers", layout: "7.1" };
@@ -1329,28 +1333,33 @@ describe("spatialisation — limites du rendu", () => {
       for (let i = 0; i < 200; i++) n.place({ azimuth: (i * 13) % 360 });
       return n;
     };
+    // Mesuré au temps de PROCESSEUR du fil (`cpuMs`), pas à l'horloge : le
+    // coût d'une place est du calcul, sur ce fil. À l'horloge, une machine
+    // saturée (charge 300, 22/12) rendait 266 à 694 ms pour les mêmes 500
+    // places — la préemption, pas le coût — et « usée » sortait jusqu'à 4 fois
+    // « neuve » ; au processeur, 56 à 64 ms des deux côtés, au même moment.
     const time = (sp: Spatializer): number => {
-      const t0 = performance.now();
+      const t0 = cpuMs();
       for (let i = 0; i < 500; i++) sp.place({ azimuth: (i * 13) % 360 });
-      return performance.now() - t0;
+      return cpuMs() - t0;
     };
     const s = fresh();
     for (let i = 0; i < 10; i++) time(s);
     // La source qui a reçu 5 000 positions contre une source NEUVE à chaque
-    // tour, mesurées EN ALTERNANCE : les deux voient la même charge. Comparer
-    // un « avant » à un « après » pris plus tard rougissait quand la charge
-    // montait entre les deux (suite entière, charge 12-15, 13/12 ; charge 40,
-    // 12/12). Le MEILLEUR de neuf : une préemption ne touche qu'une mesure,
-    // l'accumulation, elle, ralentirait CHAQUE mesure de `s`.
+    // tour, mesurées EN ALTERNANCE : les deux voient la même machine (cache,
+    // fréquence du processeur). Le MEILLEUR de neuf : un à-coup ne touche
+    // qu'une mesure, l'accumulation, elle, ralentirait CHAQUE mesure de `s`.
     const worn: number[] = [];
     const control: number[] = [];
     for (let i = 0; i < 9; i++) {
       worn.push(time(s));
       control.push(time(fresh()));
     }
-    expect(Math.min(...worn)).toBeLessThan(Math.min(...control) * 3);
-    // Sous charge, ces mesures passent les 5 s par défaut.
-  }, 30_000);
+    expect(
+      Math.min(...worn),
+      `usée ${worn.map((x) => x.toFixed(1)).join(" ")} ms de processeur ; neuve ${control.map((x) => x.toFixed(1)).join(" ")}`,
+    ).toBeLessThan(Math.min(...control) * 3);
+  });
 
   it("un pas de 2° ne reprogramme que les gains qui bougent", () => {
     const ctx = offline(0.1);

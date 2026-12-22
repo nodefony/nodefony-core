@@ -50,7 +50,7 @@ import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RolldownPlugin } from "rolldown";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bytesSource } from "../src/format/core/index";
 import type { ITextTrack } from "../src/format/core/index";
 import { eventPlaylist } from "../src/format/hls";
@@ -69,6 +69,12 @@ import {
   launchChrome,
   type IHeadlessChrome,
 } from "./headlessChrome";
+import {
+  judgeLive,
+  watchMachine,
+  type IMachineWitness,
+} from "./machineWitness";
+import { LIFE_MS, RUN_MS, WAIT_MS } from "./patience";
 import {
   bundleEsm,
   bundleIife,
@@ -240,6 +246,11 @@ const gaps = (f: readonly number[], b: readonly number[]): number[] =>
 const VLC = "/Applications/VLC.app/Contents/MacOS/VLC";
 const hasVlc = existsSync(VLC);
 
+// Les délais de ce banc ne sont que des bornes de vie (`patience.ts`),
+// emboîtées : attente dans la page < évaluation < test. Ses seuils, eux, sont
+// pris sur les instants ÉCRITS dans le fichier et sur des comptes d'événements.
+vi.setConfig({ testTimeout: LIFE_MS });
+
 const lookup = findChrome();
 const runnable = lookup.path !== null && hasFfmpeg();
 const why = lookup.path === null ? lookup.reason : "ffmpeg introuvable";
@@ -264,13 +275,14 @@ describe.skipIf(!runnable)(
     let chrome: IHeadlessChrome | null = null;
     let home: { origin: string; close(): Promise<void> } | null = null;
     let dir = "";
+    let witness: IMachineWitness | null = null;
     const measures: string[] = [];
 
     const page = <T>(expression: string, timeoutMs?: number): Promise<T> => {
       if (chrome === null) throw new Error("Chrome n'est pas lancé");
       return chrome.evaluate<T>(expression, timeoutMs);
     };
-    const run = <T>(body: string, timeoutMs = 40_000): Promise<T> =>
+    const run = <T>(body: string, timeoutMs = RUN_MS): Promise<T> =>
       page<T>(`(async () => { ${body} })()`, timeoutMs);
     /**
      * Le décor d'une prise dans la page : attendre, lire une `<video>` par un
@@ -295,7 +307,7 @@ describe.skipIf(!runnable)(
       const playing = async (v, src) => {
         v.src = src;
         await v.play();
-        await until(() => v.readyState >= 2 && v.currentTime > 0.2, 8000, "lecture de " + src);
+        await until(() => v.readyState >= 2 && v.currentTime > 0.2, ${WAIT_MS}, "lecture de " + src);
       };
       const ctx = window.benchCtx ??= new AudioContext({ sampleRate: 48000 });
       await ctx.resume();
@@ -446,6 +458,7 @@ describe.skipIf(!runnable)(
         "--autoplay-policy=no-user-gesture-required",
       ]);
       await openBenchPage(chrome, home.origin);
+      witness = await watchMachine(chrome, "prise MP4 au banc Chrome");
       // Le Worker d'encodage servi à côté du module, comme Vite le livre
       // (`new URL("./encode.worker…", import.meta.url)`) : les bancs
       // prennent le chemin par défaut, le Worker.
@@ -464,9 +477,10 @@ describe.skipIf(!runnable)(
       );
       await page(await bundleIife(ELEMENT_ENTRY, "Player"));
       await page(`Player.defineNodefonyPlayer(); true`);
-    }, 120_000);
+    }, LIFE_MS);
 
     afterAll(async () => {
+      await witness?.close();
       await chrome?.close();
       await home?.close();
       // `KEEP_BENCH=1` : les prises restent, pour les relire à la main.
@@ -478,11 +492,11 @@ describe.skipIf(!runnable)(
         );
     });
 
-    it(
-      "une image YUV après une image RGB garde son sous-noir dans le fichier (encodeur neuf : Chrome écrêtait, ADR D19)",
-      { timeout: 60_000 },
-      async () => {
-        const r = await run<{ b64: string; frames: number; dropped: number }>(`
+    it("une image YUV après une image RGB garde son sous-noir dans le fichier (encodeur neuf : Chrome écrêtait, ADR D19)", async () => {
+      if (witness === null)
+        throw new Error("le témoin de charge n'est pas posé");
+      const from = await witness.mark();
+      const r = await run<{ b64: string; frames: number; dropped: number }>(`
         ${PRELUDE}
         // Un flux d'images (IFrameFeed) tenu à la main : 1 s de « PLUGE »
         // I420 (moitié gauche Y 12, sous le noir ; droite Y 235), 1 s d'image
@@ -512,23 +526,31 @@ describe.skipIf(!runnable)(
         const result = await capture.stop();
         return { b64: await base64(sink.blob()), frames: result.frames, dropped: result.droppedFrames };
       `);
-        const file = keep("sous-noir.mp4", r.b64);
-        // Ce test mesure le sous-noir, pas la cadence : sous charge, une image
-        // de ce flux cadencé par `sleep` peut arriver à la date de la
-        // précédente et être sautée, comptée (le comportement voulu).
-        expect(r.frames).toBeGreaterThanOrEqual(60);
-        // La dernière image (le second I420), décodée sans conversion de plage.
-        const raw = spawnSync(
+      const load = await witness.since(from);
+      const file = keep("sous-noir.mp4", r.b64);
+      // Une prise ne perd rien en silence : chaque image du flux est écrite
+      // ou comptée sautée — jugé toujours.
+      expect(r.frames + r.dropped).toBe(75);
+      // La cadence n'est PAS ce que ce test garde (les prises d'une vraie
+      // source la mesurent) : il exigeait « 60 images au moins », et
+      // rougissait sous charge à 38 — la première prise de la page, Worker et
+      // encodeur à froid, saute des images en route (« transport »), toutes
+      // comptées. Elle est affichée.
+      // Ce que le test mesure exige une image RGB puis une image I420 DANS
+      // le fichier : la luminance du demi-écran gauche de chaque image
+      // écrite (12 : la « PLUGE » ; ≈ 50 : le gris RGB), sans conversion.
+      const lefts = [
+        ...spawnSync(
           "ffmpeg",
           [
             "-v",
             "error",
-            "-sseof",
-            "-0.3",
             "-i",
             file,
-            "-frames:v",
-            "1",
+            "-vf",
+            "crop=2:2:100:180",
+            "-fps_mode",
+            "passthrough",
             "-f",
             "rawvideo",
             "-pix_fmt",
@@ -536,17 +558,55 @@ describe.skipIf(!runnable)(
             "-",
           ],
           { maxBuffer: 16 * 1024 * 1024 },
-        ).stdout;
-        const W = 640;
-        const sub = raw[180 * W + 100] ?? -1;
-        const white = raw[180 * W + 500] ?? -1;
-        measures.push(
-          `sous-noir après une image RGB : Y lu ${String(sub)} (12 attendu), blanc ${String(white)} (235) ; ${String(r.frames)} images, ${String(r.dropped)} sautées`,
+        ).stdout,
+      ].filter((_, i) => i % 6 === 0);
+      expect(lefts.length).toBe(r.frames);
+      const rgbAt = lefts.findIndex((y) => y > 30);
+      const sequel = rgbAt >= 0 && (lefts.at(-1) ?? 255) <= 30;
+      if (!sequel) {
+        // Toute une phase sautée : rien à mesurer. Machine libre, c'est un
+        // défaut (rouge) ; saturée, le sous-noir n'est pas jugé, et c'est dit.
+        judgeLive(
+          "sous-noir après une image RGB",
+          `aucune image I420 après une image RGB dans le fichier (luminances ${lefts.join(" ")})`,
+          load,
+          () => {
+            expect.fail(
+              `le fichier n'a pas une image RGB puis une image I420 : ${lefts.join(" ")}`,
+            );
+          },
         );
-        expect(Math.abs(sub - 12)).toBeLessThanOrEqual(2);
-        expect(Math.abs(white - 235)).toBeLessThanOrEqual(2);
-      },
-    );
+        return;
+      }
+      // La dernière image (le second I420), décodée sans conversion de plage.
+      const raw = spawnSync(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-sseof",
+          "-0.3",
+          "-i",
+          file,
+          "-frames:v",
+          "1",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          "yuv420p",
+          "-",
+        ],
+        { maxBuffer: 16 * 1024 * 1024 },
+      ).stdout;
+      const W = 640;
+      const sub = raw[180 * W + 100] ?? -1;
+      const white = raw[180 * W + 500] ?? -1;
+      measures.push(
+        `sous-noir après une image RGB : Y lu ${String(sub)} (12 attendu), blanc ${String(white)} (235) ; ${String(r.frames)} images, ${String(r.dropped)} sautées, la première RGB au rang ${String(rgbAt)} sur ${String(lefts.length)}`,
+      );
+      expect(Math.abs(sub - 12)).toBeLessThanOrEqual(2);
+      expect(Math.abs(white - 235)).toBeLessThanOrEqual(2);
+    });
 
     it("flash et bip simultanés : écart < 1 image dans le fichier ; pistes, durée, phrases, syntaxe, relu par Mp4Demuxer et `<nodefony-player>`", async () => {
       const r = await run<{
@@ -688,10 +748,10 @@ describe.skipIf(!runnable)(
         ${PRELUDE.split("const ctx")[0]}
         document.body.innerHTML = '<nodefony-player id="p" src="/capture.mp4" type="video/mp4" muted></nodefony-player>';
         const el = document.getElementById("p");
-        await until(() => (el.state?.textTracks.length ?? 0) > 0 && el.readyState >= 1, 8000, "piste texte");
+        await until(() => (el.state?.textTracks.length ?? 0) > 0 && el.readyState >= 1, ${WAIT_MS}, "piste texte");
         el.setTextTrack(el.state.textTracks[0].id);
         el.currentTime = 2;
-        await until(() => el.readyState >= 2 && !el.seeking && el.textTracks[0].activeCues?.length > 0, 8000, "phrase à 2 s");
+        await until(() => el.readyState >= 2 && !el.seeking && el.textTracks[0].activeCues?.length > 0, ${WAIT_MS}, "phrase à 2 s");
         return {
           engine: el.state.engine,
           tracks: el.state.textTracks,
@@ -709,7 +769,7 @@ describe.skipIf(!runnable)(
       ]);
       expect(played.width).toBe(640);
       expect(played.cue).toEqual(["Première phrase"]);
-    }, 90_000);
+    });
 
     it("changement de chaîne (élément rechargé à une autre taille, puis `setVideo`) et tranche retirée : ni trou ni recul, taille de départ, image mise au cadre ; le son continue", async () => {
       const r = await run<{
@@ -817,7 +877,7 @@ describe.skipIf(!runnable)(
       );
       expect(band[0]?.[1] ?? 255).toBeLessThan(20);
       expect(middle[0]?.[1] ?? 0).toBeGreaterThan(40);
-    }, 90_000);
+    });
 
     it("l'affichage qui change (6 bascules `display:none` ↔ visible de la `<video>`) : aucun trou de plus de 2 images ; chaque image 40 ms ± 1 ms", async () => {
       const r = await run<{
@@ -861,7 +921,7 @@ describe.skipIf(!runnable)(
       expect(Math.max(...ms)).toBeLessThanOrEqual(600);
       expect(off.length).toBeLessThanOrEqual(Math.floor(ms.length / 10));
       expect(r.result.frames).toBeGreaterThan(90);
-    }, 60_000);
+    });
 
     it('la PAGE cachée (un autre onglet au premier plan, puis la fenêtre réduite) : l\'image continue, la prise passant de l\'affichage au flux décodé (`videoFrames: "auto"`) — la lecture à l\'affichage seule (`"display"`) se fige, mesurée à côté', async () => {
       const take = async (mode: "auto" | "display") => {
@@ -892,7 +952,7 @@ describe.skipIf(!runnable)(
           };
           document.addEventListener("visibilitychange", seen);
           window.benchReady = true;
-          await until(() => window.benchDone === true, 30000, "fin des passages cachés");
+          await until(() => window.benchDone === true, ${WAIT_MS}, "fin des passages cachés");
           await sleep(500);
           document.removeEventListener("visibilitychange", seen);
           sources.push(capture.videoFrames);
@@ -901,7 +961,7 @@ describe.skipIf(!runnable)(
           window.benchReady = window.benchDone = false;
           return { result, sources, hidden, b64: await base64(sink.blob()) };
         `,
-          60_000,
+          RUN_MS,
         );
         const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
         for (
@@ -996,7 +1056,7 @@ describe.skipIf(!runnable)(
       expect(ffmpegDecodeErrors(stream.file)).toBe("");
       // La lecture à l'affichage : mesurée, le défaut que le flux corrige.
       expect(shown.r.sources).toEqual(["display", "display", "display"]);
-    }, 120_000);
+    });
 
     it("l'encodeur vidéo rendu muet (file pleine, plus aucune sortie) : relancé après 10 s, un VRAI encodeur neuf ; même `avcC`, image clé, la piste continue sans trou et se décode sans erreur", async () => {
       const r = await run<{
@@ -1035,7 +1095,7 @@ describe.skipIf(!runnable)(
           window.VideoEncoder = Real;
         }
       `,
-        60_000,
+        RUN_MS,
       );
       const file = keep("restart.mp4", r.b64);
       const video = ffprobeStreams(file).find((s) => s.codec_type === "video");
@@ -1085,7 +1145,7 @@ describe.skipIf(!runnable)(
         );
       expect(decode.status).toBe(0);
       expect(decode.stderr.trim()).toBe("");
-    }, 90_000);
+    });
 
     it.skipIf(!hasVlc)(
       hasVlc
@@ -1120,7 +1180,7 @@ describe.skipIf(!runnable)(
             "-vv",
             file,
           ],
-          { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
+          { encoding: "utf8", timeout: WAIT_MS, maxBuffer: 64 * 1024 * 1024 },
         );
         const log = `${vlc.stdout}${vlc.stderr}`;
         const deadlocks = log
@@ -1133,7 +1193,6 @@ describe.skipIf(!runnable)(
         expect(log).toContain("mp4");
         expect(deadlocks).toEqual([]);
       },
-      60_000,
     );
 
     it("la source qui CALE, puis TOMBE, pendant une prise en segments (les essais réels du 12/12 : image tue ≈ 90 s ; direct perdu et tranche débranchée) : l'image est tenue, chaque segment en a, ils s'enchaînent ; relue par `<nodefony-player>` (hls.js) du début à la fin, sans blocage ni retour au départ", async () => {
@@ -1222,7 +1281,7 @@ describe.skipIf(!runnable)(
         ${PRELUDE.split("const ctx")[0]}
         document.body.innerHTML = '<nodefony-player id="s" src="/stall.m3u8" muted></nodefony-player>';
         const el = document.getElementById("s");
-        await until(() => el.readyState >= 2 || el.state?.error != null, 10000, "première image");
+        await until(() => el.readyState >= 2 || el.state?.error != null, ${WAIT_MS}, "première image");
         el.playbackRate = 2;
         await el.play().catch(() => undefined);
         const times = [];
@@ -1244,7 +1303,7 @@ describe.skipIf(!runnable)(
       expect(played.error).toBeNull();
       expect(backs).toEqual([]);
       expect(reached).toBeGreaterThan(played.duration - 0.5);
-    }, 90_000);
+    });
 
     it("le fil principal OCCUPÉ par la page (petites tâches en continu, puis blocs de 200 ms) : la même prise sur place et dans le Worker — ce que la prise laisse à la page, ce qu'elle garde de l'image ; les deux se décodent sans erreur", async () => {
       interface IRun {
@@ -1301,7 +1360,7 @@ describe.skipIf(!runnable)(
         v.pause();
         return { idle, runs };
       `,
-        90_000,
+        RUN_MS,
       );
       for (const one of r.runs) {
         const file = keep(`busy-${one.load}-${one.mode}.mp4`, one.b64);
@@ -1325,7 +1384,7 @@ describe.skipIf(!runnable)(
         // sur une machine chargée.
         expect(frames.length).toBeGreaterThan(20);
       }
-    }, 120_000);
+    });
 
     for (const tv of [
       {
@@ -1394,7 +1453,7 @@ describe.skipIf(!runnable)(
         clearInterval(meters);
         return runs;
       `,
-          90_000,
+          RUN_MS,
         );
         for (const one of runs) {
           let file = "";
@@ -1421,7 +1480,7 @@ describe.skipIf(!runnable)(
             `source TV ${tv.file.toUpperCase()}, prise ${one.mode} : la <video> a montré ${one.shown} images en 8 s, perdu ${one.lost}${file === "" ? "" : ` ; fichier ${one.frames} images (${one.dropped} sautées, ${one.repeated} répétées), ${holes} écarts > 50 ms, le plus long ${longest.toFixed(0)} ms`}`,
           );
         }
-      }, 120_000);
+      });
 
     it("QUALITÉ de l'image sur la source TV (SD anamorphosée, mire qui bouge) : ressemblance à la source (SSIM) et débit obtenu, par réglage de l'encodeur — de quoi fixer le profil TV par mesure (D17, point 8)", async () => {
       interface IRun {
@@ -1467,7 +1526,7 @@ describe.skipIf(!runnable)(
         }
         return runs;
       `,
-        120_000,
+        RUN_MS,
       );
       const ssimOf = (file: string, from: number): number => {
         const out = spawnSync(
@@ -1516,7 +1575,7 @@ describe.skipIf(!runnable)(
         );
         expect(ssim).toBeGreaterThan(0.5);
       }
-    }, 240_000);
+    });
 
     it("un `OffscreenCanvas` ; une source non « origin-clean » : `CaptureError` `origin`", async () => {
       const r = await run<{
@@ -1553,7 +1612,7 @@ describe.skipIf(!runnable)(
         foreign.muted = true;
         foreign.src = location.origin.replace("127.0.0.1", "localhost") + "/flash.mp4";
         await foreign.play();
-        await until(() => foreign.readyState >= 2, 8000, "vidéo d'une autre origine");
+        await until(() => foreign.readyState >= 2, ${WAIT_MS}, "vidéo d'une autre origine");
         const dirty = document.createElement("canvas");
         dirty.width = 64;
         dirty.height = 36;
@@ -1590,7 +1649,7 @@ describe.skipIf(!runnable)(
         "CaptureError origin recording",
       ]);
       expect(r.after).toBeGreaterThan(5);
-    }, 60_000);
+    });
 
     it("un `<canvas>` comme source : une piste vidéo à sa taille", async () => {
       const r = await run<{ frames: number; b64: string }>(`
@@ -1616,7 +1675,7 @@ describe.skipIf(!runnable)(
       measures.push(`canvas : ${r.frames} images en 1,5 s`);
       expect(video?.width).toBe(320);
       expect(r.frames).toBeGreaterThan(20);
-    }, 60_000);
+    });
 
     it("en SEGMENTS (D17) : section d'initialisation puis segments d'1 s arrondie au plus, chacun ouvert sur une image clé ; recollés, ffmpeg les décode ; le manifeste `EVENT` se lit comme une source HLS, et `<nodefony-player>` (hls.js) le joue malgré la piste texte", async () => {
       const r = await run<{
@@ -1737,9 +1796,9 @@ describe.skipIf(!runnable)(
         ${PRELUDE.split("const ctx")[0]}
         document.body.innerHTML = '<nodefony-player id="h" src="/segmented.m3u8" muted></nodefony-player>';
         const el = document.getElementById("h");
-        await until(() => el.readyState >= 2 || el.state?.error != null, 10000, "première image HLS");
+        await until(() => el.readyState >= 2 || el.state?.error != null, ${WAIT_MS}, "première image HLS");
         await el.play().catch(() => undefined);
-        await until(() => el.currentTime > 1.5 || el.state?.error != null, 10000, "lecture HLS");
+        await until(() => el.currentTime > 1.5 || el.state?.error != null, ${WAIT_MS}, "lecture HLS");
         return { engine: el.state.engine, error: el.state.error == null ? null : el.state.error.code, width: el.videoWidth, time: el.currentTime };
       `);
       measures.push(
@@ -1749,6 +1808,6 @@ describe.skipIf(!runnable)(
       expect(played.engine).toBe("hlsjs");
       expect(played.width).toBe(320);
       expect(played.time).toBeGreaterThan(1.5);
-    }, 60_000);
+    });
   },
 );

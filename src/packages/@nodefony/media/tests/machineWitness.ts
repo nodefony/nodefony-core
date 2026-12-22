@@ -125,8 +125,12 @@ const PAGE = `
 })()
 `;
 
-/** Le fichier témoin de la sonde, écrit par ffmpeg (≈ 10 Ko), en base64. */
-function probeFile(): string {
+/**
+ * Le fichier témoin de la sonde, écrit par ffmpeg (≈ 10 Ko), en base64 ;
+ * `null` sans ffmpeg sur la machine (un banc qui n'en a pas besoin ne
+ * l'exige pas pour son témoin : il garde les deux horloges).
+ */
+function probeFile(): string | null {
   const dir = mkdtempSync(join(tmpdir(), "nodefony-witness-"));
   try {
     const out = join(dir, "probe.mp4");
@@ -152,6 +156,9 @@ function probeFile(): string {
       { stdio: "ignore" },
     );
     return readFileSync(out).toString("base64");
+  } catch (e) {
+    if ((e as { readonly code?: unknown }).code === "ENOENT") return null;
+    throw e;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -167,7 +174,8 @@ export async function watchMachine(
 ): Promise<IMachineWitness> {
   const tally = { judged: 0, skipped: 0 };
   await chrome.evaluate<boolean>(PAGE);
-  const probe = JSON.stringify(probeFile());
+  const file = probeFile();
+  const probe = JSON.stringify(file);
   let late = 0;
   let last = performance.now();
   const timer = setInterval(() => {
@@ -178,10 +186,12 @@ export async function watchMachine(
   }, PERIOD_MS);
   timer.unref();
   const probed = (): Promise<number> =>
-    chrome.evaluate<number>(
-      `machineWitness.probe(${probe}, ${PROBE_PATIENCE_MS})`,
-      PROBE_PATIENCE_MS + 10_000,
-    );
+    file === null
+      ? Promise.resolve(0)
+      : chrome.evaluate<number>(
+          `machineWitness.probe(${probe}, ${PROBE_PATIENCE_MS})`,
+          PROBE_PATIENCE_MS + 10_000,
+        );
   const clocks = async (): Promise<Omit<IMachineMark, "probeMs">> => {
     const page = await chrome.evaluate<{ late: number; now: number }>(
       "machineWitness.read()",
@@ -223,7 +233,7 @@ export async function watchMachine(
         probeMs,
         starved,
         tally,
-        text: `machine ${starved ? "SATURÉE" : "libre"} (temps refusé : page ${pct(page)}, serveur ${pct(node)} ; image témoin ${probeMs.toFixed(0)} ms)`,
+        text: `machine ${starved ? "SATURÉE" : "libre"} (temps refusé : page ${pct(page)}, serveur ${pct(node)} ; ${file === null ? "sans image témoin, ffmpeg absent" : `image témoin ${probeMs.toFixed(0)} ms`})`,
       };
     },
     async close() {
@@ -269,5 +279,32 @@ export function judgeTime(
   }
   load.tally.judged++;
   expect(ms, `${what} (${load.text})`).toBeLessThanOrEqual(limit);
+  return load.text;
+}
+
+/**
+ * Tient un critère de temps réel qui n'est pas une durée (un compte de sauts
+ * dans un rendu qui tourne, une cadence, un nombre d'images perdues) :
+ * `check` porte les `expect`, joués si la machine était libre pendant la
+ * mesure ; sinon le critère n'est PAS jugé, et c'est dit, avec la mesure.
+ *
+ * @param measured - la mesure, pour la ligne d'avertissement (« 3 sauts »)
+ * @returns ce qu'une ligne de mesure doit porter
+ */
+export function judgeLive(
+  what: string,
+  measured: string,
+  load: IMachineLoad,
+  check: () => void,
+): string {
+  if (load.starved) {
+    load.tally.skipped++;
+    console.warn(
+      `\n⚠  ${what} : ${measured}, critère de temps réel NON JUGÉ — ${load.text}.\n`,
+    );
+    return `NON JUGÉ, ${load.text}`;
+  }
+  load.tally.judged++;
+  check();
   return load.text;
 }

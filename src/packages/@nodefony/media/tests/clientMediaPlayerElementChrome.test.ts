@@ -18,7 +18,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RolldownPlugin } from "rolldown";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   CHROME_REQUIRED_ENV,
   findChrome,
@@ -33,6 +42,15 @@ import {
   serve,
   type IBench,
 } from "./playerBench";
+import { LIFE_MS, RUN_MS, WAIT_MS } from "./patience";
+
+// Ce banc ne juge AUCUNE durée (ses temps de première image sont affichés,
+// pas tenus) : il juge des états, des événements, des pixels et l'audit
+// axe-core. Ses délais ne sont donc que des bornes de vie (`patience.ts`),
+// emboîtées : attente dans la page < évaluation < test. Avant, le délai par
+// défaut de vitest (5 s) était PLUS COURT que les attentes du test (8 s) :
+// sous charge il tombait le premier, sans dire ce qui était attendu.
+vi.setConfig({ testTimeout: LIFE_MS });
 
 const ELEMENT_ENTRY = fileURLToPath(
   new URL("../src/web/player/element/index.ts", import.meta.url),
@@ -178,7 +196,7 @@ describe.skipIf(!runnable)(
       return chrome.evaluate<T>(expression, timeoutMs);
     };
     /** Exécute un corps de fonction asynchrone dans la page (`el` : l'élément `#p`). */
-    const run = <T>(body: string, timeoutMs = 20_000): Promise<T> =>
+    const run = <T>(body: string, timeoutMs = RUN_MS): Promise<T> =>
       page<T>(
         `(async () => { const el = document.getElementById("p"); ${body} })()`,
         timeoutMs,
@@ -202,10 +220,18 @@ describe.skipIf(!runnable)(
       await page(readFileSync(AXE, "utf8"));
       await page(HARNESS);
       await page(`ElementBench.defineNodefonyPlayer(); true`);
-    }, 90_000);
+    }, LIFE_MS);
 
     beforeEach(async () => {
       if (chrome !== null) await page(`document.body.replaceChildren(); true`);
+    });
+
+    // Une panne armée par un test ne lui survit pas, même s'il échoue avant
+    // de la lever : sinon les tests SUIVANTS attendent leurs segments derrière
+    // elle et rougissent en cascade (vu sous charge le 22/12 : un test tombé,
+    // puis cinq « firstframe : rien »).
+    afterEach(() => {
+      if (bench !== null) bench.fault = null;
     });
 
     afterAll(async () => {
@@ -244,8 +270,8 @@ describe.skipIf(!runnable)(
         const p = document.getElementById("p");
         for (const t of ["loadedmetadata", "playing", "timeupdate", "durationchange"])
           p.addEventListener(t, () => got.media.add(t));
-        const firstMs = await eb.wait(p, "firstframe", 8000);
-        await eb.until(() => p.currentTime > 0.5, 8000, "la lecture avance");
+        const firstMs = await eb.wait(p, "firstframe", ${WAIT_MS});
+        await eb.until(() => p.currentTime > 0.5, ${WAIT_MS}, "la lecture avance");
         const sr = p.shadowRoot;
         return {
           firstMs, bubbled: got.bubbled, states: got.states, media: [...got.media].sort(),
@@ -295,7 +321,7 @@ describe.skipIf(!runnable)(
         const before = "player" in p;
         const A = ElementBench.defineNodefonyPlayer("late-player");
         const B = ElementBench.defineNodefonyPlayer("late-player");
-        await eb.wait(p, "firstframe", 8000);
+        await eb.wait(p, "firstframe", ${WAIT_MS});
         return { before, after: p instanceof A, same: A === B, first: p.state.firstFrameMs !== null };
       `);
       expect(r).toEqual({
@@ -329,16 +355,19 @@ describe.skipIf(!runnable)(
           document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} muted autoplay${keep ? " keep-frame" : ""} style="width:640px;height:360px"></nodefony-player>';
           const p = document.getElementById("p");
           if (${gpu}) p.canvasRenderer = (video, canvas) => ElementBench.deinterlace(video, canvas);
-          await eb.wait(p, "firstframe", 8000);
+          await eb.wait(p, "firstframe", ${WAIT_MS});
           await new Promise((r) => setTimeout(r, 800));
           return true;
         `);
-      /** Segments sans réponse : un chargement lent, comme l'ouverture d'une source. */
+      /**
+       * Segments sans réponse : un chargement lent, comme l'ouverture d'une
+       * source. La panne dure jusqu'à ce que le test la lève (ou finisse),
+       * pas « 60 s » : un test ralenti par la machine la verrait finir seule,
+       * et jugerait « noir » une image revenue.
+       */
       const hang = (on: boolean) => {
         if (bench !== null)
-          bench.fault = on
-            ? { kind: "hang", until: performance.now() + 60_000 }
-            : null;
+          bench.fault = on ? { kind: "hang", until: Infinity } : null;
       };
       /** Change la source ; rend la durée de l'appel dans la page (ms), copie comprise. */
       const zap = (src: string | null) =>
@@ -352,100 +381,90 @@ describe.skipIf(!runnable)(
       for (const gpu of [false, true]) {
         const label = gpu ? "désentrelaceur" : "<video> seule";
 
-        it(
-          `sans keep-frame, ${label} : noir, comme une <video>`,
-          { timeout: 30_000 },
-          async () => {
-            await mount(false, gpu);
-            expect(isPicture(await shot())).toBe(true);
-            hang(true);
-            await zap(`${VOD()}?b=1`);
-            await pause(600);
-            const changed = await shot();
-            await zap(null);
-            await pause(600);
-            const removed = await shot();
-            hang(false);
-            expect(isBlack(changed), JSON.stringify(changed)).toBe(true);
-            expect(isBlack(removed), JSON.stringify(removed)).toBe(true);
-          },
-        );
+        it(`sans keep-frame, ${label} : noir, comme une <video>`, async () => {
+          await mount(false, gpu);
+          expect(isPicture(await shot())).toBe(true);
+          hang(true);
+          await zap(`${VOD()}?b=1`);
+          await pause(600);
+          const changed = await shot();
+          await zap(null);
+          await pause(600);
+          const removed = await shot();
+          hang(false);
+          expect(isBlack(changed), JSON.stringify(changed)).toBe(true);
+          expect(isBlack(removed), JSON.stringify(removed)).toBe(true);
+        });
 
-        it(
-          `keep-frame, ${label} : la dernière image reste — source changée, retirée, suivante en chargement — puis part à l'image suivante`,
-          { timeout: 30_000 },
-          async () => {
-            await mount(true, gpu);
-            const playing = await shot();
-            expect(isPicture(playing)).toBe(true);
-            hang(true);
-            const copyMs = await zap(`${VOD()}?b=1`);
-            await pause(600);
-            const changed = await shot();
-            await zap(null);
-            await pause(600);
-            const removed = await shot();
-            await zap(`${VOD()}?c=1`);
-            await pause(600);
-            const pending = await shot();
-            const held = await run<{
-              hidden: boolean;
-              size: [number, number];
-              kept: boolean;
-            }>(
-              `const s = el.shadowRoot.querySelector('[part="still"]'); return { hidden: s.hidden, size: [s.width, s.height], kept: el.hasAttribute("data-frame-kept") };`,
-            );
-            hang(false);
-            await run(`await eb.wait(el, "firstframe", 15000); return true;`);
-            const after = await run<{
-              hidden: boolean;
-              size: [number, number];
-              kept: boolean;
-            }>(
-              `const s = el.shadowRoot.querySelector('[part="still"]'); return { hidden: s.hidden, size: [s.width, s.height], kept: el.hasAttribute("data-frame-kept") };`,
-            );
-            for (const x of [changed, removed, pending])
-              expect(isPicture(x), JSON.stringify(x)).toBe(true);
-            if (gpu) {
-              // Le canvas du désentrelaceur tient l'image : aucune copie.
-              expect(held).toEqual({ hidden: true, size: [0, 0], kept: true });
-            } else {
-              // Copie à la taille affichée (640 × 360, `devicePixelRatio` 1), pas codée.
-              expect(held).toEqual({
-                hidden: false,
-                size: [640, 360],
-                kept: true,
-              });
-            }
-            expect(after).toEqual({ hidden: true, size: [0, 0], kept: false });
-            measure(
-              `keep-frame (${label}) : image gardée (luminance ${playing.mean} → ${changed.mean}, ${removed.mean}, ${pending.mean}) ; changement de source ${copyMs.toFixed(1)} ms dans la page, copie comprise`,
-            );
-          },
-        );
+        it(`keep-frame, ${label} : la dernière image reste — source changée, retirée, suivante en chargement — puis part à l'image suivante`, async () => {
+          await mount(true, gpu);
+          const playing = await shot();
+          expect(isPicture(playing)).toBe(true);
+          hang(true);
+          const copyMs = await zap(`${VOD()}?b=1`);
+          await pause(600);
+          const changed = await shot();
+          await zap(null);
+          await pause(600);
+          const removed = await shot();
+          await zap(`${VOD()}?c=1`);
+          await pause(600);
+          const pending = await shot();
+          const held = await run<{
+            hidden: boolean;
+            size: [number, number];
+            kept: boolean;
+          }>(
+            `const s = el.shadowRoot.querySelector('[part="still"]'); return { hidden: s.hidden, size: [s.width, s.height], kept: el.hasAttribute("data-frame-kept") };`,
+          );
+          hang(false);
+          await run(
+            `await eb.wait(el, "firstframe", ${WAIT_MS}); return true;`,
+          );
+          const after = await run<{
+            hidden: boolean;
+            size: [number, number];
+            kept: boolean;
+          }>(
+            `const s = el.shadowRoot.querySelector('[part="still"]'); return { hidden: s.hidden, size: [s.width, s.height], kept: el.hasAttribute("data-frame-kept") };`,
+          );
+          for (const x of [changed, removed, pending])
+            expect(isPicture(x), JSON.stringify(x)).toBe(true);
+          if (gpu) {
+            // Le canvas du désentrelaceur tient l'image : aucune copie.
+            expect(held).toEqual({ hidden: true, size: [0, 0], kept: true });
+          } else {
+            // Copie à la taille affichée (640 × 360, `devicePixelRatio` 1), pas codée.
+            expect(held).toEqual({
+              hidden: false,
+              size: [640, 360],
+              kept: true,
+            });
+          }
+          expect(after).toEqual({ hidden: true, size: [0, 0], kept: false });
+          measure(
+            `keep-frame (${label}) : image gardée (luminance ${playing.mean} → ${changed.mean}, ${removed.mean}, ${pending.mean}) ; changement de source ${copyMs.toFixed(1)} ms dans la page, copie comprise`,
+          );
+        });
       }
 
-      it(
-        "keep-frame : la source suivante échoue (erreur définitive) — noir sous le message",
-        { timeout: 30_000 },
-        async () => {
-          await mount(true, false);
-          await run(
-            `el.options = { retries: 0 }; await eb.wait(el, "firstframe", 8000); return true;`,
-          );
-          await zap(url("/introuvable.m3u8"));
-          await run(
-            `await eb.until(() => el.state?.phase === "error", 8000, "erreur"); await new Promise((r) => setTimeout(r, 300)); return true;`,
-          );
-          const failed = await shot();
-          const still = await run<[boolean, boolean]>(
-            `return [el.shadowRoot.querySelector('[part="still"]').hidden, el.hasAttribute("data-frame-kept")];`,
-          );
-          expect(still).toEqual([true, false]);
-          // Le message d'erreur occupe le bas : la boîte reste sombre.
-          expect(failed.mean, JSON.stringify(failed)).toBeLessThan(25);
-        },
-      );
+      it("keep-frame : la source suivante échoue (erreur définitive) — noir sous le message", async () => {
+        await mount(true, false);
+        await run(
+          `el.options = { retries: 0 }; await eb.wait(el, "firstframe", ${WAIT_MS}); return true;`,
+        );
+        await zap(url("/introuvable.m3u8"));
+        await run(
+          `await eb.until(() => el.state?.phase === "error", ${WAIT_MS}, "erreur"); await new Promise((r) => setTimeout(r, 300)); return true;`,
+        );
+        const failed = await shot();
+        const still = await run<[boolean, boolean]>(
+          `return [el.shadowRoot.querySelector('[part="still"]').hidden, el.hasAttribute("data-frame-kept")];`,
+        );
+        expect(still).toEqual([true, false]);
+        // Le message d'erreur occupe le bas : la boîte reste sombre.
+        expect(failed.mean, JSON.stringify(failed)).toBeLessThan(25);
+      });
     });
 
     it("canvas à la taille codée (pixels non carrés) : affiché au format de la vidéo, centré, sans laisser voir la <video>", async () => {
@@ -464,7 +483,7 @@ describe.skipIf(!runnable)(
           canvas.height = 360;
           return { stop() {} };
         };
-        await eb.wait(p, "firstframe", 8000);
+        await eb.wait(p, "firstframe", ${WAIT_MS});
         const c = p.canvas.getBoundingClientRect();
         const h = p.getBoundingClientRect();
         // L'application peut imposer le format (navigateur qui ignore les pixels non carrés).
@@ -521,7 +540,7 @@ describe.skipIf(!runnable)(
           onstatechange: () => { got.states++; },
         });
         const p = box.querySelector("nodefony-player");
-        await eb.until(() => got.first > 0, 8000, "première image par React");
+        await eb.until(() => got.first > 0, ${WAIT_MS}, "première image par React");
         const seen = { retries: p.options.retries, optionsAttr: p.getAttribute("options"),
           controlsAttr: p.hasAttribute("controls"), muted: p.muted, playing: !p.paused };
         root.unmount();
@@ -569,24 +588,24 @@ describe.skipIf(!runnable)(
       }>(`
         document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player>';
         const p = document.getElementById("p");
-        await eb.wait(p, "firstframe", 8000);
-        await eb.until(() => p.state.audioTracks.length === 2, 4000, "deux pistes son");
+        await eb.wait(p, "firstframe", ${WAIT_MS});
+        await eb.until(() => p.state.audioTracks.length === 2, ${WAIT_MS}, "deux pistes son");
         p.focus();
         const screen = eb.focus(p);
         // OK met en pause, Espace relance.
         eb.press("Enter");
         const pausedByOk = p.paused;
         eb.press(" ");
-        await eb.until(() => !p.paused, 3000, "relance par Espace");
+        await eb.until(() => !p.paused, ${WAIT_MS}, "relance par Espace");
         const resumedBySpace = !p.paused;
         // ±10 s.
         const t0 = p.currentTime;
         eb.press("ArrowRight");
-        await eb.wait(p, "seeked", 5000);
+        await eb.wait(p, "seeked", ${WAIT_MS});
         const forward = p.currentTime - t0;
         const t1 = p.currentTime;
         eb.press("ArrowLeft");
-        await eb.wait(p, "seeked", 5000);
+        await eb.wait(p, "seeked", ${WAIT_MS});
         const back = p.currentTime - t1;
         // Bas descend dans les commandes, gauche et droite y circulent, haut remonte.
         const path = [];
@@ -603,16 +622,16 @@ describe.skipIf(!runnable)(
         const before = langOf();
         const a0 = performance.now();
         eb.press("a");
-        await eb.until(() => langOf() !== before && !p.paused && p.state.phase === "playing", 5000, "langue suivante");
+        await eb.until(() => langOf() !== before && !p.paused && p.state.phase === "playing", ${WAIT_MS}, "langue suivante");
         const audioMs = performance.now() - a0;
         const lang = [before, langOf()];
         // Plein écran, puis Retour.
         eb.press("f");
-        await eb.until(() => document.fullscreenElement === p, 3000, "plein écran");
+        await eb.until(() => document.fullscreenElement === p, ${WAIT_MS}, "plein écran");
         const inFs = document.fullscreenElement === p;
         p.focus();
         eb.press("Escape");
-        await eb.until(() => document.fullscreenElement === null, 3000, "sortie du plein écran");
+        await eb.until(() => document.fullscreenElement === null, ${WAIT_MS}, "sortie du plein écran");
         const fullscreen = [inFs, document.fullscreenElement === p];
         // Hors plein écran, Retour est laissé à l'application ; une touche inconnue aussi.
         const escapeOutside = eb.press("Escape");
@@ -656,7 +675,7 @@ describe.skipIf(!runnable)(
       }>(`
         document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(url("/live/master.m3u8"))} live controls muted autoplay></nodefony-player>';
         const p = document.getElementById("p");
-        await eb.wait(p, "firstframe", 8000);
+        await eb.wait(p, "firstframe", ${WAIT_MS});
         p.focus();
         const sr = p.shadowRoot;
         return {
@@ -687,7 +706,7 @@ describe.skipIf(!runnable)(
       }>(`
         document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} muted><div slot="controls"><button id="mine">À moi</button></div></nodefony-player>';
         const p = document.getElementById("p");
-        await eb.wait(p, "loadedmetadata", 8000);
+        await eb.wait(p, "loadedmetadata", ${WAIT_MS});
         const sr = p.shadowRoot;
         p.focus();
         const taken = eb.press("ArrowDown");
@@ -719,7 +738,7 @@ describe.skipIf(!runnable)(
         idleWithFocus: false,
         idleOnScreen: true,
       });
-    }, 20_000);
+    });
 
     it("sans commandes : une surface, comme une <video> sans controls — ni focus, ni clavier, ni clic ; `load()` ne crée qu'un lecteur", async () => {
       const r = await run<{
@@ -740,7 +759,7 @@ describe.skipIf(!runnable)(
         const first = p.player;
         await new Promise((r) => setTimeout(r, 0));
         const sameAfterLoad = first !== null && p.player === first;
-        await eb.wait(p, "firstframe", 8000);
+        await eb.wait(p, "firstframe", ${WAIT_MS});
         p.video.click();
         const pausedAfterClick = p.paused;
         p.video.focus();
@@ -764,8 +783,8 @@ describe.skipIf(!runnable)(
       const violations = await run<string[]>(`
         document.body.innerHTML = '<main><h1>Banc</h1><nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player></main>';
         const p = document.getElementById("p");
-        await eb.wait(p, "firstframe", 8000);
-        await eb.until(() => !p.shadowRoot.querySelector("[part=audio]").hidden, 4000, "bouton de langue");
+        await eb.wait(p, "firstframe", ${WAIT_MS});
+        await eb.until(() => !p.shadowRoot.querySelector("[part=audio]").hidden, ${WAIT_MS}, "bouton de langue");
         return eb.axe(p);
       `);
       expect(violations).toEqual([]);
@@ -794,7 +813,7 @@ describe.skipIf(!runnable)(
         let reason = "";
         p.addEventListener("error", (e) => { reason = e.detail.reason; });
         document.querySelector("main").append(p);
-        await eb.until(() => reason !== "", 10000, "erreur définitive");
+        await eb.until(() => reason !== "", ${WAIT_MS}, "erreur définitive");
         const sr = p.shadowRoot;
         const msg = sr.querySelector("[part=message]");
         const out = {

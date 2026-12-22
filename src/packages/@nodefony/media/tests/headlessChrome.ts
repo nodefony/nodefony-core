@@ -20,6 +20,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { LAUNCH_MS, RUN_MS } from "./patience";
 
 /** Chemin de l'exécutable Chrome ou Chromium à utiliser (prioritaire sur la recherche). */
 export const CHROME_PATH_ENV = "NODEFONY_CHROME";
@@ -168,8 +169,30 @@ const flags = (profile: string, extra: readonly string[]): string[] => [
   "about:blank",
 ];
 
+/** Chrome lancé n'a pas dit son premier mot (ou s'est arrêté avant) ; `stderr` : ses dernières lignes. */
+class ChromeMuteError extends Error {
+  constructor(
+    cause: unknown,
+    readonly stderr: string,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "ChromeMuteError";
+  }
+}
+
+/** Lancements tentés avant de dire que Chrome ne démarre pas. */
+const LAUNCH_ATTEMPTS = 3;
+
 /**
  * Lance Chrome, ouvre une page vide et s'y attache.
+ *
+ * Un Chrome qui ne dit pas son premier mot est TUÉ et relancé, en le disant
+ * (`console.warn`), {@link LAUNCH_ATTEMPTS} fois au plus. Mesuré le 22/12,
+ * une douzaine de Chrome lancés ensemble par trois suites : l'un d'eux n'a
+ * rien répondu en 240 s, quand les autres répondent en quelques secondes —
+ * un lancement perdu, pas une machine lente. Ce n'est PAS la relance d'un
+ * test : aucun banc ne garde le démarrage de Chrome, et rien de ce qu'un
+ * banc juge n'a encore tourné.
  *
  * @param path - l'exécutable (cf {@link findChrome})
  * @param extraArgs - drapeaux ajoutés à ceux de {@link CHROME_ARGS_ENV}
@@ -180,6 +203,26 @@ export async function launchChrome(
   path: string,
   extraArgs: readonly string[] = [],
 ): Promise<IHeadlessChrome> {
+  const patience = Math.round(LAUNCH_MS / LAUNCH_ATTEMPTS);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await launchOnce(path, extraArgs, patience);
+    } catch (e) {
+      if (!(e instanceof ChromeMuteError) || attempt === LAUNCH_ATTEMPTS)
+        throw e;
+      console.warn(
+        `\n⚠  Chrome n'a pas dit son premier mot (essai ${attempt}/${LAUNCH_ATTEMPTS}) : ${e.message} — tué, relancé.${e.stderr === "" ? "" : ` Ses dernières lignes : ${e.stderr}`}\n`,
+      );
+    }
+  }
+}
+
+/** Un lancement ; `firstWordMs` : la patience pour le premier mot de Chrome. */
+async function launchOnce(
+  path: string,
+  extraArgs: readonly string[],
+  firstWordMs: number,
+): Promise<IHeadlessChrome> {
   const profile = mkdtempSync(join(tmpdir(), "nodefony-chrome-"));
   const fromEnv = (process.env[CHROME_ARGS_ENV] ?? "")
     .split(/\s+/)
@@ -187,8 +230,14 @@ export async function launchChrome(
   const child: ChildProcess = spawn(
     path,
     flags(profile, [...fromEnv, ...extraArgs]),
-    { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+    { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] },
   );
+  // Ce que Chrome écrit sur sa sortie d'erreur : lu (un tube plein le
+  // bloquerait), la fin gardée pour dire pourquoi un lancement s'est perdu.
+  let stderr = "";
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString("utf8")).slice(-2000);
+  });
   const toChrome = child.stdio[3] as Writable;
   const fromChrome = child.stdio[4] as Readable;
 
@@ -282,7 +331,18 @@ export async function launchChrome(
   };
 
   try {
-    const version = await send("Browser.getVersion", {});
+    // Le premier mot de Chrome : son processus démarre.
+    const version = await send(
+      "Browser.getVersion",
+      {},
+      undefined,
+      firstWordMs,
+    ).catch((e: unknown) => {
+      throw new ChromeMuteError(
+        e,
+        stderr.trim().split("\n").slice(-6).join(" | "),
+      );
+    });
     const created = await send("Target.createTarget", { url: "about:blank" });
     const attached = await send("Target.attachToTarget", {
       targetId: created.targetId,
@@ -318,10 +378,14 @@ export async function launchChrome(
         return (reply.result as { value: T }).value;
       },
       async screenshot() {
+        // La commande la plus lourde (elle attend une image composée) : sa
+        // première, à froid, met 7 à 13 s sous charge (22/12) et a passé les
+        // 60 s d'une commande — la patience d'une évaluation.
         const shot = await send(
           "Page.captureScreenshot",
           { format: "png" },
           sessionId,
+          RUN_MS,
         );
         return String(shot.data);
       },

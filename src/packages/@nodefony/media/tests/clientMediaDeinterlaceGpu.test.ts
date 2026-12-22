@@ -41,7 +41,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   bwdifReference,
   keptParity,
@@ -57,6 +57,15 @@ import {
   launchChrome,
   type IHeadlessChrome,
 } from "./headlessChrome";
+import { LIFE_MS } from "./patience";
+
+// Ce banc juge des OCTETS (la sortie du shader contre l'étalon) et des comptes
+// d'événements, jamais une durée : ses « vidéos » sont des canvas dont
+// l'horloge est fabriquée, ses attentes des comptes de rafraîchissements. Le
+// délai de vitest n'y est donc qu'une borne de vie (`patience.ts`) — à 5 s
+// par test (un test « mutant » empaquette la lib par rolldown avant de
+// dessiner) et 30 s pour lancer Chrome, il rougissait sous charge.
+vi.setConfig({ testTimeout: LIFE_MS });
 
 type TLib = typeof import("../src/web/video/deinterlace");
 
@@ -1031,7 +1040,7 @@ describe.skipIf(lookup.path === null)(
       const code = await bundleLib(LIB, mutant);
       chrome = await launchChrome(lookup.path ?? "");
       await chrome.evaluate(code);
-    }, 30_000);
+    }, LIFE_MS);
 
     afterAll(async () => {
       await chrome?.close();

@@ -92,6 +92,12 @@ import {
   noise,
   sine,
 } from "../src/web/testing/signals";
+import { LIFE_MS } from "./patience";
+
+// Ce fichier est du CALCUL (modèle, noyaux des worklets, bruits de 2^19
+// échantillons) : le délai de vitest n'y est qu'une borne de vie
+// (`patience.ts`) — à 5 s, « bruit rose » rougissait sous charge.
+vi.setConfig({ testTimeout: LIFE_MS });
 
 /*
  * Le MODÈLE (isomorphe) et la logique pure du moteur. Le graphe Web Audio

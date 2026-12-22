@@ -114,7 +114,21 @@ plus. Un banc qui rougit alors est faux. `tests/machineWitness.ts` sépare les d
   (part du temps refusée > 10 %), et la première image d'un fichier témoin par une `<video>` nue
   (> 1 s : navigateur occupé) ;
 - une attente (« jusqu'à la première image ») a une PATIENCE, pas un critère : large, nommée, et le
-  délai du test la couvre.
+  délai du test la couvre. `tests/patience.ts` les nomme pour tous les bancs, emboîtées (attente dans
+  la page < évaluation < test) : le délai par défaut de vitest (5 s) était plus court que les attentes
+  qu'il couvrait, et un calcul de 0,5 s en met plus de 5 sous charge ;
+- un COÛT se compare au temps de processeur du fil (`cpuMs`, `process.threadCpuUsage`), pas à
+  l'horloge : 500 places d'une source, 266 à 694 ms au mur sous charge 300, 56 à 64 ms au processeur ;
+- un critère de temps réel qui n'est pas une durée (compte de sauts d'un contexte qui tourne) passe
+  par `judgeLive`. Les horloges du témoin (un fil à part, grain de 10 ms) ne voient pas tout : charge
+  400, « page 0 % » et le fil principal figé 250 ms. Le banc de la spatialisation porte donc son
+  propre témoin, pris sur le geste jugé — le plus long silence de la page entre deux places, comparé
+  à la durée d'une rampe (`SPATIAL_GLIDE_S`) ;
+- un critère qui n'est pas ce que le test garde se retire (la prise « sous-noir » exigeait 60 images
+  sur 75 : la première prise d'une page, encodeur à froid, en saute en route) ; ce qu'il lui faut
+  pour mesurer se vérifie dans le fichier (une image RGB, puis une image I420) ;
+- Chrome lancé qui ne dit pas son premier mot est tué et relancé, en le disant
+  (`headlessChrome.ts`) : douze Chrome lancés ensemble, l'un est resté muet 240 s.
 
 ## Mesurer le mélangeur d'images
 

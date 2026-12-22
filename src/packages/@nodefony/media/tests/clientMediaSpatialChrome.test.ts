@@ -39,18 +39,41 @@
  *   pas cette forme (courbe figée jusqu'à sa fin, ou repartie d'ailleurs) ;
  * - le coût d'une place (`place()`, en µs), affiché.
  *
+ * CE QUI EST JUGÉ, ET QUAND. Aucune exception, aucune place refusée, la
+ * dernière place atteinte : la justesse, jugée TOUJOURS — elle s'attend à
+ * l'horloge du contexte (le son rendu), pas à celle du mur. Le compte des
+ * sauts, lui, est un critère de TEMPS RÉEL : le glissé court contre le fil
+ * audio d'un contexte qui tourne, et une machine saturée rend ses quantums
+ * en retard ou la page écrit ses places en retard — des sauts qui ne sont
+ * pas ceux de la lib (charge 300, 22/12 : 3 sauts pour 3 admis, pire 0,048
+ * pour 0,05 : au bord du rouge sans rien de changé). Il est tenu machine
+ * libre — la page jamais figée plus d'une rampe pendant le glissé, et le
+ * témoin de charge (`machineWitness.ts`) — et dit « NON JUGÉ » sinon ; la continuité des
+ * rampes hors de toute course est prouvée hors ligne (`clientMediaSpatial`).
+ *
  * Sans Chrome : sauté, en le disant.
  */
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CHROME_REQUIRED_ENV,
   findChrome,
   launchChrome,
   type IHeadlessChrome,
 } from "./headlessChrome";
+import {
+  judgeLive,
+  watchMachine,
+  type IMachineLoad,
+  type IMachineWitness,
+} from "./machineWitness";
+import { SPATIAL_GLIDE_S } from "../src/web/spatial/Spatializer";
+import { LIFE_MS, RUN_MS, WAIT_MS } from "./patience";
 import { bundleIife, openBenchPage, serve, type IBench } from "./playerBench";
+
+// Les délais de ce banc ne sont que des bornes de vie (`patience.ts`).
+vi.setConfig({ testTimeout: LIFE_MS });
 
 const SPATIAL_ENTRY = fileURLToPath(
   new URL("../src/web/spatial/index.ts", import.meta.url),
@@ -76,6 +99,12 @@ interface IDragResult {
   pan: number | null;
   /** Coût moyen d'une place, en µs. */
   us: number;
+  /**
+   * Le plus long silence de la page entre deux tours du glissé, en ms, hors
+   * du temps de `place()` : 6 à 11 ms machine libre, 170 à 325 ms sous charge
+   * (22/12).
+   */
+  stall: number;
   /** Sauts au-delà de 10⁻³ (balance) qui sont un quantum figé, puis les autres. */
   frozen: number;
   jumps: number;
@@ -105,6 +134,7 @@ describe.skipIf(!runnable)(
   () => {
     let chrome: IHeadlessChrome | null = null;
     let home: IBench | null = null;
+    let witness: IMachineWitness | null = null;
     const measures: string[] = [];
 
     beforeAll(async () => {
@@ -116,9 +146,11 @@ describe.skipIf(!runnable)(
       home = await serve(tmpdir());
       await openBenchPage(chrome, home.origin);
       await chrome.evaluate(await bundleIife(SPATIAL_ENTRY, "Spatial"));
-    }, 60_000);
+      witness = await watchMachine(chrome, "spatialisation au banc Chrome");
+    }, LIFE_MS);
 
     afterAll(async () => {
+      await witness?.close();
       await chrome?.close();
       await home?.close();
       if (measures.length > 0)
@@ -219,16 +251,24 @@ describe.skipIf(!runnable)(
           const channel = new MessageChannel();
           const tick = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0); });
           let calls = 0, errors = 0, first = null, seen = -1, az = 0, dir = 1, cost = 0;
+          // Le plus long silence de la page entre deux tours du glissé, hors
+          // du temps de place() : ce que la MACHINE lui a refusé.
+          let stall = 0, lastTick = performance.now();
           const t0 = performance.now();
           // Le temps du glissement, et au moins 120 places : une machine chargée
           // rend ses quantums par paquets (77 places en ${DRAG_MS} ms à la
           // charge 40, mesuré le 12/12) — le compte ne doit pas dépendre d'elle.
+          // Au-delà de la patience, c'est dit : le fil audio ne rend plus rien.
           const going = () => {
             const ms = performance.now() - t0;
-            return ms < ${DRAG_MS} || (calls < 120 && ms < ${4 * DRAG_MS});
+            if (calls < 120 && ms > ${WAIT_MS})
+              throw new Error("glissé : " + calls + " places en " + ${WAIT_MS} + " ms — le contexte ne rend plus ses quantums");
+            return ms < ${DRAG_MS} || calls < 120;
           };
           while (going()) {
             await tick();
+            stall = Math.max(stall, performance.now() - lastTick);
+            lastTick = performance.now();
             const now = ctx.currentTime;
             if (now === seen) continue;
             seen = now;
@@ -240,12 +280,23 @@ describe.skipIf(!runnable)(
               if (kind === "scene") s.place({ azimuth: az, elevation: 0, distance: Spatial.REFERENCE_DISTANCE_M });
               else s.place({ azimuth: az });
               cost += performance.now() - t;
+              lastTick = performance.now();
               calls++;
             }
             catch (e) { errors++; first ??= String(e).slice(0, 240); }
           }
-          // Deux glissements au plus, et de la marge.
-          await new Promise((r) => setTimeout(r, 400));
+          // La dernière place doit être ATTEINTE dans le relevé : deux
+          // glissements au plus, et de la marge — 0,3 s de SON rendu après
+          // elle, comptées à l'horloge du contexte. « 400 ms » au mur ne
+          // garantissaient pas, machine saturée, que le fil audio les ait
+          // rendues : le relevé s'arrêtait en pleine rampe.
+          const reached = Math.ceil((ctx.currentTime + 0.3) * ctx.sampleRate);
+          const settledAt = performance.now();
+          while (rec.length === 0 || rec[rec.length - 1].at + ${CAPTURE} < reached) {
+            if (performance.now() - settledAt > ${WAIT_MS})
+              throw new Error("relevé : 0,3 s de son après la dernière place pas rendues en " + ${WAIT_MS} + " ms");
+            await new Promise((r) => setTimeout(r, 20));
+          }
           recording = false;
           const pan = binaural ? null : balance.pan.value;
           await ctx.close();
@@ -287,12 +338,52 @@ describe.skipIf(!runnable)(
               : at(az);
             heard = y[y.length - 1];
           }
-          return { calls, errors, first, last: az, heard, wanted, pan,
+          return { calls, errors, first, last: az, heard, wanted, pan, stall,
             us: Math.round((cost / Math.max(1, calls)) * 1000), frozen, jumps, worst };
         })()`,
-        4 * DRAG_MS + 20_000,
+        RUN_MS,
       );
     };
+
+    /** Un glissé, et ce que la machine lui a refusé pendant qu'il courait. */
+    const dragged = async (
+      latencyHint: AudioContextLatencyCategory,
+      mode: "binaural" | "scene" | "stereo",
+    ): Promise<{ r: IDragResult; load: IMachineLoad }> => {
+      if (witness === null)
+        throw new Error("le témoin de charge n'est pas posé");
+      const from = await witness.mark();
+      const r = await drag(latencyHint, mode);
+      const load = await witness.since(from);
+      // Le témoin du glissé lui-même : la page figée plus longtemps qu'une
+      // rampe entière (`SPATIAL_GLIDE_S`) n'a pas posé « une place par
+      // quantum » — la course éprouvée n'a pas eu lieu. Les horloges du
+      // témoin général (un fil à part, 10 ms de grain) ne voient pas ces
+      // silences du fil principal : charge 400, « page 0 % » et 250 ms figées.
+      const frozen = r.stall > SPATIAL_GLIDE_S * 1000;
+      return {
+        r,
+        load: {
+          ...load,
+          starved: load.starved || frozen,
+          text: `${frozen ? "machine SATURÉE — page FIGÉE" : "page servie"} (${r.stall.toFixed(0)} ms au plus entre deux places, une rampe en dure ${SPATIAL_GLIDE_S * 1000}) ; témoin de charge : ${load.text}`,
+        },
+      };
+    };
+    /**
+     * Le critère des sauts (ses raisons : au test de la balance) : au plus
+     * une place sur 50, et aucun saut d'un vrai clic — jugé machine libre.
+     */
+    const noJump = (what: string, r: IDragResult, load: IMachineLoad): string =>
+      judgeLive(
+        what,
+        `${r.jumps} sauts pour ${r.calls} places (pire ${r.worst.toFixed(4)})`,
+        load,
+        () => {
+          expect(r.jumps).toBeLessThanOrEqual(Math.floor(r.calls / 50));
+          expect(r.worst).toBeLessThan(0.05);
+        },
+      );
 
     for (const hint of ["playback", "interactive"] as const) {
       for (const [kind, label] of [
@@ -300,10 +391,7 @@ describe.skipIf(!runnable)(
         ["scene", "casque, une scène 7.1 qui tourne (7 × 16 gains)"],
       ] as const)
         it(`${label} en « ${hint} » : une place par quantum, aucune exception, la dernière atteinte, aucun saut (D5)`, async () => {
-          const r = await drag(hint, kind);
-          measures.push(
-            `${label}, ${hint} : ${r.calls} places, ${r.us} µs chacune, ${r.errors} refusées, ${r.frozen} quantums figés (verrou), ${r.jumps} autres sauts (pire ${r.worst.toFixed(4)})`,
-          );
+          const { r, load } = await dragged(hint, kind);
           expect(r.first).toBeNull();
           expect(r.errors).toBe(0);
           expect(r.calls).toBeGreaterThan(100);
@@ -317,15 +405,14 @@ describe.skipIf(!runnable)(
           // machine avait de collisions de verrou (rouge sous charge le
           // 22/12 : 7 pour 6 admis). Chaque gain est donc relevé à part : un
           // gain figé y est plat, et compté comme tel.
-          expect(r.jumps).toBeLessThanOrEqual(Math.floor(r.calls / 50));
-          expect(r.worst).toBeLessThan(0.05);
-        }, 40_000);
+          const judged = noJump(`${label}, ${hint}`, r, load);
+          measures.push(
+            `${label}, ${hint} : ${r.calls} places, ${r.us} µs chacune, ${r.errors} refusées, ${r.frozen} quantums figés (verrou), ${r.jumps} autres sauts (pire ${r.worst.toFixed(4)}) — ${judged}`,
+          );
+        });
 
       it(`balance stéréo en « ${hint} » : une place par quantum, aucune exception, la dernière atteinte, aucun saut (D5)`, async () => {
-        const r = await drag(hint, "stereo");
-        measures.push(
-          `balance, ${hint} : ${r.calls} places, ${r.us} µs chacune, ${r.errors} refusées, ${r.frozen} quantums figés (verrou), ${r.jumps} autres sauts (pire ${r.worst.toFixed(4)})`,
-        );
+        const { r, load } = await dragged(hint, "stereo");
         expect(r.first).toBeNull();
         expect(r.errors).toBe(0);
         expect(r.calls).toBeGreaterThan(100);
@@ -342,9 +429,12 @@ describe.skipIf(!runnable)(
         // celui du défaut — c'est leur NOMBRE qui les sépare (le défaut : 92
         // sur 159, vérifié en retirant la rampe). D'où : 1 place sur 50 au
         // plus ; et aucun saut d'un vrai clic (deux places sans rampe : 0,04).
-        expect(r.jumps).toBeLessThanOrEqual(Math.floor(r.calls / 50));
-        expect(r.worst).toBeLessThan(0.05);
-      }, 40_000);
+        // Machine SATURÉE, ces retards ne se bornent plus : non jugé, et dit.
+        const judged = noJump(`balance, ${hint}`, r, load);
+        measures.push(
+          `balance, ${hint} : ${r.calls} places, ${r.us} µs chacune, ${r.errors} refusées, ${r.frozen} quantums figés (verrou), ${r.jumps} autres sauts (pire ${r.worst.toFixed(4)}) — ${judged}`,
+        );
+      });
     }
   },
 );

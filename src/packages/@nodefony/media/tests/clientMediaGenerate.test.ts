@@ -5,7 +5,7 @@
  * (RP 155). Les valeurs attendues sont RECOPIÉES des normes, pas recalculées :
  * le code passe par les formules de BT.709, le test par les tables.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   blip,
   colorBars,
@@ -25,6 +25,12 @@ import {
   ST2095_RMS_DBFS,
 } from "../src/generate";
 import { fft } from "../src/generate/fft";
+import { LIFE_MS } from "./patience";
+
+// Tout ce fichier est du CALCUL (mires, bruits de 2^19 échantillons, FFT) :
+// rien n'y attend rien. Le délai de vitest n'y est qu'une borne de vie
+// (`patience.ts`) — à 5 s, « blanc » (0,5 s seul) rougissait sous charge.
+vi.setConfig({ testTimeout: LIFE_MS });
 
 /** Codes [Y, Cb, Cr] des tables B.1 à B.8, en 8, 10 et 12 bits. */
 const B: Record<string, readonly (readonly [number, number, number])[]> = {
@@ -666,9 +672,6 @@ describe("media/generate — bruit de réglage, SMPTE ST 2095-1:2023 Table 1 (D1
       expect(Math.abs(rmsDb(s, i, i + w) - -21.5)).toBeLessThanOrEqual(2);
   });
 
-  // Trois bruits de 2^19 échantillons (SMPTE ST 2095-1) : ~0,5 s de calcul
-  // seul, dix fois plus quand la suite entière tourne avec les bancs Chrome —
-  // le délai par défaut (5 s) ne mesure pas ce test, il le faisait rougir.
   it("deux voies : décorrélées ; le même signal à chaque appel (aucun hasard)", () => {
     const two = calibrationNoise({
       sampleRate: rate,
@@ -685,7 +688,7 @@ describe("media/generate — bruit de réglage, SMPTE ST 2095-1:2023 Table 1 (D1
     expect(Math.abs(ab / aa)).toBeLessThan(0.02);
     expect(Math.abs(rmsDb(a ?? s) - -18)).toBeLessThanOrEqual(0.1);
     expect(calibrationNoise({ sampleRate: rate }).channels[0]).toEqual(s);
-  }, 30_000);
+  });
 
   it("blanc : même énergie par hertz — une octave haute porte 3 dB de plus que la précédente", () => {
     const [w] = calibrationNoise({ sampleRate: rate, color: "white" }).channels;
