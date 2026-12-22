@@ -313,7 +313,7 @@ describe("Canal courriel — destinataires écartés d'un envoi accepté", () =>
         }),
       log: (message, severity) => logs.push(`${severity} ${message}`),
     });
-    const outcome = await mail.deliver(WELCOME, delivery());
+    const outcome = await mail.deliver(WELCOME, delivery("m-ecarte"));
     expect(outcome).toBe("sent");
     const warnings = logs.filter((line) => line.startsWith("WARNING"));
     expect(warnings).toHaveLength(1);

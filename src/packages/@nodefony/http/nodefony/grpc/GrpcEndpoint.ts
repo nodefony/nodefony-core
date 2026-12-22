@@ -195,8 +195,10 @@ export class GrpcEndpoint<S extends DescService = DescService> {
    * @throws HttpError 429 quand l'IP du client a déjà tous ses flux et sockets
    *   (`wsMaxConnectionsPerIp`) — rendu par le pipeline en 14 `UNAVAILABLE`.
    * @throws HttpError 400 quand l'adaptateur refuse la requête avant d'avoir
-   *   rien écrit (requête sans autorité `Host`) — la réponse revient alors au
-   *   pipeline.
+   *   rien écrit — la réponse revient alors au pipeline. Connect 2.4.1 le
+   *   faisait sans autorité `Host` ; depuis 2.4.2 il sert cette requête, que
+   *   HTTP/1.0 permet (RFC 9112 §3.2), et répond lui-même 400 à un `Host`
+   *   invalide que le contrôle de domaine n'aurait pas arrêté (421).
    * @throws HttpError 404 quand aucune méthode ne correspond au chemin exact
    *   (casse modifiée) — rendu par le pipeline en 12 `UNIMPLEMENTED`.
    */
@@ -286,9 +288,9 @@ export class GrpcEndpoint<S extends DescService = DescService> {
     try {
       handler(context.request.request, nodeResponse);
     } catch (error) {
-      // `universalRequestFromNodeRequest` lève de façon SYNCHRONE, avant
-      // d'écrire quoi que ce soit, sur une requête sans autorité ; le repli
-      // aussi, sur un chemin sans méthode.
+      // Levée SYNCHRONE, avant d'écrire quoi que ce soit : le repli, sur un
+      // chemin sans méthode ; et Connect 2.4.1 (plancher de la plage) sur une
+      // requête sans autorité, que 2.4.2 sert.
       if (nodeResponse.headersSent) throw error;
       context.sended = false;
       context.rpc = null;
