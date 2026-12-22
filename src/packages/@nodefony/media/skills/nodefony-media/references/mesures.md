@@ -232,6 +232,28 @@ frame=pts_time`) et compter depuis elle ; `aresample=first_pts=0` ne comble pas 
 - **Annulée, la prise ne doit contenir ni flash ni blip** : l'absence se mesure aussi (aucune
   image au-dessus de Y 200, crête du son sous −60 dBFS).
 
+## Les outils de l'application témoin
+
+Dans `frontend/src/tests/` de l'application témoin ; ils pilotent de vrais navigateurs, fenêtre
+devant (recouverte, le navigateur cesse de donner les images d'une `<video>`). L'usage complet est
+en tête de chaque fichier. Les outils livrés avec le skill sont dans `scripts/` (`SKILL.md`, § 7).
+
+| Outil                                                       | Répond à                                                                                       |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `livePlayer.mjs` `<chrome\|firefox\|safari> <chaîne> [s]`   | le lecteur du direct : première image, images perdues, trous, erreurs de décodage              |
+| `ownDecode.mjs` `<chrome\|firefox> <extrait> <video\|own>`  | un `VideoDecoder` dans un Worker contre la `<video>`, page visible puis cachée                 |
+| `consoleTake.mjs` (Chrome), `consoleTakeSafari.mjs`         | une vraie prise de la console, découpée par étape ; `--jank` : la fluidité                     |
+| `consoleFirefox.mjs` `<chaîne> [s]`                         | où les images se perdent dans Firefox : montrées, copiées, entrées au mélangeur, sorties       |
+| `consoleSourcesUi.mjs` (Chrome), `consoleSourcesSafari.mjs` | brancher, zapper, retirer chaque type de source par de vrais clics                             |
+| `screenShareLoad.mjs`                                       | le partage d'écran du navigateur seul, au calme puis sous charge                               |
+| `audioNodeLeak.mjs`                                         | un nœud micro retiré est-il rendu ? page nue : départage une fuite à nous et une du navigateur |
+| `takeCheck.mjs`                                             | ce qu'une prise contient vraiment (images, son, coupes, claps)                                 |
+| `mediaSize.mjs`                                             | le poids de chaque entrée de la lib                                                            |
+
+Safari ne donne pas le rythme d'AFFICHAGE d'un flux natif à la page (`requestVideoFrameCallback`
+muet constaté sur certains essais) : ses images décodées et perdues se lisent, sa fluidité se juge
+à l'œil. **C**
+
 ## Prouver sous Node et au navigateur
 
 Détail du § 7 du `SKILL.md`.

@@ -482,7 +482,8 @@ commande, et coûte une demi-journée sinon.
 Les scripts lancent ffprobe et ffmpeg **sans shell** (mêmes commandes sous Windows) et rendent du
 JSON. Ils exigent ffmpeg — dans le PATH, ou désigné par `FFMPEG_PATH` et `FFPROBE_PATH` ;
 `hls-check.mjs` n'a besoin que de Node. Code de sortie : `2` pour un mauvais usage, une entrée
-absente ou un outil manquant ; `decode-check.mjs` et `hls-check.mjs` rendent `1` sur un défaut ;
+absente ou un outil manquant ; `decode-check.mjs`, `hls-check.mjs` et
+`fragment-dates.mjs` rendent `1` sur un défaut ;
 `probe.mjs` et `levels.mjs` rendent `0` dès qu'ils ont mesuré — c'est `warnings` qu'il faut lire.
 
 ```bash
@@ -500,6 +501,7 @@ node node_modules/@nodefony/devkit/skills/nodefony-media/scripts/hls-check.mjs h
 | `levels.mjs`                        | crête, RMS, LUFS, crête vraie de référence, pour étalonner un vumètre de la lib                              | silence = `"-inf"` ; `--stream 0:a:m:language:fra` choisit la piste                                   |
 | `hls-check.mjs`                     | le manifeste respecte-t-il la RFC 8216 ? chaque défaut cite sa section                                       | `--live N` en direct, `--origin` pour CORS ; ne décode rien                                           |
 | `page-frames.js`, `frame-clocks.js` | images d'une `<video>` jamais signalées, blocages de la page ; horloges d'une image                          | à COLLER dans la console du navigateur ; juger une prise : `references/mesures.md`                    |
+| `fragment-dates.mjs`                | deux images à la même date dans les segments fMP4 d'un direct, et leur rang (saccade d'un lecteur natif)     | tous les segments d'un même lancement, dans l'ordre ; ne décode rien ; `1` sur un défaut              |
 | `take-steps.js`                     | une prise découpée par étape, toutes les 5 s : vidéo, page, Worker, écritures, file de l'encodeur            | à COLLER dans la console du navigateur AVANT REC                                                      |
 
 Sur un direct, borne toujours la lecture (`--duration`, `--frames`) : sans fin de flux, ffmpeg ne
