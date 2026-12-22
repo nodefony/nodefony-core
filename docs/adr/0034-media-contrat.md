@@ -6308,6 +6308,93 @@ L'interface de l'application reste à câbler.
 - **Taille** : `nodefony/media/web/screens` pèse 3,80 Ko gzip.
   `nodefony/media/web` est inchangé.
 
+**Étape 4, suite FAITE dans la lib (2026-12-22) : la grille autonome
+(décision 2) et toute tranche à image vers un écran (décision 3).**
+
+- **La grille** : `mountGrid(conteneur, { tiles?, columns?, stats? })`
+  (`web/screens/grid.ts`, exportée par `nodefony/media/web/screens`) rend
+  une `IGrid` : `el`, `tiles`, `stats`, `setTile({ id, label?, image })`,
+  `removeTile(id)`, `columns(n | null)`, `tally(id, nom | null)`, `via(id)`,
+  `unmount()`.
+  - Elle se pose dans n'importe quel élément : une page, ou le `<body>`
+    d'une fenêtre d'écran. `screens.multiview` et `screens.output`
+    l'appellent dans leur fenêtre ; leur API n'a pas changé.
+  - **Le témoin est UNE classe** sur la case (`nf-tally-<nom>`), au nom
+    libre, écrite seulement quand elle change. `program` et `preview` ont
+    leur règle, dans une feuille construite (`CSSStyleSheet()` et
+    `adoptedStyleSheets`, CSSOM ; lu : MDN, pas le texte de la
+    spécification) : une par document quel que soit le nombre de grilles,
+    rendue à la dernière. Sans cette API, un `<style>` dans la grille.
+  - **Les colonnes** : imposées, ou la plus petite grille carrée ; le style
+    n'est écrit que quand leur nombre change.
+  - Chaque case porte `data-tile` (son identifiant) : un écouteur sur la
+    grille suffit pour choisir une case.
+  - **Compté au banc Chrome** : six pistes dans une page, six `<video>`,
+    0 dessin et 0 image passés par la lib ; 200 cycles poser / retirer :
+    nœuds 29 → 29, écouteurs 1 → 1, documents 2 → 2, feuilles 0, images
+    ouvertes 0. Par les faux stricts : 200 cycles (flux, piste, `<video>`,
+    image en attente, case remplacée) ne laissent ni élément, ni abonné, ni
+    rappel d'affichage.
+- **Toute tranche à image** va seule sur un écran, par `{ kind: "feed" }` :
+  rien de neuf dans `web/screens`.
+  - **L'image d'un fichier** : `source.video.feed` (`IContainerVideo`,
+    `web/container/video.ts`), un `IFrameFeed`. Chaque image MONTRÉE, à
+    son instant sur l'horloge du son ; une copie de la poignée par abonné
+    (`clone()` de W3C WebCodecs : une référence de plus sur la même image, aucun point copié — de mémoire, texte non relu ici), que
+    l'abonné ferme ; l'image tenue à l'arrivée d'un abonné ; rien sans
+    abonné. Elle ne passe ni par `video.image` ni par `wants` : le
+    mélangeur n'en sait rien, et reçoit toujours les siennes d'avance.
+  - **Une source générée** (mire, PLUGE, amorce) :
+    `generatedFeed(source, { width?, height?, rate?, now? })` de
+    `nodefony/media/web/mixer`. Le même gestionnaire et le même calcul que
+    la mire du cœur, dans la page, chargés à la demande (`web/mixer/solo.ts`).
+    Une mire : UNE image faite, une copie de poignée par abonné, aucun
+    minuteur. Une amorce lancée : chaque image tenue jusqu'à son instant
+    par un réveil (trois images d'avance au plus).
+  - **Chemins écartés**, et pourquoi :
+    - une piste par `MediaStreamTrackGenerator` (W3C mediacapture-transform ;
+      non lu ici) : la fenêtre n'aurait rien à dessiner, mais seul Chromium
+      l'expose à la page (rapporté, non vérifié ici), et chaque image
+      passerait par la file d'une `<video>`, sans date. Non mesuré ;
+    - un canvas de la fenêtre confié au Worker du mélangeur (comme l'écran
+      PRÊT) : aucun code de la page par image, et l'image sur sa case de
+      régie. Le Worker du mélangeur est à 7,98 Ko pour 8 : il n'y a pas la
+      place. À rouvrir si l'auteur relève ce budget ;
+    - le canvas de la vignette (`thumbnail`) : un seul canvas par fichier,
+      déjà pris par la tête de tranche.
+  - **Limites écrites.** L'image seule est celle de la SOURCE : ni titres,
+    ni transitions. Elle ne passe pas par la grille des cases de la régie :
+    elle part au minuteur de la page, puis au rafraîchissement de l'écran.
+    Pour mesurer un calage (flash et blip), l'amorce à l'antenne reste la
+    référence.
+  - **Compté au banc Chrome** (sur secteur, sans économie d'énergie) :
+    - fichier : 37 images reçues en 1,5 s, 37 dessins, 0 sautée ; au repos
+      (pause) 0 dessin ; un saut à l'arrêt, 1 image ; chaque `VideoFrame`
+      fermée. Écart « son joué − image » à l'arrivée de l'image : médiane
+      0,0 ms, de −5,3 à +8,0 ms sur deux passes (une mesure d'une machine,
+      pas une garantie) ;
+    - mire : 1 image, 1 dessin, 0 de plus après vingt rafraîchissements ;
+      le blanc à 75 % lu à l'écran (191, 191, 191) et le bleu (0, 0, 191) ;
+    - amorce : 4 images (« 10 », « 3 », le flash, le noir), 4 dessins ;
+      aucune avant son instant ; retard à l'arrivée de 0,0 à 1,6 ms.
+  - **Mémoire** (faux stricts) : 200 cycles brancher / débrancher sur un
+    fichier en lecture et sur une mire, 200 amorces fermées en route :
+    chaque image fermée une fois, aucun réveil laissé.
+- **Tailles** (gzip −9, minifié) : `web/screens` 4,22 Ko (budget 5) ;
+  `web/mixer` 8,31 → 8,38 Ko (budget 8,5) ; `web` 29,87 Ko, `web/container`
+  5,18 Ko et le Worker du mélangeur 7,98 Ko, inchangés. Les morceaux chargés
+  à la demande, hors budget : l'image d'un fichier 2,03 → 2,14 Ko ; la
+  source générée seule 4,72 Ko, calcul de la mire compris.
+- **Non vérifié** : Safari ; un second écran réel ; N écrans de tranches à
+  la fois sur une petite machine ; le coût en temps d'un dessin.
+
+**Étape 5 FAITE (2026-12-22) : les docs.** `skill/references/api.md`
+(« `nodefony/media/web/screens` », « Toute tranche à image », « La
+grille », « Le son et le calage »), `skill/references/pieges.md`
+(« Sorties vers un écran »), `skill/SKILL.md` (vingt-quatre entrées, les
+façades) et `MIGRATION.md` (l'entrée, son budget dans le bloc, ce qui migre
+avec les étapes 3 et 4).
+
 **Proposé avec l'étape 4 ; les six points tranchés par l'auteur le 2026-12-22.**
 
 1. **Le budget de `nodefony/media/web/screens`** : **5 Ko, décidé par
@@ -6317,14 +6404,15 @@ L'interface de l'application reste à câbler.
    non par un canvas unique : **décidé par l'auteur le 2026-12-22**, avec une
    condition : la grille devient une brique autonome, posable dans une page
    comme dans une fenêtre, pour servir à la future visio (voir « Le
-   multiview et la visio » plus bas).
+   multiview et la visio » plus bas). **FAIT le 2026-12-22** (`mountGrid`).
 3. **L'image d'un fichier ou d'une source générée** (la mire) n'a ni piste ni
    `<video>` : elle ne va pas seule sur un écran aujourd'hui. **Décidé par
    l'auteur le 2026-12-22 : TOUTE tranche à image se câble sur un écran,
    fichier et mire compris, à faire maintenant** (un écran par tranche,
    comme en régie ; des clips d'un spectacle sur des écrans séparés). Cela
    touche `web/container` et `web/mixer` : taille mesurée, et soumise à
-   l'auteur si `web` passe 30 Ko.
+   l'auteur si `web` passe 30 Ko. **FAIT le 2026-12-22** (`video.feed`,
+   `generatedFeed` ; `web` inchangé, voir « Étape 4, suite »).
 4. **Le PRÊT avec ses titres** : le mélangeur n'a pas de sortie PRÊT en flux
    d'images. **Décidé par l'auteur le 2026-12-22 : la source PRÊTE seule
    maintenant ; un PRÊT complet (titres, incrustations), en option, quand
@@ -6357,8 +6445,8 @@ parte de là et ne refasse rien.
 | Ce que la visio demandera | Ce qui existe (ou est décidé) | Où |
 | --- | --- | --- |
 | montrer l'image d'un participant sans coût | `createView` : une piste vidéo (`{ kind: "track", track }`, ce que rend WebRTC pour un participant distant) devient une `<video>` ; le navigateur compose seul, AUCUN dessin de la lib par image | `web/screens/view.ts` |
-| une mosaïque de N participants | la grille du multiview : colonnes, une case par image, libellé par case | aujourd'hui dans la fenêtre d'écran (`screens.multiview`) ; à SORTIR en brique autonome posable dans un élément de la page (forme proposée : `mountGrid(conteneur, cases)`), le multiview l'appelant dans sa fenêtre |
-| encadrer celui qui parle | le témoin de case (`tally(id, …)`) : le rouge ANTENNE / vert PRÊT de la régie devient « parle » ; un changement de classe, aucun dessin | `web/screens` |
+| une mosaïque de N participants | la grille `mountGrid(conteneur, { tiles })` : colonnes, une case par image, libellé par case ; posable dans un élément de la page (FAIT le 2026-12-22) ; le multiview l'appelle dans sa fenêtre | `web/screens/grid.ts` |
+| encadrer celui qui parle | le témoin de case (`grid.tally(id, nom)`) : le rouge ANTENNE / vert PRÊT de la régie devient « parle » (la classe `nf-tally-<nom>`, dont la règle est à l'application) ; un changement de classe, aucun dessin | `web/screens/grid.ts` |
 | savoir qui parle | le flux de niveaux partagé des vumètres (`ILevelFeed`), un seul ticker pour toutes les mesures | `web` (console) |
 | beaucoup de participants | les pages de tranches : remplissage par la largeur, voyants par page (`packPages`) — même logique pour des pages de participants | `frontend/src/consolePages.ts` (application) |
 | des participants qui arrivent et repartent | `setTile` / `removeTile` par identifiant ; une case partie libère sa place | `web/screens` |

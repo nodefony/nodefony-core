@@ -338,3 +338,54 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   - **Non vérifié sur une carte réelle** : le graphe est prouvé hors ligne (canaux, échantillon,
     refus, mémoire). Écouter sur la carte visée avant un direct : un navigateur peut brasser une
     destination « discrete » autrement que prévu.
+- **Sorties vers un écran** (`references/api.md`, `nodefony/media/web/screens` ; ADR
+  `0034-media-contrat.md`, D25, étape 4) :
+  - **Une fenêtre par geste** : Chrome n'ouvre qu'UNE fenêtre par geste de la personne ; la
+    seconde est refusée (`ScreenError` `blocked`), sauf si le site est autorisé à ouvrir des
+    fenêtres. Une sortie par clic. Constaté au banc (Chrome sans écran).
+  - **Le plein écran demande un clic DANS la fenêtre** : demandé depuis la page de la régie, il
+    est refusé le plus souvent. La fenêtre affiche la consigne (`hint` : `click`) ; ne pas la
+    masquer. `requestFullscreen({ screen })` est une préférence (W3C Window Management §3.5).
+  - **Sans Window Management** (Safari, Firefox), ou permission refusée : pas de liste d'écrans,
+    la fenêtre s'ouvre sur l'écran de la régie, `hint` vaut `drag`. Ce n'est pas une erreur :
+    lire `placementFault`, proposer la sortie quand même.
+  - **`openScreens()` dans un geste** : il demande la permission « window-management » (§3.7).
+    Hors d'un geste, le navigateur peut refuser sans rien montrer.
+  - **Un écran débranché ne ferme rien** : `output.lost` passe à vrai et les abonnés sont
+    prévenus. C'est une alarme à montrer ; la fenêtre revient sur un autre écran, au gré du
+    système.
+  - **Aucune API ne relie un écran à son appareil audio** : le `sinkId` se choisit dans
+    `enumerateDevices()`, par la personne. Ne jamais le brancher d'office : un son de programme
+    dans le mauvais appareil est l'erreur à ne pas faire.
+  - **Le son vers l'écran lui-même n'est PAS calé** (`route: "screen"`, `aligned === false`) :
+    un autre quartz que la carte. Le caler à l'échantillon exige des canaux de la carte
+    (`route: "card"`).
+  - **`calibrate` ne mesure rien** : il prend l'écart MESURÉ à l'écran (un appareil de mesure,
+    ou le réglage à l'œil sur l'amorce puis `calibrate(0)`). Aucune API ne donne la latence d'un
+    écran. Un retard changé à la main ensuite déplace `sync` d'autant.
+  - **Un abonné d'un `IFrameFeed` FERME chaque image** (`frame.close()`), même celle qu'il ne
+    montre pas : une `VideoFrame` tient un tampon du décodeur ou du GPU. La lib le fait pour ses
+    vues ; un abonné à soi doit le faire.
+  - **`generatedFeed` se ferme à part** : fermer la sortie ne ferme pas le flux (il peut servir
+    plusieurs écrans). `feed.close()` rend l'image tenue et les réveils d'une amorce.
+  - **`video.feed` n'est pas `video.image`** : `image` va au mélangeur (une seule
+    destination, images données d'avance) ; `feed` va aux écrans (autant d'abonnés qu'on veut,
+    images données à leur instant). Ne pas donner `image` à deux mélangeurs pour « copier »
+    l'image : le second prend la place du premier.
+  - **L'image seule n'a pas les titres ni les transitions** : c'est l'image de la source. Ce qui
+    doit porter l'habillage passe par l'antenne (`mixer.output`).
+  - **Une amorce seule n'est pas sur les cases de la régie** : chaque image part à son instant
+    par un minuteur de la page, puis au rafraîchissement de l'écran. Pour mesurer un calage
+    (flash et blip), préférer l'amorce à l'antenne, datée par le mélangeur.
+  - **`{ kind: "video" }` coûte selon le navigateur** : `captureStream()` là où il existe
+    (aucun dessin de la lib) ; ailleurs un dessin par image montrée, qui s'arrête quand la page
+    de la régie est cachée (l'écran garde sa dernière image). Coût de `captureStream()` sur un
+    direct : non mesuré.
+  - **Le conteneur d'une grille doit avoir une hauteur** : `mountGrid` prend 100 % de son
+    conteneur ; dans un élément sans hauteur, la grille ne se voit pas.
+  - **Le témoin d'un nom libre n'a pas de style** : `tally(id, "speaking")` pose la classe
+    `nf-tally-speaking`, rien de plus ; seuls `program` et `preview` ont une règle fournie.
+    Le nom doit être un nom de classe (sans espace).
+  - **Non vérifié** : aucun second écran au banc (placement réel, plein écran sur un écran
+    externe), Safari, N écrans à la fois sur une petite machine. À constater sur le matériel
+    visé avant un direct.
