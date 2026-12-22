@@ -15,9 +15,28 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { describe, expect, it } from "vitest";
-import { bs2127Panner, direction } from "../../../src/model/bs2127";
-import type { IBs2127Panner } from "../../../src/model/bs2127";
-import { SPEAKER_LAYOUTS } from "../../../src/model/spatial";
+import { SPEAKER_LAYOUTS, bs2127Panner } from "#media/web/spatial";
+import type { IBs2127Panner } from "#media/web/spatial";
+
+const RAD = Math.PI / 180;
+
+/**
+ * Direction de la lib (azimut positif à droite) → vecteur unitaire x, y, z :
+ * le repère du panner (ITU-R BS.2127-1 §6.1). Écrit ici, la lib ne l'exporte
+ * pas par ses entrées publiques.
+ */
+function direction(
+  azimuth: number,
+  elevation: number,
+): readonly [number, number, number] {
+  const az = azimuth * RAD;
+  const el = elevation * RAD;
+  return [
+    Math.sin(az) * Math.cos(el),
+    Math.cos(az) * Math.cos(el),
+    Math.sin(el),
+  ];
+}
 
 const ON = process.env["BS2127_BENCH"] === "1";
 const DUMP = process.env["BS2127_DUMP"];

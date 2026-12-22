@@ -4,11 +4,11 @@
  * les tests unitaires ont `node-web-audio-api`. Bundlée par esbuild ;
  * `window.__afvBench()` rend les mesures.
  */
-import { afvGainAt } from "../src/switcher";
-import type { ISwitcherState } from "../src/switcher";
-import { AFV_POINTS, afvBetween } from "../src/web/console/afv";
-import { afvLead } from "../src/model/units";
-import type { IAfv } from "../src/web/console/afv";
+import { afvLead } from "#media";
+import { afvGainAt } from "#media/switcher";
+import type { ISwitcherState } from "#media/switcher";
+import { AFV_POINTS, afvBetween } from "#media/web";
+import type { IAfv } from "#media/web";
 
 const SR = 48_000;
 const q = (n: number): number => (128 * n) / SR;
