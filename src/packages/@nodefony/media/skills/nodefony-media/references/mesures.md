@@ -100,6 +100,22 @@ Biais connus :
   décodeur, première image) ET le temps d'ouverture du serveur, côte à côte — l'un sans l'autre
   désigne le mauvais coupable (`video.md` « Le direct »).
 
+### Un critère de temps réel sur une machine chargée : le témoin de charge
+
+« Première image ≤ 3 s » mesure le lecteur ET la machine : sous charge, le même code met dix fois
+plus. Un banc qui rougit alors est faux. `tests/machineWitness.ts` sépare les deux causes :
+
+- ce que le lecteur DÉCIDE (délais de relance programmés, demandes au serveur, position de reprise)
+  est jugé toujours, sur ses événements — jamais sur une durée d'horloge ; une panne provoquée dure
+  jusqu'à un événement du lecteur (« deux relances refusées »), pas « 4 s » ;
+- un critère de temps est tenu par `judgeTime` SI la machine était libre pendant la mesure, et
+  sinon n'est pas jugé, en le disant (« NON JUGÉ — machine SATURÉE »). Trois témoins hors du code
+  jugé : une horloge sur un fil à part de la page, la même dans le processus du serveur du banc
+  (part du temps refusée > 10 %), et la première image d'un fichier témoin par une `<video>` nue
+  (> 1 s : navigateur occupé) ;
+- une attente (« jusqu'à la première image ») a une PATIENCE, pas un critère : large, nommée, et le
+  délai du test la couvre.
+
 ## Mesurer le mélangeur d'images
 
 Mesuré le 2026-12-13 (Mac Intel, Chrome 158, Safari 27.2), relevés dans l'ADR `0034-media-contrat.md`,

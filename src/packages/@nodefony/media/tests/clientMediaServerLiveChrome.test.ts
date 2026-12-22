@@ -19,6 +19,12 @@
  * Ne tourne que si Chrome et ffmpeg sont là ; `NODEFONY_CHROME_REQUIRED=1`
  * fait d'une absence un échec.
  */
+import {
+  judgeTime,
+  watchMachine,
+  type IMachineLoad,
+  type IMachineWitness,
+} from "./machineWitness";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -218,6 +224,9 @@ const folder = (dir: string, playlist: string): ILiveSource => ({
   read: (name) => readFile(join(dir, name)).catch(() => null),
 });
 
+/** Les images qu'une lecture doit montrer de plus pour être dite « en marche ». */
+const ADVANCE = 20;
+
 /** Le banc côté page : un lecteur sur une URL de direct, sa première image, ses langues. */
 const HARNESS = `
 globalThis.live = {
@@ -231,15 +240,22 @@ globalThis.live = {
     });
     try {
       const ms = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("pas d'image en 20 s")), 20000);
+        const timer = setTimeout(() => reject(new Error("pas d'image en 60 s")), 60000);
         player.on("firstframe", (e) => { clearTimeout(timer); resolve(e.ms); });
         player.on("error", (e) => { clearTimeout(timer); reject(new Error(e.reason + " " + e.detail)); });
       });
-      const f0 = video.getVideoPlaybackQuality().totalVideoFrames;
-      await new Promise((r) => setTimeout(r, 2000));
+      const frames = () => video.getVideoPlaybackQuality().totalVideoFrames;
+      const f0 = frames(), t0 = performance.now();
+      // Les images avancent : ${ADVANCE} de plus, ATTENDUES (60 s de patience) ;
+      // le temps qu'elles ont pris est une mesure, jugée à part.
+      while (frames() - f0 < ${ADVANCE}) {
+        if (performance.now() - t0 > 60000) throw new Error("les images n'avancent pas : " + (frames() - f0) + " en 60 s");
+        await new Promise((r) => setTimeout(r, 20));
+      }
       return {
         ms,
-        advanced: video.getVideoPlaybackQuality().totalVideoFrames - f0,
+        advanced: frames() - f0,
+        advanceMs: performance.now() - t0,
         langs: player.state.audioTracks.map((t) => t.lang),
       };
     } finally {
@@ -285,6 +301,7 @@ describe.skipIf(!runnable)(
     let bench: IBench | null = null;
     let relay: IHlsLiveRelay | null = null;
     let workdir = "";
+    let machine: IMachineWitness | null = null;
     const encoders: ChildProcess[] = [];
     const measures: string[] = [];
     const measure = (line: string) => measures.push(line);
@@ -294,11 +311,42 @@ describe.skipIf(!runnable)(
       if (chrome === null) throw new Error("Chrome n'est pas lancé");
       return chrome.evaluate<T>(expression, timeoutMs);
     };
-    const play = (id: string, paff?: string) =>
-      page<{ ms: number; advanced: number; langs: string[] }>(
+    /**
+     * Lit un direct à travers le relais. La source est d'abord ATTENDUE (le
+     * relais ne répond que quand l'encodeur a ses segments) : la première
+     * image mesure alors le lecteur et le relais, pas le démarrage de
+     * l'encodeur — qui dépend de la machine, et de ce que les tests d'avant
+     * ont déjà attendu.
+     */
+    const play = async (id: string, paff?: string) => {
+      const query = paff === undefined ? {} : { paff };
+      expect((await respond(id, "index.m3u8", query)).status).toBe(200);
+      if (machine === null) throw new Error("témoin de charge absent");
+      const from = await machine.mark();
+      const r = await page<{
+        ms: number;
+        advanced: number;
+        advanceMs: number;
+        langs: string[];
+      }>(
         `live.play(${JSON.stringify(`${bench?.origin ?? ""}/relay/${id}/index.m3u8`)}, ${JSON.stringify(paff ?? null)})`,
-        30_000,
+        150_000,
       );
+      return { ...r, load: await machine.since(from) };
+    };
+    /** Les deux critères de temps réel d'une lecture, tenus si la machine était libre. */
+    const judged = (
+      what: string,
+      r: { ms: number; advanceMs: number; load: IMachineLoad },
+    ): string => {
+      judgeTime(`${what} : première image`, r.ms, 3000, r.load);
+      return judgeTime(
+        `${what} : ${ADVANCE} images de plus`,
+        r.advanceMs,
+        2000,
+        r.load,
+      );
+    };
     const respond = (id: string, file: string, query = {}) => {
       if (relay === null) throw new Error("relais absent");
       return relay.respond(id, file, query);
@@ -345,10 +393,12 @@ describe.skipIf(!runnable)(
       await openBenchPage(chrome, bench.origin);
       await page(code);
       await page(HARNESS);
-    }, 90_000);
+      machine = await watchMachine(chrome);
+    }, 180_000);
 
     afterAll(async () => {
       for (const e of encoders) e.kill("SIGKILL");
+      await machine?.close();
       await chrome?.close();
       await bench?.close();
       if (workdir !== "") rmSync(workdir, { recursive: true, force: true });
@@ -360,7 +410,7 @@ describe.skipIf(!runnable)(
 
     it(
       "régie : la première réponse part quand la vidéo a ses segments ; segments servis octet pour octet, arrivée comprise",
-      { timeout: 60_000 },
+      { timeout: 240_000 },
       async () => {
         const t0 = Date.now();
         const index = await respond("regie", "index.m3u8");
@@ -386,21 +436,20 @@ describe.skipIf(!runnable)(
 
     it(
       "régie, lue par le lecteur à travers le relais : première image, les images avancent, deux langues",
-      { timeout: 60_000 },
+      { timeout: 240_000 },
       async () => {
         const r = await play("regie");
-        expect(r.advanced).toBeGreaterThan(20);
+        expect(r.advanced).toBeGreaterThanOrEqual(ADVANCE);
         expect(r.langs).toEqual(["fr", "en"]);
-        expect(r.ms).toBeLessThanOrEqual(3000);
         measure(
-          `régie en direct : première image ${r.ms} ms, ${r.advanced} images en 2 s, langues ${r.langs.join(", ")}`,
+          `régie en direct : première image ${r.ms} ms, ${r.advanced} images en ${r.advanceMs.toFixed(0)} ms, langues ${r.langs.join(", ")} — ${judged("régie en direct", r)}`,
         );
       },
     );
 
     it(
       "diffusion synthétique (entrelacée, GOP ouvert, une seule liste), lue à travers le relais",
-      { timeout: 60_000 },
+      { timeout: 240_000 },
       async () => {
         const list = asText((await respond("tv", "index.m3u8")).body);
         const name = lastSegment(list);
@@ -408,10 +457,9 @@ describe.skipIf(!runnable)(
         const entry = await respond("tv", name, { entry: "1" });
         const touched = !Buffer.from(entry.body as Uint8Array).equals(disk);
         const r = await play("tv");
-        expect(r.advanced).toBeGreaterThan(20);
-        expect(r.ms).toBeLessThanOrEqual(3000);
+        expect(r.advanced).toBeGreaterThanOrEqual(ADVANCE);
         measure(
-          `diffusion synthétique en direct : première image ${r.ms} ms, ${r.advanced} images en 2 s ; segment d'arrivée ${touched ? "réparé" : "intact"}`,
+          `diffusion synthétique en direct : première image ${r.ms} ms, ${r.advanced} images en ${r.advanceMs.toFixed(0)} ms ; segment d'arrivée ${touched ? "réparé" : "intact"} — ${judged("diffusion synthétique en direct", r)}`,
         );
       },
     );
@@ -423,7 +471,7 @@ describe.skipIf(!runnable)(
       () => {
         it(
           "`paff=none` : la variante ré-encodée, lue ; une capacité qui lit les trames : la copie",
-          { timeout: 90_000 },
+          { timeout: 240_000 },
           async () => {
             const none = asText(
               (await respond("paff", "index.m3u8", { paff: "none" })).body,
@@ -434,9 +482,9 @@ describe.skipIf(!runnable)(
             );
             expect(copy).toContain("paff_");
             const r = await play("paff", "none");
-            expect(r.advanced).toBeGreaterThan(10);
+            expect(r.advanced).toBeGreaterThanOrEqual(ADVANCE);
             measure(
-              `PAFF en direct, \`paff=none\` : variante servie, première image ${r.ms} ms, ${r.advanced} images en 2 s`,
+              `PAFF en direct, \`paff=none\` : variante servie, première image ${r.ms} ms, ${r.advanced} images en ${r.advanceMs.toFixed(0)} ms`,
             );
           },
         );

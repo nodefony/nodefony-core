@@ -133,7 +133,13 @@ interface IPending {
   timer: ReturnType<typeof setTimeout>;
 }
 
-const DEFAULT_TIMEOUT_MS = 15_000;
+/**
+ * La patience d'une commande : au-delà, Chrome est dit muet. Une borne de
+ * vie, pas un critère — à 15 s, une machine saturée (plusieurs suites en
+ * parallèle, charge ≈ 600) la franchissait à la seule évaluation du paquet
+ * d'un banc, et le banc rougissait sans que rien ne soit jugé.
+ */
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 /** Les drapeaux de lancement : un Chrome muet, sans réseau de fond, au profil jetable. */
 const flags = (profile: string, extra: readonly string[]): string[] => [

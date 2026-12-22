@@ -579,7 +579,8 @@ export async function openBenchPage(
   await chrome.evaluate(
     `location.href = ${JSON.stringify(`${origin}/bench.html`)}`,
   );
-  const end = Date.now() + 10_000;
+  // Une borne de vie, comme la patience d'une commande (`headlessChrome.ts`).
+  const end = Date.now() + 60_000;
   while (
     !(await chrome
       .evaluate<boolean>(
