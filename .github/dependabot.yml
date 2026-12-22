@@ -147,3 +147,11 @@ updates:
     ignore:
       - dependency-name: "typescript"
         versions: ["7.x"]
+      # `mongoose` 9.13 déclare `mongodb: ~7.9` : monter le pilote seul installe
+      # DEUX copies de `mongodb` et de `bson`, dont les classes ne se
+      # reconnaissent pas (`ObjectId`, `instanceof`). `deps:gate` le refuse, donc
+      # la pull request ne peut pas être verte — vécu deux fois (#1302, #1382).
+      # LEVÉE : #1144, quand `mongoose` acceptera la 7.10 ; les deux montent
+      # ensemble, et cette entrée se retire dans le même commit.
+      - dependency-name: "mongodb"
+        versions: ["7.10.x"]
