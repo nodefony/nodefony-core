@@ -22,7 +22,7 @@
     "vite"
   ],
   "dependencies": {
-    "svelte": "5.62.0"
+    "svelte": "5.63.0"
   },
   "peerDependencies": {
     "@nodefony/framework": "*",
@@ -36,10 +36,10 @@
     "@nodefony/framework": "*",
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "26.6.12",
     "nodefony": "*",
-    "svelte-check": "4.8.1"
+    "svelte-check": "4.8.2"
   },
   "license": "Apache-2.0"
 }

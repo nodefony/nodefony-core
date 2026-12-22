@@ -30,7 +30,7 @@ export const ACCEPTED_OVERRIDE_BREACHES = {
   "@angular/build>vite":
     "une seule copie de vite ET de rolldown — sans lui, le vite 8.3 d'Angular garde rolldown 1.2 à côté du nôtre ; éprouvé (#999) : 230 morceaux bâtis valides, fronts Angular servis et construits",
   "@angular/build>rolldown":
-    "même motif que vite : @angular/build 22.3 fige rolldown 1.3.1, et sans lui une seconde copie tournerait à côté de la 1.5 de vite 8.4.4 ; éprouvé (#1070, puis #1306 en 1.5.1) : `nodefony frontend:build --force` construit les huit fronts dont Angular, front Angular servi en développement, intégration du front verte",
+    "même motif que vite : @angular/build 22.3 fige rolldown 1.3.1, et sans lui une seconde copie tournerait à côté de la 1.5 de vite 8.4 ; éprouvé (#1070, puis #1306 en 1.5.1) : `nodefony frontend:build --force` construit les huit fronts dont Angular, front Angular servi en développement, intégration du front verte",
 };
 
 /**
