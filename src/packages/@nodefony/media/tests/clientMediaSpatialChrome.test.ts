@@ -22,7 +22,9 @@
  * - au casque (D22) une voix (16 gains) puis une SCÈNE 7.1 qui tourne (7
  *   canaux × 16 gains : le pire geste de la console, relevé par Fable, I-1),
  *   relevées sur Y avant le décodeur — linéaire et invariant, il ne crée
- *   pas de saut que les gains n'ont pas ;
+ *   pas de saut que les gains n'ont pas. La scène est jugée GAIN PAR GAIN
+ *   (ses 7 gains de Y, relevés à leur branchement) : le verrou de Chromium
+ *   fige un paramètre à la fois, ce qui ne se reconnaît pas sur leur somme ;
  * - au casque comme en balance, la sortie d'une source constante (les
  *   gains eux-mêmes) n'a aucun saut (D5) : tout écart d'un
  *   échantillon au suivant au-delà de 10⁻³ (hors des jonctions des tampons
@@ -143,12 +145,29 @@ describe.skipIf(!runnable)(
           ctx.createStereoPanner = () => (balance = createStereoPanner());
           const kind = ${JSON.stringify(mode)};
           const binaural = kind !== "stereo";
-          // Au casque, sans décodeur : la sortie est le bus de 18 canaux.
-          const s = kind === "scene"
-            ? Spatial.createScene(ctx, "music", "7.1", { mode: "binaural" }, 0)
-            : Spatial.createSpatializer(ctx, "voice", { mode: binaural ? "binaural" : "stereo" }, {});
           // Des sources constantes : une par canal de la scène, d'un niveau différent.
           const offsets = kind === "scene" ? [0.3, 0.25, 0.2, 0.15, 0.1, 0.12, 0.08, 0.05] : [1];
+          // Au casque, sans décodeur : la sortie est le bus de 18 canaux.
+          // Les gains qui écrivent Y (l'entrée 3 du bus de 18 canaux), relevés
+          // au branchement : la scène en a un par canal, à mesurer UN PAR UN.
+          const gains = [];
+          const connect = AudioNode.prototype.connect;
+          AudioNode.prototype.connect = function (to, out, at) {
+            if (to instanceof ChannelMergerNode && to.numberOfInputs === 18 && at === 3) gains.push(this);
+            return connect.apply(this, arguments);
+          };
+          let s;
+          try {
+            s = kind === "scene"
+              ? Spatial.createScene(ctx, "music", "7.1", { mode: "binaural" }, 0)
+              : Spatial.createSpatializer(ctx, "voice", { mode: binaural ? "binaural" : "stereo" }, {});
+          } finally {
+            AudioNode.prototype.connect = connect;
+          }
+          if (binaural && gains.length !== offsets.length - (kind === "scene" ? 1 : 0))
+            throw new Error("gains de Y introuvables : " + gains.length);
+          // Canaux relevés : Y (ou la balance), puis chaque gain de Y de la scène.
+          const tracks = kind === "scene" ? 1 + gains.length : 1;
           const merge = ctx.createChannelMerger(offsets.length);
           offsets.forEach((offset, c) => {
             const k = new ConstantSourceNode(ctx, { offset });
@@ -162,17 +181,17 @@ describe.skipIf(!runnable)(
           // 0,097 qui n'étaient que des trous du relevé). Chaque morceau dit
           // sa trame : un trou du relevé se voit, et n'est pas compté.
           const recorder = \`registerProcessor("bench-rec", class extends AudioWorkletProcessor {
-            constructor() { super(); this.buf = new Float32Array(${CAPTURE}); this.fill = 0; this.at = 0; }
+            constructor(o) { super(); this.n = o.processorOptions.tracks; this.fresh(); this.at = 0; }
+            fresh() { this.bufs = Array.from({ length: this.n }, () => new Float32Array(${CAPTURE})); this.fill = 0; }
             process(inputs) {
-              const x = inputs[0]?.[0];
-              if (x === undefined) return true;
+              const x = inputs[0];
+              if (x === undefined || x.length < this.n) return true;
               if (this.fill === 0) this.at = currentFrame;
-              this.buf.set(x, this.fill);
-              this.fill += x.length;
+              for (let c = 0; c < this.n; c++) this.bufs[c].set(x[c], this.fill);
+              this.fill += x[0].length;
               if (this.fill === ${CAPTURE}) {
-                this.port.postMessage({ at: this.at, data: this.buf }, [this.buf.buffer]);
-                this.buf = new Float32Array(${CAPTURE});
-                this.fill = 0;
+                this.port.postMessage({ at: this.at, data: this.bufs }, this.bufs.map((b) => b.buffer));
+                this.fresh();
               }
               return true;
             }
@@ -180,7 +199,7 @@ describe.skipIf(!runnable)(
           await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([recorder], { type: "text/javascript" })));
           const rec = [];
           let recording = true;
-          const capture = new AudioWorkletNode(ctx, "bench-rec", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+          const capture = new AudioWorkletNode(ctx, "bench-rec", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: tracks, channelCountMode: "explicit", channelInterpretation: "discrete", processorOptions: { tracks } });
           capture.port.onmessage = (e) => { if (recording) rec.push(e.data); };
           if (binaural) {
             // Y (ACN 1), le canal 3 du bus : il suit l'azimut.
@@ -188,7 +207,13 @@ describe.skipIf(!runnable)(
             const pick = new GainNode(ctx, { channelCount: 1, channelCountMode: "explicit" });
             s.output.connect(split);
             split.connect(pick, 3);
-            pick.connect(capture);
+            if (tracks === 1) pick.connect(capture);
+            else {
+              const each = ctx.createChannelMerger(tracks);
+              pick.connect(each, 0, 0);
+              gains.forEach((g, c) => g.connect(each, 0, 1 + c));
+              each.connect(capture);
+            }
           } else s.output.connect(capture);
           capture.connect(ctx.destination);
           const channel = new MessageChannel();
@@ -224,21 +249,34 @@ describe.skipIf(!runnable)(
           recording = false;
           const pan = binaural ? null : balance.pan.value;
           await ctx.close();
-          const y = new Float32Array(rec.length * ${CAPTURE});
-          rec.forEach((b, j) => y.set(b.data, j * ${CAPTURE}));
+          const track = (c) => {
+            const y = new Float32Array(rec.length * ${CAPTURE});
+            rec.forEach((b, j) => y.set(b.data[c], j * ${CAPTURE}));
+            return y;
+          };
           // Un morceau qui ne suit pas le précédent : la jonction n'est pas comparée.
           const joins = new Set(rec.flatMap((b, j) =>
             j > 0 && b.at !== rec[j - 1].at + ${CAPTURE} ? [j * ${CAPTURE}] : []));
-          let frozen = 0, jumps = 0, worst = 0;
-          for (let i = 129; i + 2 < y.length; i++) {
-            if (joins.has(i)) continue;
-            const d = Math.abs(y[i] - y[i - 1]);
-            if (d <= 1e-3) continue;
-            let still = true;
-            for (let k = i - 128; still && k < i - 1; k++) still = y[k] === y[k + 1];
-            if (still && d <= 1.5 * 128 * Math.abs(y[i + 2] - y[i + 1]) + 1e-4) frozen++;
-            else { jumps++; worst = Math.max(worst, d); }
+          // Chaque écart est jugé sur UN gain (la scène : ses 7 gains de Y, un
+          // par un ; sinon la sortie, qui n'en porte qu'un). Un même instant
+          // ne compte qu'une fois : un quantum rendu en retard touche tous
+          // les gains ensemble.
+          const frozenAt = new Set(), jumpsAt = new Set();
+          let worst = 0;
+          for (let c = tracks === 1 ? 0 : 1; c < tracks; c++) {
+            const y = track(c);
+            for (let i = 129; i + 2 < y.length; i++) {
+              if (joins.has(i)) continue;
+              const d = Math.abs(y[i] - y[i - 1]);
+              if (d <= 1e-3) continue;
+              let still = true;
+              for (let k = i - 128; still && k < i - 1; k++) still = y[k] === y[k + 1];
+              if (still && d <= 1.5 * 128 * Math.abs(y[i + 2] - y[i + 1]) + 1e-4) frozenAt.add(i);
+              else { jumpsAt.add(i); worst = Math.max(worst, d); }
+            }
           }
+          const frozen = frozenAt.size, jumps = jumpsAt.size;
+          const y = track(0);
           // Ce que Y doit valoir à la dernière place : Σ niveau × Y(angle + rotation).
           let heard = null, wanted = null;
           if (binaural) {
@@ -273,11 +311,12 @@ describe.skipIf(!runnable)(
             1e-3,
           );
           // Le critère de la balance, ci-dessous (et ses raisons). Dans la
-          // scène, Y somme 7 gains : le verrou de Chromium en fige une partie
-          // seulement, le quantum n'est pas plat et compte en « autres
-          // sauts » (mesuré le 19/12 en « interactive » : 6, pire 0,0067).
-          // Vérifié : une seule source non nulle, et ce sont 5 à 7 quantums
-          // figés, aucun autre saut.
+          // scène, Y somme 7 gains, et le verrou de Chromium n'en fige
+          // qu'une partie : sur la SOMME, le quantum n'est pas plat et
+          // passait pour un saut de la lib — 6 à 8 par passe, autant que la
+          // machine avait de collisions de verrou (rouge sous charge le
+          // 22/12 : 7 pour 6 admis). Chaque gain est donc relevé à part : un
+          // gain figé y est plat, et compté comme tel.
           expect(r.jumps).toBeLessThanOrEqual(Math.floor(r.calls / 50));
           expect(r.worst).toBeLessThan(0.05);
         }, 40_000);
