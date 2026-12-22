@@ -7,5 +7,6 @@
  */
 export * from "./h264";
 export * from "./paff";
+export * from "./fragmentDates";
 export * from "./mpegts";
 export * from "./hls";

@@ -176,6 +176,7 @@ Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) 
 | savoir si une image I est une entrée lisible                  | `isCleanEntry(splitNals(flux))` ; la réparer : `planEntry` + `patchedBytes`                     |
 | savoir si un flux est codé en trames séparées (PAFF)          | `hasFieldPictures(fluxÉlémentaire)` → `true` · `false` · `null` (pas su)                        |
 | fMP4 PAFF pour WebKit en MSE (**pas** Chrome, § 6)            | `readPaffTrack(init)` une fois, puis `mergePaffSegment(piste, segment)` à chaque segment        |
+| réparer la saccade des segments fMP4 de ffmpeg (HLS)          | `repairFirstDate(segment)` → copie, ou `null` ; `createHlsLiveRelay` le fait déjà               |
 | désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, { onFailure, …options })` → `stop()`, `status()`, `setFieldOrder()` |
 
 Et pour les conteneurs — `nodefony/media/format/core`, `…/mp4/demux`, `…/mp4/mux` (serveur ou

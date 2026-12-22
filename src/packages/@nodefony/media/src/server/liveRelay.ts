@@ -24,6 +24,7 @@
  */
 import { hasFieldPictures, planEntry, splitNals } from "../format/h264";
 import { countSegments } from "../format/hls";
+import { repairFirstDate } from "../format/fragmentDates";
 import { mergePaffSegment, readPaffTrack } from "../format/paff";
 import type { IPaffTrack } from "../format/paff";
 import {
@@ -507,6 +508,13 @@ export function createHlsLiveRelay(
             paff === null ? "" : `?paff=${paff}`,
           ),
         };
+      const whole = track === null ? bytes : merged(source, track, name, bytes);
+      // Des images entières, l'image clé de tête mal datée par le muxeur. Des
+      // trames séparées : leurs dates ont leur propre règle (`merged`).
+      const repaired =
+        ext === "m4s" && (await fieldsOf(source))?.coded !== true
+          ? repairFirstDate(whole)
+          : null;
       return {
         status: 200,
         headers: {
@@ -517,9 +525,7 @@ export function createHlsLiveRelay(
         body:
           ext === "ts" && query["entry"] === "1"
             ? liveEntrySegment(bytes)
-            : owned(
-                track === null ? bytes : merged(source, track, name, bytes),
-              ),
+            : (repaired ?? owned(whole)),
       };
     } catch (error) {
       return json(

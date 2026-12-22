@@ -58,12 +58,13 @@ n'y passent pas : `media.meters.subscribe`.
 Des `Uint8Array` et des chaînes en entrée et en sortie : ni DOM, ni module Node, ni fichier. Rien
 n'est décodé. ⚠ = **réécrit son tampon en place**.
 
-| Module   | Exports                                                                                                                                                                                                                               | Sert à                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `hls`    | `planSegments`, `vodPlaylist`, `eventPlaylist`, `IEventSegment`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                    | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
-| `mpegts` | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
-| `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
-| `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
+| Module          | Exports                                                                                                                                                                                                                               | Sert à                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `hls`           | `planSegments`, `vodPlaylist`, `eventPlaylist`, `IEventSegment`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                    | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
+| `mpegts`        | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
+| `h264`          | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
+| `paff`          | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
+| `fragmentDates` | `repairFirstDate`                                                                                                                                                                                                                     | remettre à sa place la date de l'image clé en tête d'un segment fMP4 du muxeur HLS de ffmpeg               |
 
 Signatures qui se devinent mal :
 
@@ -111,6 +112,9 @@ Signatures qui se devinent mal :
   alors le segment tel quel. N'accepte que la forme du muxeur HLS/fMP4 de ffmpeg (un `moof` + son
   `mdat`, un `trun` vidéo). `paffMerge(init, segment)` fait les deux d'un coup. **Pour WebKit en
   MSE seulement** : Chrome refuse le PAFF fusionné comme le PAFF séparé (`video.md`).
+- `repairFirstDate(segment)` → une **copie** réparée, ou `null` : servir alors le segment tel
+  quel. Pour des images ENTIÈRES : un segment en trames séparées non réassemblées a ses propres
+  dates (`mergePaffSegment`). Le défaut et sa trace : `video.md`, « Diagnostiquer ».
 
 ## Les conteneurs — `nodefony/media/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux` (isomorphes)
 
@@ -1818,6 +1822,8 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
   `reencode` fourni → la variante, demandée une fois (redemandée tant qu'elle rend `null`).
 - **`merged`** (fMP4 PAFF) : la copie servie réassemblée (`mergePaffSegment`), les 8 derniers
   segments gardés par direct ; le son et l'`init.mp4` passent tels quels.
+- **Les dates** (fMP4, images entières) : l'image clé de tête remise à sa place
+  (`repairFirstDate`), sur une copie.
 - **L'arrivée** (`entry=1`, segment TS) : intacte si elle commence par une IDR sans retouche à
   faire ; sinon réparée, sur une copie, à l'image clé que le flux signale
   (`random_access_indicator`, à défaut une IDR). Pas d'`at` : un direct entre au début du

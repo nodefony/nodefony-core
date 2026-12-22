@@ -60,8 +60,11 @@ interface IBox {
 const view = (b: Uint8Array) =>
   new DataView(b.buffer, b.byteOffset, b.byteLength);
 
-/** Les boîtes ISO BMFF (ISO/IEC 14496-12 §4.2) contenues entre `from` et `to`. */
-function boxes(b: Uint8Array, from: number, to: number): IBox[] {
+/**
+ * Les boîtes ISO BMFF (ISO/IEC 14496-12 §4.2) contenues entre `from` et `to`.
+ * @internal Exporté pour `fragmentDates` ; hors de l'API publiée (`stripInternal`).
+ */
+export function isoBoxes(b: Uint8Array, from: number, to: number): IBox[] {
   const dv = view(b);
   const out: IBox[] = [];
   let at = from;
@@ -91,7 +94,7 @@ function boxes(b: Uint8Array, from: number, to: number): IBox[] {
 }
 
 const child = (b: Uint8Array, parent: IBox, type: string): IBox | undefined =>
-  boxes(b, parent.body, parent.end).find((x) => x.type === type);
+  isoBoxes(b, parent.body, parent.end).find((x) => x.type === type);
 
 /**
  * Lit le segment d'initialisation (`init.mp4`) : la piste vidéo H.264, son
@@ -103,10 +106,10 @@ const child = (b: Uint8Array, parent: IBox, type: string): IBox | undefined =>
  */
 export function readPaffTrack(init: Uint8Array): IPaffTrack | null {
   try {
-    const moov = boxes(init, 0, init.length).find((x) => x.type === "moov");
+    const moov = isoBoxes(init, 0, init.length).find((x) => x.type === "moov");
     if (moov === undefined) return null;
     const dv = view(init);
-    for (const trak of boxes(init, moov.body, moov.end)) {
+    for (const trak of isoBoxes(init, moov.body, moov.end)) {
       if (trak.type !== "trak") continue;
       const tkhd = child(init, trak, "tkhd");
       const mdia = child(init, trak, "mdia");
@@ -115,12 +118,12 @@ export function readPaffTrack(init: Uint8Array): IPaffTrack | null {
       const stsd = stbl && child(init, stbl, "stsd");
       if (tkhd === undefined || stsd === undefined) continue;
       // stsd : version/drapeaux (4), nombre d'entrées (4), puis les entrées.
-      const entry = boxes(init, stsd.body + 8, stsd.end).find(
+      const entry = isoBoxes(init, stsd.body + 8, stsd.end).find(
         (x) => x.type === "avc1" || x.type === "avc3",
       );
       if (entry === undefined) continue;
       // VisualSampleEntry : 78 octets fixes avant les boîtes filles (ISO/IEC 14496-12 §12.1.3).
-      const avcC = boxes(init, entry.body + 78, entry.end).find(
+      const avcC = isoBoxes(init, entry.body + 78, entry.end).find(
         (x) => x.type === "avcC",
       );
       if (avcC === undefined) continue;
@@ -142,7 +145,7 @@ export function readPaffTrack(init: Uint8Array): IPaffTrack | null {
       let defaultFlags = 0;
       const mvex = child(init, moov, "mvex");
       if (mvex !== undefined)
-        for (const trex of boxes(init, mvex.body, mvex.end)) {
+        for (const trex of isoBoxes(init, mvex.body, mvex.end)) {
           if (trex.type !== "trex" || dv.getUint32(trex.body + 4) !== trackId)
             continue;
           defaultDuration = dv.getUint32(trex.body + 12);
@@ -337,7 +340,7 @@ export function mergePaffSegment(
   segment: Uint8Array,
 ): Uint8Array | null {
   try {
-    const top = boxes(segment, 0, segment.length);
+    const top = isoBoxes(segment, 0, segment.length);
     const moofs = top.filter((x) => x.type === "moof");
     const moof = moofs.at(0);
     if (moofs.length !== 1 || moof === undefined) return null;
@@ -347,9 +350,9 @@ export function mergePaffSegment(
     let run: IBox | undefined;
     let defaults: ISample | undefined;
     const runs: IBox[] = [];
-    for (const traf of boxes(segment, moof.body, moof.end)) {
+    for (const traf of isoBoxes(segment, moof.body, moof.end)) {
       if (traf.type !== "traf") continue;
-      const inside = boxes(segment, traf.body, traf.end);
+      const inside = isoBoxes(segment, traf.body, traf.end);
       const tfhd = inside.find((x) => x.type === "tfhd");
       const truns = inside.filter((x) => x.type === "trun");
       if (tfhd === undefined) return null;
@@ -498,7 +501,7 @@ export function mergePaffSegment(
     result.set([0x74, 0x72, 0x75, 0x6e], run.start + 4); // « trun »
     result.set(body, run.start + 8);
     result.set(segment.subarray(run.end), run.start + 8 + body.length);
-    for (const box of [moof, ...boxes(segment, moof.body, moof.end)]) {
+    for (const box of [moof, ...isoBoxes(segment, moof.body, moof.end)]) {
       if (box.start <= run.start && box.end >= run.end)
         res.setUint32(box.start, box.end - box.start + delta);
     }
