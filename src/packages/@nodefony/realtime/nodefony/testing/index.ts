@@ -356,7 +356,7 @@ export function createRealtimeHarness<C extends RealtimeController>(
   const received: IRealtimeFrame[] = [];
   const closes: IHarnessClose[] = [];
   const notices: string[] = [];
-  let onFinish: (() => void) | null = null;
+  const onFinish: (() => void)[] = [];
   let closed = false;
 
   // Faux Context : ne fournit QUE ce que la base touche — la connexion brute,
@@ -378,7 +378,9 @@ export function createRealtimeHarness<C extends RealtimeController>(
     outboundTracer: () => null,
     connection,
     once: (event: string, fn: () => void): void => {
-      if (event === "onFinish") onFinish = fn;
+      // Tous gardés, comme le vrai contexte : le controller pose le sien, la
+      // plateforme aussi — n'en retenir qu'un ferait disparaître l'autre.
+      if (event === "onFinish") onFinish.push(fn);
     },
     request: { headers, url },
     cookies: options.cookies ?? {},
@@ -587,7 +589,7 @@ export function createRealtimeHarness<C extends RealtimeController>(
       if (closed) return;
       closed = true;
       connection.readyState = 3; // CLOSED — plus rien ne doit partir
-      onFinish?.();
+      for (const fn of onFinish.splice(0)) fn();
     },
 
     dispose(): void {
