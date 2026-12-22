@@ -395,6 +395,19 @@ const ZONES: {
     packages: { "../engine/frames": "web/screens/types.ts" },
   },
   {
+    // Les sources (D26) : le registre seul, et les TYPES de ce qu'une source
+    // porte (lecture, image, écran, élément), effacés à la compilation.
+    name: "media/web/sources",
+    files: () => filesOf(path.join("web", "sources")),
+    inside: ["web/sources", "model"],
+    packages: {
+      "../container/source": "web/sources/types.ts",
+      "../engine/AudioGraph": "web/sources/types.ts",
+      "../mixer/sources": "web/sources/types.ts",
+      "../screens/types": "web/sources/types.ts",
+    },
+  },
+  {
     // Le Web Component : le moteur, rien d'autre.
     name: "media/web/player/element",
     files: () => filesOf(path.join("web", "player", "element")),
@@ -413,7 +426,8 @@ const ZONES: {
           !show(f).startsWith("web/container/") &&
           !show(f).startsWith("web/mixer/") &&
           !show(f).startsWith("web/clock/") &&
-          !show(f).startsWith("web/screens/"),
+          !show(f).startsWith("web/screens/") &&
+          !show(f).startsWith("web/sources/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],

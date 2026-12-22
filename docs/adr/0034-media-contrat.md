@@ -6668,7 +6668,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; rien n'est codé]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; types et registre codés le 2026-12-22 (`web/sources`), aucun pilote encore]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -6685,9 +6685,9 @@ Constaté dans le code :
 1. **Une source est un objet, `IConsoleSource`**, le pendant de
    `IConsoleOutput` : son nom, sa politique, ses pistes son, son image, sa
    lecture, son état (types plus bas).
-2. **Un type de source est un PILOTE**, `ISourceDriver<Settings>` : il dit ce
-   que le type sait faire, combien il en accepte à la fois (`limit`) et
-   ouvre une source. Ajouter un type n'est jamais modifier la console.
+2. **Un type de source est un PILOTE**, `ISourceDriver<Ask, Live>` : il dit ce
+   que le type sait faire, combien de places restent (`room()`) et ouvre une
+   source. Ajouter un type n'est jamais modifier la console.
    - Dans la lib : appareil (micro, caméra), partage d'écran, flux par
      adresse, fichier, source générée (D19).
    - Dans l'application : la chaîne du boîtier TV et son disque. La lib ne
@@ -6695,7 +6695,7 @@ Constaté dans le code :
 3. **Autant de sources qu'on veut par type.** Une vraie limite est un refus
    codé `limit`, affiché AVANT le choix. Exemple : un boîtier qui n'accorde
    que deux chaînes à la fois.
-4. **La tranche choisit sa source** : `channel.input(source | null)`.
+4. **La tranche choisit sa source** : `channel.input(IChannelInput | null)`.
    - Les réglages restent (gain, EQ, envois, fader), comme sur une console où
      l'on change le câble d'entrée. Le passage est le fondu de 30 ms de
      `replaceInput`, à étendre aux éléments média et au changement de `kind`.
@@ -6725,7 +6725,7 @@ caméra, partage ; (6) HLS, puis la TV ; (7) la page Sources et la tranche ;
 export interface ISourceTrack {
   readonly id: string;
   readonly label: string;
-  /** RFC 5646 ; `null` : inconnue. */
+  /** RFC 5646 (« fr ») ; un conteneur dit de l'ISO 639-2 (« fra ») : au pilote de convertir. `null` : inconnue. */
   readonly lang: string | null;
   readonly layout: ChannelLayout;
   readonly node: AudioNode;
@@ -6740,7 +6740,7 @@ export interface ISourceImage {
   readonly frameRate: number | null;
   /** Pour le master image et le PRÊT (D16). */
   readonly mixer: IImageSource;
-  /** Pour un écran (D25). */
+  /** Pour un écran (D25). S'il porte une `<video>`, c'est pour l'IMAGE : son son est à la source. */
   readonly screen: ScreenImage;
   /** Pour la tête de tranche ; `null` : la vignette est l'image de `screen`. */
   readonly thumbnail: ((canvas: HTMLCanvasElement | null) => void) | null;
@@ -6761,18 +6761,45 @@ export type SourceTransport = Pick<
   | "contextTimeAt"
 >;
 
-/** Pourquoi une source ne s'ouvre pas (D11). */
+/**
+ * Pourquoi une source ne s'ouvre pas (D11) :
+ * - `denied` : la personne ou le système refuse ; `missing` : rien à ouvrir
+ *   (appareil absent, adresse inconnue) ;
+ * - `limit` : plus de place ; `busy` : cette source est déjà ouverte ici
+ *   (`holder` la rend), ou s'ouvre ;
+ * - `unsupported`, `format`, `network` ; `aborted` : annulée ;
+ * - `failed` : le pilote a levé autre chose, gardé dans `cause`.
+ */
 export type SourceRefusal =
   | "denied"
+  | "missing"
   | "limit"
   | "busy"
   | "unsupported"
   | "format"
   | "network"
-  | "aborted";
-export declare class SourceError extends Error {
-  readonly code: SourceRefusal;
+  | "aborted"
+  | "failed";
+
+export class SourceError extends Error {
+  override readonly name = "SourceError";
+  /** Le code seul est du contrat. */
+  constructor(
+    readonly fault: SourceRefusal,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
 }
+
+/**
+ * Une `SourceError`, même d'une autre copie de ce module (deux entrées bâties
+ * à part ont chacune leur classe : `instanceof` n'en verrait qu'une).
+ */
+export const isSourceError = (e: unknown): e is SourceError =>
+  e instanceof Error && e.name === "SourceError" && "fault" in e;
+
 /** Pourquoi une source OUVERTE s'est perdue. `origin` : l'autre site n'autorise pas la lecture (CORS). */
 export type SourceLoss = "gone" | "network" | "format" | "origin";
 export type SourceState =
@@ -6781,9 +6808,18 @@ export type SourceState =
   | { readonly phase: "lost"; readonly loss: SourceLoss }
   | { readonly phase: "closed" };
 
-/** Ce qui peut changer pendant la vie d'une source. */
+/**
+ * Ce qui a changé dans une source, à relire :
+ * - `state` : sa phase ; `label` : son nom ;
+ * - `sound` : ses pistes (liste, disposition ou nœud) ; `image` : son image ;
+ * - `transport` : la lecture d'un fichier (partie, en pause, finie, déplacée),
+ *   jamais sa position qui avance ;
+ * - `settings` : ses réglages ({@link ITunable}) ;
+ * - `stream` : ce que la norme de son flux décrit (HLS : variantes, rendus,
+ *   fin annoncée).
+ */
 export type SourceFact =
-  "state" | "label" | "sound" | "image" | "settings" | "stream";
+  "state" | "label" | "sound" | "image" | "transport" | "settings" | "stream";
 
 /** Ce que la console lit d'une source, quel que soit son type : rien à régler. */
 export interface IConsoleSource {
@@ -6797,7 +6833,11 @@ export interface IConsoleSource {
   readonly transport: SourceTransport | null;
   readonly state: SourceState;
   readonly onChange: (run: (fact: SourceFact) => void) => () => void;
-  /** Rend tout ; la promesse est tenue quand la PLACE est rendue. Idempotent. */
+  /**
+   * Rend tout ; la promesse est tenue quand la PLACE est rendue. Idempotent.
+   * Passe à `closed` et prévient (`state`) AVANT de tenir sa promesse : sans
+   * cela le registre la croit ouverte.
+   */
   readonly close: () => Promise<void>;
 }
 
@@ -6808,20 +6848,39 @@ export interface ITunable<Settings extends object> {
     patch: Partial<Settings>,
   ) => Promise<"applied" | "superseded">;
 }
-/** Une autre matière dans la MÊME source (zapper) : la tranche garde sa place. */
+/**
+ * Une autre matière dans la MÊME source (zapper) : la tranche garde sa place.
+ * Le pilote réserve la demande neuve ({@link ISourceHost.rekey}) AVANT de
+ * charger, et conclut quand il sait.
+ */
 export interface IReloadable<Ask> {
   readonly load: (ask: Ask) => Promise<"applied" | "superseded">;
 }
 
 export interface ISourceHost {
   readonly id: string;
+  /** Le nom du type, à reprendre tel quel dans `IConsoleSource.type`. */
+  readonly type: string;
   readonly context: BaseAudioContext;
+  /** Levé si l'OUVERTURE est annulée, jamais après : c'est alors `close()` qui rend tout. */
   readonly signal: AbortSignal;
   /** Le nœud d'un élément, par le registre du moteur (un seul par élément, refus CORS et HLS natif). */
   readonly element: (
     element: HTMLMediaElement,
     transport: MediaTransport,
   ) => AudioNode;
+  /** Le nœud d'un flux ou d'une piste (micro, partage, participant), par le moteur. */
+  readonly input: (input: SourceInput) => AudioNode;
+  /**
+   * La source ouverte change de matière (`load`) : RÉSERVE la demande neuve
+   * sans lâcher l'actuelle — un chargement peut échouer, et personne ne doit
+   * avoir pris l'ancienne entre-temps. Rend de quoi conclure, une fois :
+   * `true`, la neuve est montrée ; `false`, échec ou zap dépassé, elle est
+   * rendue. Sans effet avant l'ouverture et après la fermeture.
+   *
+   * @throws SourceError `busy` : une AUTRE source tient déjà cette demande
+   */
+  readonly rekey: (key: string | null) => (loaded: boolean) => void;
 }
 /** Une source proposée au choix : la montrer n'ouvre rien. */
 export interface ISourceOffer<Ask> {
@@ -6829,7 +6888,10 @@ export interface ISourceOffer<Ask> {
   readonly detail: string;
   readonly ask: Ask;
 }
-/** Un type de source. */
+/**
+ * Un type de source. Le `type` d'une source reste `string` dans son
+ * interface : c'est le nom sous lequel le pilote est rangé qui le précise.
+ */
 export interface ISourceDriver<Ask, Live extends IConsoleSource> {
   readonly label: string;
   /** L'identité d'une demande ; `null` : toujours une neuve. */
@@ -6838,9 +6900,21 @@ export interface ISourceDriver<Ask, Live extends IConsoleSource> {
   readonly room: () => number | null;
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<Ask>[]>) | null;
-  /** Charge le code du type, à l'ouverture du choix : jamais pendant le geste. */
+  /**
+   * Charge le code du type, à l'ouverture du choix, jamais pendant le geste.
+   * L'écran n'offre le choix qu'une fois la promesse tenue : `open` avant
+   * elle devrait attendre, et perdrait le geste.
+   */
   readonly prepare: () => Promise<void>;
-  /** Appelé DANS le geste : synchrone jusqu'à l'appel du navigateur. Rejette une `SourceError`. */
+  /**
+   * Appelé DANS le geste : synchrone jusqu'à l'appel du navigateur, et la
+   * place comptée par `room` est prise avant de rendre la main.
+   *
+   * Règle sa promesse DÈS que `host.signal` est levé. Le navigateur, lui,
+   * n'annule ni `getUserMedia`, ni `getDisplayMedia`, ni `play()` :
+   * {@link settleOnAbort} rend ce qui arrive trop tard. Un pilote sourd au
+   * signal retient la demande, et la fermeture du registre, sans fin.
+   */
   readonly open: (ask: Ask, host: ISourceHost) => Promise<Live>;
 }
 /** Un pilote quelconque : `never` là où la demande ENTRE, `unknown` là où elle SORT. */
@@ -6854,13 +6928,19 @@ export interface IAnySourceDriver {
   readonly open: (ask: never, host: ISourceHost) => Promise<IConsoleSource>;
 }
 export type SourceDrivers = Readonly<Record<string, IAnySourceDriver>>;
+/** Ce que le registre reçoit de la console, une fois. */
+export type SourcesHost = Pick<ISourceHost, "context" | "element" | "input">;
+
 type AskOf<D> = D extends {
   readonly open: (ask: infer A, host: ISourceHost) => Promise<IConsoleSource>;
 }
   ? A
   : never;
 type LiveOf<D> = D extends {
-  readonly open: (ask: never, host: ISourceHost) => Promise<infer L>;
+  readonly open: (
+    ask: never,
+    host: ISourceHost,
+  ) => Promise<infer L extends IConsoleSource>;
 }
   ? L
   : never;
@@ -6890,17 +6970,23 @@ export interface ISources<D extends SourceDrivers> {
   }[keyof D][];
   /** Les ouvertures en cours : à montrer, et à annuler. */
   readonly opening: readonly {
-    readonly type: keyof D;
+    /** L'identifiant qu'aura la source. */
+    readonly id: string;
+    readonly type: keyof D & string;
     readonly cancel: () => void;
   }[];
+  /**
+   * Dit que `who` (une tranche, un écran) se sert de cette source ; rend de
+   * quoi la lâcher. Le registre COMPTE, il ne ferme rien : l'application
+   * ferme la source que plus personne ne tient.
+   */
+  readonly hold: (source: IConsoleSource, who: string) => () => void;
+  /** Qui se sert de cette source, dans l'ordre d'arrivée. */
+  readonly holders: (source: IConsoleSource) => readonly string[];
+  /** Prévenu quand une source s'ouvre, arrive, échoue, se ferme, est prise ou lâchée. */
   readonly onChange: (run: () => void) => () => void;
   readonly close: () => Promise<void>;
 }
-export declare function createSources<const D extends SourceDrivers>(
-  host: Omit<ISourceHost, "id" | "signal">,
-  drivers: D,
-): ISources<D>;
-
 /** L'entrée d'une tranche : une source, et laquelle de ses pistes (la première par défaut). */
 export interface IChannelInput {
   readonly source: IConsoleSource;
@@ -6947,9 +7033,40 @@ export interface IEmptyChannelSpec {
 - **Le geste** : `prepare()` charge le code à l'ouverture du choix ; `open`
   appelle le navigateur sans rien attendre.
 
+**Ce que la relecture du CODE a corrigé (2026-12-22).**
+
+- **Zapper change la demande** : `host.rekey` réserve la neuve sans lâcher
+  l'ancienne, puis conclut (montrée, ou échec). Sans cela, la chaîne quittée
+  restait « prise », la nouvelle s'ouvrait deux fois, et un zap échoué pouvait
+  retrouver sa chaîne prise par une autre tranche.
+- **Un écran qui lève une erreur** n'arrête plus une ouverture ni une
+  fermeture : son erreur sort à part.
+- **Le navigateur n'annule ni `getUserMedia`, ni `getDisplayMedia`, ni
+  `play()`** : le pilote règle sa promesse dès que `signal` est levé, et
+  `settleOnAbort` rend ce qui arrive trop tard.
+- **`host.input`** donne le nœud d'un flux ou d'une piste : micro, partage et
+  participant passent par le moteur, sans refaire son travail.
+- **`transport`** est un fait : l'écran sait qu'un fichier part, s'arrête ou
+  finit, sans relever sa position.
+- **Une demande déjà en cours répond `busy`** : le registre n'annule pas la
+  précédente de lui-même.
+
+**Le `kind` se choisit dans la DEMANDE** des pilotes qui le permettent.
+Changer le type d'une source ouverte, c'est la fermer et la rouvrir : la
+tranche garde ses réglages, le son s'interrompt.
+
+**Une piste qui disparaît** (`sound` ne la liste plus) : la tranche se tait en
+fondu, garde ses réglages et le DIT. Elle ne prend jamais une autre piste
+d'elle-même ; la même (`id`) revenue, elle la reprend.
+
+**Banc de conformité** (`web/testing`), écrit avec le premier pilote et passé
+par chacun : signal honoré, place prise dans le geste, `close` idempotent et
+annoncé, nœud stable, 200 cycles sans reste.
+
 **À qui est la source** : à qui l'a ouverte. La console ne ferme jamais une
-source ; débrancher une tranche la fait taire. L'application ferme la source
-quand plus aucune tranche ni aucun écran ne la tient. Un fichier à plusieurs
+source ; débrancher une tranche la fait taire. Chaque tranche et chaque
+écran se déclarent par `sources.hold(source, qui)` : le registre compte, et
+l'application ferme la source quand `holders` est vide. Un fichier à plusieurs
 pistes tient plusieurs tranches, par `IChannelInput.track`.
 
 **La performance, comme critère d'acceptation.**
@@ -7074,8 +7191,11 @@ export interface ITvSource extends IHlsSource, IReloadable<ITvAsk> {
     passer par WebRTC. Moins de retard, mais la gigue, les pertes et
     l'entrelacé reviennent à notre charge. Ce serait un pilote de plus, sans
     changer la console.
-- **Héritage des TYPES, composition du CODE** : le pilote TV appelle le pilote
-  HLS et ajoute ses champs. Pas de classe dérivée : une correction du HLS
+- **Héritage des TYPES, composition du CODE** : le module HLS livre une
+  fabrique dont la poignée sait RECHARGER une autre liste sans changer
+  d'élément ni de nœud (à typer à l'étape 6) ; la TV la compose et ajoute ses
+  champs SUR l'objet rendu. Jamais par étalement (`{ ...hls }`) : il fige les
+  accesseurs, et une perte du flux ne se verrait plus. Pas de classe dérivée : une correction du HLS
   profite à la TV sans qu'elle dépende de ses entrailles.
 - **La qualité HD / SD / LD n'est PAS une variante HLS** : le boîtier donne un
   flux par qualité, donc une liste par qualité. Changer de qualité ou de
