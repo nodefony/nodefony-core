@@ -123,6 +123,7 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 
 ## Gotchas
 
+- Reçu de `sendMail` : `rejected` lu par `countRejected` → `sent` + WARNING (nombre seul). nodemailer 11 refuse une adresse malformée au lieu de la réécrire ; aucun destinataire valide → `EENVELOPE` → `failed`.
 - nodemailer AVALE l’échec de signature DKIM (`dkim/sign.js` : `catch → return false`) et envoie NON signé sans erreur (sondé, 10.6.3) : la clé se contrôle AVANT, dans `readDkimSigning`. RSA seul (`a=rsa-`), Ed25519 (RFC 8463) non pris en charge. Preuve sur le fil : vérificateur DKIM propre au banc (`verifyDkim`, `mailChannel.attack.test.ts`), jamais celui de nodemailer.
 - La clé de CONTENEUR (`super("notification", …)`) n'est pas le nom de la CLASSE. Celle du temps réel est `realtimeService`.
 - `import()` sur une VARIABLE rend `any` : la vérification de forme de `IOutboundSecurity` ne mord qu’avec le spécificateur littéral.

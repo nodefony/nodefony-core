@@ -746,7 +746,7 @@ export class MailChannel implements INotificationChannel<
       return "retry";
     }
     try {
-      await transport.sendMail(
+      const receipt = await transport.sendMail(
         toEnvelope(
           message,
           from,
@@ -755,6 +755,13 @@ export class MailChannel implements INotificationChannel<
           this.#options.unsubscribeMailto ?? null,
         ),
       );
+      const dropped = countRejected(receipt);
+      if (dropped > 0) {
+        log(
+          `courriel ${delivery.messageId} envoyé, mais ${dropped} destinataire${dropped > 1 ? "s écartés" : " écarté"} (adresse invalide ou refusée par le serveur)`,
+          "WARNING",
+        );
+      }
       return "sent";
     } catch (error) {
       const outcome = classifyMailError(error);
@@ -866,4 +873,15 @@ function toEnvelope(
     ...(attachments === undefined ? {} : { attachments }),
     messageId: mailMessageId(messageId, from),
   };
+} /**
+ * Compte les destinataires écartés d'un envoi pourtant accepté : adresse que
+ * `nodemailer` juge invalide, ou refusée par le serveur (`rejected` du reçu).
+ *
+ * @param receipt - ce que rend `sendMail` (forme libre d'un transport fourni)
+ * @returns leur nombre, 0 si le transport n'en dit rien
+ */
+function countRejected(receipt: unknown): number {
+  if (typeof receipt !== "object" || receipt === null) return 0;
+  if (!("rejected" in receipt)) return 0;
+  return Array.isArray(receipt.rejected) ? receipt.rejected.length : 0;
 }
