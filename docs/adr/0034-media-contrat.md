@@ -6975,6 +6975,20 @@ export interface ITvSource extends IHlsSource<ITvSettings> {
 }
 ```
 
+- **RTSP est une source à part, côté SERVEUR.** RTSP (RFC 2326 ; remplacée
+  par RFC 7826) commande un flux RTP sur des connexions TCP et UDP brutes, et
+  aucune page web n'ouvre ces connexions. Deux objets, donc :
+  - **la source RTSP du serveur** : adresse, transport, pistes, places. Elle
+    sert le boîtier TV, et demain toute caméra IP ;
+  - **la source de la console**, nommée d'après ce que le serveur LIVRE :
+    HLS aujourd'hui.
+  - Le serveur ré-emballe ; quand le navigateur lit déjà le codec, il ne
+    réencode pas. Le prix du HLS est le retard, pas la qualité.
+  - **Piste pour plus tard, non mesurée** : livrer les paquets presque tels
+    quels par WebSocket ou WebTransport et les décoder par WebCodecs, ou
+    passer par WebRTC. Moins de retard, mais la gigue, les pertes et
+    l'entrelacé reviennent à notre charge. Ce serait un pilote de plus, sans
+    changer la console.
 - **Héritage des TYPES, composition du CODE** : le pilote TV appelle le pilote
   HLS et ajoute ses champs. Pas de classe dérivée : une correction du HLS
   profite à la TV sans qu'elle dépende de ses entrailles.
