@@ -25,7 +25,7 @@ tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
 ## Statut
 
 **Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). Les décisions se valident
-une à la fois ; restent à trancher **D5** et **D9**. Une décision non validée porte la recommandation
+une à la fois ; reste à trancher **D9**. Une décision non validée porte la recommandation
 de la table et la question ouverte. Une décision passe au statut validé par la
 ligne `**Décision (validée par l'auteur le <date>) :**`.
 
@@ -233,7 +233,19 @@ contrôle prend le relais.
 - **Scénarios** : S-ag-31 (sortie de l'expérimental), S-ag-32 (symbole expérimental d'un paquet
   stable).
 
-### D5 — A2A : une porte entrante déclarée, d'abord
+### D5 — A2A : une porte entrante déclarée, pour l'extérieur seulement
+
+**Décision (validée par l'auteur le 2026-12-22) :** A2A est la **frontière externe** : la porte par
+laquelle l'agent d'un tiers confie une tâche à celui de l'application. La page de chat et le Deck
+n'en sont **pas** des clients : le chat passe par la socket ou SSE, et ses outils par D1.
+
+- **Pourquoi** : à 300 conversations par pod (~9 000 événements/s), le coût d'A2A face à un simple
+  flux de jetons n'est pas mesuré (S-ag-7) ; l'annulation est déjà donnée par le transport (D2) ; et
+  le chat n'a pas à attendre la porte, livrée après #1021.
+- **Le prix accepté** : la reprise d'une conversation après coupure, ou sur un autre pod, reste à
+  construire côté chat, depuis la mémoire en base (#1021, #1026 ; S-ag-10).
+
+La porte elle-même, sur laquelle la table était d'accord :
 
 - La porte se **déclare** sur le patron de `defineMcpGate` : `@nodefony/ai` ne monte aucune route.
 - Elle porte **une seule liaison** au départ, JSON-RPC + SSE, déjà dans la pile (S-ag-35).
@@ -249,7 +261,7 @@ Le client sortant vient ensuite, et ne relaie jamais le jeton de l'appelant ; la
 plus tard ([ADR-0026](0026-service-grpc-declare-par-un-module.md)). La porte se livre après la
 mémoire en base (#1021).
 
-**Contesté** : la page de chat et le Deck deviennent-ils des **clients** de cette porte (option E
+**Ce que la table contestait**, tranché ci-dessus : la page de chat et le Deck deviennent-ils des **clients** de cette porte (option E
 stricte : l'annulation, la reprise et le cas deux pods sont donnés par le modèle de tâche) ? Ou
 A2A reste-t-il la **frontière externe** seulement, le chat passant par la socket ou SSE et D1 ?
 Le développeur y voit un aller-retour A2A « juste pour afficher des jetons » ; le coût n'est pas
