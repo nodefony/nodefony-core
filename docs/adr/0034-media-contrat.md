@@ -6668,7 +6668,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, et les signaux de réglage (étapes 1 et 2) ; rien n'est branché dans la console]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage et la tranche qui change de source (étapes 1 à 3) ; rien n'est encore branché dans l'application]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -6695,10 +6695,12 @@ Constaté dans le code :
 3. **Autant de sources qu'on veut par type.** Une vraie limite est un refus
    codé `limit`, affiché AVANT le choix. Exemple : un boîtier qui n'accorde
    que deux chaînes à la fois.
-4. **La tranche choisit sa source** : `channel.input(IChannelInput | null)`.
+4. **La tranche choisit sa source** : `openStrip(console, id, entrée)`, puis
+   `strip.setInput(IChannelInput | null)` (« La tranche et sa source, codé »,
+   plus bas).
    - Les réglages restent (gain, EQ, envois, fader), comme sur une console où
-     l'on change le câble d'entrée. Le passage est le fondu de 30 ms de
-     `replaceInput`, à étendre aux éléments média et au changement de `kind`.
+     l'on change le câble d'entrée. Même type et même disposition : fondu de
+     30 ms. Sinon : un silence d'environ 0,2 s, sans clic.
    - Un type protégé (`broadcast`) suspend les traitements interdits par D3 ;
      ils reviennent avec une source qui les permet.
    - Une tranche peut être VIDE : réglée d'avance, elle attend sa source.
@@ -6708,13 +6710,14 @@ Constaté dans le code :
      tranche qui la tient.
    - À l'antenne, changer de source demande une confirmation.
    - Un micro ou une caméra qui ENTRE sur une tranche ferme son fader
-     (larsen) : seule exception à « les réglages restent ».
+     (larsen), coupe ses envois pré-fader et son solo : seule exception à
+     « les réglages restent » (`closed`, demandé par qui le branche).
 5. **Mémoire** : 200 cycles ouvrir, échanger, fermer, pour chaque type ; ni
    élément, ni piste, ni décodeur, ni place ne reste.
 
 **L'ordre** : (1) les types et le registre, avec un faux pilote ; (2) la
 source générée, qui n'a ni geste, ni réseau, ni CORS ; (3) le retrait sans clic
-et `channel.input`, prouvés hors ligne ; (4) la radio ; (5) fichier, micro,
+et le changement de source, prouvés hors ligne ; (4) la radio ; (5) fichier, micro,
 caméra, partage ; (6) HLS, puis la TV ; (7) la page Sources et la tranche ;
 (8) les docs.
 
@@ -7023,15 +7026,37 @@ export interface IEmptyChannelSpec {
   donne donc jamais son élément : `host.element` rend un nœud, que la source
   débranche elle-même.
 - **`replaceInput` ne suffit pas** : il refuse un programme protégé, garde la
-  disposition déclarée, et la tranche fige son `kind`. `channel.input` vit
-  dans la CONSOLE :
+  disposition déclarée, et la tranche fige son `kind`. Il était prévu un
+  `channel.input` DANS la console (remplacé à l'étape 3 par un module à part) :
   - même `kind` non protégé, même disposition : `replaceInput` (30 ms) ;
   - sinon : une chaîne interne neuve derrière la même tranche, en fondu
     croisé ; réglages, envois, écoutes, N-1, duck et place y sont reportés.
 - **Retirer une tranche coupe net** (`removeChannel` débranche sans rampe) :
-  à corriger d'abord, avec un test de clic.
+  la tranche à source se tait donc d'abord (`strip.close()`), test de clic à
+  l'appui. `removeChannel` appelé seul coupe toujours net.
 - **Le geste** : `prepare()` charge le code à l'ouverture du choix ; `open`
   appelle le navigateur sans rien attendre.
+
+**La tranche et sa source, codé (étape 3, 2026-12-22, `web/sources/strips.ts`).**
+
+- **Un module à part, pas la console.** La console reçoit un nœud d'entrée ;
+  chaque source y entre par une porte (un gain). Le cœur ne change pas, un
+  programme protégé change de source sans `replaceInput`, et retirer une
+  tranche ne claque plus. Le prix : à un autre type ou une autre disposition,
+  la tranche de la console est REFAITE, porte fermée — un silence d'environ
+  0,2 s au lieu d'un fondu croisé.
+- **`ISourceStrip` est la seule poignée** : `strip.channel` change après un
+  fait `channel`. L'écran y reprend ses vumètres et repose `afv`. Rentrer un
+  jour ce travail dans la console ne changerait pas cette interface.
+- **La mémoire des réglages** : ce que la nouvelle tranche refuse dort, et
+  revient. Le ducking est une consigne VOULUE, dont on pose ce que les voix
+  présentes permettent. Une limite : retirer une consigne qui dort tout
+  entière (la console n'en montre aucune) n'est pas vu, elle reviendra.
+- **Une source qui bouge pendant un changement** (fermée, piste changée) est
+  relue à la fin du changement, jamais au milieu. Si ce qu'elle donne alors
+  ne se prend pas, la tranche se vide et le dit.
+- **Reste à voir dans un navigateur** : dans un onglet caché, les minuteurs
+  sont ralentis, et le silence d'un changement peut s'allonger (non mesuré).
 
 **Ce que la relecture du CODE a corrigé (2026-12-22).**
 

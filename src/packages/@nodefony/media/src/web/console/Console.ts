@@ -220,6 +220,8 @@ export interface IChannelState {
   position: ISourcePosition | null;
   /** Diffusion d'une stéréo `music` sur les enceintes (`null` : aucune). */
   diffusion: Diffusion | null;
+  /** Les réglages donnés à la diffusion (`null` : ceux par défaut). */
+  matrix: IMatrixOptions | null;
   /** Dialogue en service (la tranche le porte sur ½(G + D), ou sur C en multicanal). */
   dialogue: boolean;
   /** Une tranche multicanale au casque (D21, point 5) : `virtual` par défaut. */
@@ -2518,6 +2520,7 @@ export function createConsole(
         ducking: null,
         position: null,
         diffusion: null,
+        matrix: null,
         dialogue: false,
         headphones: "virtual",
         lfeDb: -Infinity,
@@ -2611,6 +2614,7 @@ export function createConsole(
         }
         state.position = position;
         state.diffusion = diffusion;
+        state.matrix = settings ?? null;
         // Multicanale : sa place est une rotation (D21, point 10). Le rendu
         // stéréo parallèle et sa balance n'en voient rien : la descente n'a
         // pas d'angle.

@@ -10,4 +10,6 @@ export type { ILazyDriver } from "./lazyDriver";
 export { sourceLife } from "./lifecycle";
 export type { ISourceLife } from "./lifecycle";
 export { settleOnAbort } from "./settleOnAbort";
+export { openStrip } from "./strips";
+export type { ISourceStrip, IStripOptions, StripFact } from "./strips";
 export * from "./types";

@@ -403,6 +403,8 @@ const ZONES: {
     files: () => filesOf(path.join("web", "sources")),
     inside: ["web/sources", "model", "generate"],
     packages: {
+      // Le type de la tranche qu'elle branche : la console est REÇUE.
+      "../console/Console": "web/sources/strips.ts",
       "../container/source": "web/sources/types.ts",
       "../engine/AudioGraph": "web/sources/types.ts",
       "../engine/frames": "web/sources/signals.ts",
