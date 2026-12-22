@@ -33,7 +33,11 @@ export const AGGREGATORS = new Set(["ci-ok", "Trois moteurs exercés"]);
 /** Tentative au-delà de laquelle on ne relance plus : deux relances au plus. */
 export const MAX_ATTEMPT = 3;
 
-const FAILED = new Set(["failure", "cancelled", "timed_out"]);
+/** Résultats qui ne demandent rien ; tout autre, même inconnu, est un échec. */
+const PASSED = new Set(["success", "skipped", "neutral"]);
+
+/** Dit si un job terminé n'a pas rendu un verdict acceptable. */
+const isFailed = (conclusion) => conclusion !== null && !PASSED.has(conclusion);
 
 /**
  * Dit si un run doit être relancé, et pourquoi.
@@ -43,7 +47,7 @@ const FAILED = new Set(["failure", "cancelled", "timed_out"]);
  * @returns {{ rerun: boolean, reason: string, unacquired: string[], realFailures: string[] }}
  */
 export function decideRerun({ attempt, jobs }) {
-  const failed = jobs.filter((job) => FAILED.has(job.conclusion ?? ""));
+  const failed = jobs.filter((job) => isFailed(job.conclusion));
   const unacquired = failed
     .filter((job) => job.unacquired)
     .map((job) => job.name);
@@ -160,7 +164,7 @@ export async function readJobs(repo, runId, attempt, token) {
       );
     for (const job of body.jobs) {
       let unacquired = false;
-      if (FAILED.has(job.conclusion ?? "") && !job.runner_name) {
+      if (isFailed(job.conclusion) && !job.runner_name) {
         const annotations = /** @type {Array<{ message?: string }>} */ (
           await api(`/repos/${repo}/check-runs/${job.id}/annotations`, {
             token,
