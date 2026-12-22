@@ -5796,8 +5796,13 @@ entre elles.
 1. **Une sortie est un objet de la console** : `console.addOutput(id, spec)`
    rend une `IConsoleOutput`.
    - **`source`** : un bus (`master`, un sous-groupe, un auxiliaire), un
-     mix-minus, le solo, ou l'écoute de la régie (`monitor`, ce qu'entendent
-     aujourd'hui les haut-parleurs).
+     mix-minus, le solo, l'écoute de la régie (`monitor`, ce qu'entendent
+     aujourd'hui les haut-parleurs), ou **une tranche** (`{ strip, tap }`,
+     la « sortie directe » des consoles, veille § 1). Le point de prise
+     `tap` : `preEq`, `preFader` ou `postFader`. Une tranche qui a une
+     image (D16) la porte avec son son (une source image + son = une
+     tranche) : voir la décision 5. Coût : une prise sur un nœud qui existe
+     déjà.
    - **`format`** : `mono`, `stereo`, `5.1`, `7.1` ou `binaural`.
    - **`downmix`** : comment un format plus large devient celui de la sortie
      (décision 3).
@@ -5854,6 +5859,14 @@ entre elles.
      agrégé du système) : le brassage de `speakerPatch` s'étend à toutes les
      sorties (sortie k → canaux a…b). C'est le seul moyen d'avoir le
      programme, un retour et un casque alignés entre eux.
+   - **Réunir plusieurs appareils en un** (HDMI, USB-C, carte) relève du
+     SYSTÈME, pas de la lib : périphérique agrégé de macOS (correction de
+     dérive, aide Apple), `module-combine-stream` de PipeWire sous Linux
+     (rapporté ; la correction de dérive n'y est pas documentée clairement,
+     à mesurer). La lib voit un appareil à N canaux et le brasse. Sur une
+     box, ce réglage du système se tient dans le dépôt de la box. Windows
+     n'a pas d'équivalent sans logiciel tiers : les appareils y restent des
+     sorties `device`, non calées.
    - **`device`** : un autre appareil, par `<audio>` + `setSinkId`. Il est
      **dit « non calé » à l'écran** (D18 F8) et sa latence se mesure
      (décision 5). Refus codé là où `setSinkId` manque.
@@ -5869,10 +5882,27 @@ entre elles.
 
 5. **Une sortie peut porter l'image avec le son** (idée validée le
    2026-12-17 : « […] »).
-   - **`image`** : l'ANTENNE ou le PRÊT du master image (D16), vers une
-     fenêtre en plein écran sur l'écran choisi. Le placement par Window
-     Management ne se fait que dans Chromium (Chrome 100) ; ailleurs, on
-     glisse la fenêtre à la main.
+   - **`image`** : l'ANTENNE ou le PRÊT du master image (D16), ou
+     **l'image d'une tranche**, vers une fenêtre en plein écran sur l'écran
+     choisi. L'image d'une tranche est celle de la source, telle qu'elle
+     arrive ou après ses corrections, jamais avec les titres du master :
+     c'est le retour caméra d'une régie (une sortie aux d'un mélangeur vidéo
+     prend n'importe quelle entrée, le PRÊT ou un « clean feed » ; manuels
+     ATEM et aide vMix, rapporté). Coût : un dessin de plus par écran, à
+     mesurer sur une machine à plusieurs sorties vidéo.
+   - **Le son de la sortie va où l'on veut** : vers l'écran lui-même (un
+     écran HDMI est aussi une sortie son, l'image et le son voyagent
+     ensemble) ou vers des canaux de la carte.
+   - **Le multiview** : une fenêtre en mosaïque (tranches, PRÊT, ANTENNE)
+     sur un seul écran, à côté des écrans dédiés. Un dessin pour toutes.
+   - **Le placement par Window Management** ne se fait que dans Chromium
+     (Chrome 100) : la page reçoit, sur permission, la liste des écrans et
+     ouvre chaque fenêtre sur le sien. Safari et Firefox n'ont pas l'API :
+     la fenêtre s'ouvre sur l'écran de la régie, on la glisse à la main puis
+     on passe en plein écran ; la lib affiche cette consigne. Le
+     comportement réel de Safari est à constater pendant le développement
+     (décision de l'auteur, 2026-12-22). Un geste par écran exigé par
+     Chrome pour le plein écran : non vérifié.
    - **Le calage se règle par le retard de la sortie** (`delayMs`). On le
      mesure au flash et au blip du décompte (D19), comme l'exige EBU R 37,
      puisqu'aucune API ne donne la latence de l'écran.
@@ -5891,7 +5921,8 @@ entre elles.
       pendant que la salle reste en 5.1 ou 7.1 ;
    3. les **retours** (auxiliaires, mix-minus) vers des canaux de la carte
       ou vers un autre appareil (non calé) ;
-   4. **l'image et le son vers un écran**, avec le calage mesuré ;
+   4. **l'image et le son vers un écran**, avec le calage mesuré : ANTENNE
+      et PRÊT, puis une tranche par écran, puis le multiview ;
    5. les docs (api.md, pieges.md, SKILL.md), MIGRATION et les budgets.
 
 **Limites, écrites.**
@@ -5913,7 +5944,10 @@ alarme), à valider par l'auteur. Puis un **banc** :
 - le coût d'une sortie binaurale par enceintes virtuelles (Chrome, Mac) ;
 - l'écart entre deux sorties `context` d'une même carte (nul, à
   l'échantillon) ;
-- l'écart et la dérive d'une sortie `device` (mesurés, affichés).
+- l'écart et la dérive d'une sortie `device` (mesurés, affichés) ;
+- un appareil réuni par le système (agrégé macOS, PipeWire sur la box
+  Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
+- le coût de N écrans de tranches et du multiview sur la box.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
