@@ -24,7 +24,8 @@
  * machine libre, quelle que soit la lenteur du code jugé.
  *
  * {@link judgeTime} tient le critère quand la machine était libre, et ne le
- * JUGE PAS — en le disant — quand elle ne l'était pas. Ce que le lecteur
+ * JUGE PAS — en le disant, à chaque critère et dans le résumé du banc
+ * (`close`) — quand elle ne l'était pas. Ce que le lecteur
  * DÉCIDE (ses délais programmés, ses demandes, ses événements) ne dépend pas
  * de la machine et reste jugé dans tous les cas, par le test lui-même.
  */
@@ -75,6 +76,8 @@ export interface IMachineLoad {
   readonly probeMs: number;
   /** Une part refusée au-delà de {@link STARVED_SHARE}, ou une sonde au-delà de {@link PROBE_BUSY_MS}. */
   readonly starved: boolean;
+  /** Le compte des critères du banc, tenu par {@link judgeTime}. */
+  readonly tally: { judged: number; skipped: number };
   /** Pour une ligne de mesure : « machine libre (temps refusé : page 0 %, serveur 1 % ; image témoin 90 ms) ». */
   readonly text: string;
 }
@@ -160,7 +163,9 @@ function probeFile(): string {
  */
 export async function watchMachine(
   chrome: IHeadlessChrome,
+  bench: string,
 ): Promise<IMachineWitness> {
+  const tally = { judged: 0, skipped: 0 };
   await chrome.evaluate<boolean>(PAGE);
   const probe = JSON.stringify(probeFile());
   let late = 0;
@@ -217,11 +222,24 @@ export async function watchMachine(
         node,
         probeMs,
         starved,
+        tally,
         text: `machine ${starved ? "SATURÉE" : "libre"} (temps refusé : page ${pct(page)}, serveur ${pct(node)} ; image témoin ${probeMs.toFixed(0)} ms)`,
       };
     },
     async close() {
       clearInterval(timer);
+      // Le résumé du banc : un critère non jugé n'est jamais un vert muet.
+      const total = tally.judged + tally.skipped;
+      if (tally.skipped > 0)
+        console.warn(
+          tally.judged === 0
+            ? `\n⚠  ${bench} : AUCUN des ${total} critères de temps réel n'a pu être jugé — machine saturée pendant tout le banc. Le vert ne dit rien de ces critères : relancer sur une machine libre.\n`
+            : `\n⚠  ${bench} : ${tally.skipped} critère(s) de temps réel sur ${total} NON JUGÉS (machine saturée), ${tally.judged} tenus.\n`,
+        );
+      else if (total > 0)
+        console.log(
+          `${bench} : ${total} critères de temps réel jugés, machine libre.`,
+        );
       await chrome
         .evaluate<boolean>("machineWitness.close()")
         .catch(() => false);
@@ -243,11 +261,13 @@ export function judgeTime(
   load: IMachineLoad,
 ): string {
   if (load.starved) {
+    load.tally.skipped++;
     console.warn(
       `\n⚠  ${what} : ${ms.toFixed(0)} ms, critère ≤ ${limit} ms NON JUGÉ — ${load.text}.\n`,
     );
     return `NON JUGÉ, ${load.text}`;
   }
+  load.tally.judged++;
   expect(ms, `${what} (${load.text})`).toBeLessThanOrEqual(limit);
   return load.text;
 }

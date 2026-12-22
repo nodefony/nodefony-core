@@ -450,7 +450,7 @@ describe.skipIf(!runnable)(
       await openBenchPage(chrome, bench.origin);
       await page(code);
       await page(HARNESS);
-      machine = await watchMachine(chrome);
+      machine = await watchMachine(chrome, "Lecteur au banc Chrome");
     }, 120_000);
 
     beforeEach(async () => {

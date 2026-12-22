@@ -393,7 +393,7 @@ describe.skipIf(!runnable)(
       await openBenchPage(chrome, bench.origin);
       await page(code);
       await page(HARNESS);
-      machine = await watchMachine(chrome);
+      machine = await watchMachine(chrome, "Relais du direct au banc Chrome");
     }, 180_000);
 
     afterAll(async () => {
