@@ -125,3 +125,21 @@ Chemin D :
 - Licence d'OwnTone, texte du programme de licence d'Apple, tout avis juridique.
 - DLNA/UPnP AV dans le texte de la norme.
 - Chrome et AirPlay sur macOS : sources secondaires seulement.
+
+## Mesure du 2026-12-22 — chemin A, le son
+
+Recopie macOS en « étendre » vers la TV webOS (AirPlay 2) : macOS la liste comme écran (`Connection Type: AirPlay`, 1920 × 1080 à 60 Hz) et comme sortie son (`Transport: AirPlay`, 44,1 kHz) ; Chrome 159 la liste dans `enumerateDevices` (« … (AirPlay) ») et l'ouvre par `AudioContext({ sinkId })`.
+
+Banc `frontend/src/tests/airplayLatency.ts` (`NODEFONY_CHROME_AUDIO=1`) : un bip de 40 ms lancé au même instant dans deux contextes, haut-parleurs du MacBook (1 kHz, référence) et TV (3 kHz), entendu par le micro du MacBook (Goertzel, fenêtres de 5 ms).
+
+| | valeur |
+| --- | --- |
+| Écart TV − haut-parleurs, 5 bips | 315, 320, 325, 335, 355 ms — médiane **325 ms** |
+| `outputLatency` annoncée, haut-parleurs | 18 ms |
+| `outputLatency` annoncée, TV | **82 ms** — fausse d'environ 260 ms |
+
+Conséquences :
+- Le son AirPlay arrive environ **340 ms** après l'instant de sortie (325 + 18), stable à ± 20 ms sur la série : dans la borne du calage (`SYNC_DELAY_MAX_MS` = 1 000 ms).
+- `outputLatency` ne dit PAS le retard d'une sortie AirPlay : le calage d'un écran AirPlay se mesure (décompte, flash et blip), il ne se lit pas.
+- L'image n'est pas encore mesurée (il faut l'œil ou une caméra face à la TV) : si AirPlay présente image et son ensemble sur la TV, l'écart propre à la TV est faible ; le retard de la TV sur la régie reste d'environ un tiers de seconde.
+- Non mesuré : la stabilité sur dix minutes, la charge du Mac pendant la recopie.

@@ -171,7 +171,8 @@ const flags = (profile: string, extra: readonly string[]): string[] => [
   "--disable-component-update",
   "--disable-sync",
   "--disable-default-apps",
-  "--mute-audio",
+  // `NODEFONY_CHROME_AUDIO=1` : le son sort vraiment (banc de retard d'une sortie : airplayLatency.ts).
+  ...(process.env.NODEFONY_CHROME_AUDIO === "1" ? [] : ["--mute-audio"]),
   // Sans carte graphique (exécuteur d'intégration continue), WebGL retombe sur
   // le rendu logiciel SwiftShader — que Chrome n'accorde plus sans ce drapeau.
   "--enable-unsafe-swiftshader",
