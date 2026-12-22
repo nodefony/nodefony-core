@@ -5751,7 +5751,7 @@ mixage, comme le grondement d'un hélicoptère ou une grosse caisse.
 
 `tests/consoleScene.test.ts` : `lfe` lu dans une scène.
 
-### D25 — Les sorties : une sortie est un objet, le binaural en est un format [proposé le 2026-12-21 ; décisions À VALIDER par l'auteur ; veille `veille-sorties-2026-12-21.md`]
+### D25 — Les sorties : une sortie est un objet, le binaural en est un format [proposé le 2026-12-21, amendé et VALIDÉ par l'auteur le 2026-12-22 ; veille `veille-sorties-2026-12-21.md`]
 
 **Le problème.** L'auteur, le 2026-12-21 : « […] ». La lib sait aujourd'hui :
 
@@ -5791,7 +5791,7 @@ entre elles.
 - **le réseau normalisé est stéréo** (RFC 7587 ; WHIP, une piste son par
   session).
 
-**La décision** (proposée ; chaque point est à valider).
+**La décision** (validée par l'auteur le 2026-12-22).
 
 1. **Une sortie est un objet de la console** : `console.addOutput(id, spec)`
    rend une `IConsoleOutput`.
