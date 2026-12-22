@@ -275,19 +275,43 @@ une fois (règle de l'opérateur non étendue).
 - **Scénarios** : S-ag-13 (héritage des droits, les deux sens), S-ag-40 (deux portes, deux
   générosités).
 
-### D7 — Le POC reste un exemple privé
+### D7 — Le POC reste une démonstration privée
 
-`src/modules/langchain` n'est pas un adaptateur.
+**Décision (validée par l'auteur le 2026-12-22) :** `src/modules/langchain` reste une
+**démonstration**, jamais un adaptateur ni un paquet.
 
-**À reprendre** :
+- **Jamais publié** : `"private": true` dans son `package.json` — npm refuse de le publier.
+- **Jamais en production** : l'application le charge en `policy: "dev"` (`nodefony.config.ts`) ;
+  en production il n'est même pas importé.
+- **Jamais une dépendance** : une application qui veut LangChain RECOPIE la façon de faire, elle
+  n'importe pas ce module (D0).
 
-- l'annulation ;
-- les plafonds par appelant ;
-- `THREADS_MAX` global, qui laisse un anonyme effacer les fils des autres (S-ag-38) ;
-- la mémoire en RAM ;
+Il tient deux rôles : la **vitrine** (la page de chat), et le **premier banc de D1** — l'un des
+deux moteurs qui doivent traverser la fonction de D1 avant que D4 la rende stable.
+
+**À reprendre** — dans le module, sans en faire un paquet :
+
+- `THREADS_MAX` est global : un seul ensemble de cent fils pour tous, le plus ancien effacé
+  quel que soit son appelant (`LangchainService.ts#LangchainService`). L'action est ouverte à
+  l'anonyme, donc un visiteur efface les conversations des autres → fils bornés **par appelant**
+  (S-ag-38) ;
+- la mémoire en RAM (`MemorySaver`), perdue au redémarrage → avec #1021 ;
 - le modèle Claude Code, qui lance un binaire par tour hors du superviseur
   ([ADR-0004](0004-inference-llm-backend-supervise.md), [ADR-0030](0030-services-portes-par-le-superviseur.md) D9,
-  S-ag-16).
+  S-ag-16) ;
+- appeler les outils par la fonction de D1 dès qu'elle existe ;
+- appliquer la règle de droits de D6.
+
+Retirés de la liste : **l'annulation**, faite (#1377 — `LangchainController.ts#LangchainController`
+passe `call.signal` à l'agent) ; **les plafonds par appelant**, qui ne sont plus le travail de
+l'exemple — les étapes appartiennent au moteur, le débit au transport (D1, S-ag-15).
+
+**Pourquoi** : une démonstration se recopie, ses défauts avec elle. Corriger le module n'en fait
+pas un paquet ; le laisser tel quel apprend le défaut à qui le recopie.
+
+**Garde** : chaque point « à reprendre » a son ticket à la réécriture des enfants de l'Epic #1024 ;
+le premier, les fils par appelant, porte le test « cent questions d'un anonyme n'effacent pas le
+fil d'un autre appelant », à voir rouge une fois sur le `#touch` actuel.
 
 ### D8 — Le moteur propre reste au jalon 12
 
@@ -321,12 +345,12 @@ Ce qui l'accompagne :
 
 ### Validation a posteriori (Q9)
 
-| Livré                                                   | Verdict de la table                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------- |
-| #1016 — agent LangChain hébergé                         | **exemple, à reprendre** (D7)                                 |
-| #1023 — porte MCP générée sous le préfixe de son module | **conforme**                                                  |
-| #1028 — outils d'autres modules nommés un par un        | **conforme** ; l'audit de la voie en processus manque (D1)    |
-| Héritage des droits (rôles de session, aucun scope)     | **conforme et à garder fermé** ; la règle reste à écrire (D6) |
+| Livré                                                   | Verdict de la table                                                                              |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| #1016 — agent LangChain hébergé                         | **exemple, à reprendre** (D7)                                                                    |
+| #1023 — porte MCP générée sous le préfixe de son module | **conforme**                                                                                     |
+| #1028 — outils d'autres modules nommés un par un        | **conforme** ; l'audit de la voie en processus manque (D1)                                       |
+| Héritage des droits (rôles de session, aucun scope)     | **conforme** ; règle écrite en D6 : un outil à scope s'ouvre si les rôles de session le couvrent |
 
 ### Risque nommé, non traité
 
