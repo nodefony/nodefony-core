@@ -5,6 +5,7 @@
  */
 export { createSources } from "./createSources";
 export * from "./generated";
+export * from "./http";
 export { lazyDriver } from "./lazyDriver";
 export type { ILazyDriver } from "./lazyDriver";
 export { sourceLife } from "./lifecycle";

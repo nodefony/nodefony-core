@@ -6668,7 +6668,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage et la tranche qui change de source (étapes 1 à 3) ; rien n'est encore branché dans l'application]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source et le flux de son par adresse (étapes 1 à 4) ; rien n'est encore branché dans l'application]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -7057,6 +7057,32 @@ export interface IEmptyChannelSpec {
   ne se prend pas, la tranche se vide et le dit.
 - **Reste à voir dans un navigateur** : dans un onglet caché, les minuteurs
   sont ralentis, et le silence d'un changement peut s'allonger (non mesuré).
+
+**Le flux de son par adresse, codé (étape 4, 2026-12-22, `web/sources/http.ts`).**
+
+- **`httpStreamDriver`** : une radio, ou toute réponse HTTP sans fin que le
+  navigateur lit. La lib ne connaît aucune station : l'application les propose
+  (`offers`).
+- **Une connexion par `<audio>`** : changer d'adresse prépare la neuve à côté,
+  muette, puis croise les deux derrière un nœud qui ne change pas. Si elle ne
+  répond pas (15 s au plus), l'ancienne n'a pas bougé.
+- **Perdu, il se reprend seul** : 1, 2, 5, 10 puis 30 s entre les essais ;
+  figé sans le dire, il est perdu après 15 s. Un navigateur peut refuser cette
+  reprise hors d'un geste (Safari, non essayé) : `load` de la même adresse,
+  dans un geste, reconnecte.
+- **Un seul refus, `network`, pour trois causes** : adresse absente, refus
+  CORS, format inconnu. `MediaError` (HTML) ne dit pas laquelle.
+- **Mesuré dans Chrome** (`clientMediaSourcesChrome.test.ts`), à retenir pour
+  le HLS et les fichiers :
+  - un `<audio>` dont personne ne tire le son N'AVANCE PAS, même après
+    `playing`. Une source ouverte sans tranche prendrait du retard : elle est
+    reliée, muette, au contexte ;
+  - un fondu programmé à `currentTime` part dans le passé du rendu, qui a
+    quelques millisecondes d'avance : un clic, une fois sur six. Tout fondu
+    part donc 20 ms plus tard ;
+  - `play()` tient sa promesse avant que le son sorte du nœud : on attend
+    0,1 s de lecture avant de croiser.
+- **Non essayé dans Safari.**
 
 **Ce que la relecture du CODE a corrigé (2026-12-22).**
 

@@ -42,8 +42,14 @@ import type {
 const FADE_S = 0.03;
 /** Les réglages reposés sur une tranche refaite sont en rampe : on les laisse arriver, porte fermée (s). */
 const SETTLE_S = 0.1;
-/** Marge du rendu, en avance d'un bloc ou deux sur `currentTime` (s). */
-const MARGIN_S = 0.03;
+/**
+ * Un fondu part un peu APRÈS maintenant (s) : le rendu a pris de l'avance sur
+ * `currentTime`, et une courbe commencée dans son passé saute (mesuré dans
+ * Chrome, une fois sur six).
+ */
+const LEAD_S = 0.02;
+/** Ce départ, plus une marge pour les minuteurs (s). */
+const MARGIN_S = LEAD_S + 0.03;
 
 const quarter = (at: (x: number) => number): Float32Array =>
   Float32Array.from({ length: 65 }, (_, i) => at((i / 64) * (Math.PI / 2)));
@@ -359,7 +365,7 @@ export function openStrip(
     // Contexte suspendu : l'heure n'avance pas, le fondu d'avant est encore là
     // et deux courbes ne se chevauchent pas.
     door.gain.cancelScheduledValues(ctx.currentTime);
-    door.gain.setValueCurveAtTime(curve, ctx.currentTime, FADE_S);
+    door.gain.setValueCurveAtTime(curve, ctx.currentTime + LEAD_S, FADE_S);
   };
   const unplug = (p: IPlug | null): void => {
     if (p === null) return;
