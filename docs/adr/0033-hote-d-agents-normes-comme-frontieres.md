@@ -24,10 +24,10 @@ tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
 
 ## Statut
 
-**Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). **Aucune décision n'est
-encore validée par l'auteur** : chaque décision porte la recommandation de la table, et celles
-qu'un siège conteste portent la question à trancher. Une décision passe au statut validé par la
-ligne `**Décision (validée par l'auteur le <date>) :**`, une à la fois.
+**Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). Les décisions se valident
+une à la fois ; restent à trancher **D5** et **D9**. Une décision non validée porte la recommandation
+de la table et la question ouverte. Une décision passe au statut validé par la
+ligne `**Décision (validée par l'auteur le <date>) :**`.
 
 Scénarios : [catalogue « agents hébergés »](scenarios/agents.md).
 
@@ -70,14 +70,14 @@ Faits relevés au code, qui pèsent sur toutes les options :
 
 Relevé du 2026-12-21, sources majoritairement secondaires ; versions à reconfirmer à la livraison.
 
-| Norme / moteur                                                                                                                      | Frontière           | État                                                                                                                   | Ce que l'ADR en fait                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **MCP** révision 2026-07-28 (AAIF, Linux Foundation)                                                                                | agent ↔ outils      | sans état, extensions ; copie hors ligne (skill `nodefony-rfc`)                                                        | déjà implémenté ([ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md)) ; la voie en processus s'aligne sur sa porte |
-| **A2A 1.0.1** (AAIF)                                                                                                                | agent ↔ agent       | figé début 2026 ; >150 organisations ; SDK JS officiel ; liaisons JSON-RPC, SSE, gRPC, HTTP+JSON ; copie hors ligne    | porte entrante déclarée (D5)                                                                                      |
-| **AG-UI 1.0** (CopilotKit)                                                                                                          | agent ↔ interface   | stable depuis fin sept. 2026 ; adaptateurs LangGraph, Mastra, Vercel ; portée par une société, aucune copie hors ligne | candidat au format sur le fil (D3, à trancher)                                                                    |
-| **Flux UI du Vercel AI SDK 6**                                                                                                      | agent ↔ `useChat`   | protocole propre à Vercel, en SSE                                                                                      | traduction côté application (D3)                                                                                  |
-| LangChain.js / LangGraph.js v1, Vercel AI SDK 6, Mastra 1.x, OpenAI Agents SDK (pré-1.0), Claude Agent SDK, Google ADK, AWS Strands | moteurs             | majeures fréquentes, plusieurs pré-1.0                                                                                 | aucun n'entre dans un paquet publié (D0)                                                                          |
-| [ADR-0003](0003-orm-core-abstraction-repository-multi-orm.md) — contrat + adaptateurs                                               | antériorité interne | vaut pour un domaine STABLE (SQL)                                                                                      | écarté ici : le domaine des agents ne l'est pas                                                                   |
+| Norme / moteur                                                                                                                      | Frontière           | État                                                                                                                  | Ce que l'ADR en fait                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **MCP** révision 2026-07-28 (AAIF, Linux Foundation)                                                                                | agent ↔ outils      | sans état, extensions ; copie hors ligne (skill `nodefony-rfc`)                                                       | déjà implémenté ([ADR-0017](0017-ai-mecanique-mcp-hors-du-coeur.md)) ; la voie en processus s'aligne sur sa porte |
+| **A2A 1.0.1** (AAIF)                                                                                                                | agent ↔ agent       | figé début 2026 ; >150 organisations ; SDK JS officiel ; liaisons JSON-RPC, SSE, gRPC, HTTP+JSON ; copie hors ligne   | porte entrante déclarée (D5)                                                                                      |
+| **AG-UI 1.0** (CopilotKit)                                                                                                          | agent ↔ interface   | stable depuis le 2026-09-17 ; adaptateurs LangGraph, Mastra, Vercel ; portée par une société, aucune copie hors ligne | format proposé en option, jamais imposé (D3)                                                                      |
+| **Flux UI du Vercel AI SDK 6**                                                                                                      | agent ↔ `useChat`   | protocole propre à Vercel, en SSE                                                                                     | traduction côté application (D3)                                                                                  |
+| LangChain.js / LangGraph.js v1, Vercel AI SDK 6, Mastra 1.x, OpenAI Agents SDK (pré-1.0), Claude Agent SDK, Google ADK, AWS Strands | moteurs             | majeures fréquentes, plusieurs pré-1.0                                                                                | aucun n'entre dans un paquet publié (D0)                                                                          |
+| [ADR-0003](0003-orm-core-abstraction-repository-multi-orm.md) — contrat + adaptateurs                                               | antériorité interne | vaut pour un domaine STABLE (SQL)                                                                                     | écarté ici : le domaine des agents ne l'est pas                                                                   |
 
 ## Décision
 
@@ -95,7 +95,9 @@ contrat d'hôte, ni paquet adaptateur, ni moteur propre. Deux précisions font p
 
 **Le test qui sépare un bord permis d'une abstraction interdite** : un type publié ne nomme que ce
 que Nodefony possède (outils, appelant, trace, annulation, transport), jamais ce que le moteur
-possède (modèle, messages, étapes de la boucle, fil, graphe). **Garde à coder** : un contrôle qui
+possède (modèle, messages, étapes de la boucle, fil, graphe). **Exception (validée par l'auteur le
+2026-12-22, D3)** : un type publié peut employer ces mots quand ce vocabulaire est
+celui d'une **norme ouverte** (AG-UI), jamais quand il vient d'un moteur. **Garde à coder** : un contrôle qui
 refuse toute dépendance d'un paquet publié vers un moteur d'agent (langchain, ai, @ai-sdk/_,
 @mastra/_, @openai/agents, @anthropic-ai/claude-agent-sdk, @google/adk, @strands-agents/sdk) — vu
 rouge une fois.
@@ -168,13 +170,32 @@ enregistre les actions par `register`, la variante non annulable. Correctif : #1
   admis pour une action qui ne le demande pas : l'A/B de #1377 tranche entre « toutes les
   actions » et « celles qui le demandent ».
 
-### D3 — Aucun type d'événement publié ; le format sur le fil — À TRANCHER
+### D3 — Aucun format imposé sur le fil ; AG-UI de base en option
 
-Accord : le format maison `IAgentEvent` n'est pas publié ; il disparaît, avec la copie de Studio
+**Décision (validée par l'auteur le 2026-12-22) :** Nodefony transporte les événements d'un agent et
+n'impose aucun format : l'application choisit le sien. `@nodefony/ai` propose **en option** de quoi
+émettre la base d'**AG-UI**. Quatre précisions font partie du oui :
+
+- **Périmètre** : début, fin et erreur d'exécution, texte au fil de l'eau, appels d'outils, usage de
+  jetons en métadonnées. Hors périmètre : état partagé, sous-agents, interruptions et reprise.
+- **Aucune dépendance ajoutée à l'application** : le paquet officiel `@ag-ui/core` ne sert que dans
+  nos tests, pour vérifier que les messages émis sont conformes à ses schémas.
+- **Expérimental par son propre symbole**, exporté par l'entrée racine (règles de D4). Publié
+  seulement avec sa copie hors ligne et son contrôle de dérive, comme MCP et A2A (S-ag-33).
+- **Ordre** : d'abord dans la démo LangChain (D7), à la place de `IAgentEvent` ; publié une fois que
+  l'exemple Vercel AI SDK (#1025) l'emploie aussi — la règle des deux moteurs de D4.
+
+**Pourquoi pas la cible officielle** : la 1.0.0 date du 2026-09-17 et la 1.0.7 du 2026-12-22, sous
+une seule société. Passer de l'option à la cible plus tard ne casse rien ; l'inverse, si.
+
+**Gardes à coder** : un test passe chaque message émis dans les schémas officiels ; un autre refuse
+`@ag-ui/*` dans les `dependencies` et `peerDependencies` d'un paquet publié — vus rouges une fois.
+
+Accord de la table : le format maison `IAgentEvent` n'est pas publié ; il disparaît, avec la copie de Studio
 (une seule source, ou un test de parité). Le format porte une variante d'erreur et l'usage de
 jetons (S-ag-9, S-ag-19).
 
-**Contesté** :
+**Ce que la table contestait**, tranché ci-dessus :
 
 - le mainteneur fait d'**AG-UI** la cible sur le fil, et laisse la traduction vers le flux Vercel
   à l'application ;
@@ -424,6 +445,7 @@ Tickets à ouvrir après validation (non ouverts) :
 - la voie d'outils gouvernée (D1) ;
 - le débit des messages sur une socket ouverte, que le limiteur par IP ne borne pas (S-ag-15) ;
 - le signal de fin de connexion d'une action temps réel (D2) ;
+- l'émission de la base d'AG-UI, en option (D3) ;
 - la porte A2A entrante (D5) ;
 - la règle d'héritage des droits (D6) ;
 - la reprise du POC (D7) ;
