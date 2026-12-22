@@ -409,8 +409,14 @@ const ZONES: {
         "web/sources/types.ts",
         "web/sources/file.ts",
         "web/sources/fileLive.ts",
+        "web/sources/httpDecode.ts",
       ],
-      "../../format/core/types": "web/sources/file.ts",
+      "../../format/core/types": [
+        "web/sources/file.ts",
+        "web/sources/httpDecode.ts",
+      ],
+      // Un flux de son décodé par la lib (Safari) : un morceau à la demande.
+      "../../format/audioStream": "web/sources/httpDecode.ts",
       "../engine/AudioGraph": "web/sources/types.ts",
       "../engine/AudioOutputs": "web/sources/captureLive.ts",
       "../engine/Devices": "web/sources/captureLive.ts",
@@ -418,6 +424,7 @@ const ZONES: {
         "web/sources/capture.ts",
         "web/sources/captureLive.ts",
         "web/sources/hlsLive.ts",
+        "web/sources/httpLive.ts",
       ],
       // Le lecteur, son moteur et le décodage du son : dans le morceau d'un flux HLS.
       "../player/createPlayer": [

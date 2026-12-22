@@ -15,12 +15,17 @@
  * mais pas encore sur une tranche prendrait du retard sur le direct.
  *
  * Au repos : un élément, trois gains, aucun minuteur.
+ *
+ * Une connexion est un `IDeck` : l'élément (ici), ou le son décodé par la lib
+ * (`httpDecode.ts`, pour Safari). Le reste, reprise comprise, est commun.
  */
 import type {
   IHttpStreamAddress,
   IHttpStreamAsk,
+  IHttpStreamOptions,
   IHttpStreamSource,
 } from "./http";
+import { isWebKit } from "../engine/deviceEntry";
 import { FADED_MS, fadeTo, pause } from "./fades";
 import { sourceLife } from "./lifecycle";
 import { settleOnAbort } from "./settleOnAbort";
@@ -37,11 +42,24 @@ const FOUGHT_MS = 2000;
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000] as const;
 
 /** Une connexion qui joue, muette tant qu'on ne la monte pas. */
-interface IDeck {
-  readonly audio: HTMLAudioElement;
+export interface IDeck {
   readonly gain: GainNode;
   readonly drop: () => void;
+  /** Ce qui lui arrive, une fois à l'antenne. */
+  readonly listen: (on: IDeckEvents) => void;
 }
+export interface IDeckEvents {
+  readonly waiting: () => void;
+  readonly playing: () => void;
+  readonly lost: (loss: SourceLoss) => void;
+}
+/** Ouvre une connexion qui sonne ; appelé DANS le geste. Refus : `SourceError`. */
+export type Tune = (
+  url: string,
+  host: ISourceHost,
+  signal: AbortSignal,
+  out: AudioNode,
+) => Promise<IDeck>;
 
 const refusalOf = (e: unknown, audio: HTMLAudioElement): SourceError => {
   if (e instanceof SourceError) return e;
@@ -68,13 +86,43 @@ const refusalOf = (e: unknown, audio: HTMLAudioElement): SourceError => {
           );
 };
 
-/** Ouvre une connexion ; `play()` est appelé DANS l'appel (le geste). */
-const tuneIn = async (
-  url: string,
-  host: ISourceHost,
+const listenTo = (
+  audio: HTMLAudioElement,
+  { waiting, playing, lost }: IDeckEvents,
+  /** Levé quand la connexion s'en va : sa mise en pause n'est plus une nouvelle. */
   signal: AbortSignal,
-  out: AudioNode,
-): Promise<IDeck> => {
+): void => {
+  const on = (type: string, run: () => void): void => {
+    audio.addEventListener(type, run, { signal });
+  };
+  /** La dernière relance après une pause venue d'ailleurs (ms). */
+  let resumed = -Infinity;
+  on("waiting", waiting);
+  on("playing", playing);
+  // Un direct ne se met pas en pause : une touche du système ou un casque
+  // débranché l'a fait à notre place.
+  on("pause", () => {
+    if (audio.ended || audio.error !== null) return;
+    // Aussitôt remise en pause : on ne se dispute pas le son, on reprendra.
+    const now = performance.now();
+    const fought = now - resumed < FOUGHT_MS;
+    resumed = now;
+    if (fought) lost("gone");
+    else
+      audio.play().catch(() => {
+        lost("gone");
+      });
+  });
+  on("ended", () => {
+    lost("network");
+  });
+  on("error", () => {
+    lost(audio.error?.code === 3 ? "format" : "network");
+  });
+};
+
+/** Par un `<audio>` ; `play()` est appelé DANS l'appel (le geste). */
+const tuneElement: Tune = async (url, host, signal, out) => {
   const audio = new Audio();
   audio.crossOrigin = "anonymous";
   audio.preload = "none";
@@ -93,15 +141,9 @@ const tuneIn = async (
     audio.removeAttribute("src");
     audio.load();
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     node = host.element(audio, "cors");
     node.connect(gain).connect(out);
-    const silent = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new SourceError("network", "adresse sans réponse"));
-      }, SILENT_MS);
-    });
     const sounding = async (): Promise<void> => {
       await audio.play();
       // `play()` tient sa promesse avant que le son sorte du nœud (mesuré
@@ -114,24 +156,37 @@ const tuneIn = async (
       )
         await pause(20, gone.signal);
     };
-    await settleOnAbort(
-      Promise.race([sounding(), silent]),
-      signal,
-      () => undefined,
-    );
-    return { audio, gain, drop };
+    await settleOnAbort(sounding(), signal, () => undefined);
+    return {
+      gain,
+      drop,
+      listen: (on) => {
+        listenTo(audio, on, gone.signal);
+      },
+    };
   } catch (e) {
     const refusal = refusalOf(e, audio);
     drop();
     throw refusal;
-  } finally {
-    clearTimeout(timer);
   }
 };
 
-export async function openHttpStream(
+/** De quoi ouvrir : par l'élément, ou par le décodage de la lib. */
+export const httpStreamOpener = async ({
+  sound = "auto",
+}: Pick<IHttpStreamOptions, "sound"> = {}) => {
+  const tune =
+    sound === "decode" || (sound === "auto" && isWebKit())
+      ? (await import("./httpDecode")).tuneDecoded
+      : tuneElement;
+  return (ask: IHttpStreamAsk, host: ISourceHost): Promise<IHttpStreamSource> =>
+    openHttpStream(ask, host, tune);
+};
+
+async function openHttpStream(
   ask: IHttpStreamAsk,
   host: ISourceHost,
+  tune: Tune,
 ): Promise<IHttpStreamSource> {
   const { context } = host;
   const out = context.createGain();
@@ -145,9 +200,31 @@ export async function openHttpStream(
     out.disconnect();
     pull.disconnect();
   };
+  /** Une connexion qui sonne, ou un refus au bout de `SILENT_MS`. */
+  const tuneIn = async (to: string, signal: AbortSignal): Promise<IDeck> => {
+    const own = new AbortController();
+    const quit = (): void => {
+      own.abort();
+    };
+    const late = { is: false };
+    const timer = setTimeout(() => {
+      late.is = true;
+      quit();
+    }, SILENT_MS);
+    if (signal.aborted) quit();
+    else signal.addEventListener("abort", quit);
+    try {
+      return await tune(to, host, own.signal, out);
+    } catch (e) {
+      throw late.is ? new SourceError("network", "adresse sans réponse") : e;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", quit);
+    }
+  };
   let deck: IDeck;
   try {
-    deck = await tuneIn(ask.url, host, host.signal, out);
+    deck = await tuneIn(ask.url, host.signal);
   } catch (e) {
     unplug();
     throw e;
@@ -170,8 +247,6 @@ export async function openHttpStream(
   let loading = false;
   /** Le son manque depuis un moment : la connexion est peut-être figée, sans que rien ne le dise. */
   let frozen: ReturnType<typeof setTimeout> | undefined;
-  /** La dernière relance après une pause venue d'ailleurs (ms). */
-  let resumed = -Infinity;
 
   const life = sourceLife(async () => {
     attempt.abort();
@@ -191,43 +266,26 @@ export async function openHttpStream(
       fade(old, 0);
       void pause(FADED_MS).then(old.drop);
     }
-    const { audio } = next;
-    const on = (type: string, run: () => void): void => {
-      audio.addEventListener(type, () => {
-        // Remplacée : ce qu'elle dit encore ne compte plus.
-        if (deck === next && life.state.phase !== "closed") run();
-      });
-    };
-    on("waiting", () => {
-      if (life.state.phase === "ready") life.become({ phase: "waiting" });
-      clearTimeout(frozen);
-      frozen = setTimeout(() => {
-        lose("network");
-      }, SILENT_MS);
-    });
-    on("playing", () => {
-      clearTimeout(frozen);
-      if (life.state.phase === "waiting") life.become({ phase: "ready" });
-    });
-    // Un direct ne se met pas en pause : une touche du système ou un casque
-    // débranché l'a fait à notre place.
-    on("pause", () => {
-      if (audio.ended || audio.error !== null) return;
-      // Aussitôt remise en pause : on ne se dispute pas le son, on reprendra.
-      const now = performance.now();
-      const fought = now - resumed < FOUGHT_MS;
-      resumed = now;
-      if (fought) lose("gone");
-      else
-        audio.play().catch(() => {
-          lose("gone");
-        });
-    });
-    on("ended", () => {
-      lose("network");
-    });
-    on("error", () => {
-      lose(audio.error?.code === 3 ? "format" : "network");
+    // Remplacée : ce qu'elle dit encore ne compte plus.
+    const current = (): boolean =>
+      deck === next && life.state.phase !== "closed";
+    next.listen({
+      waiting: () => {
+        if (!current()) return;
+        if (life.state.phase === "ready") life.become({ phase: "waiting" });
+        clearTimeout(frozen);
+        frozen = setTimeout(() => {
+          lose("network");
+        }, SILENT_MS);
+      },
+      playing: () => {
+        if (!current()) return;
+        clearTimeout(frozen);
+        if (life.state.phase === "waiting") life.become({ phase: "ready" });
+      },
+      lost: (loss) => {
+        if (current()) lose(loss);
+      },
     });
   };
 
@@ -242,7 +300,7 @@ export async function openHttpStream(
       await pause(RETRY_MS[Math.min(n, RETRY_MS.length - 1)] ?? 1000, signal);
       if (signal.aborted || context.state === "closed") return;
       try {
-        const next = await tuneIn(url, host, signal, out);
+        const next = await tuneIn(url, signal);
         // Annulée au moment même où elle arrivait.
         if (attempt.signal !== signal || attempt.signal.aborted) {
           next.drop();
@@ -266,7 +324,7 @@ export async function openHttpStream(
     loading = true;
     let next: IDeck | null = null;
     try {
-      next = await tuneIn(to.url, host, signal, out);
+      next = await tuneIn(to.url, signal);
     } catch (e) {
       conclude(false);
       if (signal.aborted) return "superseded";

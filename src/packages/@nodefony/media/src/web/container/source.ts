@@ -64,7 +64,7 @@ export class ContainerSourceError extends Error {
     readonly fault: ContainerSourceFault,
     options?: ErrorOptions,
   ) {
-    super(`container : ${fault}`, options);
+    super(fault, options);
   }
 }
 
@@ -110,6 +110,12 @@ export interface IContainerSourceOptions {
   readonly context: BaseAudioContext;
   /** Fenêtre d'avance par piste, en s ; 2 par défaut. */
   readonly aheadS?: number;
+  /**
+   * L'avance à avoir pour partir, et pour repartir après un manque, en s ;
+   * 0,125 par défaut, moins que `aheadS`. Un direct en demande plus : ce
+   * qu'il n'a pas refait là, il ne le refera jamais.
+   */
+  readonly resumeS?: number;
   /** Les pistes à jouer (identifiants du fichier) ; toutes les pistes audio par défaut. */
   readonly tracks?: readonly number[];
   readonly signal?: AbortSignal;
@@ -646,6 +652,7 @@ export async function openContainerSource(
         capacity: s.cap,
       })),
       tau: RAMP_TAU_S,
+      again: (options.resumeS ?? 0.125) * R,
     },
   });
   const worklet = node;

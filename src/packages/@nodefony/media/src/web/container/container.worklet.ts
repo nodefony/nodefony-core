@@ -106,8 +106,8 @@ export function containerWorkletMain(
     return sum;
   };
   const num = (o: unknown, key: string, fallback: number): number => {
-    const v: unknown =
-      typeof o === "object" && o !== null ? Reflect.get(o, key) : undefined;
+    // `Object()` : `undefined` ou un nombre n'ont simplement pas ce champ.
+    const v: unknown = Reflect.get(Object(o) as object, key);
     return typeof v === "number" ? v : fallback;
   };
 
@@ -288,6 +288,8 @@ export function containerWorkletMain(
     k: number;
     fade: number;
     every: number;
+    /** L'avance à avoir pour partir, ou repartir après un trou (trames). */
+    again: number;
     since = 0;
     epoch = 0;
     pending: [number, number] | null = null;
@@ -297,8 +299,7 @@ export function containerWorkletMain(
     constructor(options: { processorOptions?: unknown }) {
       super();
       const o = options.processorOptions;
-      const list: unknown =
-        typeof o === "object" && o !== null ? Reflect.get(o, "tracks") : [];
+      const list: unknown = Reflect.get(Object(o) as object, "tracks");
       this.tracks = (Array.isArray(list) ? list : []).map(
         (t: unknown) =>
           new Track(
@@ -311,11 +312,11 @@ export function containerWorkletMain(
       this.k = 1 - Math.exp(-1 / (tau * OUT));
       this.fade = Math.ceil(8 * tau * OUT);
       this.every = num(o, "every", 1024);
+      this.again = num(o, "again", OUT / 8);
       // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         const m = e.data;
-        const t: unknown =
-          typeof m === "object" && m !== null ? Reflect.get(m, "t") : m;
+        const t: unknown = Reflect.get(Object(m) as object, "t");
         const k = num(m, "k", -1);
         const track = k >= 0 ? this.tracks.at(k) : undefined;
         const current = num(m, "e", -1) === this.epoch;
@@ -366,7 +367,7 @@ export function containerWorkletMain(
         if (
           !this.run &&
           scope.currentFrame + q > this.due &&
-          ok(q + this.fade + (OUT >> 3))
+          ok(q + this.fade + this.again)
         ) {
           this.run = true;
           o = Math.max(0, this.due - scope.currentFrame);

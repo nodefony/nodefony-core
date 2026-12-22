@@ -9,6 +9,7 @@
  *
  * Sans Chrome : sauté, en le disant.
  */
+import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -22,6 +23,7 @@ import {
   launchChrome,
   type IHeadlessChrome,
 } from "./headlessChrome";
+import { FFMPEG } from "./fixtures/ffprobe";
 import { LIFE } from "./patience";
 import { bundleIife, openBenchPage, serve, type IBench } from "./playerBench";
 import { benchSources, SR, type IHeard } from "./sourceBench";
@@ -52,7 +54,8 @@ const FAKE_DEVICES = [
 /** Le faux micro joue ce sinus sans fin : un creux ou un clic s'y voit. */
 const MIC_HZ = 500;
 const DRIVERS = `{
-  radio: Sources.httpStreamDriver(), noise: Sources.noiseDriver(),
+  radio: Sources.httpStreamDriver(), decoded: Sources.httpStreamDriver({ sound: "decode" }),
+  noise: Sources.noiseDriver(),
   mic: Sources.micDriver(), camera: Sources.cameraDriver(),
   share: Sources.shareDriver(), file: Sources.fileDriver(),
 }`;
@@ -89,6 +92,36 @@ const sine = (hz: number, from: number, frames: number): Buffer => {
   return pcm;
 };
 
+/** Une station codée, comme les vraies : 60 s de ce sinus, en AAC (ADTS) ou en MP3. */
+const coded = new Map<string, Buffer>();
+const CODED_S = 60;
+const encode = (hz: string, format: string): Buffer => {
+  const key = `${hz}.${format}`;
+  const made =
+    coded.get(key) ??
+    execFileSync(
+      "ffmpeg",
+      [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        // `sine` sort à 1/8 de la pleine échelle, et `-ac 2` retire 3 dB.
+        `sine=${hz}:sample_rate=${String(SR)}:duration=${String(CODED_S)},volume=${String(AMP * 8 * Math.SQRT2)}`,
+        "-ac",
+        "2",
+        "-b:a",
+        "192k",
+        "-f",
+        format,
+        "-",
+      ],
+      { maxBuffer: 64 * 1024 * 1024 },
+    );
+  coded.set(key, made);
+  return made;
+};
 /** Les fausses stations : `/<hz>` joue ce sinus ; `/<hz>?s=2` se coupe après 2 s. */
 async function stations(): Promise<{
   origin: string;
@@ -102,19 +135,32 @@ async function stations(): Promise<{
       res.writeHead(404, { "access-control-allow-origin": "*" }).end();
       return;
     }
-    const hz = Number(url.pathname.slice(1));
+    const [, name = "", format] =
+      /^\/(\d+)(?:\.(adts|mp3))?$/u.exec(url.pathname) ?? [];
+    const hz = Number(name);
+    const track = format === undefined ? null : encode(name, format);
     const closed = url.searchParams.has("ferme");
     res.writeHead(200, {
-      "content-type": "audio/wav",
+      "content-type":
+        format === undefined
+          ? "audio/wav"
+          : format === "mp3"
+            ? "audio/mpeg"
+            : "audio/aac",
       "cache-control": "no-store",
       ...(closed ? {} : { "access-control-allow-origin": "*" }),
     });
     listeners++;
     // À la plus grande taille : un flux.
-    res.write(wavHead(0x7ffffe00));
+    if (track === null) res.write(wavHead(0x7ffffe00));
     let n = 0;
     const send = (seconds: number): void => {
-      res.write(sine(hz, n, SR * seconds));
+      if (track === null) res.write(sine(hz, n, SR * seconds));
+      else {
+        const byte = (frames: number): number =>
+          Math.round((frames / SR / CODED_S) * track.length);
+        res.write(track.subarray(byte(n), byte(n + SR * seconds)));
+      }
       n += Math.round(SR * seconds);
     };
     // De l'avance, puis le rythme du direct.
@@ -245,6 +291,53 @@ describe.skipIf(!runnable)("sources au banc Chrome", () => {
       expect(out.off.step).toBeLessThan(slope(600) * 1.3);
       expect(out.back.step).toBeLessThan(slope(600) * 1.3);
       expect(out.back.peak).toBeGreaterThan(AMP * 0.9);
+    },
+  );
+
+  it.skipIf(!FFMPEG)(
+    "décodée par la lib (le chemin de Safari) : AAC puis MP3, sans creux ni clic ; coupée, elle se reprend",
+    LIFE,
+    async () => {
+      const out = await page<{
+        swap: IHeard;
+        faults: string[];
+        phases: string[];
+        direct: string[];
+      }>(`
+      const d = await bench.sources.types.decoded.open(bench.at("400.adts"));
+      const s = Sources.openStrip(bench.desk, "d", { source: d });
+      const was = strip; was.channel.fader(-Infinity);
+      await bench.wait(800);
+      const swap = await bench.listen(async () => { await bench.wait(200); await d.load(bench.at("600.mp3")); });
+      const faults = [];
+      for (const bad of ["absente", 500]) faults.push(await bench.fault(d.load(bench.at(bad))));
+      faults.push(await bench.fault(d.load(bench.at("500.mp3", "?ferme"))));
+      const phases = [];
+      d.onChange((f) => { if (f === "state") phases.push(d.state.phase); });
+      // Le son arrêté 4 s : la connexion est refaite, on revient au direct.
+      await d.load(bench.at("400.adts"));
+      phases.length = 0;
+      await bench.ctx.suspend(); await bench.wait(4000); await bench.ctx.resume();
+      const back = Date.now() + 10000;
+      while (!(phases.includes("lost") && phases.at(-1) === "ready") && Date.now() < back) await bench.wait(50);
+      const direct = [...phases];
+      phases.length = 0;
+      await d.load(bench.at("400.adts", "?s=1"));
+      const until = Date.now() + 30000;
+      while (!(phases.includes("lost") && phases.at(-1) === "ready") && Date.now() < until) await bench.wait(50);
+      await s.close(); await d.close();
+      was.channel.fader(0);
+      return { swap, faults, phases, direct };`);
+      expect(out.direct[0]).toBe("lost");
+      expect(out.direct.at(-1)).toBe("ready");
+      expect(out.swap.peak).toBeGreaterThan(AMP * 0.9);
+      expect(out.swap.peak).toBeLessThan(AMP * 1.5);
+      expect(out.swap.low).toBeGreaterThan(AMP * 0.4);
+      expect(out.swap.step).toBeLessThan(slope(600) * 1.6);
+      // Un WAV sans fin : ni AAC ni MP3, refusé — jamais un silence.
+      expect(out.faults).toEqual(["network", "unsupported", "network"]);
+      expect(out.phases).toContain("lost");
+      await expect.poll(() => radio?.listeners()).toBe(1);
     },
   );
 

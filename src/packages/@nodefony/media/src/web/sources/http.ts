@@ -37,7 +37,16 @@ export interface IHttpStreamSource
   readonly transport: null;
 }
 
-export interface IHttpStreamDriverOptions {
+export interface IHttpStreamOptions {
+  /**
+   * D'où vient le son : un `<audio>`, qui lit tout ce que le navigateur lit,
+   * ou les octets décodés par la lib (AAC en ADTS et MP3 seulement). `auto` :
+   * `decode` sous WebKit, où un `<audio>` sans fin ne donne que du silence à
+   * Web Audio, `element` ailleurs.
+   */
+  readonly sound?: "auto" | "element" | "decode";
+}
+export interface IHttpStreamDriverOptions extends IHttpStreamOptions {
   /** Le nom du type, à l'écran. */
   readonly label?: string;
   /** Les adresses que l'application propose (ses stations). */
@@ -46,6 +55,7 @@ export interface IHttpStreamDriverOptions {
 export const httpStreamDriver = ({
   label = "Radio",
   offers = null,
+  ...options
 }: IHttpStreamDriverOptions = {}): ISourceDriver<
   IHttpStreamAsk,
   IHttpStreamSource
@@ -54,5 +64,5 @@ export const httpStreamDriver = ({
     label,
     keyOf: (ask) => ask.url,
     offers,
-    load: async () => (await import("./httpLive")).openHttpStream,
+    load: async () => (await import("./httpLive")).httpStreamOpener(options),
   });

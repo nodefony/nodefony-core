@@ -7072,6 +7072,19 @@ export interface IEmptyChannelSpec {
 - **`httpStreamDriver`** : une radio, ou toute réponse HTTP sans fin que le
   navigateur lit. La lib ne connaît aucune station : l'application les propose
   (`offers`).
+- **Deux façons d'entendre, un seul cycle de vie** (`sound`) : un `<audio>`,
+  ou le son décodé par la lib (`httpDecode.ts`, morceau à la demande). Sous
+  WebKit, un `<audio>` SANS FIN joue mais ne donne que du silence à
+  `createMediaElementSource` : mesuré dans Safari 27.2, AAC et MP3, même
+  origine comprise ; un son de durée finie passe. Un relais n'y changerait
+  rien. La lib lit donc les octets (`fetch`), en tire les trames
+  (`format/audioStream.ts`, isomorphe : AAC en ADTS et MP3), et les donne au
+  décodeur de la source « fichier ». `auto` choisit ce chemin sous WebKit,
+  l'élément ailleurs. La CSP doit alors nommer l'hôte dans `connect-src`.
+  Écoute de trois minutes dans Safari : 179 relevés sur 179 avec du son ;
+  AAC-LC, HE-AAC v2 et MP3 y sont entendus. Après un trou, une seconde
+  d'avance est refaite avant de repartir (`resumeS`) ; son suspendu plus de
+  trois secondes, la connexion est refaite, sur le direct.
 - **Une connexion par `<audio>`** : changer d'adresse prépare la neuve à côté,
   muette, puis croise les deux derrière un nœud qui ne change pas. Si elle ne
   répond pas (15 s au plus), l'ancienne n'a pas bougé.
@@ -7334,14 +7347,16 @@ micro ou une caméra ; la confirmation à l'antenne.
   détection de voix et la mesure d'intensité gardaient ainsi le fil audio
   occupé après chaque micro retiré. Un ordre `stop` les arrête.
 - **Un partage choisi mais jamais démarré** (`AbortError`) est `failed`, et
-  dit de chercher la demande d'autorisation du système.
+  donne ses deux causes : la demande d'autorisation du système restée sans
+  réponse, ou une machine trop chargée. Mesuré sans la lib, sur des écrans
+  entiers (`screenShareLoad.mjs`, Mac Intel, deux écrans) : le délai suit la
+  vitesse que le système laisse au processeur (2 s à 100 %, 6 à 10 s vers
+  35 %, refus au bout de 11 s vers 20 %), pas la taille demandée. Demander
+  moins grand dès l'ouverture n'y change rien.
 - **Coût** (Mac Intel i9-8950HK, Chrome 159) : ouvrir 5 µs, changer 0,2 ms de
   fil principal, seize tranches × 1,12 au rendu, 8 flux HLS 720p 8 % du fil
   principal, 17 % quand la lib décode le son.
-- **Défaut connu** : dans Safari 27.2, un flux HTTP d'une autre origine joue
-  mais ne donne que du silence à Web Audio (AAC et MP3, sans la lib aussi). La
-  source se dit prête et ne s'entend pas. Origine ou flux sans fin : pas
-  encore séparés.
+- **Un flux HTTP muet dans Safari** : corrigé, voir l'étape 4 (`sound`).
 
 **Budget** de `nodefony/media/web/sources` : 5 Ko, décidé par l'auteur le
 2026-12-22 (mesuré : 4,64 Ko).
