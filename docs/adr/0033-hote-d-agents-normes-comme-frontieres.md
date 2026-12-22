@@ -348,14 +348,36 @@ une décision de l'auteur.**
 
 ### D10 — Les moteurs : exemples et gabarits, jamais API
 
-Un gabarit par moteur, **généré** dans l'application, réduit à une traduction pure (de la taille
-de `toLangchainTool`), sans rien de sensible (S-ag-26).
+**Décision (validée par l'auteur le 2026-12-22) :** un gabarit par moteur, **généré** dans
+l'application, réduit à une **traduction pure** (S-ag-26). Le gabarit change la FORME d'un outil,
+jamais ce qu'il a le droit de faire :
 
-Ce qui l'accompagne :
+- il recopie `name`, `description` et le schéma d'arguments dans la forme d'outil du moteur — seule
+  chose qui diffère d'un moteur à l'autre ;
+- il exécute par la fonction de D1, jamais par le `handler` de l'outil ; c'est elle qui refuse les
+  arguments inconnus, exige les scopes, ferme l'outil à qui n'a pas le droit, demande la
+  confirmation, trace et annule ;
+- il rend le résultat au modèle en texte.
 
-- une CI qui compile chaque gabarit (S-ag-34) ;
-- un **skill livré** et une page de doc publique, qui disent comment construire l'appelant depuis
-  la session et comment annuler (S-ag-18) — aujourd'hui introuvables, mesuré sur papier.
+Le modèle est `toLangchainTool.ts#toLangchainTool` (72 lignes, qui passe aujourd'hui par
+`callMcpTool`). Le critère : **une correction de sécurité qui oblige à retoucher le fichier généré
+prouve qu'il n'était pas pur** — le fichier appartient à l'application, le générateur ne le met
+plus à jour, seul `npm update` atteint ce qui est resté au framework.
+
+**Ordre** : le premier gabarit vient après D1 et après les deux exemples de D4 (la démo LangChain,
+D7, puis #1025 pour le Vercel AI SDK) ; chaque gabarit est tiré de son exemple.
+
+Ce qui l'accompagne, écrit avec le premier gabarit :
+
+- la CI existante des gabarits (`.github/workflows/scaffold.yml`, qui génère et compile des
+  applications) compile chaque gabarit contre la version courante de son moteur (S-ag-34) ;
+- un **skill livré** (`devkit/skills`) et une page de doc publique (`@nodefony/ai`), qui disent
+  comment construire l'appelant depuis la session et comment annuler (S-ag-18) — aucun des dix-sept
+  skills livrés ni `ai/docs/mcp.md` n'en parle aujourd'hui.
+
+**Garde à coder** : un test lit chaque gabarit généré et refuse toute garde de droits recopiée
+(`roles`, `scopes`, `readOnlyHint`, confirmation) ; à voir rouge une fois en y glissant un `if` sur
+les rôles.
 
 ### Validation a posteriori (Q9)
 
