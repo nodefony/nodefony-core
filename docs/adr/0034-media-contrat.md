@@ -6153,21 +6153,47 @@ enceintes virtuelles.
   budget de 30 Ko, avec 0,13 Ko de marge : l'étape 4 ne tient pas dans ce
   budget sans décision. `nodefony/media/web/spatial` : 11,59 Ko, inchangé.
 
-**Proposé avec l'étape 3, à trancher par l'auteur** (rien n'est codé) :
+**Décisions de l'auteur sur l'étape 3 (2026-12-22).**
 
-1. **Pas de destination `device` dans la lib.** La décision 4 la nomme. Un
-   flux joué par un `<audio>` fait déjà ce travail, avec l'aide de
-   `engine/AudioOutputs` ; le témoin `aligned` dit « non calé ». Une
-   destination `device` ajouterait un élément du DOM tenu par la console,
-   et du poids. Proposition : ne pas l'ajouter ; l'alarme « appareil perdu »
-   reste à faire avec la surveillance de la décision 4.
-2. **Un retour multicanal** (un sous-groupe ou le programme en 5.1 sur six
-   canaux à lui, à côté de l'écoute) : refusé aujourd'hui (mono ou stéréo).
-   À ouvrir s'il y a un besoin : le nœud d'entrée et le séparateur le
-   portent déjà, il reste le format et ses tests.
-3. **`listen` refusé quand un retour tient un canal du nouveau mode** :
-   proposé tel quel. L'autre choix serait de déplacer les retours tout
-   seuls, ce qui change un câblage sans le dire.
+1. **Le budget : l'étape 4 a son entrée, `nodefony/media/web/screens`.**
+   - Elle est chargée à la demande (`import()`), seulement quand une sortie
+     vers un écran s'ouvre. `nodefony/media/web` reste à 30 Ko.
+   - Son budget est fixé sur la mesure et soumis à l'auteur (MIGRATION.md).
+2. **Pas de destination `device` dans la lib** : accepté.
+   - Un autre appareil est un flux (`stream`) joué par l'application.
+   - Le témoin `aligned === false` le dit « non calé ».
+   - L'alarme « appareil perdu » reste à faire avec la surveillance de la
+     décision 4.
+3. **Le retour MULTICANAL : oui sur le principe, APRÈS l'étape 4.**
+   - `format: "5.1" | "7.1"` dans `addOutput`, destination `context` sur 6
+     ou 8 canaux. D'ici là, le refus codé reste.
+   - Sa taille dans `nodefony/media/web` sera soumise à l'auteur.
+   - Les noms : « retour multicanal » dans la doc ; dans l'interface,
+     « stem » (un sous-groupe) et « départ programme » (le master).
+4. **`listen()` est REFUSÉ quand un retour tient un canal du nouveau mode** :
+   accepté. Aucun retour n'est déplacé tout seul.
+   - L'interface explique le refus et propose de déplacer le retour en un
+     clic.
+   - **À faire APRÈS l'étape 4 : un PATCH DE SORTIE dans la lib.** L'auteur
+     déclare sur quelles prises de la carte sort chaque enceinte de l'écoute.
+     - Le défaut est l'ordre standard : 1-6 en 5.1, 1-8 en 7.1, celui de
+       Chromium et du HDMI.
+     - Une collision est refusée.
+     - Un ordre non standard est dit : « ordre non standard, vérifiez le
+       câblage ».
+     - Sa taille sera soumise à l'auteur.
+5. **`npm test` enchaîne deux passes** : les projets vitest `unit` et `dom`,
+   puis le projet `bench`, qui passe les bancs Chrome UN PAR UN
+   (`vitest.config.ts`).
+6. **La relance de Chrome au lancement d'un banc** (`headlessChrome.ts`) :
+   - elle n'est permise que si la machine est SATURÉE, au sens de
+     `machineWitness.ts` (plus de 10 % du temps refusé à l'horloge témoin du
+     processus du test, pendant l'attente du premier mot de Chrome) ;
+   - elle est toujours écrite : à l'instant de la relance, et dans la ligne
+     de résumé du banc ;
+   - machine LIBRE : aucune relance. Le banc échoue, et l'erreur dit de
+     chercher la cause.
+   - Tenu par `clientMediaHarness.test.ts`.
 
 **L'interface de l'application** (maquettes validées par l'auteur le
 2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;

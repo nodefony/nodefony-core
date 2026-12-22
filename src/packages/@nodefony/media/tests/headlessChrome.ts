@@ -20,6 +20,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { nodeClock } from "./machineClock";
+import type { INodeLoad } from "./machineClock";
 import { LAUNCH_MS, RUN_MS } from "./patience";
 
 /** Chemin de l'exécutable Chrome ou Chromium à utiliser (prioritaire sur la recherche). */
@@ -92,9 +94,21 @@ export function findChrome(
     : { path: found, reason: "", required };
 }
 
+/** Comment Chrome a été lancé : ce qu'un banc écrit dans sa ligne de résumé. */
+export interface IChromeLaunch {
+  /** Lancements faits (1 : aucun n'a été relancé). */
+  readonly attempts: number;
+  /** Une ligne par relance : pourquoi, et l'état de la machine à cet instant. */
+  readonly relaunches: readonly string[];
+  /** Pour la ligne de résumé du banc ; chaîne vide sans relance. */
+  readonly text: string;
+}
+
 export interface IHeadlessChrome {
   /** Produit et version annoncés par le navigateur (`HeadlessChrome/…`). */
   readonly product: string;
+  /** Comment ce Chrome a été lancé (relances comprises). */
+  readonly launch: IChromeLaunch;
   /**
    * Évalue une expression dans la page et rend sa valeur (JSON). Une promesse
    * est attendue ; une exception de la page devient une erreur ici.
@@ -170,7 +184,7 @@ const flags = (profile: string, extra: readonly string[]): string[] => [
 ];
 
 /** Chrome lancé n'a pas dit son premier mot (ou s'est arrêté avant) ; `stderr` : ses dernières lignes. */
-class ChromeMuteError extends Error {
+export class ChromeMuteError extends Error {
   constructor(
     cause: unknown,
     readonly stderr: string,
@@ -183,37 +197,103 @@ class ChromeMuteError extends Error {
 /** Lancements tentés avant de dire que Chrome ne démarre pas. */
 const LAUNCH_ATTEMPTS = 3;
 
+/** Un Chrome lancé, avant que {@link launchChrome} n'y écrive comment il l'a été. */
+type LaunchedChrome = Omit<IHeadlessChrome, "launch">;
+
+/** Ce que {@link launchChrome} emploie, remplaçable par le test du harnais. */
+export interface ILaunchDeps {
+  /** Un lancement ; lève {@link ChromeMuteError} si Chrome ne dit pas son premier mot. */
+  readonly once?: (
+    path: string,
+    extraArgs: readonly string[],
+    firstWordMs: number,
+  ) => Promise<LaunchedChrome>;
+  /** Pose le témoin de charge d'un lancement ; rend de quoi le lire (et le retirer). */
+  readonly witness?: () => () => INodeLoad;
+}
+
+const watchLaunch = (): (() => INodeLoad) => {
+  const clock = nodeClock();
+  return () => {
+    const load = clock.load();
+    clock.stop();
+    return load;
+  };
+};
+
 /**
  * Lance Chrome, ouvre une page vide et s'y attache.
  *
- * Un Chrome qui ne dit pas son premier mot est TUÉ et relancé, en le disant
- * (`console.warn`), {@link LAUNCH_ATTEMPTS} fois au plus. Mesuré le 22/12,
- * une douzaine de Chrome lancés ensemble par trois suites : l'un d'eux n'a
- * rien répondu en 240 s, quand les autres répondent en quelques secondes —
- * un lancement perdu, pas une machine lente. Ce n'est PAS la relance d'un
- * test : aucun banc ne garde le démarrage de Chrome, et rien de ce qu'un
- * banc juge n'a encore tourné.
+ * Un Chrome qui ne dit pas son premier mot est TUÉ. Il n'est relancé que si
+ * la machine était SATURÉE pendant l'attente (décision de l'auteur du
+ * 2026-12-22, ADR D25) : l'horloge témoin du processus du test
+ * (`machineClock.ts`, la définition de `machineWitness.ts`) dit la part du
+ * temps refusée ; au-delà de 10 %, c'est un lancement perdu par la charge —
+ * mesuré le 22/12, une douzaine de Chrome lancés ensemble par trois suites :
+ * l'un d'eux n'a rien répondu en 240 s. {@link LAUNCH_ATTEMPTS} lancements au
+ * plus ; chaque relance est écrite (`console.warn`) et gardée dans
+ * `launch`, que le résumé du banc reprend (`watchMachine().close()`).
+ *
+ * Machine LIBRE : AUCUNE relance. Un Chrome muet sur une machine libre a une
+ * cause (profil, drapeau, binaire, écran) : le banc échoue et le dit.
+ *
+ * Ce n'est jamais la relance d'un test : rien de ce qu'un banc juge n'a
+ * encore tourné.
  *
  * @param path - l'exécutable (cf {@link findChrome})
  * @param extraArgs - drapeaux ajoutés à ceux de {@link CHROME_ARGS_ENV}
+ * @param deps - pour le test du harnais seulement
  * @throws si Chrome ne démarre pas ou ne répond pas — l'appelant doit alors
  *   ÉCHOUER, pas sauter le test : le navigateur était là
  */
 export async function launchChrome(
   path: string,
   extraArgs: readonly string[] = [],
+  deps: ILaunchDeps = {},
 ): Promise<IHeadlessChrome> {
+  const once = deps.once ?? launchOnce;
+  const witness = deps.witness ?? watchLaunch;
   const patience = Math.round(LAUNCH_MS / LAUNCH_ATTEMPTS);
+  const relaunches: string[] = [];
   for (let attempt = 1; ; attempt++) {
+    const load = witness();
+    let chrome: LaunchedChrome;
     try {
-      return await launchOnce(path, extraArgs, patience);
+      chrome = await once(path, extraArgs, patience);
     } catch (e) {
-      if (!(e instanceof ChromeMuteError) || attempt === LAUNCH_ATTEMPTS)
-        throw e;
-      console.warn(
-        `\n⚠  Chrome n'a pas dit son premier mot (essai ${attempt}/${LAUNCH_ATTEMPTS}) : ${e.message} — tué, relancé.${e.stderr === "" ? "" : ` Ses dernières lignes : ${e.stderr}`}\n`,
+      const during = load();
+      if (!(e instanceof ChromeMuteError)) throw e;
+      const said = e.stderr === "" ? "" : ` Ses dernières lignes : ${e.stderr}`;
+      if (!during.starved)
+        throw new Error(
+          `Chrome n'a pas dit son premier mot (${e.message}) — ${during.text} : pas de relance sur une machine libre, chercher la cause.${said}`,
+          { cause: e },
+        );
+      if (attempt === LAUNCH_ATTEMPTS)
+        throw new Error(
+          `Chrome n'a pas dit son premier mot en ${LAUNCH_ATTEMPTS} lancements (${e.message}) — ${during.text}.${said}`,
+          { cause: e },
+        );
+      relaunches.push(
+        `essai ${attempt}/${LAUNCH_ATTEMPTS} muet, ${during.text}`,
       );
+      console.warn(
+        `\n⚠  Chrome n'a pas dit son premier mot (essai ${attempt}/${LAUNCH_ATTEMPTS}) : ${e.message} — ${during.text} : tué, relancé.${said}\n`,
+      );
+      continue;
     }
+    load();
+    return {
+      ...chrome,
+      launch: {
+        attempts: attempt,
+        relaunches,
+        text:
+          relaunches.length === 0
+            ? ""
+            : `Chrome RELANCÉ ${relaunches.length} fois au lancement (${relaunches.join(" ; ")})`,
+      },
+    };
   }
 }
 
@@ -222,7 +302,7 @@ async function launchOnce(
   path: string,
   extraArgs: readonly string[],
   firstWordMs: number,
-): Promise<IHeadlessChrome> {
+): Promise<LaunchedChrome> {
   const profile = mkdtempSync(join(tmpdir(), "nodefony-chrome-"));
   const fromEnv = (process.env[CHROME_ARGS_ENV] ?? "")
     .split(/\s+/)

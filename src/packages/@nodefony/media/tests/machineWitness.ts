@@ -35,18 +35,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
 import type { IHeadlessChrome } from "./headlessChrome";
+import {
+  PERIOD_MS,
+  SLACK_MS,
+  STARVED_SHARE,
+  nodeClock,
+  refusedShare,
+} from "./machineClock";
 
-/** La période des horloges témoins. */
-const PERIOD_MS = 10;
-/**
- * Ce qu'un battement peut avoir de retard sans que rien ne lui soit refusé :
- * les minuteries de Chrome et de Node battent à la milliseconde près, et se
- * recalent d'un battement sur l'autre.
- */
-const SLACK_MS = 10;
-
-/** Au-delà de cette part de temps refusée, la machine est dite saturée. */
-export const STARVED_SHARE = 0.1;
+export { STARVED_SHARE };
 /**
  * Au-delà de ce temps pour la première image du fichier témoin, le
  * navigateur est dit occupé : sur une machine libre, il la montre en moins de
@@ -176,15 +173,7 @@ export async function watchMachine(
   await chrome.evaluate<boolean>(PAGE);
   const file = probeFile();
   const probe = JSON.stringify(file);
-  let late = 0;
-  let last = performance.now();
-  const timer = setInterval(() => {
-    const now = performance.now();
-    const d = now - last - PERIOD_MS;
-    if (d > SLACK_MS) late += d;
-    last = now;
-  }, PERIOD_MS);
-  timer.unref();
+  const clock = nodeClock();
   const probed = (): Promise<number> =>
     file === null
       ? Promise.resolve(0)
@@ -196,11 +185,12 @@ export async function watchMachine(
     const page = await chrome.evaluate<{ late: number; now: number }>(
       "machineWitness.read()",
     );
+    const node = clock.read();
     return {
       pageLate: page.late,
       pageNow: page.now,
-      nodeLate: late,
-      nodeNow: performance.now(),
+      nodeLate: node.late,
+      nodeNow: node.now,
     };
   };
   return {
@@ -214,8 +204,7 @@ export async function watchMachine(
       const to = await clocks();
       // Le navigateur seul, au début ET à la fin de la fenêtre : le pire des deux.
       const probeMs = Math.max(from.probeMs, await probed());
-      const share = (lateMs: number, ms: number): number =>
-        ms > 0 ? Math.min(1, lateMs / ms) : 0;
+      const share = refusedShare;
       const page = share(
         to.pageLate - from.pageLate,
         to.pageNow - from.pageNow,
@@ -237,24 +226,50 @@ export async function watchMachine(
       };
     },
     async close() {
-      clearInterval(timer);
-      // Le résumé du banc : un critère non jugé n'est jamais un vert muet.
-      const total = tally.judged + tally.skipped;
-      if (tally.skipped > 0)
-        console.warn(
-          tally.judged === 0
-            ? `\n⚠  ${bench} : AUCUN des ${total} critères de temps réel n'a pu être jugé — machine saturée pendant tout le banc. Le vert ne dit rien de ces critères : relancer sur une machine libre.\n`
-            : `\n⚠  ${bench} : ${tally.skipped} critère(s) de temps réel sur ${total} NON JUGÉS (machine saturée), ${tally.judged} tenus.\n`,
-        );
-      else if (total > 0)
-        console.log(
-          `${bench} : ${total} critères de temps réel jugés, machine libre.`,
-        );
+      clock.stop();
+      // Le résumé du banc : un critère non jugé n'est jamais un vert muet,
+      // et une relance de Chrome au lancement y est TOUJOURS écrite.
+      const summary = benchSummary(bench, tally, chrome.launch.text);
+      if (summary !== null)
+        (summary.warn ? console.warn : console.log)(summary.text);
       await chrome
         .evaluate<boolean>("machineWitness.close()")
         .catch(() => false);
     },
   };
+}
+
+/**
+ * La ligne de résumé d'un banc ; `null` : rien à dire (aucun critère de
+ * temps réel, aucune relance). `launch` : `IChromeLaunch.text` — une
+ * relance de Chrome au lancement y est toujours écrite, même sans critère.
+ */
+export function benchSummary(
+  bench: string,
+  tally: { readonly judged: number; readonly skipped: number },
+  launch: string,
+): { readonly warn: boolean; readonly text: string } | null {
+  const total = tally.judged + tally.skipped;
+  const tail = launch === "" ? "" : ` ${launch}.`;
+  if (tally.skipped > 0)
+    return {
+      warn: true,
+      text:
+        tally.judged === 0
+          ? `\n⚠  ${bench} : AUCUN des ${total} critères de temps réel n'a pu être jugé — machine saturée pendant tout le banc. Le vert ne dit rien de ces critères : relancer sur une machine libre.${tail}\n`
+          : `\n⚠  ${bench} : ${tally.skipped} critère(s) de temps réel sur ${total} NON JUGÉS (machine saturée), ${tally.judged} tenus.${tail}\n`,
+    };
+  if (launch !== "")
+    return {
+      warn: true,
+      text: `\n⚠  ${bench} : ${total === 0 ? "aucun critère de temps réel" : `${total} critères de temps réel jugés, machine libre pendant les mesures`}.${tail}\n`,
+    };
+  return total > 0
+    ? {
+        warn: false,
+        text: `${bench} : ${total} critères de temps réel jugés, machine libre.`,
+      }
+    : null;
 }
 
 /**
