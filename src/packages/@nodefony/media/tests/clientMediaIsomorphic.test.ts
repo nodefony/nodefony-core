@@ -395,15 +395,19 @@ const ZONES: {
     packages: { "../engine/frames": "web/screens/types.ts" },
   },
   {
-    // Les sources (D26) : le registre seul, et les TYPES de ce qu'une source
-    // porte (lecture, image, écran, élément), effacés à la compilation.
+    // Les sources (D26) : le registre, et les TYPES de ce qu'une source porte
+    // (lecture, image, écran, élément), effacés à la compilation. Le calcul
+    // des signaux de réglage (`signals.ts`) est un morceau à la demande : lui
+    // seul tire `generate` et décrit son image au mélangeur.
     name: "media/web/sources",
     files: () => filesOf(path.join("web", "sources")),
-    inside: ["web/sources", "model"],
+    inside: ["web/sources", "model", "generate"],
     packages: {
       "../container/source": "web/sources/types.ts",
       "../engine/AudioGraph": "web/sources/types.ts",
-      "../mixer/sources": "web/sources/types.ts",
+      "../engine/frames": "web/sources/signals.ts",
+      "../mixer/solo": "web/sources/signals.ts",
+      "../mixer/sources": ["web/sources/types.ts", "web/sources/signals.ts"],
       "../screens/types": "web/sources/types.ts",
     },
   },

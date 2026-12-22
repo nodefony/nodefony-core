@@ -5,6 +5,7 @@
  * Rien ne tourne ici, ni minuteur ni relevé : le registre ne prévient que
  * quand une source s'ouvre ou se ferme.
  */
+import { tellAll } from "./lifecycle";
 import { SourceError, isSourceError } from "./types";
 import type {
   IAnySourceDriver,
@@ -107,15 +108,8 @@ export function createSources(
   let closed = false;
 
   const tell = (): void => {
-    for (const run of watchers)
-      try {
-        run();
-      } catch (e) {
-        // La faute d'un écran n'arrête ni une ouverture ni les autres : elle sort à part.
-        queueMicrotask(() => {
-          throw e;
-        });
-      }
+    // La faute d'un écran n'arrête ni une ouverture ni les autres.
+    tellAll(watchers);
   };
   const track = (work: Promise<unknown>): void => {
     const settled = work.then(

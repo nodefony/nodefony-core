@@ -6668,7 +6668,7 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; types et registre codés le 2026-12-22 (`web/sources`), aucun pilote encore]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, et les signaux de réglage (étapes 1 et 2) ; rien n'est branché dans la console]
 
 **Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
 
@@ -7059,9 +7059,23 @@ tranche garde ses réglages, le son s'interrompt.
 fondu, garde ses réglages et le DIT. Elle ne prend jamais une autre piste
 d'elle-même ; la même (`id`) revenue, elle la reprend.
 
-**Banc de conformité** (`web/testing`), écrit avec le premier pilote et passé
-par chacun : signal honoré, place prise dans le geste, `close` idempotent et
-annoncé, nœud stable, 200 cycles sans reste.
+**Banc de conformité** (`tests/sourceDriver.ts`, FAIT), passé par chaque
+pilote : signal honoré, place prise dans le geste, `close` idempotent et
+annoncé, nœud stable, 200 cycles sans reste. Il reste avec les tests :
+`web/testing` est isomorphe, une source tient des nœuds audio.
+
+**Étape 2 FAITE (2026-12-22) : les signaux de réglage.**
+
+- Trois pilotes, un type chacun : `barsDriver` (image et son), `plugeDriver`
+  (image, aucun son), `noiseDriver` (son, aucune image).
+- Deux briques pour tous les pilotes : `sourceLife` (phase, écouteurs,
+  fermeture annoncée une fois) et `lazyDriver` (code chargé par `prepare`).
+- Changer de signal à disposition égale garde le NŒUD (fondu de 30 ms) ; une
+  autre disposition donne un nœud neuf et le fait `sound`.
+- L'image pour un écran se fait au premier abonné et se rend au dernier.
+- La mire est `broadcast` ; un bruit est `music`, il se place vers une
+  enceinte à la fois.
+- L'amorce attend : elle dépend du temps de régie, pas seulement du contexte.
 
 **À qui est la source** : à qui l'a ouverte. La console ne ferme jamais une
 source ; débrancher une tranche la fait taire. Chaque tranche et chaque
