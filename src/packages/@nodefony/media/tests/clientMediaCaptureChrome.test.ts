@@ -496,7 +496,12 @@ describe.skipIf(!runnable)(
       if (witness === null)
         throw new Error("le témoin de charge n'est pas posé");
       const from = await witness.mark();
-      const r = await run<{ b64: string; frames: number; dropped: number }>(`
+      const r = await run<{
+        b64: string;
+        frames: number;
+        dropped: number;
+        by: string;
+      }>(`
         ${PRELUDE}
         // Un flux d'images (IFrameFeed) tenu à la main : 1 s de « PLUGE »
         // I420 (moitié gauche Y 12, sous le noir ; droite Y 235), 1 s d'image
@@ -524,7 +529,8 @@ describe.skipIf(!runnable)(
           await sleep(40);
         }
         const result = await capture.stop();
-        return { b64: await base64(sink.blob()), frames: result.frames, dropped: result.droppedFrames };
+        return { b64: await base64(sink.blob()), frames: result.frames, dropped: result.droppedFrames,
+          by: Object.entries(result.droppedBy).filter(([, n]) => n > 0).map(([k, n]) => k + " " + n).join(", ") + " ; relances " + result.restarts + " ; " + result.encoding + " ; " + result.seconds.toFixed(2) + " s" };
       `);
       const load = await witness.since(from);
       const file = keep("sous-noir.mp4", r.b64);
@@ -572,7 +578,17 @@ describe.skipIf(!runnable)(
           load,
           () => {
             expect.fail(
-              `le fichier n'a pas une image RGB puis une image I420 : ${lefts.join(" ")}`,
+              `le fichier n'a pas une image RGB puis une image I420 : ${lefts.join(" ")} — ${String(r.frames)} écrites, ${String(r.dropped)} sautées (${r.by}) ; dts des images ${ffprobePackets(
+                file,
+              )
+                .filter(
+                  (p) =>
+                    p.stream ===
+                    ffprobeStreams(file).find((s) => s.codec_type === "video")
+                      ?.index,
+                )
+                .map((p) => String(p.dts))
+                .join(" ")}`,
             );
           },
         );
@@ -602,7 +618,7 @@ describe.skipIf(!runnable)(
       const sub = raw[180 * W + 100] ?? -1;
       const white = raw[180 * W + 500] ?? -1;
       measures.push(
-        `sous-noir après une image RGB : Y lu ${String(sub)} (12 attendu), blanc ${String(white)} (235) ; ${String(r.frames)} images, ${String(r.dropped)} sautées, la première RGB au rang ${String(rgbAt)} sur ${String(lefts.length)}`,
+        `sous-noir après une image RGB : Y lu ${String(sub)} (12 attendu), blanc ${String(white)} (235) ; ${String(r.frames)} images, ${String(r.dropped)} sautées (${r.by}), la première RGB au rang ${String(rgbAt)} sur ${String(lefts.length)}`,
       );
       expect(Math.abs(sub - 12)).toBeLessThanOrEqual(2);
       expect(Math.abs(white - 235)).toBeLessThanOrEqual(2);
