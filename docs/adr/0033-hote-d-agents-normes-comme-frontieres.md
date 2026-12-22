@@ -63,8 +63,8 @@ Faits relevés au code, qui pèsent sur toutes les options :
 - **Le format d'événements est maison** (`src/modules/langchain/nodefony/interfaces/IAgentEvent.ts`, trois
   variantes, aucune d'erreur) et **copié sans test de parité** par l'aperçu Studio
   (`src/packages/@nodefony/studio/frontend/src/routes/ai/aiPreviewModel.ts#AgentEventType`, sept types différents).
-- **Le texte d'ADR-0013 §8 est en avance sur le code** : il cite `@nodefony/llm` et
-  `@nodefony/agent`, qui n'existent pas.
+- **Le texte d'ADR-0013 §8 était en avance sur le code** : il citait `@nodefony/llm` et
+  `@nodefony/agent`, qui n'existent pas — corrigé avec D8.
 
 ## Normes et antériorités
 
@@ -315,8 +315,22 @@ fil d'un autre appelant », à voir rouge une fois sur le `#touch` actuel.
 
 ### D8 — Le moteur propre reste au jalon 12
 
-#245 à #252 et #1064 ne sont pas avancés ; seuls les préalables communs (D1, D2) se paient
-maintenant. ADR-0013 §8 est corrigé : il ne cite plus de paquets inexistants.
+**Décision (validée par l'auteur le 2026-12-22) :** #245 à #252 et #1064 restent au jalon
+**12.0.0**, sans être avancés. Ils se disent eux-mêmes des ADRESSES, pas des spécifications, à
+réécrire par l'audit qui ouvrira ce jalon. Seuls les préalables communs se paient maintenant :
+D1 (la fonction d'appel d'outils) et D2 (l'annulation, livrée par #1377).
+
+L'[ADR-0013](0013-terminal-de-developpement.md) §8 citait `@nodefony/llm`, `@nodefony/agent` et
+`OllamaProvider`, dont aucun n'existe dans le dépôt : il renvoie désormais à la fonction de D1
+pour la boucle d'outils, et au jalon 12 (#1064) pour le moteur propre. Aucune de ses décisions ne
+change.
+
+**Pourquoi** : bâtir le moteur avant que deux moteurs tiers aient traversé D1 (D4), ce serait
+figer un contrat sur un seul exemple.
+
+**Garde** : à la relecture côte à côte (avant « Accepté »), `rg "@nodefony/(llm|agent)\b" docs/adr`
+ne rend que des mentions d'option écartée (ADR-0017) ou d'écart corrigé (ici) ; un paquet qu'un
+ADR cite comme existant doit exister sous `src/packages/@nodefony/`.
 
 ### D9 — Le foyer de l'assistant du Deck — À TRANCHER
 

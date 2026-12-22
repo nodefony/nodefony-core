@@ -964,13 +964,15 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
 
 ### 8. L'assistant : un client de l'application, jamais un passe-droit
 
-- **Inférence** : `@nodefony/llm`, backend externe supervisé —
+- **Inférence** : un backend externe supervisé —
   [ADR-0004](0004-inference-llm-backend-supervise.md), jamais dans le processus du superviseur.
-  `OllamaProvider` ne transmet aujourd'hui aucun outil et ne diffuse que des jetons : #539 dépend
+  Aucun fournisseur de modèle n'est encore branché sur l'invite : #539 dépend
   de l'audit d'état de l'art ([#245](https://github.com/nodefony/nodefony-core/issues/245)) et
   d'un fournisseur réel ([#246](https://github.com/nodefony/nodefony-core/issues/246)).
-- **Boucle d'outils** : `@nodefony/agent` (`IAgent.stream()` → évènements jeton / appel d'outil /
-  résultat) consommé comme **bibliothèque** — jamais une boucle propre au superviseur, qui
+- **Boucle d'outils** : la fonction d'appel d'outils de `@nodefony/ai`
+  ([ADR-0033](0033-hote-d-agents-normes-comme-frontieres.md) D1 — collecte, appel, trace,
+  confirmation), consommée comme **bibliothèque** ; le moteur propre du framework reste au
+  jalon 12 ([#1064](https://github.com/nodefony/nodefony-core/issues/1064), ADR-0033 D8) — jamais une boucle propre au superviseur, qui
   deviendrait un second moteur d'agent. Le **foyer** de la boucle est tranché par #245, sur ce
   compromis : dans le superviseur (hôte), la conversation survit aux rechargements que l'agent
   provoque lui-même (auto-développement, livre blanc §6.6), mais sans conteneur, sans syslog ni
@@ -1338,7 +1340,7 @@ un tube local, deux pairs symétriques) ; MCP et A2A ne fournissent que des form
 | L'historique comme instance de `Syslog` (des `Pdu`)                   | l'écran porte la sortie BRUTE du serveur — journal formaté, `console.log`, pile d'un crash, bilan — qui n'a ni sévérité ni module ; la limitation de débit de `Syslog` jetterait une partie d'une rafale ; et le superviseur n'a pas de `Syslog`. Les journaux structurés restent dans `Syslog`, lus par le plan d'administration ; seul l'anneau est partagé |
 | Un type `IStatusView` dédié à la barre                                | `IStartupView` est déjà plat et sérialisable : un second type dériverait                                                                                                                                                                                                                                                                                      |
 | `confirm` booléen                                                     | perd qui a décidé, quand, et le refus motivé que l'elicitation MCP distingue de l'annulation ; changer la signature après #538 rouvrirait chaque action                                                                                                                                                                                                       |
-| Une boucle d'agent écrite dans le superviseur                         | second moteur d'agent à côté de `@nodefony/agent`                                                                                                                                                                                                                                                                                                             |
+| Une boucle d'agent écrite dans le superviseur                         | second moteur d'agent à côté de la fonction d'appel d'outils (ADR-0033 D1)                                                                                                                                                                                                                                                                                    |
 | Une ligne de journal par message IPC                                  | un JSON par ligne, quand un tube relaie les octets sans coût                                                                                                                                                                                                                                                                                                  |
 
 ## Pour aller plus loin
