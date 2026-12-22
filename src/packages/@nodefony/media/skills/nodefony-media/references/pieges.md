@@ -323,3 +323,18 @@ codedHeight, layout: [...img.layout], colorSpace, timestamp: 0 })`, `drawImage` 
     flux (pas de réouverture : un 2ᵉ `getUserMedia` du même appareil est un 2ᵉ capteur sous
     certains systèmes). Le flux change de propriétaire : celui qui ferme le dialogue ne l'arrête
     plus.
+  - **Un retour sur la carte n'est PAS l'écoute de la régie** (`destination: { kind: "context",
+channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute et le solo des
+    haut-parleurs ne le touchent pas, ni `speakerPatch` (ses canaux sont ceux de la carte, pas ceux
+    de la baie). Son seul niveau : son `fader` et son `mute`.
+  - **Changer de mode d'écoute avec des retours ouverts** : `listen("5.1")` prend les canaux 0 à 5.
+    Un retour posé sur le canal 2 le fait refuser (`unsupported`, rien ne change) : retirer le
+    retour, changer de mode, le rouvrir plus haut. Lire `console.cardChannels` avant de proposer
+    des canaux.
+  - **Une carte qui n'a pas les canaux** : `ctx.destination.maxChannelCount` vaut 2 sur une sortie
+    stéréo — tout retour sur la carte y est refusé. Réunir plusieurs appareils en un relève du
+    système (périphérique agrégé), pas de la lib. Sans cela : une sortie `stream` jouée par un
+    `<audio>`, non calée (`aligned === false`).
+  - **Non vérifié sur une carte réelle** : le graphe est prouvé hors ligne (canaux, échantillon,
+    refus, mémoire). Écouter sur la carte visée avant un direct : un navigateur peut brasser une
+    destination « discrete » autrement que prévu.

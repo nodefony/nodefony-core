@@ -131,6 +131,7 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                                                              |
 | retarder, couper, mesurer ce qui sort du master (programme)             | `console.addOutput(id, { source: "master", destination: { kind: "context" }, delayMs })` → `delay` · `fader` · `mute` · `openMeter()`                                        |
 | le casque de la régie pendant que la salle reste en 5.1 ou 7.1          | `console.addOutput(id, { source: "monitor", destination: { kind: "stream" }, format: "binaural", decoder: KU100 })` → `.stream`                                              |
+| un retour (aux, N-1, casque) sur des canaux de la carte, calé           | `console.addOutput(id, { source: "aux1", destination: { kind: "context", channels: [2, 3] }, format: "stereo" })` → `aligned` · `console.cardChannels`                       |
 | le son qui suit l'image (régie vidéo, AFV)                              | `followImage(mixer, (id) => desk.channel(id), [[id, afvDefault(kind)]])` — `references/api.md` « Le son suit l'image »                                                       |
 | une source d'image figée (le secours), l'écran PRÊT                     | `mixer.on("fault")`, `mixer.showPreview(canvas)` — `references/api.md` « Le secours et l'écran PRÊT »                                                                        |
 | changer de micro ou de caméra en direct, écouter avant                  | `channel.replaceInput(entrée)`, `desk.audition(entrée)`, `exclusiveCapture()`, `deviceOf` — `references/api.md` « Changer de micro… »                                        |
@@ -205,6 +206,11 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
   Avec un kernel, `composeMedia(kernel)` rend toujours le même et le ferme avec le kernel.
 - **`engine.graph` vaut `null` avant le premier `unlock()`** : `createConsole(graph)` se construit
   DANS le geste, après `unlock()`, jamais au chargement du module.
+- **Une seule horloge à l'échantillon : la sortie du contexte.** Un retour sur des canaux de la carte
+  (`destination: { kind: "context", channels }`) est calé sur le programme ; un flux joué par un
+  `<audio>` vers un autre appareil ne l'est pas (`output.aligned === false` : l'afficher). Un canal
+  de la carte n'a qu'un maître : l'écoute tient les siens (`console.cardChannels`), et `listen` est
+  refusé si le nouveau mode en prend un qu'un retour tient.
 - **Une sortie en flux est MONO par défaut** (`addOutput`, `createMixMinus`) : demander
   `format: "stereo"` pour un mix. Son `.stream` vaut `null` hors temps réel
   (`OfflineAudioContext`).

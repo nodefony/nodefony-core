@@ -6099,6 +6099,76 @@ enceintes virtuelles.
 6. **Le budget de `nodefony/media/web/spatial`** : porté à 12 Ko par
    l'auteur (MIGRATION.md).
 
+**Étape 3 FAITE (2026-12-22).** Les retours vers des canaux de la carte.
+
+- **L'API** : `destination: { kind: "context", channels: [a, b] }`, des
+  canaux de la sortie du contexte comptés depuis 0.
+  - `addOutput(id, { source, destination, format?, delayMs?, label? })` :
+    `source` est un bus (auxiliaire, sous-groupe, `master`) ou un mix-minus ;
+    `format` vaut `mono` (un canal, le défaut) ou `stereo` (deux).
+  - `createMixMinus(id, spec, { destination })` : le N-1 sur la carte.
+  - Une sortie `binaural` accepte la même destination : le casque de la
+    régie sur deux canaux de la carte, calé à l'échantillon sur la salle.
+  - Sans `channels`, `context` reste le PROGRAMME de l'étape 1.
+- **Calé à l'échantillon** (décision 4) : le retour sort par la sortie du
+  contexte, la même horloge que le programme. Mesuré : ce qui sort sur ses
+  canaux est son point de sortie au bit près, au même échantillon.
+- **Le programme sur ses propres canaux** : un retour de source `master`
+  n'est pas l'écoute de la régie. Un solo écouté sur les haut-parleurs ne le
+  remplace pas, le brassage de la baie (`speakerPatch`) ne le touche pas.
+  Hors du mode stéréo, il porte le rendu stéréo parallèle de D14, comme un
+  flux.
+- **Vers un autre appareil** : une sortie `stream`, jouée par un `<audio>`
+  dirigé vers l'appareil (`setSinkId`). C'est un autre quartz : NON calé.
+- **Les témoins**, lisibles par l'interface :
+  - `IConsoleOutput.aligned` : vrai pour une sortie `context`, faux pour un
+    flux (« non calé ») ;
+  - `console.cardChannels` : par canal de la carte, qui le tient —
+    `monitor` (l'écoute), l'identifiant d'un retour, ou `null` ;
+  - `output.destination.channels` : les canaux d'un retour.
+- **Refus codés** (`MediaGraphError` `unsupported`, rien ne reste dans le
+  graphe) :
+  - canal absent : la carte a `destination.maxChannelCount` canaux ;
+  - canal tenu par l'écoute (2 en stéréo et au casque, 6 en 5.1, 8 en 7.1) ;
+  - canal tenu par un autre retour, ou demandé deux fois ;
+  - autant de canaux que la sortie en a ; des entiers ;
+  - `listen(mode)` : refusé si le mode prend un canal qu'un retour tient
+    (on déplace le retour d'abord).
+- **Coût** : rien par tranche. Par retour, un `GainNode` d'entrée (et un
+  `ChannelSplitterNode` en stéréo) ; pour tous, UNE baie
+  (`ChannelMergerNode`, 32 entrées au plus, Web Audio §1.11), posée au
+  premier retour et rendue au dernier. La destination prend les canaux du
+  plus haut retour, en « discrete ». Aucune allocation au chemin chaud :
+  `cardChannels` rend un tableau neuf, à lire sur un geste.
+- **Mémoire** : 200 cycles (auxiliaire stéréo retardé et mesuré, mix-minus
+  mono, casque sur la carte, réglages en cours au retrait) : chaque nœud
+  débranché, la baie rendue, la destination telle qu'avant, autant de nœuds
+  au 200e cycle qu'au premier.
+- **Non vérifié** : aucune carte multicanale au banc. Le rendu hors ligne
+  prouve le graphe (canaux, échantillon, refus) ; il ne prouve pas ce qu'un
+  navigateur fait d'une destination dont on change `channelCount` pendant
+  que le son joue, ni le brassage d'un périphérique agrégé. À écouter sur
+  une carte réelle avant de s'y fier en direct.
+- **Tailles** : `nodefony/media/web` passe de 29,16 à 29,87 Ko gzip, sous le
+  budget de 30 Ko, avec 0,13 Ko de marge : l'étape 4 ne tient pas dans ce
+  budget sans décision. `nodefony/media/web/spatial` : 11,59 Ko, inchangé.
+
+**Proposé avec l'étape 3, à trancher par l'auteur** (rien n'est codé) :
+
+1. **Pas de destination `device` dans la lib.** La décision 4 la nomme. Un
+   flux joué par un `<audio>` fait déjà ce travail, avec l'aide de
+   `engine/AudioOutputs` ; le témoin `aligned` dit « non calé ». Une
+   destination `device` ajouterait un élément du DOM tenu par la console,
+   et du poids. Proposition : ne pas l'ajouter ; l'alarme « appareil perdu »
+   reste à faire avec la surveillance de la décision 4.
+2. **Un retour multicanal** (un sous-groupe ou le programme en 5.1 sur six
+   canaux à lui, à côté de l'écoute) : refusé aujourd'hui (mono ou stéréo).
+   À ouvrir s'il y a un besoin : le nœud d'entrée et le séparateur le
+   portent déjà, il reste le format et ses tests.
+3. **`listen` refusé quand un retour tient un canal du nouveau mode** :
+   proposé tel quel. L'autre choix serait de déplacer les retours tout
+   seuls, ce qui change un câblage sans le dire.
+
 **L'interface de l'application** (maquettes validées par l'auteur le
 2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;
 ce ne sont pas des spécifications) :

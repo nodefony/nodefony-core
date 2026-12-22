@@ -1756,7 +1756,20 @@ destination: { kind: "stream" }, format: "binaural", decoder?, label?, delayMs? 
   - la sortie programme ne pose aucun nœud sans retard : son fader et son mute sont le niveau du
     câble du master vers les haut-parleurs. Un solo écouté sur les haut-parleurs la remplace le
     temps du solo ; sans sortie programme, le master sort tel quel ;
-  - `createMixMinus(id, { from, exclude }, { label?, format?, delayMs? })` : le mix-minus en
+  - RETOUR sur la carte (`ICardOutputSpec`, D25 étape 3) : `{ source, destination: { kind:
+"context", channels: [a, b] }, format?: "mono" | "stereo", delayMs?, label? }` — un bus
+    (auxiliaire, sous-groupe, `master`) ou un mix-minus vers des canaux de la sortie du contexte,
+    comptés depuis 0 : calé à l'échantillon sur le programme. Une sortie `binaural` et
+    `createMixMinus(id, spec, { destination })` prennent la même destination. Un retour de source
+    `master` est le programme sur SES canaux : un solo sur les haut-parleurs ne le remplace pas.
+    Refus codés (`unsupported`) : canal absent de la carte (`destination.maxChannelCount`), tenu
+    par l'écoute, tenu par un autre retour, nombre de canaux différent du format ; `listen(mode)`
+    est refusé si le mode prend un canal qu'un retour tient. Coût : un nœud d'entrée par retour
+    (deux en stéréo), une baie commune, rien par tranche ;
+  - témoins : `output.aligned` (vrai : sortie `context`, une seule horloge ; faux : un flux, non
+    calé) et `console.cardChannels` (par canal de la carte : `"monitor"`, l'identifiant d'un
+    retour, ou `null` ; un tableau neuf à chaque lecture, à lire sur un geste) ;
+  - `createMixMinus(id, { from, exclude }, { label?, format?, delayMs?, destination? })` : le mix-minus en
     flux, typé `IMixMinus` (rend aussi `spec`, `members` et `exclude(ids)`) ;
   - refus codés (`MediaGraphError`) : `unknown` (bus absent), `duplicate` (identifiant pris),
     `unsupported` (retard hors bornes, format d'un flux autre que mono ou stéréo, destination
