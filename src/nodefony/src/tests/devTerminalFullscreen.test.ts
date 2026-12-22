@@ -274,6 +274,100 @@ describe("plein écran — entrée et image", () => {
     terminal.close();
   });
 
+  describe("écran effacé dans le dos du Deck (#1386)", () => {
+    /** Ce que ⌘K fait sous Terminal.app : l'écran se vide, personne ne le dit. */
+    const WIPE = "\x1b[2J";
+    /** Avance l'horloge : la pause qui précède le geste, sans l'attendre. */
+    const pause = (ms: number): void => {
+      const later = Date.now() + ms;
+      vi.spyOn(Date, "now").mockImplementation(() => later);
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    for (const { gesture, bytes } of [
+      { gesture: "une touche", bytes: "z" },
+      { gesture: "Ctrl+L", bytes: "\x0c" },
+      { gesture: "un cran de molette", bytes: "\x1b[<65;1;1M" },
+      { gesture: "un clic", bytes: "\x1b[<0;1;12M" },
+    ]) {
+      it(`🔴 ${gesture} après une pause rend l'image ENTIÈRE, sans effacer d'abord`, async () => {
+        const { stdout, input, terminal } = fullscreen({ mouse: true });
+        terminal.setStatus(null, ctx, "ready");
+        terminal.ingest("server", "out", lines(5));
+        await nextFrame();
+        const shown = await screen(stdout.written);
+        expect(shown.filter((line) => line !== "").length).to.be.greaterThan(5);
+        stdout.written.push(WIPE);
+        expect((await screen(stdout.written)).join("")).to.equal("");
+        const before = stdout.written.length;
+        pause(5_000);
+        input.type(bytes);
+        await nextFrame();
+        expect(await screen(stdout.written)).to.deep.equal(shown);
+        expect(stdout.written.slice(before).join("")).to.not.include("\x1b[2J");
+        terminal.close();
+      });
+    }
+
+    it("🔴 Ctrl+L redessine sans attendre de pause", async () => {
+      const { stdout, input, terminal } = fullscreen();
+      terminal.ingest("server", "out", lines(5));
+      await nextFrame();
+      const shown = await screen(stdout.written);
+      stdout.written.push(WIPE);
+      input.type("\x0c");
+      await nextFrame();
+      expect(await screen(stdout.written)).to.deep.equal(shown);
+      terminal.close();
+    });
+
+    it("🔴 repaint() rend l'image entière ; hors plein écran, il n'écrit rien", async () => {
+      const { stdout, terminal } = fullscreen();
+      terminal.ingest("server", "out", lines(5));
+      await nextFrame();
+      const shown = await screen(stdout.written);
+      stdout.written.push(WIPE);
+      terminal.repaint();
+      await nextFrame();
+      expect(await screen(stdout.written)).to.deep.equal(shown);
+      terminal.leaveFullscreen();
+      const after = stdout.written.length;
+      terminal.repaint();
+      await nextFrame();
+      expect(stdout.written.length).to.equal(after);
+      terminal.close();
+    });
+
+    it("au repos : aucune écriture, aucun minuteur ; une frappe continue garde le dessin par différence", async () => {
+      const { stdout, input, terminal } = fullscreen();
+      terminal.setStatus(null, ctx, "ready");
+      terminal.ingest("server", "out", lines(5));
+      await nextFrame();
+      pause(60_000);
+      input.type("z");
+      await nextFrame();
+      // Le geste a eu sa repeinte ; ce qui suit, dans la foulée, n'en a plus.
+      let before = stdout.written.length;
+      input.type("z");
+      terminal.ingest("server", "out", lines(1, 6));
+      await nextFrame();
+      const drawn = stdout.written.slice(before).join("");
+      expect((drawn.match(/\x1b\[\d+;1H/g) ?? []).length).to.be.lessThan(3);
+      before = stdout.written.length;
+      const timeouts = vi.spyOn(globalThis, "setTimeout");
+      const intervals = vi.spyOn(globalThis, "setInterval");
+      pause(600_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(stdout.written.length).to.equal(before);
+      expect(timeouts.mock.calls.length + intervals.mock.calls.length).to.equal(
+        0,
+      );
+      terminal.close();
+    });
+  });
+
   it("redimensionné : l'image entière est redessinée", async () => {
     const { stdout, terminal } = fullscreen();
     terminal.ingest("server", "out", lines(5));

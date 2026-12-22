@@ -244,3 +244,42 @@ export function mouseAllowed(
   );
   return false;
 }
+
+/** Ce que {@link followTerminalSize} écoute : la sortie et les signaux du process. */
+export interface ITerminalSizeSource {
+  /** La sortie du terminal : `resize` quand la taille lue a CHANGÉ. */
+  readonly stdout: {
+    readonly columns: number;
+    readonly rows: number;
+    on(event: "resize", listener: () => void): unknown;
+  };
+  /** Le process : `SIGWINCH` à chaque changement, taille finale identique ou non. */
+  readonly signals: {
+    on(event: "SIGWINCH", listener: () => void): unknown;
+  };
+}
+
+/**
+ * Suit la taille du terminal pour la vie du superviseur.
+ *
+ * Deux sources, parce qu'une ne suffit pas : Node n'émet `resize` que si la
+ * taille lue DIFFÈRE de la précédente. Un aller-retour rapide rend la même
+ * taille, et le terminal a pourtant pu rogner l'écran entre les deux —
+ * `SIGWINCH` le dit toujours.
+ *
+ * @param source - la sortie et les signaux.
+ * @param terminal - le terminal à redessiner.
+ * @param relay - reçoit la nouvelle taille, quand elle a changé et se connaît.
+ */
+export function followTerminalSize(
+  source: ITerminalSizeSource,
+  terminal: { resize(): void; repaint(): void },
+  relay: (columns: number, rows: number) => void,
+): void {
+  source.stdout.on("resize", () => {
+    terminal.resize();
+    const { columns, rows } = source.stdout;
+    if (columns > 0 && rows > 0) relay(columns, rows);
+  });
+  source.signals.on("SIGWINCH", () => terminal.repaint());
+}
