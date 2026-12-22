@@ -1736,7 +1736,15 @@ destination: { kind: "stream" }, format: "binaural", decoder?, label?, delayMs? 
     quelle ; en `binaural`, ce que rend le décodeur du master. `source: "monitor"`
     (`MONITOR_SOURCE`) : l'écoute de la régie — le bus de solo (PFL, AFL, `audition`) remplace
     le master en fondu tant qu'un solo est actif, quel que soit `soloRoute`, sans filtre (au
-    centre de la tête) ; `source: "master"` : le mix, toujours. `decoder` absent : les filtres
+    centre de la tête) ; `source: "master"` : le mix, toujours. Elle rend une `IBinauralOutput` :
+    une `IConsoleOutput` plus le repli du LFE — `lfeDb`, `lfe(db)` et le témoin `lfeUnrendered`.
+    Le LFE est OMIS par défaut (BS.775-4, annexe 4 ; Web Audio §4.5) ; `lfe(db)` (ou `lfeDb`
+    dans la spec) replie le canal LFE de l'écoute dans les deux oreilles, en rampe : `db` est le
+    gain du canal tel qu'il est sur le master (0 dB : au niveau des autres canaux ; +10 dB : le
+    gain de bande qu'une chaîne d'écoute lui donne, BS.775-4 ; `-Infinity` : coupé). Un
+    `GainNode` au plus, posé à la première ouverture. `lfeUnrendered` vaut vrai quand l'écoute a
+    un LFE et que le repli est coupé : à afficher (« LFE non restitué »), à relire après `listen`
+    et `lfe` (aucun événement). `decoder` absent : les filtres
     du mode casque en service, sinon `SpatialError` `option`. Deux canaux ; retard, fader,
     mute, mesure et `.stream` comme toute sortie en flux. Exige `spatial: consolePlacement` ;
   - `openMeter()` rend (promesse) une `IOutputMeter` : `read(out)`, `readPeak(out)` (sans

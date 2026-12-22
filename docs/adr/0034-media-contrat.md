@@ -6018,7 +6018,7 @@ enceintes virtuelles.
     contre la chaîne écrite en entier.
   - Le filtre du décodeur de D22 n'est pas dupliqué : mêmes données, même
     rééchantillonnage (`binauralFiltersAt`).
-- **Le LFE est omis**, comme dans la descente stéréo (Web Audio §4.5 ;
+- **Le LFE est omis par défaut** (réglable : décision 3 ci-dessous), comme dans la descente stéréo (Web Audio §4.5 ;
   BS.775-4, annexe 4) et dans la scène d'une tranche multicanale au casque
   (D21). Une enceinte haute ne reçoit rien du placement (D14) : pas de
   filtre.
@@ -6051,6 +6051,53 @@ enceintes virtuelles.
 - **Le garde-fou « CASQUE SEULEMENT »** du master reste : `listen("binaural")`
   existe toujours.
 - **Budgets** : `nodefony/media/web` passe de 28,40 à 28,96 Ko gzip (budget 30) ; `nodefony/media/web/spatial` de 11,18 à 11,44 Ko (budget 11,5).
+
+**Décisions de l'auteur sur l'étape 2 (2026-12-22).**
+
+1. **Le point de sortie stable en dérivation** (posé à la première lecture
+   de `output`, creux de 80 ms quand le retard ou l'écoute change en plein
+   son) : accepté.
+2. **Les enceintes virtuelles en un filtre par enceinte**, calculé à
+   l'ouverture (le produit de la matrice et du décodeur) : accepté.
+3. **Le LFE au casque : omis par défaut, mais réglable.** FAIT.
+   - Omis : ITU-R BS.775-4, annexe 4, table 2 ; Web Audio §4.5 ; comme D21.
+   - `IBinauralOutput.lfe(db)` (et `lfeDb` à l'ouverture) replie le canal LFE
+     de l'écoute dans les deux oreilles, le même signal à gauche et à
+     droite, sans filtre, en rampe (D5). Les consoles broadcast ont ce
+     réglage sur leur repli (Calrec, veille des sorties).
+   - **Ce que vaut le niveau** : `db` est le gain appliqué au canal LFE tel
+     qu'il est sur le master. 0 dB l'ajoute au niveau des autres canaux.
+     Une chaîne d'écoute restitue ce canal avec +10 dB de gain dans sa
+     bande (BS.775-4), et un envoi LFE de la console part à −10 dB pour
+     cette raison (D24) : +10 dB rend donc ce gain de restitution. Aucune
+     norme lue ne fixe le niveau d'un repli du LFE au casque : le défaut
+     reste « coupé ».
+   - **Le témoin** `lfeUnrendered` (« LFE non restitué », veille du LFE,
+     point 7) : vrai quand l'écoute en service a un LFE et que le repli est
+     coupé. Faux en stéréo, en mode `binaural` et sur une disposition sans
+     LFE.
+   - **Coût** : un `GainNode` par sortie au plus, posé à la première
+     ouverture seulement, et seulement si la disposition a un LFE ; rien
+     par tranche. Le niveau est retenu d'un mode d'écoute à l'autre.
+   - **Tenu par** `clientMediaOutputs.test.ts` : coupé par défaut ; à −6 dB,
+     la sortie gagne exactement le canal LFE à ce niveau, aux deux
+     oreilles ; réglé à chaud sans saut ; témoin juste en stéréo, 5.1, 7.1,
+     casque et disposition sans LFE ; 200 cycles sans fuite, le repli
+     ouvert.
+   - **Tailles** : `nodefony/media/web` 29,16 Ko (budget 30),
+     `nodefony/media/web/spatial` 11,59 Ko (budget 12, relevé par l'auteur).
+4. **`monitor` suit le solo même en `separate`** (la salle garde le master,
+   le casque entend le solo ; pour un casque qui n'entend jamais le solo,
+   la source `master`) : accepté.
+5. **Un sous-groupe comme source d'une sortie binaurale : oui sur le
+   principe, APRÈS l'étape 3.** D'ici là, le refus codé reste.
+   - Exigence : coût nul tant que personne ne s'en sert, aucun nœud par
+     tranche.
+   - À vérifier d'abord : un sous-groupe garde-t-il la place de ses
+     tranches ? (En enceintes, ses canaux sont ceux du master : le même
+     étage devrait suffire. Son jumeau stéréo, lui, ne porte que le repli.)
+6. **Le budget de `nodefony/media/web/spatial`** : porté à 12 Ko par
+   l'auteur (MIGRATION.md).
 
 **L'interface de l'application** (maquettes validées par l'auteur le
 2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;

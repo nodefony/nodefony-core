@@ -217,7 +217,8 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
   `addOutput(id, { source: "monitor", format: "binaural", destination: { kind: "stream" }, decoder })`.
   Ne pas passer la console en `listen({ mode: "binaural" })` pour écouter au casque : la salle
   recevrait le binaural. Son `.stream` se joue dans un `<audio>` (`setSinkId` vers le casque) :
-  un autre appareil, donc NON calé à l'échantillon sur la salle (ADR D25, décision 4).
+  un autre appareil, donc NON calé à l'échantillon sur la salle (ADR D25, décision 4). Le LFE n'y
+  est pas (omis par défaut) : afficher le témoin `lfeUnrendered`, et offrir `lfe(db)` pour le replier.
 - **Les points de mesure à worklet sont asynchrones et peuvent lever** (`createLoudnessTap`,
   `createVoiceActivityTap`, `createPeakBank`) : `await`, et un `try` qui laisse l'écran vivre sans
   la mesure (§ 5, contexte non sécurisé).
