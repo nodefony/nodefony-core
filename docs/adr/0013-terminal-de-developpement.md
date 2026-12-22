@@ -969,9 +969,9 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   Aucun fournisseur de modèle n'est encore branché sur l'invite : #539 dépend
   de l'audit d'état de l'art ([#245](https://github.com/nodefony/nodefony-core/issues/245)) et
   d'un fournisseur réel ([#246](https://github.com/nodefony/nodefony-core/issues/246)).
-- **Boucle d'outils** : la fonction d'appel d'outils de `@nodefony/ai`
-  ([ADR-0033](0033-hote-d-agents-normes-comme-frontieres.md) D1 — collecte, appel, trace,
-  confirmation), consommée comme **bibliothèque** ; le moteur propre du framework reste au
+- **Boucle d'outils** : elle vit dans un worker et appelle les outils par la porte MCP de
+  l'application ([ADR-0033](0033-hote-d-agents-normes-comme-frontieres.md) D9) ; la fonction d'appel
+  de D1 ne sert que les agents hébergés DANS le serveur. Le moteur est choisi dans #539 ; le moteur propre du framework reste au
   jalon 12 ([#1064](https://github.com/nodefony/nodefony-core/issues/1064), ADR-0033 D8) — jamais une boucle propre au superviseur, qui
   deviendrait un second moteur d'agent. Le **foyer** de la boucle est tranché par
   l'ADR-0033 D9 : un worker porté par le superviseur, client MCP de l'application. Le compromis
