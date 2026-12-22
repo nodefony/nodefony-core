@@ -5964,14 +5964,93 @@ sortie et la sortie programme.
   haut-parleurs** : un solo sur les haut-parleurs remplace le programme le
   temps du solo, comme le master aujourd'hui. L'étape 3 donne au programme
   ses propres canaux.
-- **Piège écrit, à trancher** : `output` change de nœud quand le retard
-  change, et pour le programme à chaque `listen`. Une dérivation posée
-  dessus par l'appelant se détache (la mesure de la sortie, elle, suit). Un
-  point stable coûterait un nœud de plus, sur les sorties retardées
-  seulement : recommandé, en attente de l'accord de l'auteur. Écrit dans
-  les pièges du skill.
+- **Le point de sortie est STABLE** (tranché par l'auteur le 2026-12-22,
+  fait avec l'étape 2) : `output` est le même nœud tant que la sortie
+  existe, quels que soient `delay()` et `listen()`. Une dérivation posée
+  dessus reste branchée.
+  - C'est un `GainNode` en DÉRIVATION, hors du chemin de la sortie, posé à
+    la première lecture de `output` seulement : aucun nœud sur une sortie
+    que personne ne dérive, avec ou sans retard.
+  - Écarté : un nœud dans le chemin des seules sorties retardées. Il aurait
+    changé d'identité au passage de 0 à un retard, et au `listen` d'un
+    programme sans retard (le master ou son décodeur).
+  - Quand ce qui le nourrit change en plein son (retard ou mode du
+    programme), il descend, change d'amont et remonte (D5 : un creux de
+    8 τ, jamais le saut d'une ligne à l'autre). Un flux change de ligne
+    quand il est muet : le point suit d'un coup.
+  - Tenu par `clientMediaOutputs.test.ts` : même nœud après chaque geste,
+    dérivation égale à ce qui sort, aucun clic, rendu au retrait (200
+    cycles).
 - **Budget** : `nodefony/media/web` passe de 26,88 à 28,40 Ko gzip ; budget
   porté à 30 Ko par l'auteur (MIGRATION.md).
+
+**Étape 2 FAITE (2026-12-22).** Le casque de la régie en binaural, par
+enceintes virtuelles.
+
+- **L'API** : `console.addOutput(id, { source, destination: { kind:
+"stream" }, format: "binaural", decoder?, label?, delayMs? })`
+  (`IBinauralOutputSpec`). Deux canaux ; retard, fader, mute, mesure et
+  `.stream` comme toute sortie en flux.
+- **Deux sources** : `master` (le mix, toujours) et `monitor`
+  (`MONITOR_SOURCE`, l'écoute de la régie). Avec `monitor`, le bus de
+  solo remplace le master en fondu croisé tant qu'un solo, une écoute AFL
+  ou une écoute avant de prendre est actif. Il arrive tel quel, sans
+  filtre : au centre de la tête. Il suit le solo quel que soit
+  `soloRoute` : solo `separate`, la salle garde le master et le casque
+  entend le solo.
+- **La sortie suit `listen`**, au fond du creux du master :
+  - en enceintes (5.1, 7.1, disposition déclarée) : les enceintes
+    virtuelles ;
+  - en stéréo : la stéréo telle quelle ;
+  - en `binaural` : ce que rend le décodeur du master (aucun second
+    décodeur).
+- **Les enceintes virtuelles** (`createVirtualSpeakers`,
+  `media/web/spatial`) : chaque canal à l'azimut et à l'élévation de son
+  enceinte (tables de la lib : ITU-R BS.775-4, BS.2051-3 système I ;
+  harmoniques AmbiX d'ordre 3, D22).
+  - **Écart avec la décision 2, par la mesure** : la matrice (N → 16) et le
+    décodeur sont linéaires et fixes ; leur produit est calculé UNE fois, à
+    l'ouverture. Le graphe porte un `ConvolverNode` stéréo par enceinte (5
+    en 5.1, 7 en 7.1) au lieu des gains de la matrice et des 16
+    convolutions.
+  - Le son est le même : écart de 1,5·10⁻⁷ au plus dans Chrome (un bit de
+    poids faible en flottant simple), 2·10⁻⁶ sous Node, tenu par un test
+    contre la chaîne écrite en entier.
+  - Le filtre du décodeur de D22 n'est pas dupliqué : mêmes données, même
+    rééchantillonnage (`binauralFiltersAt`).
+- **Le LFE est omis**, comme dans la descente stéréo (Web Audio §4.5 ;
+  BS.775-4, annexe 4) et dans la scène d'une tranche multicanale au casque
+  (D21). Une enceinte haute ne reçoit rien du placement (D14) : pas de
+  filtre.
+- **Coût fixe, aucun nœud par tranche** : l'étage est posé une fois
+  derrière le master (2 `GainNode`, 1 séparateur, N filtres, 1 câble).
+- **Le banc** (`tests/earsChrome.mts`, Chrome 159, Mac 12 cœurs, rendu hors
+  ligne, médiane de 9 passes appariées). La machine était chargée (charge
+  de 3 à 17 selon la passe, stack Docker) ; trois passes concordent :
+  - enceintes virtuelles : 0,9 % d'un cœur en 5.1 (8,5 à 9,6 ms par seconde
+    de son), 1,4 % en 7.1 (14,0 à 14,6 ms) ;
+  - la chaîne écrite en entier (matrice puis décodeur) : 3,9 à 4,4 % (39 à
+    44 ms), soit 3 à 4,5 fois plus ;
+  - dans une console de 12 voix placées, la sortie ajoute 0,8 à 3 % d'un
+    cœur : mesure bruitée par la charge (la console seule en coûte 12 à
+    14), à refaire machine au repos.
+- **Refus codés** : `MediaGraphError` `unsupported` (console sans
+  `spatial`, source autre que `master` ou `monitor`, retard hors
+  bornes), `duplicate` ; `SpatialError` `option` (filtres absents ou
+  mal formés). Un refus ne laisse rien dans le graphe.
+- **Mémoire** : 200 cycles brancher / débrancher (casque retardé et mesuré,
+  point de sortie posé, solo, 5.1 → 7.1 → 5.1, réglages et changement de
+  mode en cours au retrait) : chaque nœud est débranché, le graphe est
+  celui d'avant, aucun minuteur ni écouteur ne reste, autant de nœuds au
+  200e cycle qu'au premier. Les filtres par enceinte ne sont pas gardés :
+  seul le jeu rééchantillonné l'est, une fois par jeu et par fréquence.
+- **Destination : `stream`**, jusqu'à l'étape 3. L'application le joue
+  dans un `<audio>` dirigé vers le casque (`setSinkId`) : un autre
+  appareil, donc non calé à l'échantillon (décision 4). L'étape 3 lui
+  donnera des canaux de la carte (`context`) ou un appareil (`device`).
+- **Le garde-fou « CASQUE SEULEMENT »** du master reste : `listen("binaural")`
+  existe toujours.
+- **Budgets** : `nodefony/media/web` passe de 28,40 à 28,96 Ko gzip (budget 30) ; `nodefony/media/web/spatial` de 11,18 à 11,44 Ko (budget 11,5).
 
 **L'interface de l'application** (maquettes validées par l'auteur le
 2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;
