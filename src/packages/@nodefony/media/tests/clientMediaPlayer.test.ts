@@ -666,6 +666,25 @@ describe("player — erreurs de hls.js", () => {
     expect(lastHls().config["startPosition"]).toBe(-1);
   });
 
+  it("réseau, panne dans les deux premières secondes d'une VOD : la vidéo VIDÉE (position 0, sans données) n'efface pas l'instant de reprise — une relance refusée repart du même endroit", async () => {
+    const r = await rig();
+    firstImage(r);
+    r.video.currentTime = 1.5;
+    lastHls().fatal(FakeHls.ErrorTypes.NETWORK_ERROR, "fragLoadError");
+    // Le moteur a vidé la vidéo : elle lit 0, n'a plus de données, et le dit.
+    r.video.currentTime = 0;
+    r.video.readyState = 0;
+    r.video.fire("timeupdate");
+    r.clock.advance(1000);
+    expect(lastHls().config["startPosition"]).toBe(1.5);
+    // La relance est refusée à son tour : toujours 1,5 s, pas le début.
+    lastHls().fatal(FakeHls.ErrorTypes.NETWORK_ERROR, "fragLoadError");
+    r.video.fire("timeupdate");
+    r.clock.advance(2000);
+    expect(lastHls().config["startPosition"]).toBe(1.5);
+    expect(r.player.state.currentTime).toBe(1.5);
+  });
+
   it("erreur de la vidéo que hls.js tait (PAFF dans Chrome) : reprise sur place, puis `decode`", async () => {
     const r = await rig();
     const h = lastHls();
@@ -799,7 +818,9 @@ describe("player — déplacements", () => {
     r.video.currentTime = 0;
     r.video.fire("timeupdate");
     expect(r.player.state.currentTime).toBe(300);
+    // Arrivée : la vidéo a des données à la position qu'elle lit.
     r.video.currentTime = 299;
+    r.video.readyState = 2;
     r.video.fire("timeupdate");
     expect(r.player.state.currentTime).toBe(299);
   });

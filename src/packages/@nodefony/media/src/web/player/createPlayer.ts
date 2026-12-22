@@ -506,8 +506,14 @@ export function createPlayer(
         else checkFirstFrame();
         break;
       case "timeupdate":
+        // Arrivé : la position LUE rejoint l'instant visé — celle d'une
+        // vidéo qui a des données. Une vidéo vidée par une relance lit 0
+        // sans rien montrer : à moins de `SEEK_SLACK_S` du début, ce 0
+        // effaçait l'instant de reprise, et la relance suivante repartait
+        // du début.
         if (
           seekTarget !== null &&
+          video.readyState >= HAVE_CURRENT_DATA &&
           Math.abs(video.currentTime - seekTarget) <= SEEK_SLACK_S
         )
           seekTarget = null;
