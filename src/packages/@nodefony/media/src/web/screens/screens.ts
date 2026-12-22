@@ -6,7 +6,8 @@
  *   seulement, sur permission) et tient les sorties ouvertes ;
  * - `screens.output(spec)` : UNE image en plein écran — l'ANTENNE, le PRÊT,
  *   ou l'image d'une tranche (le retour caméra, sans titres) — et son son ;
- * - `screens.multiview(spec)` : une mosaïque dans une seule fenêtre ;
+ * - `screens.multiview(spec)` : une mosaïque dans une seule fenêtre — la
+ *   grille de `grid.ts`, qu'une page pose aussi chez elle (`mountGrid`) ;
  * - le calage : `output.calibrate(écart mesuré)` pose le retard du son et
  *   `output.sync` dit le reste contre EBU R 37 (`sync.ts`).
  *
@@ -127,7 +128,7 @@ export interface IMultiview extends IScreenWindow {
   /** Pose ou remplace une case (elle garde sa place). */
   setTile(tile: IMultiviewTile): void;
   removeTile(id: string): void;
-  /** Le témoin d'une case : un cadre rouge (antenne) ou vert (prêt). Changé sur un geste, jamais par image. */
+  /** Le témoin d'une case : un cadre rouge (antenne) ou vert (prêt) — une classe posée sur la case. Changé sur un geste, jamais par image. */
   tally(id: string, tally: ScreenTally): void;
   /** Par où passe l'image d'une case. */
   via(id: string): "canvas" | "stream" | "element" | null;
@@ -382,10 +383,10 @@ export async function openScreens(
           return image;
         },
         get via() {
-          return core.via("image");
+          return core.grid.via("image");
         },
         setImage(next) {
-          core.setTile("image", next);
+          core.grid.setTile({ id: "image", image: next });
           image = next;
         },
         get sound() {
@@ -427,14 +428,10 @@ export async function openScreens(
     },
     multiview(spec) {
       const core = open(spec.id, spec.label, spec.screen);
-      const fit = (): void => {
-        core.columns(
-          spec.columns ?? Math.ceil(Math.sqrt(Math.max(1, core.tiles.length))),
-        );
-      };
+      const grid = core.grid;
       try {
-        for (const t of spec.tiles) core.setTile(t.id, t.image, t.label);
-        fit();
+        grid.columns(spec.columns ?? null);
+        for (const t of spec.tiles) grid.setTile(t);
       } catch (e) {
         core.close();
         throw e;
@@ -460,20 +457,18 @@ export async function openScreens(
           core.close();
         },
         get tiles() {
-          return core.tiles;
+          return grid.tiles;
         },
-        setTile(t) {
-          core.setTile(t.id, t.image, t.label);
-          fit();
+        setTile: (t) => {
+          grid.setTile(t);
         },
-        removeTile(id) {
-          core.removeTile(id);
-          fit();
+        removeTile: (id) => {
+          grid.removeTile(id);
         },
         tally: (id, tally) => {
-          core.tally(id, tally);
+          grid.tally(id, tally);
         },
-        via: (id) => core.via(id),
+        via: (id) => grid.via(id),
       };
     },
     close() {

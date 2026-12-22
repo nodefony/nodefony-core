@@ -35,6 +35,7 @@ import type {
   IScreensHost,
   ScreenImage,
 } from "../src/web/screens/index";
+import { mountGrid } from "../src/web/screens/index";
 import type { IPreviewSource } from "../src/web/screens/index";
 import type { IFrameFeed } from "../src/web/engine/frames";
 import type { IConsoleOutput } from "../src/web/index";
@@ -88,6 +89,20 @@ class FakeEl extends FakeTarget {
   readonly children: FakeEl[] = [];
   parent: FakeEl | null = null;
   textContent = "";
+  readonly dataset: Record<string, string> = {};
+  /** Écritures de `className`. */
+  classWrites = 0;
+  #className = "";
+  get className(): string {
+    return this.#className;
+  }
+  set className(v: string) {
+    this.#className = v;
+    this.classWrites++;
+  }
+  get ownerDocument(): FakeDoc | null {
+    return this.doc;
+  }
   #width = 0;
   #height = 0;
   get width(): number {
@@ -176,8 +191,19 @@ class FakeEl extends FakeTarget {
     return this.children.flatMap((c) => [c, ...c.all()]);
   }
 }
+class FakeSheet {
+  readonly rules: string[] = [];
+  insertRule(rule: string): number {
+    this.rules.push(rule);
+    return 0;
+  }
+}
+
 class FakeDoc extends FakeTarget {
   title = "";
+  defaultView: FakeWin | null = null;
+  /** `undefined` : un navigateur sans feuilles construites. */
+  adoptedStyleSheets: FakeSheet[] | undefined = [];
   readonly body = new FakeEl("body", this);
   readonly documentElement = new FakeEl("html", this);
   fullscreenElement: FakeEl | null = null;
@@ -200,8 +226,10 @@ class FakeWin extends FakeTarget {
   readonly rafs = new Map<number, () => void>();
   readonly rafCallbacks = new Set<() => void>();
   #n = 0;
+  readonly CSSStyleSheet = FakeSheet;
   constructor(readonly features: string) {
     super();
+    this.document.defaultView = this;
   }
   requestAnimationFrame(cb: () => void): number {
     this.rafs.set(++this.#n, cb);
@@ -1132,17 +1160,259 @@ describe("écrans — le multiview", () => {
     view.tally("a", "program");
     view.tally("b", "preview");
     view.tally("absente", "program");
-    expect([a.style.outlineWidth, a.style.outlineColor]).toEqual([
-      "4px",
-      "#e02020",
+    // Le témoin est UNE classe : aucun style écrit, aucun dessin.
+    expect([a.className, b.className]).toEqual([
+      "nf-tally-program",
+      "nf-tally-preview",
     ]);
-    expect(b.style.outlineColor).toBe("#20b040");
+    const sheets = host.last.document.adoptedStyleSheets ?? [];
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0]?.rules.join("")).toMatch(
+      /\.nf-tally-program\{[^}]*#e02020.*\.nf-tally-preview\{[^}]*#20b040/u,
+    );
     view.tally("a", null);
-    expect([a.style.outlineWidth, a.style.outlineColor]).toEqual([
-      "0",
-      "transparent",
-    ]);
+    expect(a.className).toBe("");
     screens.close();
+    expect(host.last.document.adoptedStyleSheets).toEqual([]);
+  });
+});
+
+// ── La grille, brique autonome ──────────────────────────────────────────────
+
+/** Une page : sa fenêtre et un conteneur dans son `<body>`. */
+const pageOf = (): { win: FakeWin; container: FakeEl } => {
+  const win = new FakeWin("");
+  const container = win.document.createElement("section");
+  win.document.body.append(container);
+  return { win, container };
+};
+const el = (e: FakeEl): HTMLElement => e as unknown as HTMLElement;
+
+describe("écrans — la grille, posable dans n'importe quel élément (la future galerie de visio)", () => {
+  it("dans une PAGE, sans fenêtre d'écran ni gestionnaire : une case par piste, une <video> chacune, AUCUN dessin de la lib", () => {
+    const { win, container } = pageOf();
+    const tracks = [0, 1, 2, 3, 4].map(() => new FakeTrack("video"));
+    const grid = mountGrid(el(container), {
+      tiles: tracks.map((t, i) => ({
+        id: `p${i}`,
+        label: `Participant ${i + 1}`,
+        image: trackImage(t),
+      })),
+    });
+    const root = container.children[0] as FakeEl;
+    expect(grid.el).toBe(root);
+    expect(grid.tiles).toEqual(["p0", "p1", "p2", "p3", "p4"]);
+    expect(root.children.map((c) => c.dataset.tile)).toEqual(grid.tiles);
+    expect(root.style.gridTemplateColumns).toBe("repeat(3,1fr)");
+    expect(grid.tiles.map((id) => grid.via(id))).toEqual(
+      Array.from({ length: 5 }, () => "stream"),
+    );
+    const videos = root.all().filter((e) => e.tag === "video");
+    expect(videos).toHaveLength(5);
+    expect(videos.every((v) => v.muted && v.playing)).toBe(true);
+    // Rien par image : aucun rappel d'affichage, aucun canvas, aucun dessin.
+    for (let i = 0; i < 10; i++) win.refresh();
+    expect(win.rafCallbacks.size).toBe(0);
+    expect(root.all().filter((e) => e.tag === "canvas")).toHaveLength(0);
+    expect(grid.stats).toEqual({ frames: 0, draws: 0, skipped: 0 });
+    grid.unmount();
+    expect(container.children).toHaveLength(0);
+    expect(tracks.every((t) => !t.stopped)).toBe(true);
+    expect(videos.every((v) => !v.playing && v.srcObject === null)).toBe(true);
+  });
+
+  it("un participant arrive, change de nom, coupe sa caméra, repart : la case garde sa place, les colonnes ne sont écrites que quand leur nombre change", () => {
+    const { container } = pageOf();
+    const grid = mountGrid(el(container));
+    const root = container.children[0] as FakeEl;
+    let writes = 0;
+    let columns = root.style.gridTemplateColumns ?? "";
+    Object.defineProperty(root.style, "gridTemplateColumns", {
+      get: () => columns,
+      set: (v: string) => {
+        columns = v;
+        writes++;
+      },
+    });
+    const cam = new FakeTrack("video");
+    grid.setTile({ id: "a", image: trackImage(cam) });
+    // Sans libellé : aucun élément de libellé.
+    expect((root.children[0] as FakeEl).children.map((c) => c.tag)).toEqual([
+      "video",
+    ]);
+    grid.setTile({ id: "b", label: "B", image: null });
+    grid.setTile({ id: "c", label: "C", image: null });
+    grid.setTile({ id: "d", label: "D", image: null });
+    expect(columns).toBe("repeat(2,1fr)");
+    // 1 → 2 colonnes : une seule écriture pour quatre cases posées.
+    expect(writes).toBe(1);
+    // Le nom arrive après : le libellé est créé, la case garde sa place et son image.
+    grid.setTile({ id: "a", label: "Alice", image: trackImage(cam) });
+    expect(grid.tiles[0]).toBe("a");
+    expect(
+      (root.children[0] as FakeEl).children.map((c) => c.textContent),
+    ).toEqual(["", "Alice"]);
+    // Caméra coupée : case noire, le libellé reste (non redonné).
+    grid.setTile({ id: "a", image: null });
+    expect(grid.via("a")).toBeNull();
+    expect(
+      (root.children[0] as FakeEl).children.map((c) => c.textContent),
+    ).toEqual(["Alice"]);
+    grid.removeTile("d");
+    grid.removeTile("absente");
+    expect(grid.tiles).toEqual(["a", "b", "c"]);
+    // 3 cases tiennent encore en 2 colonnes : rien n'est écrit.
+    expect(writes).toBe(1);
+    grid.columns(3);
+    grid.columns(3);
+    expect([columns, writes]).toEqual(["repeat(3,1fr)", 2]);
+    grid.columns(null);
+    expect([columns, writes]).toEqual(["repeat(2,1fr)", 3]);
+    grid.unmount();
+    grid.unmount();
+    expect(cam.stopped).toBe(false);
+    // Retirée : refus codé, rien de posé.
+    expect(() => {
+      grid.setTile({ id: "z", image: null });
+    }).toThrow(expect.objectContaining({ fault: "closed" }));
+    expect(grid.tiles).toEqual([]);
+  });
+
+  it("le témoin est une classe au nom libre (« parle ») : une écriture par changement, aucune quand il ne change pas", () => {
+    const { container } = pageOf();
+    const grid = mountGrid(el(container), {
+      tiles: [
+        { id: "a", image: null },
+        { id: "b", image: null },
+      ],
+    });
+    const [a, b] = (container.children[0] as FakeEl).children as [
+      FakeEl,
+      FakeEl,
+    ];
+    grid.tally("a", "speaking");
+    grid.tally("a", "speaking");
+    grid.tally("b", null);
+    grid.tally("absente", "speaking");
+    expect([a.className, a.classWrites]).toEqual(["nf-tally-speaking", 1]);
+    expect(b.classWrites).toBe(0);
+    grid.tally("a", null);
+    expect([a.className, a.classWrites]).toEqual(["", 2]);
+    grid.unmount();
+  });
+
+  it("la feuille des témoins : UNE par document quel que soit le nombre de grilles, rendue à la dernière ; sans feuilles construites, un <style> dans la grille", () => {
+    const { win, container } = pageOf();
+    const doc = win.document;
+    const one = mountGrid(el(container));
+    const two = mountGrid(el(container));
+    expect(doc.adoptedStyleSheets).toHaveLength(1);
+    one.unmount();
+    expect(doc.adoptedStyleSheets).toHaveLength(1);
+    two.unmount();
+    expect(doc.adoptedStyleSheets).toEqual([]);
+    // Une grille reposée ensuite retrouve sa feuille.
+    const three = mountGrid(el(container));
+    expect(doc.adoptedStyleSheets).toHaveLength(1);
+    three.unmount();
+    doc.adoptedStyleSheets = undefined;
+    const old = mountGrid(el(container));
+    const style = (container.children[0] as FakeEl).children[0] as FakeEl;
+    expect([style.tag, style.textContent]).toEqual([
+      "style",
+      expect.stringContaining(".nf-tally-program{"),
+    ]);
+    old.unmount();
+    expect(container.all()).toHaveLength(0);
+  });
+
+  it("refus codés : un conteneur hors de toute fenêtre ; une image refusée au montage ne laisse rien, à la pose elle laisse la case comme elle était", () => {
+    const orphan = new FakeDoc().createElement("div");
+    expect(() => mountGrid(el(orphan))).toThrow(
+      expect.objectContaining({ fault: "unsupported" }),
+    );
+    const { win, container } = pageOf();
+    const feed = new FakeFeed();
+    win.document.canvas2d = false;
+    expect(() =>
+      mountGrid(el(container), {
+        tiles: [
+          { id: "cam", image: trackImage(new FakeTrack("video")) },
+          { id: "antenne", image: feedImage(feed) },
+        ],
+      }),
+    ).toThrow(expect.objectContaining({ fault: "unsupported" }));
+    expect(container.all()).toHaveLength(0);
+    expect(win.document.adoptedStyleSheets).toEqual([]);
+    expect(feed.subscribers.size).toBe(0);
+    const grid = mountGrid(el(container), {
+      tiles: [{ id: "a", label: "A", image: null }],
+    });
+    expect(() => {
+      grid.setTile({ id: "a", label: "AUTRE", image: feedImage(feed) });
+    }).toThrow(expect.objectContaining({ fault: "unsupported" }));
+    expect(() => {
+      grid.setTile({ id: "neuve", image: feedImage(feed) });
+    }).toThrow(expect.objectContaining({ fault: "unsupported" }));
+    expect(grid.tiles).toEqual(["a"]);
+    expect(
+      (container.children[0] as FakeEl).all().map((e) => e.textContent),
+    ).toEqual(["", "A"]);
+    grid.unmount();
+  });
+
+  it("mémoire : 200 cycles poser / retirer dans une page (flux, piste, <video>, image en attente, témoin) ne laissent rien", () => {
+    const { win, container } = pageOf();
+    const doc = win.document;
+    const feed = new FakeFeed();
+    const cam = new FakeTrack("video");
+    const tv = new FakeEl("video", null);
+    const captures: FakeStream[] = [];
+    tv.captureStream = () => {
+      const s = new FakeStream([
+        new FakeTrack("video"),
+        new FakeTrack("audio"),
+      ]);
+      captures.push(s);
+      return s;
+    };
+    const safari = new FakeEl("video", null);
+    const madeByCycle: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      const before = doc.made.length;
+      const grid = mountGrid(el(container), {
+        tiles: [
+          { id: "antenne", label: "ANTENNE", image: feedImage(feed) },
+          { id: "cam", label: "CAM", image: trackImage(cam) },
+          { id: "tv", label: "TV", image: videoImage(tv) },
+          { id: "safari", label: "S", image: videoImage(safari) },
+        ],
+      });
+      feed.emit();
+      win.refresh();
+      grid.tally("cam", "speaking");
+      // Des gestes en cours au retrait : une case remplacée, une retirée, une image en attente.
+      grid.setTile({ id: "cam", image: feedImage(feed) });
+      feed.emit();
+      if (i % 2 === 0) grid.removeTile("antenne");
+      grid.unmount();
+      madeByCycle.push(doc.made.length - before);
+    }
+    expect(container.all()).toHaveLength(0);
+    expect(doc.adoptedStyleSheets).toEqual([]);
+    expect(win.rafs.size).toBe(0);
+    expect(win.listening + doc.listening).toBe(0);
+    expect(feed.subscribers.size).toBe(0);
+    // Chaque image est fermée par chaque abonné qui l'a reçue : une fois la première, deux fois la seconde.
+    expect(feed.given).toHaveLength(400);
+    expect(feed.given.map((f) => f.closed)).toEqual(
+      Array.from({ length: 400 }, (_, n) => (n % 2) + 1),
+    );
+    expect(captures).toHaveLength(200);
+    expect(captures.every((s) => s.tracks.every((t) => t.stopped))).toBe(true);
+    expect(cam.stopped).toBe(false);
+    expect(safari.frameCallback).toBeNull();
+    expect(new Set(madeByCycle).size).toBe(1);
   });
 });
 

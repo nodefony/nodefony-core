@@ -308,6 +308,8 @@ describe.skipIf(!runnable)(
           columns: string;
           stats: { frames: number; draws: number; skipped: number };
           videos: number;
+          tally: string[];
+          sheets: number;
         }>(`(async () => {
         const tracks = [0, 1, 2].map(() => bench.source.captureStream(25).getVideoTracks()[0]);
         const view = globalThis.view = screens.multiview({ id: "mv", label: "MULTIVIEW", tiles: [
@@ -325,6 +327,9 @@ describe.skipIf(!runnable)(
           columns: w.document.body.firstElementChild.style.gridTemplateColumns,
           stats: { ...view.stats },
           videos: w.document.querySelectorAll("video").length,
+          // Le témoin : la classe, et la couleur que le moteur en calcule dans la fenêtre.
+          tally: [...w.document.body.firstElementChild.children].map((c) => c.className + " " + w.getComputedStyle(c).outlineColor + " " + w.getComputedStyle(c).outlineStyle),
+          sheets: w.document.adoptedStyleSheets.length,
         };
       })()`);
         expect(await pages()).toBe(before + 1);
@@ -340,6 +345,12 @@ describe.skipIf(!runnable)(
         expect(r.vias).toEqual(["canvas", "stream", "stream", "stream"]);
         expect([r.cells, r.videos]).toEqual([4, 3]);
         expect(r.columns).toBe("repeat(2, 1fr)");
+        expect(r.tally.slice(0, 2)).toEqual([
+          "nf-tally-program rgb(224, 32, 32) solid",
+          "nf-tally-preview rgb(32, 176, 64) solid",
+        ]);
+        expect(r.tally[2]).toMatch(/^ .* none$/u);
+        expect(r.sheets).toBe(1);
         expect(r.stats.frames).toBe(25);
         expect(r.stats.draws + r.stats.skipped).toBe(25);
         expect(closed).toEqual({ open: 0, live: ["live", "live", "live"] });
@@ -399,6 +410,122 @@ describe.skipIf(!runnable)(
           before.JSEventListeners ?? 0,
         );
         expect(after.Nodes).toBeLessThanOrEqual((before.Nodes ?? 0) + 20);
+      },
+    );
+
+    it(
+      "la grille dans la PAGE (la future galerie de visio) : six pistes, six <video>, aucun dessin de la lib ; le témoin est une classe",
+      LIFE,
+      async () => {
+        const r = await page<{
+          vias: (string | null)[];
+          videos: number;
+          canvases: number;
+          shown: number[];
+          draws: number;
+          columns: string;
+          box: number[];
+          tally: string[];
+          sheets: number[];
+          left: number;
+          live: string[];
+        }>(`(async () => {
+        const host = document.createElement("div");
+        host.style.cssText = "width:600px;height:400px";
+        document.body.append(host);
+        const tracks = [0, 1, 2, 3, 4, 5].map(() => bench.source.captureStream(25).getVideoTracks()[0]);
+        const sheets = [document.adoptedStyleSheets.length];
+        const grid = Screens.mountGrid(host, { tiles: tracks.map((track, i) => ({ id: "p" + i, label: "P" + i, image: { kind: "track", track } })) });
+        sheets.push(document.adoptedStyleSheets.length);
+        const videos = [...host.querySelectorAll("video")];
+        const shown = videos.map(() => 0);
+        videos.forEach((v, i) => { const count = () => { shown[i]++; v.requestVideoFrameCallback(count); }; v.requestVideoFrameCallback(count); });
+        for (let i = 0; i < 60 && Math.min(...shown) < 3; i++) { bench.emit(); await bench.wait(50); }
+        grid.tally("p1", "program");
+        grid.tally("p2", "speaking");
+        const cells = [...grid.el.children];
+        const rect = cells[0].getBoundingClientRect();
+        const r = {
+          vias: grid.tiles.map((id) => grid.via(id)),
+          videos: videos.length,
+          canvases: host.querySelectorAll("canvas").length,
+          shown,
+          draws: grid.stats.draws + grid.stats.frames,
+          columns: grid.el.style.gridTemplateColumns,
+          box: [Math.round(rect.width), Math.round(rect.height)],
+          tally: cells.slice(0, 3).map((c) => c.className + "|" + getComputedStyle(c).outlineColor),
+        };
+        grid.unmount();
+        sheets.push(document.adoptedStyleSheets.length);
+        r.sheets = sheets;
+        r.left = host.childNodes.length;
+        r.live = tracks.map((t) => t.readyState);
+        for (const t of tracks) t.stop();
+        host.remove();
+        return r;
+      })()`);
+        console.info(
+          `grille dans la page : 6 cases, images montrées par case ${r.shown.join(" ")}, ${r.draws} dessin ou image passés par la lib`,
+        );
+        expect(r.vias).toEqual(Array.from({ length: 6 }, () => "stream"));
+        expect([r.videos, r.canvases]).toEqual([6, 0]);
+        expect(Math.min(...r.shown)).toBeGreaterThanOrEqual(3);
+        expect(r.draws).toBe(0);
+        expect(r.columns).toBe("repeat(3, 1fr)");
+        // 600 × 400, 3 colonnes et 2 rangées, 2 px entre les cases.
+        expect(r.box).toEqual([199, 199]);
+        expect(r.tally[0]).not.toContain("nf-tally");
+        expect(r.tally[1]).toBe("nf-tally-program|rgb(224, 32, 32)");
+        // Un nom libre : la classe est posée, sa règle est à l'application.
+        expect(r.tally[2]).toMatch(/^nf-tally-speaking\|/u);
+        expect(r.sheets).toEqual([0, 1, 0]);
+        expect(r.left).toBe(0);
+        expect(r.live).toEqual(Array.from({ length: 6 }, () => "live"));
+      },
+    );
+
+    it(
+      "mémoire : 200 cycles poser / retirer la grille dans la page ne laissent ni nœud, ni écouteur, ni image, ni feuille",
+      LIFE,
+      async () => {
+        const cycle = (n: number): Promise<number> =>
+          page<number>(`(async () => {
+          const host = document.createElement("div");
+          host.style.cssText = "width:400px;height:300px";
+          document.body.append(host);
+          const cam = bench.source.captureStream(25).getVideoTracks()[0];
+          for (let i = 0; i < ${n}; i++) {
+            const grid = Screens.mountGrid(host, { tiles: [
+              { id: "x", label: "X", image: { kind: "feed", feed: bench.feed } },
+              { id: "y", label: "Y", image: { kind: "track", track: cam } },
+              { id: "z", label: "Z", image: null },
+            ] });
+            bench.emit();
+            if (i % 20 === 0) await bench.refreshed(window);
+            grid.tally("y", "program");
+            grid.setTile({ id: "z", image: { kind: "track", track: cam } });
+            // Une image en attente au retrait.
+            bench.emit();
+            grid.unmount();
+          }
+          cam.stop();
+          host.remove();
+          const open = bench.open();
+          bench.given.length = 0;
+          return open + bench.subscribers.size + document.adoptedStyleSheets.length;
+        })()`);
+        expect(await cycle(5)).toBe(0);
+        const before = await counted();
+        expect(await cycle(200)).toBe(0);
+        const after = await counted();
+        console.info(
+          `grille dans la page, 200 cycles : nœuds ${before.Nodes} → ${after.Nodes}, écouteurs ${before.JSEventListeners} → ${after.JSEventListeners}, documents ${before.Documents} → ${after.Documents}`,
+        );
+        expect(after.Nodes).toBeLessThanOrEqual((before.Nodes ?? 0) + 20);
+        expect(after.JSEventListeners).toBeLessThanOrEqual(
+          before.JSEventListeners ?? 0,
+        );
+        expect(after.Documents).toBeLessThanOrEqual(before.Documents ?? 0);
       },
     );
 

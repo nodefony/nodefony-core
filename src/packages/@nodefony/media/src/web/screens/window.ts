@@ -1,9 +1,9 @@
 /**
  * La FENÊTRE d'une sortie vers un écran (ADR `0034-media-contrat.md`, D25,
- * étape 4) : une fenêtre du navigateur ouverte sur l'écran choisi, une grille
- * de cases, une vue par case (`view.ts`). Une sortie simple a une case ; le
- * multiview en a plusieurs — la même fenêtre, composée UNE fois par le
- * navigateur.
+ * étape 4) : une fenêtre du navigateur ouverte sur l'écran choisi, et dedans
+ * la grille (`grid.ts`), la même brique qu'une page peut poser chez elle.
+ * Une sortie simple a une case ; le multiview en a plusieurs — la même
+ * fenêtre, composée UNE fois par le navigateur.
  *
  * Le placement : `window.open` lit `left` et `top` depuis l'origine commune
  * des écrans (W3C Window Management §3.2.8) ; sans la permission
@@ -13,15 +13,10 @@
  * la fenêtre le donne partout ; la fenêtre affiche la consigne tant qu'elle
  * n'est pas en plein écran.
  */
+import { mountGrid } from "./grid";
+import type { IGrid } from "./grid";
 import { ScreenError } from "./types";
-import type {
-  IScreenInfo,
-  IScreenStats,
-  IScreensHost,
-  ScreenImage,
-} from "./types";
-import { createView } from "./view";
-import type { IView } from "./view";
+import type { IScreenInfo, IScreenStats, IScreensHost } from "./types";
 
 /** `open` : ouverte, pas en plein écran ; `fullscreen` ; `closed`. */
 export type ScreenState = "open" | "fullscreen" | "closed";
@@ -84,24 +79,12 @@ export interface IWindowOptions {
   readonly onClosed: () => void;
 }
 
-/** Le dedans d'une fenêtre : ses cases. */
+/** Le dedans d'une fenêtre : sa grille. */
 export interface IWindowCore extends IScreenWindow {
-  /** Pose, remplace ou vide (`image` `null` : noir) la case `id`. */
-  setTile(id: string, image: ScreenImage | null, label?: string): void;
-  removeTile(id: string): void;
-  readonly tiles: readonly string[];
-  /** Par où passe l'image d'une case ; `null` : case vide ou absente. */
-  via(id: string): IView["via"] | null;
-  columns(n: number): void;
-  tally(id: string, tally: ScreenTally): void;
+  /** Les cases de la fenêtre ; retirée avec elle. */
+  readonly grid: IGrid;
   setLost(lost: boolean): void;
   notify(): void;
-}
-
-interface ICell {
-  readonly box: HTMLElement;
-  readonly caption: HTMLElement | null;
-  view: IView | null;
 }
 
 /** `requestFullscreen({ screen })` (W3C Window Management §3.5) : absent de `lib.dom`. */
@@ -111,8 +94,6 @@ interface IScreenFullscreen {
     screen?: unknown;
   }): Promise<void>;
 }
-
-const TALLY_COLOR = { program: "#e02020", preview: "#20b040" } as const;
 
 /**
  * Ouvre la fenêtre d'une sortie.
@@ -137,17 +118,15 @@ export function openWindow(
     );
   const doc = win.document;
   doc.title = label;
-  doc.body.style.cssText = "margin:0;background:#000;overflow:hidden";
-  const root = doc.createElement("div");
-  root.style.cssText =
-    "position:fixed;inset:0;display:grid;grid-auto-rows:1fr;gap:2px;grid-template-columns:1fr";
+  doc.body.style.cssText =
+    "margin:0;height:100vh;background:#000;overflow:hidden";
+  const stats: IScreenStats = { frames: 0, draws: 0, skipped: 0 };
+  const grid = mountGrid(doc.body, { stats });
   const note = doc.createElement("div");
   note.style.cssText =
     "position:fixed;left:0;right:0;bottom:8%;text-align:center;font:600 20px system-ui,sans-serif;color:#fff;text-shadow:0 0 6px #000;pointer-events:none";
-  doc.body.append(root, note);
+  doc.body.append(note);
 
-  const stats: IScreenStats = { frames: 0, draws: 0, skipped: 0 };
-  const cells = new Map<string, ICell>();
   const listeners = new Set<() => void>();
   let state: ScreenState = "open";
   let lost = false;
@@ -182,20 +161,13 @@ export function openWindow(
   const onClick = (): void => {
     void goFullscreen();
   };
-  const drop = (cell: ICell): void => {
-    cell.view?.stop();
-    cell.view?.el.remove();
-    cell.view = null;
-  };
   const close = (): void => {
     if (state === "closed") return;
     state = "closed";
     win.removeEventListener("pagehide", close);
     doc.removeEventListener("fullscreenchange", onFullscreen);
     doc.removeEventListener("click", onClick);
-    for (const cell of cells.values()) drop(cell);
-    cells.clear();
-    root.remove();
+    grid.unmount();
     note.remove();
     win.close();
     options.onClosed();
@@ -227,9 +199,7 @@ export function openWindow(
     get lost() {
       return lost;
     },
-    get tiles() {
-      return [...cells.keys()];
-    },
+    grid,
     fullscreen: goFullscreen,
     on(listener) {
       listeners.add(listener);
@@ -238,53 +208,6 @@ export function openWindow(
       };
     },
     close,
-    setTile(tile, image, caption) {
-      if (state === "closed")
-        throw new ScreenError("closed", `écran « ${id} » : fermé`);
-      let cell = cells.get(tile);
-      if (cell === undefined) {
-        const box = doc.createElement("div");
-        box.style.cssText =
-          "position:relative;overflow:hidden;background:#000;outline:0 solid transparent;outline-offset:-4px";
-        let text: HTMLElement | null = null;
-        if (caption !== undefined) {
-          text = doc.createElement("div");
-          text.style.cssText =
-            "position:absolute;left:0;bottom:0;z-index:1;padding:2px 8px;font:600 14px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.6)";
-          box.append(text);
-        }
-        root.append(box);
-        cell = { box, caption: text, view: null };
-        cells.set(tile, cell);
-      }
-      if (cell.caption !== null && caption !== undefined)
-        cell.caption.textContent = caption;
-      // La vue neuve d'abord : refusée, l'ancienne image reste.
-      const view = image === null ? null : createView(win, image, stats);
-      drop(cell);
-      cell.view = view;
-      if (view !== null) cell.box.prepend(view.el);
-    },
-    removeTile(tile) {
-      const cell = cells.get(tile);
-      if (cell === undefined) return;
-      drop(cell);
-      cell.box.remove();
-      cells.delete(tile);
-    },
-    via(tile) {
-      return cells.get(tile)?.view?.via ?? null;
-    },
-    columns(n) {
-      root.style.gridTemplateColumns = `repeat(${Math.max(1, Math.round(n))},1fr)`;
-    },
-    tally(tile, tally) {
-      const box = cells.get(tile)?.box;
-      if (box === undefined) return;
-      box.style.outlineWidth = tally === null ? "0" : "4px";
-      box.style.outlineColor =
-        tally === null ? "transparent" : TALLY_COLOR[tally];
-    },
     setLost(on) {
       if (lost === on) return;
       lost = on;

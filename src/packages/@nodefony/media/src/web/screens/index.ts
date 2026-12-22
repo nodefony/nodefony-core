@@ -6,6 +6,8 @@
  * DEMANDE (`import()`) quand une sortie vers un écran s'ouvre : une console
  * sans écran n'en paie rien. Aucun effet à l'import.
  */
+export { mountGrid } from "./grid";
+export type { IGrid, IGridOptions, IGridTile } from "./grid";
 export * from "./screens";
 export * from "./sync";
 export { ScreenError } from "./types";
