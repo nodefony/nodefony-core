@@ -729,7 +729,7 @@ export async function openShare(
     if (e instanceof DOMException && e.name === "AbortError")
       throw new SourceError(
         "failed",
-        "l'écran choisi n'a pas démarré : le système attend peut-être votre autorisation, derrière une fenêtre",
+        "l'écran choisi n'a pas démarré à temps : ordinateur trop chargé, ou autorisation du système en attente derrière une fenêtre",
         { cause: e },
       );
     throw refusalOf(e);
