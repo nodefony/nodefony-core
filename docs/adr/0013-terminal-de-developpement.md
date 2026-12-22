@@ -980,11 +980,9 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
 - **Outils** : ceux du serveur MCP de l'application (`POST /nodefony/mcp`,
   `src/packages/@nodefony/devkit/nodefony/controllers/McpController.ts#McpController.mcp`) — les MÊMES qu'un
   agent externe, soumis au même RBAC. Aucun outil propre à l'invite.
-- **Confirmation** : pour tout outil dont `annotations.readOnlyHint !== true`. Ce champ, la
-  définition d'outil du dépôt (`IMcpTool`, `src/nodefony/src/types/IMcpTool.ts#IMcpTool`) ne le porte
-  PAS encore — `rg -c readOnlyHint src/nodefony/src` ne rend rien :
-  [#540](https://github.com/nodefony/nodefony-core/issues/540) l'ajoute et l'émet dans
-  `tools/list` AVANT #539 — sans lui, les défauts de la spécification rendent tout outil
+- **Confirmation** : pour tout outil dont `annotations.readOnlyHint !== true`. La définition d'outil du dépôt le porte
+  (`IMcpTool`, `src/nodefony/src/types/IMcpTool.ts#IMcpTool`) et l'émet dans `tools/list`
+  ([#540](https://github.com/nodefony/nodefony-core/issues/540)) — sans lui, les défauts de la spécification rendent tout outil
   destructif. Les annotations d'un serveur local de l'application sont tenues pour fiables ;
   celles d'un serveur tiers, non.
 - **Audit** : l'`id` de la décision voyage dans `tools/call._meta` ; c'est le SERVEUR qui
