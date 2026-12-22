@@ -5925,6 +5925,75 @@ entre elles.
       et PRÊT, puis une tranche par écran, puis le multiview ;
    5. les docs (api.md, pieges.md, SKILL.md), MIGRATION et les budgets.
 
+**Étape 1 FAITE (2026-12-22, commits 8ecdc67 et b6abc4a).** Le modèle de
+sortie et la sortie programme.
+
+- **L'API** : `console.addOutput(id, spec)` rend une `IConsoleOutput` (`label`,
+  `source`, `destination`, `format`, `channels`, `delayMs` / `delay(ms)`,
+  `faderDb` / `fader(db)`, `muted` / `mute(on)`, `output`, `stream`,
+  `meter` / `openMeter()`). `console.outputs` les liste.
+  `createMixMinus(id, { from, exclude }, { label, format, delayMs })` rend une
+  `IMixMinus`, qui est une `IConsoleOutput`. `IStreamOutput` et
+  `IOutputOptions` disparaissent ; `.bus` n'est plus exposé.
+- **Deux destinations** : `stream` (le portage EXACT des sorties en flux de
+  D6, mono ou stéréo ; les tests de D6 passent sans être affaiblis) et
+  `context` (le programme : source `master`, une seule à la fois).
+- **Refus codés** (`MediaGraphError`) : `unknown`, `duplicate`,
+  `unsupported` (retard hors de 0 – 1 000 ms, flux ni mono ni stéréo,
+  destination inconnue, programme en double ou d'une autre source que
+  `master`, sonie refusée).
+- **Aucun nœud inutile** : un programme sans retard n'ajoute AUCUN nœud (son
+  fader et son mute sont le niveau du câble qui mène déjà le master aux
+  haut-parleurs) ; un retard non nul pose un `DelayNode` dimensionné à ce
+  retard ; la mesure pose un `GainNode` de prise, et seulement quand on
+  l'ouvre, APRÈS le retard.
+- **Le retard est arrondi à l'échantillon** : entre deux échantillons, un
+  `DelayNode` interpole, donc filtre l'aigu.
+- **Changer le retard ne claque pas** : un flux est tenu coupé, l'ancienne
+  ligne se vide, une ligne neuve est posée, le bus revient ; le programme
+  passe par un fondu croisé de câbles, le nouveau ne montant qu'une fois sa
+  ligne pleine. La dernière valeur demandée gagne : une ligne par fondu
+  (80 ms), pas une par valeur de curseur.
+- **Mémoire** : 200 cycles brancher / débrancher (flux retardé et mesuré,
+  auxiliaire, mix-minus, programme retardé, réglages en cours au retrait) ne
+  laissent aucun nœud, câble, bus, minuteur ni écouteur, et le nombre de
+  nœuds au 200e cycle est celui du premier (`clientMediaOutputs.test.ts`).
+- **`format: "custom"`** : ajouté au-delà de la décision 1, pour un programme
+  sous une disposition d'enceintes sur mesure (`speakerPatch`).
+- **Jusqu'à l'étape 3, le programme et l'écoute de la régie partagent les
+  haut-parleurs** : un solo sur les haut-parleurs remplace le programme le
+  temps du solo, comme le master aujourd'hui. L'étape 3 donne au programme
+  ses propres canaux.
+- **Piège écrit, à trancher** : `output` change de nœud quand le retard
+  change, et pour le programme à chaque `listen`. Une dérivation posée
+  dessus par l'appelant se détache (la mesure de la sortie, elle, suit). Un
+  point stable coûterait un nœud de plus, sur les sorties retardées
+  seulement : recommandé, en attente de l'accord de l'auteur. Écrit dans
+  les pièges du skill.
+- **Budget** : `nodefony/media/web` passe de 26,88 à 28,40 Ko gzip ; budget
+  porté à 30 Ko par l'auteur (MIGRATION.md).
+
+**L'interface de l'application** (maquettes validées par l'auteur le
+2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;
+ce ne sont pas des spécifications) :
+
+- **le panneau à onglets de droite disparaît** : la console prend toute la
+  largeur ; SOURCES, SORTIES et l'aide (« ? ») passent dans sa barre ;
+- **chaque tranche a une zone ENTRÉE et une zone SORTIE** ; un clic ouvre la
+  fenêtre de CETTE tranche (Entrée · Gain-EQ · Sortie · Trajet), flottante,
+  NON modale, une seule à la fois ; pareil pour les aux, les groupes et le
+  master ;
+- **les pages SOURCES et SORTIES** sont des vues complètes, par-dessus la
+  console, qui continue de jouer ; SORTIES reprend la liste des sorties, les
+  canaux de la carte, les écrans et les alarmes ;
+- **les tranches se paginent selon la largeur** (pas un nombre fixe) : le
+  MASTER IMAGE et les bus audio restent fixes à droite, et l'IMAGE y a la
+  plus grande place, en part de la largeur, jamais en pixels fixes ; pages
+  intelligentes (antenne, actives, solo), pages à soi, clavier, recherche ;
+- **le gain et l'égaliseur se règlent dans un dialogue** (courbe à points
+  qu'on glisse) au lieu des rotatifs ; « ENV » met les envois d'un aux sur
+  les faders.
+
 **Limites, écrites.**
 
 - **Pas de limiteur de sortie** : aucune source lue ne le décrit (veille
