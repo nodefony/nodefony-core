@@ -973,8 +973,9 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   ([ADR-0033](0033-hote-d-agents-normes-comme-frontieres.md) D1 — collecte, appel, trace,
   confirmation), consommée comme **bibliothèque** ; le moteur propre du framework reste au
   jalon 12 ([#1064](https://github.com/nodefony/nodefony-core/issues/1064), ADR-0033 D8) — jamais une boucle propre au superviseur, qui
-  deviendrait un second moteur d'agent. Le **foyer** de la boucle est tranché par #245, sur ce
-  compromis : dans le superviseur (hôte), la conversation survit aux rechargements que l'agent
+  deviendrait un second moteur d'agent. Le **foyer** de la boucle est tranché par
+  l'ADR-0033 D9 : un worker porté par le superviseur, client MCP de l'application. Le compromis
+  était : dans le superviseur (hôte), la conversation survit aux rechargements que l'agent
   provoque lui-même (auto-développement, livre blanc §6.6), mais sans conteneur, sans syslog ni
   RBAC propres ; dans le serveur, tout cela existe, mais l'état meurt à chaque rechargement.
 - **Outils** : ceux du serveur MCP de l'application (`POST /nodefony/mcp`,
@@ -998,12 +999,11 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
 
 **Amendement #903 (D6, D7).**
 
-- **D7 — foyer pressenti : le superviseur.** Le compromis ci-dessus reste tranché par #245, mais
-  l'orientation est fixée : l'agent de développement vivra vraisemblablement dans le superviseur,
-  hôte qui survit aux rechargements. Rien dans le socle (§11) ne doit lui fermer la porte : ses
+- **D7 — foyer : le superviseur, dans un worker** (ADR-0033 D9). L'agent de développement survit
+  aux rechargements sans tourner sur la boucle qui dessine le Deck. Rien dans le socle (§11) ne doit lui fermer la porte : ses
   flux sont des canaux `agent:<id>`, sa conversation une vue, ses confirmations une bande.
-- **D6 — une boucle d'événements partagée.** Relais des enfants, rendu, flux du modèle et outils
-  de l'agent tourneront sur la MÊME boucle. Le rendu y est donc un invité borné : régions sales
+- **D6 — une boucle d'événements partagée.** Relais des enfants, rendu et affichage des réponses
+  tournent sur la MÊME boucle ; la boucle de l'agent a la sienne, dans son worker (ADR-0033 D9). Le rendu y est donc un invité borné : régions sales
   seulement, image sautée quand le terminal ne suit pas (§9). Un worker de rendu n'est envisagé
   que si le banc de #896 le montre nécessaire.
 

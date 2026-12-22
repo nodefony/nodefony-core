@@ -24,10 +24,9 @@ tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
 
 ## Statut
 
-**Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). Les décisions se valident
-une à la fois ; reste à trancher **D9**. Une décision non validée porte la recommandation
-de la table et la question ouverte. Une décision passe au statut validé par la
-ligne `**Décision (validée par l'auteur le <date>) :**`.
+**Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). **Toutes les décisions,
+D0 à D10, sont validées par l'auteur** ; reste sa relecture d'ensemble avant le statut Accepté. Chacune
+porte la ligne `**Décision (validée par l'auteur le <date>) :**`.
 
 Scénarios : [catalogue « agents hébergés »](scenarios/agents.md).
 
@@ -365,19 +364,49 @@ figer un contrat sur un seul exemple.
 ne rend que des mentions d'option écartée (ADR-0017) ou d'écart corrigé (ici) ; un paquet qu'un
 ADR cite comme existant doit exister sous `src/packages/@nodefony/`.
 
-### D9 — Le foyer de l'assistant du Deck — À TRANCHER
+### D9 — L'assistant du Deck : un worker porté par le superviseur, client MCP de l'application
 
-[ADR-0013](0013-terminal-de-developpement.md) (amendement D7) pressent le **superviseur** : la
-conversation y survit aux rechargements.
+**Décision (validée par l'auteur le 2026-12-22) :** la boucle de l'assistant du Deck (#539) tourne
+dans un **worker** (`node:worker_threads`) du superviseur, créé à la première question. Cinq
+précisions font partie du oui :
 
-Trois sièges le placent côté **serveur** :
+- **Les outils de l'application, par MCP seulement** : le worker n'a ni kernel ni conteneur vivants
+  (`Nodefony.getKernel()` y rend `null`). La trace est écrite par la porte, la confirmation est
+  demandée par le Deck, qui est le client (ADR-0013 §8).
+- **Les messages vers le Deck, en AG-UI** (D3).
+- **Il répond et débogue ; écrire du code est laissé aux agents externes**, branchés sur la même
+  porte MCP. Les outils de Nodefony observent l'application, ils ne modifient pas les sources.
+- **Le fichier du worker vit hors du cœur**, dans `@nodefony/ai` ; le superviseur n'en connaît que
+  le chemin, comme pour les hôtes de l'[ADR-0030](0030-services-portes-par-le-superviseur.md). Le
+  cœur n'importe toujours pas `@nodefony/ai`.
+- **Le modèle et la boucle restent ouverts jusqu'à #539** : boucle fournie par Nodefony, ou celle de
+  l'application (LangChain ou autre), chargée à sa place. Aucun moteur n'est installé d'office (D0).
 
-- le superviseur n'a ni conteneur, ni RBAC, ni journal système ;
-- un jeton durable y survit aux rechargements (S-ag-41) ;
-- ADR-0013 écarte déjà « une boucle d'agent écrite dans le superviseur ».
+**Pourquoi** : l'utilisateur est le développeur, et le critère qui pèse le plus est de continuer
+quand le serveur recharge ou plante. Dans le serveur, chaque modification de code couperait la
+réponse en cours, et l'assistant manquerait quand l'application ne démarre plus. Les droits ne
+départagent pas : sans pare-feu, la porte de développement donne déjà les rôles d'opérateur
+(`DevkitService.ts`, `DEV_OPERATOR_ROLES`).
 
-La mémoire en base (#1021) rend la conversation durable sans lui. **Rouvrir l'amendement D7 est
-une décision de l'auteur.**
+**Pourquoi un worker plutôt qu'un processus** : un arbitrage pondéré (2026-12-22, notes sur 300)
+donnait 250 au processus porté, 185 au serveur, 155 au superviseur lui-même. L'auteur refuse un
+processus de plus. Le worker n'a pas été noté ; il a été essayé sur un script minimal : une
+exception, une mémoire épuisée (`resourceLimits`) et une boucle infinie laissent le parent vivant et
+réactif. À vide, 7 Mo au plus contre 39 Mo pour un processus ; en important tout `nodefony` et
+`@nodefony/ai`, 64 Mo et 1 s — n'importer que le nécessaire.
+
+**Le prix accepté** : un plantage de Node lui-même emporterait le Deck ; serveur arrêté, les outils
+de l'application manquent et il ne reste que le journal du Deck ; un modèle local garde son propre
+processus (ADR-0004).
+
+**À confirmer dans #539** : un essai dans le vrai Deck, LangChain dans un worker compris. En cas
+d'échec, un processus porté par le superviseur remplace le worker sans toucher au reste, puisque les
+deux bords sont des normes.
+
+**Prérequis** : le client MCP de `@nodefony/ai` (`nodefony/mcp/client/`, réservé, pas écrit).
+
+- **Scénarios** : S-ag-3 (assistant du Deck), S-ag-41 (lectures empoisonnées : contenu lu tenu pour
+  non fiable, confirmation de tout geste qui modifie), S-ag-16 (Windows).
 
 ### D10 — Les moteurs : exemples et gabarits, jamais API
 
@@ -459,6 +488,7 @@ Tickets à ouvrir après validation (non ouverts) :
 - le signal de fin de connexion d'une action temps réel (D2) ;
 - l'émission de la base d'AG-UI, en option (D3) ;
 - la porte A2A entrante (D5) ;
+- le client MCP de `@nodefony/ai`, prérequis de l'assistant du Deck (D9) ;
 - la règle d'héritage des droits (D6) ;
 - la reprise du POC (D7) ;
 - le gabarit, le skill livré et la doc (D10) ;
