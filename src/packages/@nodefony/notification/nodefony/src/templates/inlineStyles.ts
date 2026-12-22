@@ -3,27 +3,27 @@ import { NotificationError } from "../errors/NotificationError";
 
 /**
  * Réglages de l'inlining, choisis pour ce que lisent les messageries :
- * - `keepStyleTags` + `removeInlinedSelectors` : le `<style>` reste À SA PLACE
- *   (après `<meta charset>`, dans les 1 024 premiers octets) et ne garde que ce
- *   qui ne s'écrit pas en ligne ;
- * - `keepAtRules` : thème sombre (`prefers-color-scheme`) et écran étroit
- *   restent dans `<style>`, pour Apple Mail et Outlook récent — Gmail ignore
- *   `<style>` pour un compte non Google, il lit les styles en ligne ;
- * - `removeUnusedAtRules` : une règle d'at-rule qui ne vise rien ne voyage pas ;
+ * - `keepUninlinedCss: "all"` : le `<style>` reste À SA PLACE (après
+ *   `<meta charset>`, dans les 1 024 premiers octets) et garde tout ce qui ne
+ *   s'écrit pas en ligne : thème sombre (`prefers-color-scheme`) et écran
+ *   étroit, pour Apple Mail et Outlook récent — Gmail ignore `<style>` pour un
+ *   compte non Google, il lit les styles en ligne. `"used"` serait plus léger,
+ *   mais retirerait SANS LE DIRE une règle qui vise ce que la messagerie pose
+ *   elle-même à la réception (`[data-ogsc]`, thème sombre d'Outlook) ;
  * - `resolveCssVariables` : `var(--x)` remplacé par sa valeur, que Gmail et
  *   Outlook ne savent pas lire ;
  * - `keepClasses` : les at-rules gardées visent ces classes ;
- * - `loadRemoteStylesheets: false` : jamais de requête réseau pendant un rendu.
+ * - `cssToAttributes` : fond, largeur et alignement répétés en attributs HTML
+ *   (`bgcolor`, `width`, `valign`), que lit le moteur Word d'Outlook classique ;
+ * - `linkTags` n'est pas posé : son défaut `keep` laisse une `<link>` telle
+ *   quelle — jamais de requête réseau pendant un rendu.
  */
 const OPTIONS: InlineOptions = {
-  keepStyleTags: true,
-  removeInlinedSelectors: true,
-  keepAtRules: true,
-  removeUnusedAtRules: true,
+  keepUninlinedCss: "all",
   resolveCssVariables: true,
   keepClasses: true,
   minifyCss: true,
-  loadRemoteStylesheets: false,
+  cssToAttributes: true,
 };
 
 let inliner: Promise<CssInliner> | null = null;
