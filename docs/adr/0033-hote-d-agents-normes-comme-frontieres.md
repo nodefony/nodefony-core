@@ -25,7 +25,8 @@ tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
 ## Statut
 
 **Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). **Toutes les décisions,
-D0 à D10, sont validées par l'auteur** ; reste sa relecture d'ensemble avant le statut Accepté. Chacune
+D0 à D10, sont validées par l'auteur**, sauf l'origine de l'agent du Deck (D9), orientée mais pas figée ;
+reste sa relecture d'ensemble avant le statut Accepté. Chacune
 porte la ligne `**Décision (validée par l'auteur le <date>) :**`.
 
 Scénarios : [catalogue « agents hébergés »](scenarios/agents.md).
@@ -383,8 +384,18 @@ précisions font partie du oui :
 - **Le fichier du worker vit hors du cœur**, dans `@nodefony/ai` ; le superviseur n'en connaît que
   le chemin, comme pour les hôtes de l'[ADR-0030](0030-services-portes-par-le-superviseur.md). Le
   cœur n'importe toujours pas `@nodefony/ai`.
-- **Le modèle et la boucle restent ouverts jusqu'à #539** : boucle fournie par Nodefony, ou celle de
-  l'application (LangChain ou autre), chargée à sa place. Aucun moteur n'est installé d'office (D0).
+- **Le modèle et la boucle restent ouverts jusqu'à #539**. Aucun moteur n'est installé d'office (D0).
+
+**Orientation de l'auteur (2026-12-22), pas encore figée : réutiliser le même agent partout.** L'agent
+s'écrit une fois, dans l'application (gabarit de D10), et sert au chat, à la porte A2A (D5) et au
+Deck, qui le charge. Seuls changent le modèle, les outils et la consigne qu'on lui passe : l'assistant
+du Deck a les droits du développeur, l'agent du site ceux de son visiteur (D6). Nodefony n'aurait alors
+aucune boucle à fournir, ce qui respecte D0 ; sans agent dans l'application, le Deck proposerait d'en
+créer un.
+
+Constaté : `src/modules/langchain/nodefony/src/runAgent.ts#runAgent`, sans modification, tourne dans un
+worker et appelle un outil servi par MCP (modèle factice, serveur MCP de test) ; prêt en 3 s, 114 Mo
+de plus pour le processus, serveur de test compris.
 
 **Pourquoi** : l'utilisateur est le développeur, et le critère qui pèse le plus est de continuer
 quand le serveur recharge ou plante. Dans le serveur, chaque modification de code couperait la
@@ -403,7 +414,7 @@ réactif. À vide, 7 Mo au plus contre 39 Mo pour un processus ; en important to
 de l'application manquent et il ne reste que le journal du Deck ; un modèle local garde son propre
 processus (ADR-0004).
 
-**À confirmer dans #539** : un essai dans le vrai Deck, LangChain dans un worker compris. En cas
+**À confirmer dans #539** : un essai dans le vrai Deck, avec un vrai modèle. En cas
 d'échec, un processus porté par le superviseur remplace le worker sans toucher au reste, puisque les
 deux bords sont des normes.
 
