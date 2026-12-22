@@ -10,8 +10,10 @@
  * « window-management » (§3.7), le navigateur ramène la fenêtre sur l'écran
  * courant (§3.8, §4). Le plein écran : `requestFullscreen({ screen })` est une
  * PRÉFÉRENCE (§3.5), et demande un geste de la personne (§4) — un clic dans
- * la fenêtre le donne partout ; la fenêtre affiche la consigne tant qu'elle
- * n'est pas en plein écran.
+ * la fenêtre le donne partout. Un clic dans la RÉGIE ne vaut pas pour une
+ * autre fenêtre : il lui est délégué (WICG Capability Delegation,
+ * `postMessage(…, { delegate: "fullscreen" })`, Chromium). La fenêtre affiche
+ * la consigne tant qu'elle n'est pas en plein écran.
  */
 import { mountGrid } from "./grid";
 import type { IGrid } from "./grid";
@@ -59,7 +61,9 @@ export interface IScreenWindow {
   readonly stats: Readonly<IScreenStats>;
   /**
    * Demande le plein écran sur l'écran de la sortie. À appeler dans un geste
-   * de la personne ; sinon le navigateur refuse (faux), et la consigne reste.
+   * de la personne, dans la page de la régie (le geste est délégué, Chromium)
+   * ou dans la fenêtre ; sinon le navigateur refuse (faux), et la consigne
+   * reste. L'ouverture d'une fenêtre consomme le geste : il en faut un autre.
    */
   fullscreen(): Promise<boolean>;
   /** Prévenu à chaque changement d'état (plein écran, écran perdu, son, fermeture). */
@@ -94,6 +98,13 @@ interface IScreenFullscreen {
     screen?: unknown;
   }): Promise<void>;
 }
+
+/** `delegate` (WICG Capability Delegation) : absent de `lib.dom`. */
+interface IDelegateOptions extends WindowPostMessageOptions {
+  readonly delegate: "fullscreen";
+}
+/** Le message qui porte le geste de la régie à la fenêtre. */
+const DELEGATED = "nodefony-screen-fullscreen";
 
 /**
  * Ouvre la fenêtre d'une sortie.
@@ -141,30 +152,64 @@ export function openWindow(
     note.textContent = h === null ? "" : texts[h];
     notify();
   };
-  const goFullscreen = async (): Promise<boolean> => {
+  /** Une demande déléguée en attente de sa réponse. */
+  let answer: ((ok: boolean | Promise<boolean>) => void) | null = null;
+  const request = async (): Promise<boolean> => {
     if (state === "closed") return false;
     if (state === "fullscreen") return true;
     try {
       const el: IScreenFullscreen = doc.documentElement;
       await el.requestFullscreen(d === null ? undefined : { screen: d });
+      // La promesse peut être tenue avant `fullscreenchange` : l'état d'abord.
+      onFullscreen();
       return true;
     } catch {
       // Refusé (pas de geste dans cette fenêtre) : la consigne reste.
       return false;
     }
   };
+  const onMessage = (e: MessageEvent<unknown>): void => {
+    if (e.data !== DELEGATED || answer === null) return;
+    const reply = answer;
+    answer = null;
+    reply(request());
+  };
+  const goFullscreen = (): Promise<boolean> => {
+    if (state !== "open") return request();
+    answer?.(false);
+    const asked = new Promise<boolean>((resolve) => {
+      answer = resolve;
+    });
+    try {
+      const gesture: IDelegateOptions = {
+        targetOrigin: win.origin,
+        delegate: "fullscreen",
+      };
+      win.postMessage(DELEGATED, gesture);
+    } catch {
+      // Pas de geste à déléguer dans la régie : reste celui de la fenêtre.
+      answer = null;
+      return request();
+    }
+    return asked;
+  };
   const onFullscreen = (): void => {
     if (state === "closed") return;
-    state = doc.fullscreenElement === null ? "open" : "fullscreen";
+    const next = doc.fullscreenElement === null ? "open" : "fullscreen";
+    if (next === state) return;
+    state = next;
     refresh();
   };
   const onClick = (): void => {
-    void goFullscreen();
+    void request();
   };
   const close = (): void => {
     if (state === "closed") return;
     state = "closed";
+    answer?.(false);
+    answer = null;
     win.removeEventListener("pagehide", close);
+    win.removeEventListener("message", onMessage);
     doc.removeEventListener("fullscreenchange", onFullscreen);
     doc.removeEventListener("click", onClick);
     grid.unmount();
@@ -176,13 +221,14 @@ export function openWindow(
   };
   // La personne ferme la fenêtre : tout est rendu, comme par `close()`.
   win.addEventListener("pagehide", close);
+  win.addEventListener("message", onMessage);
   doc.addEventListener("fullscreenchange", onFullscreen);
   doc.addEventListener("click", onClick);
   note.textContent = texts[d === null ? "drag" : "click"];
   // Sans geste dans la fenêtre, le navigateur refuse le plus souvent : tenté
   // quand même (un seul clic peut ouvrir une fenêtre après un plein écran
   // sur un autre écran, §3.2.9).
-  void goFullscreen();
+  void request();
 
   return {
     id,

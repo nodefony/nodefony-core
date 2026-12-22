@@ -227,6 +227,16 @@ class FakeWin extends FakeTarget {
   readonly rafCallbacks = new Set<() => void>();
   #n = 0;
   readonly CSSStyleSheet = FakeSheet;
+  readonly origin = "https://regie.test";
+  /** Les gestes délégués à la fenêtre ; `gesture` faux : la régie n'en a pas à donner. */
+  readonly delegated: unknown[] = [];
+  gesture = true;
+  postMessage(data: unknown, options: { delegate?: string }): void {
+    if (!this.gesture) throw new Error("NotAllowedError");
+    this.delegated.push(options.delegate);
+    for (const l of Array.from(this.listeners.get("message") ?? []))
+      (l as (e: { data: unknown }) => void)({ data });
+  }
   constructor(readonly features: string) {
     super();
     this.document.defaultView = this;
@@ -316,7 +326,7 @@ const display = (
   devicePixelRatio: 1,
 });
 
-class FakeHost {
+class FakeHost extends FakeTarget {
   readonly document = new FakeDoc();
   readonly windows: FakeWin[] = [];
   blocked = false;
@@ -627,6 +637,58 @@ describe("écrans — une sortie : la fenêtre", () => {
     expect([audio.playing, audio.srcObject]).toEqual([false, null]);
     expect(win.listening + win.document.listening).toBe(0);
     screens.close();
+  });
+});
+
+describe("écrans — le départ de la régie, et son plein écran", () => {
+  it("page rechargée ou quittée (pagehide) : chaque fenêtre se ferme, le flux est rendu", async () => {
+    const { host, screens } = await twoScreens();
+    const feed = new FakeFeed();
+    screens.output({ id: "a", image: feedImage(feed) });
+    screens.multiview({ id: "b", tiles: [] });
+    expect(host.listening).toBe(1);
+    host.fire("pagehide");
+    expect(host.windows.map((w) => w.closed)).toEqual([true, true]);
+    expect(host.windows.map((w) => w.listening)).toEqual([0, 0]);
+    expect(feed.subscribers.size).toBe(0);
+    expect(screens.outputs).toEqual([]);
+    // Rendue par le cache d'historique, la page peut rouvrir ses écrans.
+    screens.output({ id: "a", image: null });
+    expect(host.last.closed).toBe(false);
+    screens.close();
+    expect([host.last.closed, host.listening]).toEqual([true, 0]);
+  });
+
+  it("le clic de la régie est délégué à la fenêtre, qui passe en plein écran sur SON écran", async () => {
+    const { host, screens } = await twoScreens();
+    const out = screens.output({
+      id: "a",
+      screen: screens.list[1],
+      image: null,
+    });
+    await settle();
+    expect(out.state).toBe("open");
+    host.grantsFullscreen = true;
+    expect(await out.fullscreen()).toBe(true);
+    expect(host.last.delegated).toEqual(["fullscreen"]);
+    expect(host.fullscreenAsked.at(-1)).toBe(screens.list[1]?.detailed);
+    expect(out.state).toBe("fullscreen");
+    // Déjà en plein écran : rien à déléguer.
+    expect(await out.fullscreen()).toBe(true);
+    expect(host.last.delegated).toHaveLength(1);
+  });
+
+  it("sans geste à déléguer, ou refusé : faux, la consigne reste", async () => {
+    const { host, screens } = await twoScreens();
+    const out = screens.output({
+      id: "a",
+      screen: screens.list[1],
+      image: null,
+    });
+    expect(await out.fullscreen()).toBe(false);
+    host.last.gesture = false;
+    expect(await out.fullscreen()).toBe(false);
+    expect([out.state, out.hint]).toEqual(["open", "click"]);
   });
 });
 

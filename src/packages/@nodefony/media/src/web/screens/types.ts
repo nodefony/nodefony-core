@@ -80,6 +80,9 @@ export interface IScreensHost {
   readonly document: Document;
   /** W3C Window Management §3.2.1 ; absent hors de Chromium. */
   getScreenDetails?(): Promise<IScreenDetails>;
+  /** Le départ de la page de la régie (rechargée, quittée) : ses écrans se ferment avec elle. */
+  addEventListener(type: "pagehide", listener: () => void): void;
+  removeEventListener(type: "pagehide", listener: () => void): void;
 }
 
 /** Un écran, tel que la lib le montre. */

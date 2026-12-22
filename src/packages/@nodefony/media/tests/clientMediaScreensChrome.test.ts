@@ -7,10 +7,8 @@
  * documents, écouteurs — qui ne dépendent ni de la charge ni de
  * l'alimentation de la machine : aucune durée, aucun critère de temps réel.
  *
- * Chrome sans écran n'a qu'UN écran : le placement sur un second écran et le
- * plein écran réel sur un écran externe ne sont pas prouvés ici (à constater
- * sur une machine à deux écrans). Ce que Chrome répond au plein écran est
- * écrit, pas jugé.
+ * Deux écrans SIMULÉS (`--screen-info`) : le placement et le plein écran
+ * délégué sont jugés sur eux ; un vrai écran externe reste à constater.
  *
  * Sans Chrome : sauté, en le disant.
  */
@@ -118,7 +116,10 @@ describe.skipIf(!runnable)(
     };
 
     beforeAll(async () => {
-      chrome = await launchChrome(lookup.path ?? "", []);
+      chrome = await launchChrome(lookup.path ?? "", [
+        // Deux écrans simulés (Chrome sans écran) : la régie, et une TV à sa droite.
+        "--screen-info={0,0 1600x900 label=REGIE}{1600,0 1920x1080 label=TV}",
+      ]);
       home = await serve(tmpdir());
       await openBenchPage(chrome, home.origin);
       // W3C Window Management §3.7 : la permission « window-management ».
@@ -652,5 +653,47 @@ describe.skipIf(!runnable)(
       ).toBe(0);
       expect(await pages()).toBe(base);
     });
+
+    it(
+      "un clic dans la régie met la fenêtre de la TV en plein écran, sur la TV",
+      LIFE,
+      async () => {
+        const opened = await page<string>(`(async () => {
+          globalThis.screens = await Screens.openScreens();
+          globalThis.tv = screens.output({ id: "tv", screen: screens.list.find((s) => s.label === "TV"), image: null });
+          return tv.state;
+        })()`);
+        // Un autre geste : l'ouverture de la fenêtre a consommé le premier.
+        const r = await page<{ ok: boolean; state: string; at: number[] }>(
+          `(async () => {
+            const ok = await tv.fullscreen();
+            const w = bench.windowOf("tv");
+            const state = tv.state;
+            // La fenêtre prend la taille de l'écran un peu après l'accord.
+            for (let i = 0; i < 50 && w.innerHeight !== 1080; i++) await bench.wait(20);
+            return { ok, state, at: [w.screenX, w.innerWidth, w.innerHeight] };
+          })()`,
+        );
+        expect(opened).toBe("open");
+        expect(r).toEqual({
+          ok: true,
+          state: "fullscreen",
+          at: [1600, 1920, 1080],
+        });
+        expect(await pages()).toBe(base + 1);
+      },
+    );
+
+    // EN DERNIER : la page du banc est rechargée, tout ce qu'elle tenait est perdu.
+    it(
+      "la régie rechargée (F5) : la fenêtre en plein écran sur la TV se ferme avec elle",
+      LIFE,
+      async () => {
+        await chrome?.cdp("Page.reload");
+        await expect
+          .poll(pages, { timeout: LIFE.timeout / 2, interval: 100 })
+          .toBe(base);
+      },
+    );
   },
 );

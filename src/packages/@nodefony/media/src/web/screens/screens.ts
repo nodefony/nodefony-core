@@ -295,6 +295,15 @@ export async function openScreens(
   };
   read();
   details?.addEventListener("screenschange", onScreens);
+  // Une fenêtre d'écran survit à la page qui l'a ouverte : la régie rechargée
+  // (F5) ou quittée laissait sa dernière image figée sur l'écran, sans plus
+  // personne pour la fermer. `pagehide` (HTML, « unloading documents ») est le
+  // dernier moment où la page peut encore le faire.
+  const closeAll = (): void => {
+    // Une fenêtre fermée se retire de la table : la parcourir reste sûr (ECMA-262, Map).
+    for (const w of windows.values()) w.close();
+  };
+  host.addEventListener("pagehide", closeAll);
 
   const open = (
     id: string,
@@ -475,8 +484,8 @@ export async function openScreens(
       if (closed) return;
       closed = true;
       details?.removeEventListener("screenschange", onScreens);
-      // Une fenêtre fermée se retire de la table : la parcourir reste sûr (ECMA-262, Map).
-      for (const w of windows.values()) w.close();
+      host.removeEventListener("pagehide", closeAll);
+      closeAll();
       listeners.clear();
     },
   };
