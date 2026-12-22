@@ -535,13 +535,16 @@ export const consolePlacement = {
    * hors d'un mode d'enceintes (la stéréo passe telle quelle ; au casque, le
    * décodeur du master a déjà tout rendu) — les filtres sont vérifiés quand
    * même : la sortie ne lèvera plus au changement de mode. `SpatialError`
-   * `option` sans filtres, ou s'ils sont mal formés.
+   * `option` sans filtres, ou s'ils sont mal formés. Sur une disposition qui
+   * a un LFE, l'étage a un réglage `lfe(db)` : le repli du LFE dans les
+   * deux oreilles (`lfeDb` : son niveau de départ ; coupé, aucun nœud).
    */
   virtual(
     ctx: BaseAudioContext,
     mode: ListeningMode,
     filters: IBinauralFilters | undefined,
-  ): IAudioStage | null {
+    lfeDb = -Infinity,
+  ): (IAudioStage & { lfe?(db: number): void }) | null {
     if (filters === undefined)
       throw new SpatialError(
         "option",
@@ -555,7 +558,29 @@ export const consolePlacement = {
     const v = createVirtualSpeakers(ctx, filters, mode.layout);
     v.input.gain.value = 0;
     ramp(ctx, v.input.gain, 1);
-    return stage(v.input, v.output, [v]);
+    const made = stage(v.input, v.output, [v]);
+    // Sans LFE dans la disposition : pas de réglage (ni de témoin à lever).
+    if (lfeChannel(mode) < 0) return made;
+    // Ouvert dès la création : posé à son niveau, sous la rampe de l'entrée.
+    let at = lfeDb;
+    if (at > -Infinity) {
+      const fold = v.lfe();
+      if (fold !== null) fold.gain.value = dbToGain(at);
+    }
+    return {
+      input: made.input,
+      output: made.output,
+      disconnect: () => {
+        made.disconnect();
+      },
+      // Coupé et jamais ouvert : aucun nœud. Ensuite, une rampe (D5).
+      lfe(db) {
+        if (db === at) return;
+        at = db;
+        const fold = v.lfe();
+        if (fold !== null) ramp(ctx, fold.gain, dbToGain(db));
+      },
+    };
   },
   /** La balance d'un azimut : `sin(azimut)`, l'arrière replié sur l'avant. */
   pan: stereoPan,

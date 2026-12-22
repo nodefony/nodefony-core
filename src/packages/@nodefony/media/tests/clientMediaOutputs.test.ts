@@ -32,6 +32,7 @@ import {
   createConsole,
 } from "../src/web/console/Console";
 import type {
+  IBinauralOutput,
   IConsole,
   IConsoleChannel,
   IConsoleOutput,
@@ -50,6 +51,7 @@ import { consolePlacement } from "../src/web/spatial/ConsolePlacement";
 import { KU100 } from "../src/web/spatial/ku100";
 import {
   maxDifference,
+  maxStep,
   noise,
   sine,
 } from "../src/web/testing/signals";
@@ -1156,13 +1158,15 @@ function earsOf(
   source: "master" | "monitor",
   to: number,
   delayMs = 0,
-): IConsoleOutput {
+  lfeDb = -Infinity,
+): IBinauralOutput {
   const out = s.desk.addOutput(id, {
     source,
     destination: STREAM,
     format: "binaural",
     decoder: KU100,
     delayMs,
+    lfeDb,
   });
   tap(s.ctx, lastSink(s), to);
   return out;
@@ -1510,6 +1514,160 @@ describe("sorties (D25, étape 2) — la sortie binaurale : le casque de la rég
   });
 });
 
+describe("sorties (D25, étape 2) — le repli du LFE au casque : coupé par défaut, réglable, avec son témoin", () => {
+  /** Le canal LFE du master (5.1 : le canal 3), dérivé vers le canal `to` du rendu. */
+  const lfeTap = (s: IScene, to: number): void => {
+    const split = s.ctx.createChannelSplitter(6);
+    const merge = s.ctx.createChannelMerger(s.ctx.destination.channelCount);
+    s.desk.master.output.connect(split);
+    split.connect(merge, 3, to);
+    merge.connect(s.ctx.destination);
+  };
+  /** Une musique à 60 Hz dont l'envoi LFE (D24) est ouvert à 0 dB. */
+  const bass = (s: IScene, seconds: number): void => {
+    s.desk
+      .addChannel("b", {
+        node: player(s.ctx, sine(60, -20, seconds, SR)),
+        kind: "music",
+      })
+      .lfe(0);
+  };
+  /** Ce qu'une sortie (canal `on`) a de plus que l'autre (`off`), entre `t0` et `t1`. */
+  const more = (
+    x: Float32Array[],
+    on: number,
+    off: number,
+    t0: number,
+    t1: number,
+  ): Float32Array =>
+    cut(ch(x, on), t0, t1).map((v, i) => v - (cut(ch(x, off), t0, t1)[i] ?? 0));
+
+  it("coupé par défaut : rien du LFE ; ouvert à −6 dB : le canal LFE tel quel, à ce niveau, le même aux deux oreilles", async () => {
+    const x = await render(0.6, EARS, (s) => {
+      s.desk.listen(FIVE);
+      bass(s, 0.6);
+      const off = earsOf(s, "sans", "master", 8);
+      const on = earsOf(s, "avec", "master", 10, 0, -6);
+      lfeTap(s, 12);
+      expect(off.lfeDb).toBe(-Infinity);
+      expect(off.lfeUnrendered).toBe(true);
+      expect(on.lfeDb).toBe(-6);
+      expect(on.lfeUnrendered).toBe(false);
+    });
+    const lfe = cut(ch(x, 12), 0.4, 0.59);
+    expect(peakIn(ch(x, 12), 0.4, 0.59)).toBeGreaterThan(0.01);
+    const wanted = lfe.map((v) => v * 10 ** (-6 / 20));
+    for (const ear of [0, 1])
+      expect(
+        maxDifference(more(x, 10 + ear, 8 + ear, 0.4, 0.59), wanted),
+      ).toBeLessThan(1e-6);
+    // TÉMOIN : sans le repli, cet écart serait le LFE entier.
+    expect(
+      maxDifference(wanted, new Float32Array(wanted.length)),
+    ).toBeGreaterThan(0.005);
+  });
+
+  it("le témoin « LFE non restitué » : vrai seulement quand l'écoute a un LFE et que le repli est coupé ; un seul nœud, à la première ouverture", () => {
+    const s = open(0.1, EARS);
+    const out = earsOf(s, "casque", MONITOR_SOURCE, 8);
+    // Stéréo : aucun LFE à restituer.
+    expect(out.lfeUnrendered).toBe(false);
+    s.desk.listen(FIVE);
+    expect(out.lfeUnrendered).toBe(true);
+    const gains = vi.spyOn(s.ctx, "createGain");
+    out.lfe(-10);
+    expect(out.lfeDb).toBe(-10);
+    expect(out.lfeUnrendered).toBe(false);
+    expect(gains).toHaveBeenCalledTimes(1);
+    out.lfe(-20);
+    out.lfe(-Infinity);
+    expect(gains).toHaveBeenCalledTimes(1);
+    expect(out.lfeUnrendered).toBe(true);
+    s.desk.listen(SEVEN);
+    expect(out.lfeUnrendered).toBe(true);
+    // Le casque du master (D22) et une disposition sans LFE : rien à dire.
+    s.desk.listen({ mode: "binaural" }, { decoder: KU100 });
+    expect(out.lfeUnrendered).toBe(false);
+    s.desk.listen({
+      mode: "speakers",
+      layout: [
+        { channel: 0, azimuth: -30 },
+        { channel: 1, azimuth: 30 },
+      ],
+    });
+    expect(out.lfeUnrendered).toBe(false);
+    // Le niveau est retenu d'un mode à l'autre.
+    out.lfe(-3);
+    expect(out.lfeUnrendered).toBe(false);
+    s.desk.listen(FIVE);
+    expect(out.lfeDb).toBe(-3);
+    expect(out.lfeUnrendered).toBe(false);
+    // Refus codés : rien ne change.
+    expect(faultOf(() => out.lfe(Number.NaN))).toBe("unsupported");
+    expect(faultOf(() => out.lfe(Infinity))).toBe("unsupported");
+    expect(out.lfeDb).toBe(-3);
+    const before = JSON.stringify(s.graph.dump());
+    expect(
+      faultOf(() =>
+        s.desk.addOutput("autre", {
+          source: "master",
+          destination: STREAM,
+          format: "binaural",
+          decoder: KU100,
+          lfeDb: Number.NaN,
+        }),
+      ),
+    ).toBe("unsupported");
+    expect(JSON.stringify(s.graph.dump())).toBe(before);
+    expect(s.desk.outputs).toHaveLength(1);
+  });
+
+  it("réglé à chaud : ouvert, baissé, coupé — en rampe (D5), jamais un saut ; le niveau suit", async () => {
+    const x = await render(1.05, { ...EARS, live: true }, (s, at) => {
+      s.desk.listen(FIVE);
+      bass(s, 1.05);
+      earsOf(s, "sans", "master", 8);
+      const on = earsOf(s, "avec", "master", 10);
+      lfeTap(s, 12);
+      at(0.3, () => {
+        on.lfe(0);
+      });
+      at(0.5, () => {
+        on.lfe(-12);
+      });
+      at(0.7, () => {
+        on.lfe(-Infinity);
+      });
+      for (let k = 0; k < 104; k++)
+        at((k + 0.5) / 100, () => {
+          s.clock.flush();
+        });
+    });
+    const lfe = (t0: number, t1: number): Float32Array =>
+      cut(ch(x, 12), t0, t1);
+    const zero = new Float32Array(SR);
+    // Avant : coupé. Puis 0 dB, −12 dB, et coupé de nouveau.
+    expect(maxDifference(more(x, 10, 8, 0.2, 0.29), zero)).toBeLessThan(1e-6);
+    expect(
+      maxDifference(more(x, 10, 8, 0.44, 0.49), lfe(0.44, 0.49)),
+    ).toBeLessThan(1e-6);
+    expect(
+      maxDifference(
+        more(x, 10, 8, 0.64, 0.69),
+        lfe(0.64, 0.69).map((v) => v * 10 ** (-12 / 20)),
+      ),
+    ).toBeLessThan(1e-6);
+    expect(maxDifference(more(x, 10, 8, 0.9, 0.99), zero)).toBeLessThan(1e-6);
+    expect(peakIn(ch(x, 12), 0.44, 0.49)).toBeGreaterThan(0.01);
+    // Le repli seul (ce que la sortie a de plus) : d'un échantillon au
+    // suivant, il ne bouge jamais plus que le LFE établi à 0 dB (60 Hz :
+    // 0,8 % de sa crête ; la rampe de D5 y ajoute 0,2 %). Un niveau posé
+    // d'un coup ferait un pas de la taille du signal : cent fois plus.
+    const fold = more(x, 10, 8, 0.2, 1.04);
+    expect(maxStep(fold) / maxStep(lfe(0.44, 0.49))).toBeLessThanOrEqual(1.5);
+  });
+});
+
 describe("sorties (D25) — le point de sortie est STABLE : une dérivation survit au retard et au mode d'écoute", () => {
   it("flux : le même nœud d'un retard à l'autre, et la dérivation porte toujours exactement ce qui part dans le flux", async () => {
     const x = await render(1.3, { ...LIVE_STREAM, channels: 6 }, (s, at) => {
@@ -1670,6 +1828,8 @@ describe("sorties (D25, étape 2) — mémoire : la sortie binaurale branchée e
           format: "binaural",
           decoder: KU100,
           delayMs: 20,
+          // Le repli du LFE ouvert : son gain, refait à chaque étage.
+          lfeDb: -6,
         }),
       );
       await out.openMeter({ loudness: false });
@@ -1677,6 +1837,7 @@ describe("sorties (D25, étape 2) — mémoire : la sortie binaurale branchée e
       s.clock.capture(() => {
         s.a.solo(true);
         s.desk.listen(SEVEN);
+        out.lfe(-3);
       });
       settle();
       // Des réglages et un changement de mode en cours au moment du retrait.
@@ -1686,6 +1847,7 @@ describe("sorties (D25, étape 2) — mémoire : la sortie binaurale branchée e
         out.delay(40);
         out.fader(-3);
         out.mute(true);
+        out.lfe(-Infinity);
         s.desk.removeOutput("casque");
       });
       settle();

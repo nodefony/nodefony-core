@@ -449,6 +449,35 @@ export interface IBinauralOutputSpec {
    * service ; aucun : refus (`SpatialError` `option`).
    */
   readonly decoder?: IBinauralFilters;
+  /** Le repli du LFE au départ ({@link IBinauralOutput.lfe}) ; coupé (`-Infinity`) par défaut. */
+  readonly lfeDb?: Gain;
+}
+
+/** Une sortie binaurale ouverte ({@link IBinauralOutputSpec}). */
+export interface IBinauralOutput extends IConsoleOutput {
+  /** Le niveau du repli du LFE, en dB (`-Infinity` : coupé, le défaut). */
+  readonly lfeDb: Gain;
+  /**
+   * Replie le canal LFE de l'écoute dans les deux oreilles, à `db`, en
+   * rampe (D5). Omis par défaut, comme dans la descente stéréo (ITU-R
+   * BS.775-4, annexe 4, table 2 ; Web Audio §4.5). `db` est le gain appliqué
+   * au canal LFE TEL QU'IL EST sur le master, le même à gauche et à droite,
+   * sans filtre : 0 dB l'ajoute au niveau des autres canaux. Une chaîne
+   * d'écoute restitue ce canal avec +10 dB de gain dans sa bande (BS.775-4) ;
+   * un envoi LFE de la console part à −10 dB pour cette raison (D24) :
+   * +10 dB ici rend donc ce gain de restitution. Retenu d'un mode d'écoute à
+   * l'autre ; sans effet tant que l'écoute n'a pas de LFE. Un `GainNode` au
+   * plus, posé à la première ouverture seulement.
+   *
+   * @throws MediaGraphError `unsupported` : `db` n'est ni un nombre fini ni `-Infinity`
+   */
+  lfe(db: Gain): void;
+  /**
+   * Le TÉMOIN « LFE non restitué » : l'écoute en service a un canal LFE, et
+   * son repli est coupé — ce casque n'entend pas ce que le caisson joue.
+   * Faux en stéréo, en mode `binaural`, et sur une disposition sans LFE.
+   */
+  readonly lfeUnrendered: boolean;
 }
 
 /** Une sortie à ouvrir ({@link IConsole.addOutput}). */
@@ -632,6 +661,7 @@ export interface IConsole {
    * @throws SpatialError `option` : sortie `binaural` sans filtres, ou mal
    *   formés
    */
+  addOutput(id: string, spec: IBinauralOutputSpec): IBinauralOutput;
   addOutput(id: string, spec: OutputSpec): IConsoleOutput;
   /**
    * Un mix-minus en flux : les tranches de `spec.from`, sauf `spec.exclude`.
@@ -748,7 +778,8 @@ export interface ISpatialKit {
     ctx: BaseAudioContext,
     mode: ListeningMode,
     filters: IBinauralFilters | undefined,
-  ): IConsoleStage | null;
+    lfeDb?: number,
+  ): (IConsoleStage & { lfe?(db: number): void }) | null;
   /** Une stéréo vers la paire stéréo du mode (`null` : inutile). */
   route(ctx: BaseAudioContext, mode: ListeningMode): IConsoleStage | null;
   /** Vérifie les réglages d'une diffusion (lève `SpatialError` `option`). */
@@ -1515,7 +1546,7 @@ export function createConsole(
    * (stéréo, sans filtre : au centre de la tête) remplace le master tant
    * qu'un solo est actif, en fondu croisé (D5).
    */
-  const openEars = (id: string, spec: IBinauralOutputSpec): IConsoleOutput => {
+  const openEars = (id: string, spec: IBinauralOutputSpec): IBinauralOutput => {
     if (kit === null) throw unplaced();
     const placement = kit;
     // Une chaîne quelconque : un appelant sans types peut tout donner.
@@ -1526,8 +1557,15 @@ export function createConsole(
         "une sortie `binaural` rend `master` ou `monitor` (l'écoute de la régie)",
       );
     const filters = spec.decoder ?? decoding ?? undefined;
+    /** Le niveau du repli du LFE, vérifié : un nombre fini, ou coupé. */
+    const lfeOf = (db: Gain): Gain => {
+      if (typeof db !== "number" || Number.isNaN(db) || db === Infinity)
+        throw refused(`repli du LFE : un niveau en dB, pas « ${String(db)} »`);
+      return db;
+    };
+    let lfeDb = lfeOf(spec.lfeDb ?? -Infinity);
     // Vérifié et fabriqué d'abord : un refus ne laisse rien dans le graphe.
-    let stage = placement.virtual(ctx, listening, filters);
+    let stage = placement.virtual(ctx, listening, filters, lfeDb);
     let opened: { output: IConsoleOutput; bus: IBus };
     try {
       opened = openStream(id, spec.source, spec, true);
@@ -1542,15 +1580,64 @@ export function createConsole(
     /** Le bus de solo a pris la place du master. */
     let solo = monitored && soloing;
     graph.connect(solo ? soloBus : from, bus);
+    const o = output;
+    const ears: IBinauralOutput = {
+      id,
+      label: o.label,
+      source: o.source,
+      destination: o.destination,
+      format: o.format,
+      channels: o.channels,
+      stream: o.stream,
+      get delayMs() {
+        return o.delayMs;
+      },
+      delay(ms) {
+        o.delay(ms);
+      },
+      get faderDb() {
+        return o.faderDb;
+      },
+      fader(db) {
+        o.fader(db);
+      },
+      get muted() {
+        return o.muted;
+      },
+      mute(on) {
+        o.mute(on);
+      },
+      get output() {
+        return o.output;
+      },
+      get meter() {
+        return o.meter;
+      },
+      openMeter(how) {
+        return o.openMeter(how);
+      },
+      get lfeDb() {
+        return lfeDb;
+      },
+      lfe(db) {
+        lfeDb = lfeOf(db);
+        stage?.lfe?.(lfeDb);
+      },
+      get lfeUnrendered() {
+        // Seul l'étage d'une disposition qui a un LFE a ce réglage.
+        return stage?.lfe !== undefined && lfeDb === -Infinity;
+      },
+    };
     const entry = outputs.get(id);
-    if (entry === undefined) return output;
+    if (entry === undefined) return ears;
+    entry.output = ears;
     const close = entry.close;
     entry.close = (): void => {
       close();
       unstage(from, master.output, stage);
     };
     entry.remode = (mode) => {
-      const next = placement.virtual(ctx, mode, filters);
+      const next = placement.virtual(ctx, mode, filters, lfeDb);
       return (): void => {
         const was = from;
         const old = stage;
@@ -1570,7 +1657,7 @@ export function createConsole(
         if (solo) swap(from, soloBus, [bus]);
         else swap(soloBus, from, [bus]);
       };
-    return output;
+    return ears;
   };
 
   /** La sortie programme en service (D25) : elle porte le master vers la sortie du contexte. */
@@ -1963,6 +2050,45 @@ export function createConsole(
                   mode.layout.map((sp) => Object.freeze({ ...sp })),
                 ),
         });
+
+  function addOutput(id: string, spec: IBinauralOutputSpec): IBinauralOutput;
+  function addOutput(id: string, spec: OutputSpec): IConsoleOutput;
+  function addOutput(id: string, spec: OutputSpec): IConsoleOutput {
+    if (spec.destination.kind === "context")
+      return openProgram(id, spec.source, spec.label ?? id, spec.delayMs);
+    if (!toStream(spec))
+      throw refused(
+        `destination « ${String(spec.destination.kind)} » inconnue`,
+      );
+    if (toEars(spec)) return openEars(id, spec);
+    const feed = spec.source;
+    if (typeof feed !== "string") return openMinus(id, feed, spec);
+    const source =
+      feed === MASTER_BUS ? master : (groups.get(feed) ?? auxes.get(feed));
+    if (source === undefined)
+      throw new MediaGraphError("unknown", `bus « ${feed} » inconnu`);
+    const { output, bus } = openStream(id, feed, spec);
+    // Câble fixe : la sortie EST le bus copié, bit pour bit. Hors du mode
+    // stéréo, un master ou un sous-groupe y passe par son jumeau stéréo :
+    // le mix tel qu'il sonnerait en mode stéréo (D14, choix 6).
+    graph.connect(source, bus, { fixed: true });
+    let from: IOutlet = source;
+    const entry = outputs.get(id);
+    if (entry !== undefined && (source === master || groups.has(feed))) {
+      entry.retarget = (): void => {
+        const to: IOutlet = (twinsOn ? source.twin : null) ?? source;
+        if (to.id === from.id) return;
+        // Deux câbles directs, dans le même bloc : aucun fondu, et rien à
+        // fondre — les deux portent le même son à cet instant.
+        graph.connect(to, bus, { fixed: true });
+        graph.disconnect(from, bus);
+        from = to;
+      };
+      syncTwins();
+      entry.retarget();
+    }
+    return output;
+  }
 
   const desk: IConsole = {
     graph,
@@ -2773,42 +2899,7 @@ export function createConsole(
       return [...outputs.values()].map((o) => o.output);
     },
 
-    addOutput(id, spec) {
-      if (spec.destination.kind === "context")
-        return openProgram(id, spec.source, spec.label ?? id, spec.delayMs);
-      if (!toStream(spec))
-        throw refused(
-          `destination « ${String(spec.destination.kind)} » inconnue`,
-        );
-      if (toEars(spec)) return openEars(id, spec);
-      const feed = spec.source;
-      if (typeof feed !== "string") return openMinus(id, feed, spec);
-      const source =
-        feed === MASTER_BUS ? master : (groups.get(feed) ?? auxes.get(feed));
-      if (source === undefined)
-        throw new MediaGraphError("unknown", `bus « ${feed} » inconnu`);
-      const { output, bus } = openStream(id, feed, spec);
-      // Câble fixe : la sortie EST le bus copié, bit pour bit. Hors du mode
-      // stéréo, un master ou un sous-groupe y passe par son jumeau stéréo :
-      // le mix tel qu'il sonnerait en mode stéréo (D14, choix 6).
-      graph.connect(source, bus, { fixed: true });
-      let from: IOutlet = source;
-      const entry = outputs.get(id);
-      if (entry !== undefined && (source === master || groups.has(feed))) {
-        entry.retarget = (): void => {
-          const to: IOutlet = (twinsOn ? source.twin : null) ?? source;
-          if (to.id === from.id) return;
-          // Deux câbles directs, dans le même bloc : aucun fondu, et rien à
-          // fondre — les deux portent le même son à cet instant.
-          graph.connect(to, bus, { fixed: true });
-          graph.disconnect(from, bus);
-          from = to;
-        };
-        syncTwins();
-        entry.retarget();
-      }
-      return output;
-    },
+    addOutput,
 
     createMixMinus(id, spec, asked = {}) {
       return openMinus(id, spec, asked);

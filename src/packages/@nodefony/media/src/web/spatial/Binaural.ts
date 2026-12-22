@@ -45,6 +45,13 @@ export interface IVirtualSpeakers {
   readonly input: GainNode;
   /** Les deux oreilles. */
   readonly output: AudioNode;
+  /**
+   * Le repli du LFE dans les deux oreilles : le `GainNode` qui mène le
+   * canal LFE de la disposition, tel quel, à gauche et à droite. Posé au
+   * premier appel seulement (gain 0), puis toujours le même ; `null` : la
+   * disposition n'a pas de LFE.
+   */
+  lfe(): GainNode | null;
   disconnect(): void;
 }
 
@@ -205,8 +212,10 @@ export function decoderNodes(
  * azimut et à leur élévation déclarés (tables de la lib : ITU-R BS.775-4 et
  * BS.2051-3, système I). Le LFE est omis, comme dans la descente stéréo (Web
  * Audio §4.5, ITU-R BS.775-4 annexe 4) et dans la scène d'une tranche
- * multicanale au casque (D21) ; une enceinte haute ne reçoit rien du
- * placement (D14), elle n'a donc pas de filtre.
+ * multicanale au casque (D21) — sauf si l'on ouvre son repli (`lfe()`,
+ * décision de l'auteur du 2026-12-22) : un seul gain, sans filtre, le même
+ * signal aux deux oreilles. Une enceinte haute ne reçoit rien du placement
+ * (D14), elle n'a donc pas de filtre.
  *
  * Entrée à N canaux `discrete` (ceux de la disposition), sortie à deux.
  * `SpatialError` `option` si le jeu de filtres est mal formé.
@@ -262,9 +271,25 @@ export function createVirtualSpeakers(
     split.connect(conv, s.channel).connect(output);
     nodes.push(conv);
   }
+  let lfeChannel = -1;
+  for (const s of resolveLayout(layout))
+    if (s.lfe === true) lfeChannel = s.channel;
+  let fold: GainNode | null = null;
   return {
     input,
     output,
+    lfe() {
+      if (fold !== null || lfeChannel < 0) return fold;
+      // Mono vers la sortie à deux canaux (« speakers ») : le même signal à
+      // gauche et à droite (Web Audio §4.5, 1 → 2).
+      fold = ctx.createGain();
+      fold.channelCount = 1;
+      fold.channelCountMode = "explicit";
+      fold.gain.value = 0;
+      split.connect(fold, lfeChannel).connect(output);
+      nodes.push(fold);
+      return fold;
+    },
     disconnect() {
       for (const n of nodes) n.disconnect();
     },
