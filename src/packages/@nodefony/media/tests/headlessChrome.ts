@@ -313,7 +313,6 @@ async function launchOnce(
     });
 
   const close = async (): Promise<void> => {
-    process.removeListener("exit", onExit);
     if (!exited) {
       // Fermeture propre d'abord (Chrome vide son profil), la force ensuite.
       send("Browser.close", {}, undefined, 2000).catch(() => undefined);
@@ -321,6 +320,10 @@ async function launchOnce(
       await gone;
       clearTimeout(timer);
     }
+    // Le dernier filet ne se retire qu'une fois Chrome PARTI : retiré avant,
+    // un processus de test qui sortait pendant ces 2 s laissait un Chrome
+    // orphelin (trouvé le 22/12 : un Chrome muet au lancement, 50 min après).
+    process.removeListener("exit", onExit);
     failAll("Chrome est fermé");
     rmSync(profile, {
       recursive: true,
