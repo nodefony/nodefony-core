@@ -6434,6 +6434,120 @@ grille », « Le son et le calage »), `skill/references/pieges.md`
 façades) et `MIGRATION.md` (l'entrée, son budget dans le bloc, ce qui migre
 avec les étapes 3 et 4).
 
+**Jalon 4 — le retour multicanal et le patch de sortie [PROPOSÉ le
+2026-12-22, à valider par l'auteur ; rien n'est codé ; relu par Fable, corrigé].** Le principe des deux
+est acquis (décisions 3 et 4 sur l'étape 3). Ceci dit comment.
+
+**(a) Le retour multicanal** (dans l'interface : « stem » pour un
+sous-groupe, « départ programme » pour le master).
+
+- **L'API** : `format: "5.1" | "7.1"` dans `ICardOutputSpec`, avec 6 ou 8
+  `channels`, dans l'ordre des canaux de la disposition de la lib.
+  L'ordre du tableau EST le patch de ce retour : rien d'autre à régler.
+- **Source** : `master` ou un sous-groupe, les seuls bus aux canaux de
+  l'écoute. Un auxiliaire et un mix-minus sont mono ou stéréo : refus codé.
+- **Le format doit être celui de l'écoute en service.** Les bus ont les
+  canaux du mode (`listen`) ; 5.1 vers 7.1 et l'inverse ne sont pas proposés
+  (décision 3 de D25). Sinon : refus codé. Une disposition sur mesure est
+  refusée aussi : son format n'a pas de nom.
+- **Changer d'écoute pendant qu'un retour multicanal est ouvert** : proposé,
+  REFUSÉ avec un code, comme pour un canal tenu (redemander le mode en
+  service reste sans effet). L'interface propose « fermer le départ, puis
+  changer ». Un départ 5.1 qui
+  deviendrait stéréo sans prévenir est une faute d'antenne.
+  - Écarté : le retour se tait, ou passe en stéréo sur ses deux premiers
+    canaux, avec un témoin. L'écoute resterait libre, mais ce qui part
+    changerait à cause d'un geste de la régie.
+- **Il prend le bus lui-même, jamais son jumeau stéréo** : aucun
+  `retarget`, et il n'ouvre pas le rendu parallèle.
+- **Aucun mixage de canaux** : le BUS du retour naît à deux canaux ; il prend
+  ceux du format avant d'être câblé, sinon un 5.1 serait replié et un 7.1
+  tronqué à G/D. L'entrée de la baie est en « discrete » au-delà de deux
+  canaux (Web Audio ne définit pas le 7.1, D14).
+- **Coût** : les nœuds d'un retour stéréo (une entrée, un séparateur), aucun
+  par tranche. Retard, fader, mute et point de sortie sans changement.
+- **La mesure est à étendre** : le vumètre ne lit que deux canaux, et la
+  sonie sans poids replie avant de mesurer, donc serait fausse. Un retour
+  multicanal prend par défaut les poids BS.1770 de sa disposition.
+- **Limite écrite** : une écoute 5.1 et un départ 5.1 demandent 12 canaux ;
+  en 7.1, 16. Une sortie HDMI à 8 canaux n'y suffit pas.
+
+**(b) Le patch de sortie de l'écoute.**
+
+- **Ce qui existe** : `speakerPatch(map)`, une permutation de 0 … N − 1,
+  en mode enceintes seulement (l'application la limite à 5.1 et 7.1). `map[k]` est le canal de la console qui sort sur
+  la prise k. Il ne sait pas sortir l'écoute ailleurs que sur les N
+  premières prises.
+- **L'API proposée** : `console.patch(prises | null)` la REMPLACE.
+  `prises[c]` est la prise de la carte, comptée depuis 0, où sort le canal c
+  de l'écoute. C'est le même sens que `destination.channels` d'un retour :
+  une seule convention pour toute la baie. `speakerPatch` est
+  supprimé, sans alias (un ancien appel casse à la compilation), et
+  `graph.patchSpeakers` suit le même sens.
+  - **Piège** : c'est l'INVERSE du sens actuel. Un échange de deux canaux est
+    son propre inverse, donc les tests d'aujourd'hui (C ↔ SR) passeraient
+    avec le sens faux. Il faut un test sur un cycle de trois canaux.
+  - Les brassages déjà gardés par l'application se relisent en les inversant,
+    sous une clé neuve : un ancien fichier n'est jamais lu dans le nouveau
+    sens.
+- **Il vaut pour tout mode** : 2 prises en stéréo et au casque, 6 en 5.1, 8
+  en 7.1. Un patch par MODE et disposition, pas par nombre de canaux : la
+  stéréo et le casque en ont deux chacun. La lib les retient tous, déclarés
+  avant `listen`, qui vérifie celui du mode demandé. La
+  stéréo compte : l'écoute sur 3-4 libère 1-2 pour le programme.
+- **Le défaut est l'ordre standard**, sans aucun nœud. `null` y revient.
+- **Une collision est refusée**, avant de rien toucher : prise absente,
+  demandée deux fois, tenue par un retour. `listen(mode)` vérifie les prises
+  du patch de CE mode, et non plus « les N premières ».
+- **Un patch gardé peut devenir faux** (autre appareil, prise prise par un
+  retour) : refus codé, jamais un retour silencieux à l'ordre standard.
+- **Entre la demande et le fond du creux**, les prises de l'ancien ET du
+  nouveau mode sont tenues : un retour ouvert à cet instant ne peut pas en
+  partager une.
+- **Le mot « programme »** : la sortie PROGRAMME de l'étape 1 est l'écoute
+  elle-même et suit son patch. « Le programme sur 1-2 » est un retour de
+  source `master`.
+- **Le témoin** `patchStandard` : faux quand l'ordre n'est pas le standard.
+  L'interface dit « ordre non standard, vérifiez le câblage ».
+- **`cardChannels`** rend `monitor` sur les prises réellement tenues.
+- **Poser un patch ne doit pas toucher les retours.** `speakerPatch` creuse
+  le bus master. Un retour stéréo y échappe aujourd'hui (il est sur le
+  jumeau) ; le casque binaural sur la carte, non : défaut présent, lu, à
+  prouver par un test. Le départ multicanal et le patch en stéréo y
+  tomberaient aussi.
+  - Le creux passe sur un nœud de TRONC, entre les câbles des haut-parleurs
+    et la destination. Pas sur ces câbles : leur gain porte le fader du
+    programme et une montée différée, qu'un creux annulerait.
+  - Son coût : un `GainNode` pour toute la console. Posé d'avance ou au
+    premier patch : à trancher par le test « aucun clic au premier patch ».
+- **Une seule TABLE des prises, deux `ChannelMergerNode`** : celui de
+  l'écoute (`AudioGraph`) et celui des retours (`Console`). Écarté : une
+  baie unique, qui n'épargne qu'un nœud, croise deux couches, et couperait
+  l'écoute au retrait du dernier retour. La destination prend les canaux de
+  la plus haute prise tenue.
+
+**L'ordre** : (1) le test témoin du casque creusé, qui doit échouer ; (2) le
+tronc, sans changer l'API ; (3) la table des prises ; (4) `patch` et la
+migration de l'application (fichier du serveur, route, tests d'enceintes) ;
+(5) le retour multicanal, puis sa mesure.
+
+**Les tests** (hors ligne, puis 200 cycles) : chaque canal d'un départ 5.1 et
+7.1 sur sa prise, au bit près et au même échantillon que l'écoute ; un cycle
+de trois ; l'écoute stéréo sur 3-4 et le programme sur 1-2 ; chaque refus sans
+trace dans le graphe ; le départ et le casque inchangés pendant un patch ; un patch
+pendant un retard du programme et pendant un solo ; le dernier retour retiré
+avec l'écoute patchée ; la sonie 5.1 contre le calcul ; un patch gardé devenu
+invalide ; nœuds et câbles rendus.
+
+**Non vérifiable sans matériel** : aucune carte de plus de 8 canaux au banc.
+Le rendu hors ligne prouve le graphe, pas ce que fait un navigateur quand
+`destination.channelCount` change pendant que le son joue.
+
+**À décider par l'auteur** : (1) `listen()` refusé tant qu'un retour
+multicanal est ouvert ; (2) `patch` remplace `speakerPatch`, sens inversé ;
+(3) le budget de `nodefony/media/web` : 29,87 Ko pour 30, le chiffre viendra
+d'un prototype mesuré.
+
 **Proposé avec l'étape 4 ; les six points tranchés par l'auteur le 2026-12-22.**
 
 1. **Le budget de `nodefony/media/web/screens`** : **5 Ko, décidé par
