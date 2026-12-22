@@ -1728,6 +1728,31 @@ describe("mélangeur — une date d'image hors de l'horloge (Safari 27.2, 2026-1
     expect(frames.open).toBe(0);
   });
 
+  it("Firefox, un direct : l'image datée en SECONDES entières — chacune passe, à sa cadence ; la même image redite, une fois", () => {
+    const frames = stubFrames();
+    const v = fakeVideo();
+    const src = fromVideo(v.el, { mode: "display" });
+    const got: number[] = [];
+    src.start((f, at) => {
+      got.push(at);
+      f.close();
+    });
+    // Dès le début (0 s), et en passant d'une seconde à l'autre.
+    for (let i = 0; i < 75; i++) {
+      const media = i * 0.04;
+      frames.next = Math.floor(media);
+      v.present(5000 + i * 40, media, i + 1);
+    }
+    expect(got).toHaveLength(75);
+    const steps = got.slice(1).map((at, i) => at - (got[i] ?? 0));
+    expect(Math.min(...steps)).toBeCloseTo(40, 3);
+    expect(Math.max(...steps)).toBeCloseTo(40, 3);
+    v.present(8000, 74 * 0.04, 75);
+    expect(got).toHaveLength(75);
+    src.stop();
+    expect(frames.open).toBe(0);
+  });
+
   it("Safari, un flux sans dates (`captureStream` d'un canvas) : rappel et image à 0 — chaque image COMPTÉE par le navigateur passe, datée de l'instant où elle est vue ; la même image redite, une fois", () => {
     const frames = stubFrames();
     const v = fakeVideo();

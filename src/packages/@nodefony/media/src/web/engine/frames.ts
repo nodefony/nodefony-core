@@ -225,8 +225,12 @@ export function watchFrames(
     // Safari 27.2 date à 0 TOUTE image tirée d'une `<video>` (fichier
     // progressif, mesuré le 2026-12-13 : 0, 0, 0… quand `mediaTime` dit
     // 0,04, 0,08…) : l'instant du rappel d'image en tient lieu.
+    // Firefox 162 y met des SECONDES entières (21, 21… 22, mesuré le
+    // 2026-12-22 sur une `<video>` MSE) quand la norme veut des µs (W3C
+    // WebCodecs) : 24 images sur 25 passaient pour la même. Une date en µs
+    // n'est jamais sous l'instant en s, sauf à 0.
     const stamped = frame.timestamp / 1e6;
-    const media = stamped === 0 && !Number.isNaN(shown) ? shown : stamped;
+    const media = frame.timestamp <= shown ? shown : stamped;
     if (media === lastMedia) {
       // Le même instant : la même image (un rappel en retard avait déjà
       // pris celle-ci) — sauf quand l'instant n'est que celui du RAPPEL
