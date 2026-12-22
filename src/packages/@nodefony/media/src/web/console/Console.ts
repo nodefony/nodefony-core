@@ -31,7 +31,7 @@
  *
  *  - `addAux()` crée un bus auxiliaire, relié à RIEN : ni au master, ni aux
  *    haut-parleurs. On l'écoute en solo (AFL, comme un sous-groupe), et on
- *    en fait un flux par `addOutput(id, auxId)` ;
+ *    en fait un flux par `addOutput(id, { source: auxId, … })` ;
  *  - `send(aux, { db, pre })` règle l'envoi d'une tranche : un câble à gain du
  *    graphe, en rampe. Fermé (`-Infinity`, le défaut), aucun câble n'est posé ;
  *  - pré-fader : ignore le fader, PAS le mute — la prise est avant le mute,
@@ -42,25 +42,34 @@
  *  - un `broadcast` a ses envois (un envoi est un NIVEAU, pas un traitement) :
  *    prise pré = la source elle-même, prise post = après son niveau.
  *
- * Sorties en flux et mix-minus (ADR #624, D6 ; nodefony-core#1095) :
+ * Sorties (ADR #624, D6 et D25 ; nodefony-core#1095) :
  *
- *   bus (master, sous-groupe, aux) ══ sortie ─ MediaStreamAudioDestinationNode ─ .stream
+ *   bus (master, sous-groupe, aux) ══ sortie ─ [retard] ─ MediaStreamAudioDestinationNode ─ .stream
  *   tranches de `from` sauf `exclude` ── envois post-fader ─ mix-minus ─ (idem)
+ *   master ─ [retard] ─ câble à gain (fader, mute, solo) ─ sortie du contexte     (programme)
  *
- *  - une SORTIE est un bus dont la destination est un flux (`MediaStream`) :
- *    pour un producer mediasoup, un `MediaRecorder`, un pair WebRTC. Les
- *    haut-parleurs restent une sortie parmi d'autres ; plusieurs coexistent,
- *    aucune ne débranche les autres. Mono par défaut : Opus n'émet en stéréo
- *    que si le SDP le négocie (RFC 7587, `stereo`, défaut 0) ;
- *  - `addOutput(id, feed)` copie un bus existant, par un câble fixe : à 0 dB,
- *    bit pour bit ;
- *  - `createMixMinus(id, { from, exclude })` est une sortie nourrie par les
- *    envois post-fader (après le fader et le mute) de toutes les tranches qui
- *    arrivent à `from` — directement ou par un sous-groupe s'il s'agit du
- *    master —, sauf `exclude`. SOMME de N − 1 envois, jamais soustraction.
- *    Une tranche qui rejoint ou quitte `from` y entre ou en sort en fondu ;
- *  - le SOLO ne touche aucune sortie : c'est une écoute de contrôle, sur son
- *    propre bus, comme pour le master ;
+ *  - une SORTIE est un objet (`IConsoleOutput`, D25) : une source, un format,
+ *    un retard (un `DelayNode` seulement s'il n'est pas nul), un fader et un
+ *    mute en fondu (D5), une mesure (rien tant qu'on ne l'ouvre pas), une
+ *    destination. Plusieurs coexistent, aucune ne débranche les autres ;
+ *  - destination `stream` : un bus dont la destination est un flux
+ *    (`MediaStream`), pour un producer mediasoup, un `MediaRecorder`, un pair
+ *    WebRTC. Mono par défaut : Opus n'émet en stéréo que si le SDP le
+ *    négocie (RFC 7587, `stereo`, défaut 0). Une source bus y est copiée par
+ *    un câble fixe : à 0 dB, bit pour bit ;
+ *  - un MIX-MINUS (`source: { from, exclude }`, `createMixMinus`) est une
+ *    sortie en flux nourrie par les envois post-fader (après le fader et le
+ *    mute) de toutes les tranches qui arrivent à `from` — directement ou par
+ *    un sous-groupe s'il s'agit du master —, sauf `exclude`. SOMME de N − 1
+ *    envois, jamais soustraction. Une tranche qui rejoint ou quitte `from`
+ *    y entre ou en sort en fondu ;
+ *  - destination `context` : la sortie PROGRAMME, le master vers la sortie
+ *    du contexte audio (la seule calée à l'échantillon). Elle ne pose aucun
+ *    nœud : son fader et son mute sont le niveau du câble qui mène déjà le
+ *    master aux haut-parleurs ;
+ *  - le SOLO ne touche aucune sortie en flux : c'est une écoute de contrôle,
+ *    sur son propre bus. Sur les haut-parleurs (`soloRoute: "speakers"`),
+ *    il remplace le programme le temps du solo, comme il remplace le master ;
  *  - coût en N² : N mix-minus sur N sources, N × (N − 1) envois. Une dizaine
  *    de sources tient dans un onglet ; au-delà, le mixage par auditeur se fait
  *    côté serveur.
@@ -88,7 +97,6 @@ import { MediaPolicyError, allows } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
 import { FADER_MAX_DB } from "../../model/faderLaw";
 import type {
-  ChannelLayout,
   Gain,
   IDuckingSpec,
   IMixMinusSpec,
@@ -118,6 +126,10 @@ import type {
   SourceSpec,
 } from "../engine/AudioGraph";
 import { rampTo } from "../engine/Ramp";
+import { createLevelTap } from "../engine/taps/LevelTap";
+import type { ILevelTap } from "../engine/taps/LevelTap";
+import { createLoudnessTap } from "../engine/taps/LoudnessTap";
+import type { ILoudnessTap } from "../engine/taps/LoudnessTap";
 import {
   createVoiceActivityNode,
   loadVoiceActivityWorklet,
@@ -347,30 +359,147 @@ export interface IConsoleChannel {
   lfe(db: Gain): void;
 }
 
-/** Options d'une sortie en flux. */
-export interface IOutputOptions {
-  label?: string;
-  /** Canaux du flux : `mono` (le défaut), `stereo`, ou un nombre. */
-  layout?: ChannelLayout;
+/** Le plus long retard d'une sortie, en ms (ADR D25, décision 1). */
+export const OUTPUT_DELAY_MAX_MS = 1000;
+
+/**
+ * Où part une sortie (ADR D25, décision 4) :
+ *  - `context` : la sortie du contexte audio, la seule calée à l'échantillon ;
+ *  - `stream` : un `MediaStream` (pair WebRTC, enregistreur), stéréo au plus
+ *    (RFC 7587).
+ */
+export type OutputDestination =
+  { readonly kind: "context" } | { readonly kind: "stream" };
+
+/** Le format qu'on demande à une sortie en flux. */
+export type StreamFormat = "mono" | "stereo";
+
+/**
+ * Le format de ce qui sort. Une sortie `context` a celui du mode d'écoute
+ * en service (`listen`).
+ */
+export type OutputFormat =
+  | StreamFormat
+  | SpeakerLayoutName
+  | "binaural"
+  /** Une disposition d'enceintes sur mesure (`listening.layout`). */
+  | "custom";
+
+/**
+ * Ce qu'une sortie prend : un bus par son identifiant (`master`, un
+ * sous-groupe, un auxiliaire), ou un mix-minus.
+ */
+export type OutputSource = string | IMixMinusSpec;
+
+/** Une sortie en flux à ouvrir. */
+export interface IStreamOutputSpec {
+  readonly source: OutputSource;
+  readonly destination: { readonly kind: "stream" };
+  readonly label?: string;
+  /** `mono` (le défaut : RFC 7587, `stereo` vaut 0 par défaut) ou `stereo`. */
+  readonly format?: StreamFormat;
+  /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
+  readonly delayMs?: number;
 }
 
-/** Une sortie en flux : un bus dont la destination est un `MediaStream`. */
-export interface IStreamOutput {
+/**
+ * La sortie PROGRAMME à ouvrir : le master vers la sortie du contexte audio.
+ * Son format est celui du mode d'écoute.
+ */
+export interface IContextOutputSpec {
+  readonly source: typeof MASTER_BUS;
+  readonly destination: { readonly kind: "context" };
+  readonly label?: string;
+  /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
+  readonly delayMs?: number;
+}
+
+/** Une sortie à ouvrir ({@link IConsole.addOutput}). */
+export type OutputSpec = IStreamOutputSpec | IContextOutputSpec;
+
+/** Les options d'un mix-minus ({@link IConsole.createMixMinus}). */
+export type MixMinusOptions = Omit<IStreamOutputSpec, "source" | "destination">;
+
+/** Ce qu'on ouvre de la mesure d'une sortie. */
+export interface IOutputMeterOptions {
+  /** La sonie (EBU R 128, ITU-R BS.1770-4) avec le vumètre. Défaut : oui. */
+  readonly loudness?: boolean;
+  /** Poids des canaux de la sonie (cf `createLoudnessTap`). */
+  readonly weights?: ArrayLike<number>;
+  /** Fenêtre du vumètre (cf `createLevelTap`). */
+  readonly fftSize?: number;
+  /** Tampon de lecture du vumètre, à partager (cf `createLevelTap`). */
+  readonly buffer?: Float32Array<ArrayBuffer>;
+}
+
+/**
+ * La mesure d'une sortie : le vumètre (lectures sans allocation) et la sonie
+ * de CE qui sort — après le retard, le fader et le mute. `remove()` la ferme
+ * et rend ses nœuds.
+ */
+export interface IOutputMeter extends ILevelTap {
+  /** La sonie ; `null` si elle n'a pas été demandée. */
+  readonly loudness: ILoudnessTap | null;
+}
+
+/**
+ * Une sortie de la console (ADR D25) : une source, un format, un retard, un
+ * fader et un mute en fondu (D5), une mesure, une destination.
+ */
+export interface IConsoleOutput {
   readonly id: string;
   readonly label: string;
-  /** Canaux du flux. */
+  readonly source: OutputSource;
+  readonly destination: OutputDestination;
+  readonly format: OutputFormat;
+  /** Canaux de ce qui sort. */
   readonly channels: number;
-  /** Le bus de la sortie : sa sommation, son fader, son mute. */
-  readonly bus: IBus;
+  /** Le retard demandé, en ms. */
+  readonly delayMs: number;
   /**
-   * Le flux. `null` quand le contexte n'en fabrique pas : un
-   * `OfflineAudioContext` n'a pas de `createMediaStreamDestination`.
+   * Change le retard, arrondi à l'échantillon (entre deux, un `DelayNode`
+   * interpole, donc filtre l'aigu). Aucun `DelayNode` à 0 ; au-delà, un
+   * seul, neuf à chaque changement. Jamais de clic (D5) : la sortie se tait le temps de
+   * vider l'ancienne ligne et de remplir la nouvelle (le retard lui-même),
+   * puis revient en fondu. Hors temps réel : posé d'un coup.
+   *
+   * @throws MediaGraphError `unsupported` hors de 0 … `OUTPUT_DELAY_MAX_MS`
+   */
+  delay(ms: number): void;
+  /** Le fader de la sortie, en dB (`-Infinity` : fermé). */
+  readonly faderDb: Gain;
+  fader(db: Gain): void;
+  readonly muted: boolean;
+  mute(on: boolean): void;
+  /**
+   * Le point d'où part la destination, APRÈS le retard : pour y poser une
+   * dérivation (spectre, enregistreur). Il change à chaque changement de
+   * retard, et, pour une sortie `context`, de mode d'écoute (`listen`). Une sortie
+   * `context` joue son fader et son mute sur son câble vers la destination
+   * (aucun nœud de plus) : ce point est pris juste avant eux.
+   */
+  readonly output: AudioNode;
+  /**
+   * Le flux d'une sortie `stream`. `null` pour une sortie `context`, et
+   * quand le contexte n'en fabrique pas : un `OfflineAudioContext` n'a pas
+   * de `createMediaStreamDestination`.
    */
   readonly stream: MediaStream | null;
+  /** La mesure ouverte ; `null` : fermée (aucun nœud). */
+  readonly meter: IOutputMeter | null;
+  /**
+   * Ouvre la mesure (ou rend celle qui est ouverte) : ses nœuds et le module
+   * de la sonie ne sont chargés qu'ici.
+   *
+   * @throws MediaGraphError `unsupported` : la sonie est refusée par le
+   *   contexte (rouvrir avec `loudness: false`) ; `unknown` : la sortie a
+   *   été retirée entre-temps
+   */
+  openMeter(options?: IOutputMeterOptions): Promise<IOutputMeter>;
 }
 
 /** Un mix-minus : une sortie nourrie par les envois de N − 1 tranches. */
-export interface IMixMinus extends IStreamOutput {
+export interface IMixMinus extends IConsoleOutput {
   readonly spec: IMixMinusSpec;
   /** Les tranches qui y entrent en ce moment. */
   readonly members: readonly string[];
@@ -432,17 +561,41 @@ export interface IConsole {
   removeChannel(id: string): void;
   /** Un sous-groupe, relié au master. */
   addGroup(id: string, label?: string): IBus;
-  /** Les sorties en flux (mix-minus compris). */
-  readonly outputs: readonly IStreamOutput[];
-  /** Une sortie en flux qui copie un bus : `master`, un sous-groupe, un auxiliaire. */
-  addOutput(id: string, feed: string, options?: IOutputOptions): IStreamOutput;
-  /** Un mix-minus : les tranches de `spec.from`, sauf `spec.exclude`. */
+  /** Les sorties (ADR D25), mix-minus compris. */
+  readonly outputs: readonly IConsoleOutput[];
+  /**
+   * Ouvre une sortie (ADR D25) :
+   *  - `destination: { kind: "stream" }` : un `MediaStream` qui copie un bus
+   *    (`master`, un sous-groupe, un auxiliaire) ou porte un mix-minus
+   *    (`source: { from, exclude }` ; cf {@link IConsole.createMixMinus}) ;
+   *  - `destination: { kind: "context" }`, `source: "master"` : la sortie
+   *    PROGRAMME, une seule à la fois. Elle prend le chemin du master vers la
+   *    sortie du contexte audio et lui donne un retard, un fader, un mute et
+   *    une mesure ; sans elle, le master y va tel quel. Un solo écouté sur
+   *    les haut-parleurs la remplace le temps du solo, comme il remplace le
+   *    master.
+   *
+   * @throws MediaGraphError `unknown` (bus absent), `duplicate` (identifiant
+   *   pris), `unsupported` (retard hors de 0 … `OUTPUT_DELAY_MAX_MS`, format
+   *   d'un flux autre que mono ou stéréo, destination inconnue, sortie
+   *   `context` d'une autre source que `master` ou en double)
+   */
+  addOutput(id: string, spec: OutputSpec): IConsoleOutput;
+  /**
+   * Un mix-minus en flux : les tranches de `spec.from`, sauf `spec.exclude`.
+   * Comme `addOutput(id, { source: spec, destination: { kind: "stream" } })`,
+   * typé {@link IMixMinus}.
+   */
   createMixMinus(
     id: string,
     spec: IMixMinusSpec,
-    options?: IOutputOptions,
+    options?: MixMinusOptions,
   ): IMixMinus;
-  /** Retire une sortie (ou un mix-minus) ; son flux se tait. */
+  /**
+   * Retire une sortie : son flux se tait, sa ligne à retard, sa mesure et ses
+   * rendez-vous sont rendus. La sortie programme retirée, le master retrouve
+   * son chemin direct, en fondu.
+   */
   removeOutput(id: string): void;
   /** Le mode d'écoute en service (`stereo` au départ). */
   readonly listening: ListeningMode;
@@ -577,6 +730,18 @@ export interface IConsoleOptions {
  */
 export const LISTEN_DIP_S = 8 * RAMP_TAU_S;
 
+/** La sortie demandée part-elle dans un flux ? */
+const toStream = (spec: OutputSpec): spec is IStreamOutputSpec =>
+  spec.destination.kind === "stream";
+
+/** Les formats d'une sortie en flux (RFC 7587 : stéréo au plus). */
+const STREAM_FORMATS: ReadonlySet<string> = new Set<StreamFormat>([
+  "mono",
+  "stereo",
+]);
+const STREAM: OutputDestination = Object.freeze({ kind: "stream" });
+const CONTEXT: OutputDestination = Object.freeze({ kind: "context" });
+
 /** Un contexte qui sait faire un flux (temps réel) : celui du graphe. */
 const streams = (ctx: BaseAudioContext): ctx is AudioContext =>
   "createMediaStreamDestination" in ctx;
@@ -668,7 +833,7 @@ export function createConsole(
   /** Les sorties en flux, et ce qu'il faut défaire pour les retirer. */
   const outputs = new Map<
     string,
-    { output: IStreamOutput; close: () => void; retarget?: () => void }
+    { output: IConsoleOutput; close: () => void; retarget?: () => void }
   >();
   /**
    * Une détection de parole qui commande : ses voix, et combien de tranches
@@ -712,15 +877,15 @@ export function createConsole(
     for (const f of due) f();
   };
   /**
-   * Un rendez-vous sur l'horloge AUDIO, pour le mode `gen` : le minuteur du
+   * Un rendez-vous sur l'horloge AUDIO, tant que `alive()` : le minuteur du
    * mur se réarme tant que le rendu n'y est pas (rendu en retard sur le
    * mur) ; un contexte suspendu (avant le premier geste) n'a plus d'horloge,
-   * le rendez-vous attend sa reprise (`statechange`), sans minuteur. Un mode
-   * plus récent, `dispose()` ou un contexte fermé l'annulent.
+   * le rendez-vous attend sa reprise (`statechange`), sans minuteur.
+   * `dispose()` ou un contexte fermé l'annulent.
    */
-  const atAudio = (gen: number, due: number, act: () => void): void => {
+  const atTime = (alive: () => boolean, due: number, act: () => void): void => {
     const check = (): void => {
-      if (gen !== modeGeneration || ctx.state === "closed") return;
+      if (!alive() || ctx.state === "closed") return;
       if (ctx.state === "suspended") {
         if (sleepers.size === 0) ctx.addEventListener("statechange", wake);
         sleepers.add(check);
@@ -732,6 +897,10 @@ export function createConsole(
       else act();
     };
     check();
+  };
+  /** {@link atTime} pour le mode `gen` : un mode plus récent l'annule. */
+  const atAudio = (gen: number, due: number, act: () => void): void => {
+    atTime(() => gen === modeGeneration, due, act);
   };
   /** Débranche `from` de `to`, s'ils l'étaient encore. */
   const unplug = (from: AudioNode, to: AudioNode): void => {
@@ -870,25 +1039,161 @@ export function createConsole(
     }
   };
 
-  /** Canaux d'une disposition : mono 1, stéréo 2, 5.1 6, 7.1 8, sinon le nombre (1 à 32). */
-  const channelCount = (layout: ChannelLayout): number =>
-    layout === "mono"
-      ? 1
-      : layout === "stereo"
-        ? 2
-        : layout === "5.1"
-          ? 6
-          : layout === "7.1"
-            ? 8
-            : Math.min(32, Math.max(1, Math.round(layout)));
+  const refused = (message: string): MediaGraphError =>
+    new MediaGraphError("unsupported", message);
+  /** Le retard demandé, vérifié : un nombre de 0 à `OUTPUT_DELAY_MAX_MS`. */
+  const delayOf = (ms: number | undefined): number => {
+    const d = ms ?? 0;
+    if (typeof d !== "number" || !(d >= 0 && d <= OUTPUT_DELAY_MAX_MS))
+      throw refused(
+        `retard d'une sortie : de 0 à ${OUTPUT_DELAY_MAX_MS} ms, pas « ${String(ms)} »`,
+      );
+    return d;
+  };
+  /**
+   * Le retard `ms` en échantillons ENTIERS du contexte : entre deux
+   * échantillons, un `DelayNode` interpole, donc filtre l'aigu. 0 : aucune
+   * ligne à poser.
+   */
+  const delayFrames = (ms: number): number =>
+    Math.round((ms / 1000) * ctx.sampleRate);
+  /**
+   * Une ligne à retard neuve (vide), réglée une fois pour toutes : sa mémoire
+   * est celle de SON retard (plus un bloc de rendu), pas celle du plus long.
+   */
+  const delayLine = (frames: number): DelayNode => {
+    const line = ctx.createDelay((frames + 128) / ctx.sampleRate);
+    line.delayTime.value = frames / ctx.sampleRate;
+    return line;
+  };
+
+  /** La mesure d'une sortie, fermée tant qu'on ne l'ouvre pas. */
+  interface IOutputMetering {
+    readonly meter: IOutputMeter | null;
+    open(options?: IOutputMeterOptions): Promise<IOutputMeter>;
+    /** Le point mesuré a changé (retard, mode d'écoute). */
+    feed(from: AudioNode): void;
+    /** Le niveau que la mesure applique (une sortie `context`), en rampe. */
+    level(gain: number): void;
+    /** Ferme la mesure, pour de bon si `gone` (sortie retirée). */
+    close(gone?: boolean): void;
+  }
+  /**
+   * La mesure de ce qui sort par `from()`. Fermée, elle ne pose RIEN. Ouverte,
+   * un `GainNode` la précède : il garde le vumètre et la sonie (son intégrée)
+   * quand le point mesuré change, et rejoue le fader et le mute d'une sortie
+   * `context`, qui se jouent sur un câble (`gain()`).
+   */
+  const metering = (
+    from: () => AudioNode,
+    gain: () => number,
+  ): IOutputMetering => {
+    let input: GainNode | null = null;
+    let fed: AudioNode | null = null;
+    let level: ILevelTap | null = null;
+    let loudness: ILoudnessTap | null = null;
+    let meter: IOutputMeter | null = null;
+    let opening: Promise<IOutputMeter> | null = null;
+    let gone = false;
+    const close = (forGood = false): void => {
+      gone ||= forGood;
+      level?.remove();
+      loudness?.remove();
+      if (input !== null) {
+        if (fed !== null) unplug(fed, input);
+        input.disconnect();
+      }
+      input = null;
+      fed = null;
+      level = null;
+      loudness = null;
+      meter = null;
+      opening = null;
+    };
+    const open = async (asked: IOutputMeterOptions): Promise<IOutputMeter> => {
+      const node = ctx.createGain();
+      node.gain.value = gain();
+      input = node;
+      fed = from();
+      fed.connect(node);
+      const tap = createLevelTap(ctx, node, asked.fftSize, asked.buffer);
+      level = tap;
+      let lufs: ILoudnessTap | null = null;
+      if (asked.loudness !== false)
+        try {
+          lufs = await createLoudnessTap(ctx, node, asked.weights);
+        } catch (error) {
+          if (input === node) close();
+          throw refused(
+            `sonie refusée par ce contexte : ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      // Fermée (ou la sortie retirée) pendant le chargement : rien ne reste.
+      if (input !== node) {
+        lufs?.remove();
+        throw new MediaGraphError(
+          "unknown",
+          "mesure fermée pendant son ouverture",
+        );
+      }
+      loudness = lufs;
+      meter = {
+        read(out) {
+          tap.read(out);
+        },
+        readPeak(out) {
+          tap.readPeak(out);
+        },
+        loudness: lufs,
+        remove: close,
+      };
+      return meter;
+    };
+    return {
+      get meter() {
+        return meter;
+      },
+      open(asked = {}) {
+        if (gone)
+          return Promise.reject(
+            new MediaGraphError("unknown", "sortie retirée"),
+          );
+        opening ??= open(asked);
+        return opening;
+      },
+      feed(node) {
+        if (input === null || node === fed) return;
+        if (fed !== null) unplug(fed, input);
+        fed = node;
+        node.connect(input);
+      },
+      level(g) {
+        if (input !== null) rampTo(ctx, input.gain, g);
+      },
+      close,
+    };
+  };
+  const unity = (): number => 1;
 
   /**
-   * Ouvre une sortie : un bus, puis son flux. Mixage des canaux « speakers » :
-   * une sortie mono reçoit (G + D) / 2, comme le prévoit Web Audio.
+   * Ouvre une sortie en flux : un bus (sa somme, son fader, son mute), sa
+   * ligne à retard s'il y en a un, puis son flux. Mixage des canaux
+   * « speakers » : une sortie mono reçoit (G + D) / 2, comme le prévoit Web
+   * Audio.
    */
-  const openOutput = (id: string, opts: IOutputOptions): IStreamOutput => {
-    const label = opts.label ?? id;
-    const count = channelCount(opts.layout ?? "mono");
+  const openStream = (
+    id: string,
+    source: OutputSource,
+    asked: MixMinusOptions,
+  ): { output: IConsoleOutput; bus: IBus } => {
+    const format = asked.format ?? "mono";
+    if (!STREAM_FORMATS.has(format))
+      throw refused(
+        `format « ${format} » : une sortie en flux est mono ou stéréo (RFC 7587)`,
+      );
+    let wanted = delayOf(asked.delayMs);
+    const label = asked.label ?? id;
+    const count = format === "mono" ? 1 : 2;
     const bus = graph.createBus(id, label);
     // Seul un contexte qui sait faire un flux en fait un (comme le graphe).
     const node = streams(ctx) ? ctx.createMediaStreamDestination() : null;
@@ -896,22 +1201,346 @@ export function createConsole(
       node.channelCount = count;
       node.channelCountMode = "explicit";
       node.channelInterpretation = "speakers";
-      bus.output.connect(node);
     }
-    const output: IStreamOutput = {
+    /** Le retard posé (−1 : rien encore), et sa ligne (aucune à 0). */
+    let posed = -1;
+    let line: DelayNode | null = null;
+    let muted = false;
+    /** Le bus est tenu coupé le temps de changer de ligne. */
+    let holding = false;
+    let gone = false;
+    const tail = (): AudioNode => line ?? bus.output;
+    const meter = metering(tail, unity);
+    /** Pose le retard `ms`, d'un coup : à faire quand ce qui sort est muet. */
+    const pose = (ms: number): void => {
+      if (line !== null) {
+        unplug(bus.output, line);
+        line.disconnect();
+      } else if (node !== null && posed === 0) unplug(bus.output, node);
+      posed = ms;
+      const frames = delayFrames(ms);
+      line = frames > 0 ? delayLine(frames) : null;
+      if (line !== null) bus.output.connect(line);
+      if (node !== null) tail().connect(node);
+      meter.feed(tail());
+    };
+    pose(wanted);
+    const alive = (): boolean => !gone;
+    const settle = (): void => {
+      holding = false;
+      if (wanted !== posed) pose(wanted);
+      bus.mute(muted);
+    };
+    const output: IConsoleOutput = {
       id,
       label,
+      source,
+      destination: STREAM,
+      format,
       channels: count,
-      bus,
       stream: node?.stream ?? null,
+      get delayMs() {
+        return wanted;
+      },
+      delay(ms) {
+        wanted = delayOf(ms);
+        if (gone || holding || wanted === posed) return;
+        if (!realtime) {
+          pose(wanted);
+          return;
+        }
+        // Le bus se tait (8 τ), l'ancienne ligne se vide (son retard), puis
+        // la nouvelle est posée, vide, et le bus revient : ce qui sort ne
+        // porte jamais un saut. Un minuteur en retard allonge le silence,
+        // rien d'autre ; un autre réglage d'ici là : le dernier vaut.
+        holding = true;
+        bus.mute(true);
+        atTime(alive, ctx.currentTime + (FADE_MS + posed) / 1000, settle);
+      },
+      get faderDb() {
+        return bus.faderDb;
+      },
+      fader(db) {
+        bus.fader(db);
+      },
+      get muted() {
+        return muted;
+      },
+      mute(on) {
+        muted = on;
+        if (!holding) bus.mute(on);
+      },
+      get output() {
+        return tail();
+      },
+      get meter() {
+        return meter.meter;
+      },
+      openMeter(how) {
+        return meter.open(how);
+      },
     };
     outputs.set(id, {
       output,
       close: () => {
+        gone = true;
+        meter.close(true);
+        line?.disconnect();
         node?.disconnect();
         graph.removeBus(id);
       },
     });
+    return { output, bus };
+  };
+
+  /** Un mix-minus : une sortie en flux nourrie par les envois de N − 1 tranches. */
+  const openMinus = (
+    id: string,
+    spec: IMixMinusSpec,
+    asked: MixMinusOptions,
+  ): IMixMinus => {
+    busOf(spec.from);
+    const { output: o, bus } = openStream(id, spec, asked);
+    const mm = {
+      spec: { from: spec.from, exclude: [...spec.exclude] },
+      bus,
+      members: new Set<string>(),
+    };
+    minus.set(id, mm);
+    refreshMinus();
+    const output: IMixMinus = {
+      id,
+      label: o.label,
+      destination: o.destination,
+      format: o.format,
+      channels: o.channels,
+      stream: o.stream,
+      get source() {
+        return mm.spec;
+      },
+      get spec() {
+        return mm.spec;
+      },
+      get members() {
+        return [...mm.members];
+      },
+      exclude(ids) {
+        mm.spec = { from: mm.spec.from, exclude: [...ids] };
+        refreshMinus();
+      },
+      get delayMs() {
+        return o.delayMs;
+      },
+      delay(ms) {
+        o.delay(ms);
+      },
+      get faderDb() {
+        return o.faderDb;
+      },
+      fader(db) {
+        o.fader(db);
+      },
+      get muted() {
+        return o.muted;
+      },
+      mute(on) {
+        o.mute(on);
+      },
+      get output() {
+        return o.output;
+      },
+      get meter() {
+        return o.meter;
+      },
+      openMeter(how) {
+        return o.openMeter(how);
+      },
+    };
+    const entry = outputs.get(id);
+    if (entry !== undefined) entry.output = output;
+    return output;
+  };
+
+  /** La sortie programme en service (D25) : elle porte le master vers la sortie du contexte. */
+  interface IProgram {
+    readonly id: string;
+    delayMs: number;
+    /** Le niveau de son câble vers la destination : son fader, ou `-Infinity` coupée. */
+    db: Gain;
+    readonly meter: IOutputMetering;
+  }
+  let program: IProgram | null = null;
+  /** Ce que la régie écoute du master : `masterOut`, ou la ligne à retard du programme. */
+  let heard: IOutlet = master;
+  let heardLine: { readonly line: DelayNode; readonly feed: AudioNode } | null =
+    null;
+  /** L'instant où la ligne à retard du programme rend ce qu'elle a reçu. */
+  let heardAt = 0;
+  /** Le master (par sa sortie programme, s'il y en a une) vers les haut-parleurs, à son niveau. */
+  const toSpeakers = (delayS: number): void => {
+    graph.connect(heard, graph.speakers, {
+      gainDb: program?.db ?? 0,
+      delayS,
+    });
+  };
+  /** Ce qu'il reste à attendre avant que la ligne à retard du programme soit pleine. */
+  const heardIn = (): number => Math.max(0, heardAt - ctx.currentTime);
+  /**
+   * Refait ce que la régie écoute du master, quand `masterOut` ou le retard
+   * du programme change : une ligne à retard NEUVE s'il en faut une, et un
+   * fondu croisé de l'ancien câble au nouveau (D5), qui monte `riseS`
+   * secondes plus tard, une fois la ligne pleine — elle est vide jusque-là.
+   */
+  const rehear = (riseS = 0): void => {
+    const was = heard;
+    const old = heardLine;
+    const frames = delayFrames(program?.delayMs ?? 0);
+    const wait = riseS + frames / ctx.sampleRate;
+    if (program !== null && frames > 0) {
+      const line = delayLine(frames);
+      masterOut.output.connect(line);
+      heardLine = { line, feed: masterOut.output };
+      heard = { id: `${program.id}:retard${++serial}`, output: line };
+      heardAt = ctx.currentTime + wait;
+    } else {
+      heardLine = null;
+      heard = masterOut;
+      heardAt = 0;
+    }
+    program?.meter.feed(heard.output);
+    // L'ancienne ligne part avec son câble, une fois fondu (le graphe le retire).
+    if (old !== null)
+      afterFade(() => {
+        unplug(old.feed, old.line);
+      });
+    if (monitor !== "master") return;
+    if (was.id !== heard.id) graph.disconnect(was, graph.speakers);
+    toSpeakers(wait);
+  };
+
+  /**
+   * Ouvre la sortie PROGRAMME : le master vers la sortie du contexte (D25,
+   * décision 6, étape 1). Elle ne pose aucun nœud : son fader et son mute
+   * sont le niveau du câble qui mène déjà le master aux haut-parleurs, son
+   * retard une ligne posée seulement s'il n'est pas nul. Tant qu'un solo est
+   * écouté sur les haut-parleurs, il la remplace, comme le master.
+   */
+  const openProgram = (
+    id: string,
+    source: OutputSource,
+    label: string,
+    delayMs: number | undefined,
+  ): IConsoleOutput => {
+    if (source !== MASTER_BUS)
+      throw refused(
+        "une sortie `context` porte le programme : sa source est `master`",
+      );
+    if (program !== null)
+      throw refused(
+        `la sortie « ${program.id} » porte déjà le programme vers le contexte`,
+      );
+    if (
+      outputs.has(id) ||
+      id === graph.speakers.id ||
+      graph.buses.some((b) => b.id === id) ||
+      graph.sources.some((s) => s.id === id)
+    )
+      throw new MediaGraphError("duplicate", `« ${id} » existe déjà`);
+    let faderDb: Gain = 0;
+    let muted = false;
+    const state: IProgram = {
+      id,
+      delayMs: delayOf(delayMs),
+      db: 0,
+      meter: metering(
+        () => heard.output,
+        () => dbToGain(state.db),
+      ),
+    };
+    const level = (): void => {
+      state.db = muted ? -Infinity : faderDb;
+      if (program !== state) return;
+      state.meter.level(dbToGain(state.db));
+      if (monitor === "master") toSpeakers(heardIn());
+    };
+    /** Le retard posé ; un fondu croisé de câbles est en cours. */
+    let posed = state.delayMs;
+    let moving = false;
+    const mine = (): boolean => program === state;
+    /**
+     * Pose le retard demandé. Un seul fondu croisé à la fois : pendant qu'un
+     * réglage glisse, une ligne neuve par fondu (8 τ), pas une par valeur —
+     * la dernière demandée vaut.
+     */
+    const move = (): void => {
+      if (moving || posed === state.delayMs || !mine()) return;
+      posed = state.delayMs;
+      rehear();
+      if (!realtime) return;
+      moving = true;
+      atTime(mine, ctx.currentTime + FADE_MS / 1000, settle);
+    };
+    const settle = (): void => {
+      moving = false;
+      move();
+    };
+    const output: IConsoleOutput = {
+      id,
+      label,
+      source: MASTER_BUS,
+      destination: CONTEXT,
+      stream: null,
+      get format() {
+        if (listening.mode !== "speakers") return listening.mode;
+        return typeof listening.layout === "string"
+          ? listening.layout
+          : "custom";
+      },
+      get channels() {
+        // Stéréo, ou les deux oreilles du décodeur (D22) : deux canaux.
+        return listening.mode === "speakers" ? modeChannels : 2;
+      },
+      get delayMs() {
+        return state.delayMs;
+      },
+      delay(ms) {
+        state.delayMs = delayOf(ms);
+        move();
+      },
+      get faderDb() {
+        return faderDb;
+      },
+      fader(db) {
+        faderDb = Number.isNaN(db) ? 0 : db;
+        level();
+      },
+      get muted() {
+        return muted;
+      },
+      mute(on) {
+        muted = on;
+        level();
+      },
+      get output() {
+        return heard.output;
+      },
+      get meter() {
+        return state.meter.meter;
+      },
+      openMeter(how) {
+        return state.meter.open(how);
+      },
+    };
+    program = state;
+    outputs.set(id, {
+      output,
+      close: () => {
+        state.meter.close(true);
+        program = null;
+        rehear();
+      },
+    });
+    rehear();
     return output;
   };
 
@@ -941,11 +1570,11 @@ export function createConsole(
     if (next === monitor) return;
     monitor = next;
     if (next === "solo") {
-      graph.disconnect(masterOut, graph.speakers);
+      graph.disconnect(heard, graph.speakers);
       graph.connect(soloOut, graph.speakers);
     } else {
       graph.disconnect(soloOut, graph.speakers);
-      graph.connect(masterOut, graph.speakers);
+      toSpeakers(heardIn());
     }
   };
   /** Le point AFL d'un sous-groupe, vu du graphe. */
@@ -1925,16 +2554,24 @@ export function createConsole(
       return [...outputs.values()].map((o) => o.output);
     },
 
-    addOutput(id, feed, opts = {}) {
+    addOutput(id, spec) {
+      if (spec.destination.kind === "context")
+        return openProgram(id, spec.source, spec.label ?? id, spec.delayMs);
+      if (!toStream(spec))
+        throw refused(
+          `destination « ${String(spec.destination.kind)} » inconnue`,
+        );
+      const feed = spec.source;
+      if (typeof feed !== "string") return openMinus(id, feed, spec);
       const source =
         feed === MASTER_BUS ? master : (groups.get(feed) ?? auxes.get(feed));
       if (source === undefined)
         throw new MediaGraphError("unknown", `bus « ${feed} » inconnu`);
-      const output = openOutput(id, opts);
+      const { output, bus } = openStream(id, feed, spec);
       // Câble fixe : la sortie EST le bus copié, bit pour bit. Hors du mode
       // stéréo, un master ou un sous-groupe y passe par son jumeau stéréo :
       // le mix tel qu'il sonnerait en mode stéréo (D14, choix 6).
-      graph.connect(source, output.bus, { fixed: true });
+      graph.connect(source, bus, { fixed: true });
       let from: IOutlet = source;
       const entry = outputs.get(id);
       if (entry !== undefined && (source === master || groups.has(feed))) {
@@ -1943,8 +2580,8 @@ export function createConsole(
           if (to.id === from.id) return;
           // Deux câbles directs, dans le même bloc : aucun fondu, et rien à
           // fondre — les deux portent le même son à cet instant.
-          graph.connect(to, output.bus, { fixed: true });
-          graph.disconnect(from, output.bus);
+          graph.connect(to, bus, { fixed: true });
+          graph.disconnect(from, bus);
           from = to;
         };
         syncTwins();
@@ -1953,29 +2590,8 @@ export function createConsole(
       return output;
     },
 
-    createMixMinus(id, spec, opts = {}) {
-      busOf(spec.from);
-      const output = openOutput(id, opts);
-      const mm = {
-        spec: { from: spec.from, exclude: [...spec.exclude] },
-        bus: output.bus,
-        members: new Set<string>(),
-      };
-      minus.set(id, mm);
-      refreshMinus();
-      return {
-        ...output,
-        get spec() {
-          return mm.spec;
-        },
-        get members() {
-          return [...mm.members];
-        },
-        exclude(ids) {
-          mm.spec = { from: mm.spec.from, exclude: [...ids] };
-          refreshMinus();
-        },
-      };
+    createMixMinus(id, spec, asked = {}) {
+      return openMinus(id, spec, asked);
     },
 
     removeOutput(id) {
@@ -2087,8 +2703,8 @@ export function createConsole(
         // encore l'ancien format (au passage casque → 7.1, W et Y du bus
         // ambisonique fuiraient dans le centre et le LFE, −18 dB sous le
         // signal, mesuré) ; au fond, le creux l'a éteint (e⁻⁸).
-        if (monitor === "master")
-          swap(was, masterOut, [graph.speakers], LISTEN_DIP_S);
+        // (Par la sortie programme, s'il y en a une : sa ligne à retard est refaite.)
+        rehear(LISTEN_DIP_S);
       }
       decoding = filters;
       // Au fond du creux : la destination prend ses canaux (à la montée
@@ -2122,6 +2738,14 @@ export function createConsole(
         ctx.removeEventListener("statechange", wake);
       }
       // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
+      // La ligne à retard du programme et son câble partent tout de suite.
+      if (heardLine !== null) {
+        graph.isolate(heard.id);
+        unplug(heardLine.feed, heardLine.line);
+        heardLine = null;
+        heard = masterOut;
+        heardAt = 0;
+      }
       for (const id of outputs.keys()) desk.removeOutput(id);
       for (const id of channels.keys()) desk.removeChannel(id);
       for (const id of auxes.keys()) desk.removeAux(id);

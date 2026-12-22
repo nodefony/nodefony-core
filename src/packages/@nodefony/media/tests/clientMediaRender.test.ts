@@ -40,7 +40,7 @@ import { createConsole } from "../src/web/console/Console";
 import type {
   IConsole,
   IConsoleChannel,
-  IStreamOutput,
+  IConsoleOutput,
 } from "../src/web/console/Console";
 import type { SoloMode } from "../src/web/console/SoloLogic";
 import { createAudioGraph } from "../src/web/engine/AudioGraph";
@@ -1564,15 +1564,16 @@ describe("rendu réel — auxiliaires : envois pré et post fader", () => {
 
 describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", () => {
   const WINDOW = [0.5, 1.0] as const;
+  const STREAM = { kind: "stream" } as const;
   interface IOutScene extends IDeskScene {
-    out: IStreamOutput;
+    out: IConsoleOutput;
   }
   /**
    * Rend 1,1 s sur 4 canaux : 0-1 = les haut-parleurs, 2-3 = la SORTIE (son
    * bus), par dérivation. `make` ouvre la sortie une fois la console posée.
    */
   const outScene = (
-    make: (scene: IDeskScene) => IStreamOutput,
+    make: (scene: IDeskScene) => IConsoleOutput,
     setup?: (scene: IOutScene) => void,
     script?: (scene: IOutScene, at: At) => void,
   ): Promise<Float32Array[]> =>
@@ -1595,7 +1596,7 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
         const g1 = desk.addGroup("g1");
         const base = { desk, a, b, c, g1 };
         const out = make(base);
-        capture(ctx, out.bus.output);
+        capture(ctx, out.output);
         const scene = { ...base, out };
         setup?.(scene);
         script?.(scene, at);
@@ -1647,7 +1648,9 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
   });
 
   it("sortie du master : elle rend le mix du master", async () => {
-    const x = await outScene(({ desk }) => desk.addOutput("rec", "master"));
+    const x = await outScene(({ desk }) =>
+      desk.addOutput("rec", { source: "master", destination: STREAM }),
+    );
     expect(
       maxDifference(ch0(x, 2).subarray(SR * 0.5), ch0(x, 0).subarray(SR * 0.5)),
     ).toBeLessThan(SAME_MIX);
@@ -1657,7 +1660,7 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
     const x = await outScene(({ desk, a }) => {
       desk.addAux("x1");
       a.send("x1", { db: -6 });
-      return desk.addOutput("retour", "x1");
+      return desk.addOutput("retour", { source: "x1", destination: STREAM });
     });
     const out = tones(x, 2, WINDOW);
     expect(out.a).toBeCloseTo(-26, 1);
@@ -1668,7 +1671,8 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
     ["mix-minus", minusB],
     [
       "sortie du master",
-      ({ desk }: IDeskScene) => desk.addOutput("rec", "master"),
+      ({ desk }: IDeskScene) =>
+        desk.addOutput("rec", { source: "master", destination: STREAM }),
     ],
   ] as const)(
     "le solo ne change pas la %s (à l'arrondi flottant près)",
@@ -1716,8 +1720,13 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
 
   it("TÉMOIN : la même sortie coupée d'un SAUT au même instant claque", async () => {
     const ref = await outScene(onlyA);
-    const x = await outScene(onlyA, undefined, ({ out }, at) =>
-      at(0.3, () => slam(out.bus.postFader, 0)),
+    const x = await outScene(onlyA, undefined, ({ desk, out }, at) =>
+      at(0.3, () => {
+        // Le bus de la sortie, dans le graphe : son fader, d'un coup.
+        const bus = desk.graph.buses.find((b) => b.id === out.id);
+        if (bus === undefined) throw new Error("bus de la sortie introuvable");
+        slam(bus.postFader, 0);
+      }),
     );
     expect(click(x, ref)).toBeGreaterThan(5);
   });
@@ -1728,7 +1737,11 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
     for (const id of ["a", "b", "c"])
       desk.addChannel(id, { node: player(ctx, TONES.a), kind: "music" });
     const mm = desk.createMixMinus("mm", { from: "master", exclude: ["b"] });
-    const rec = desk.addOutput("rec", "master", { layout: "stereo" });
+    const rec = desk.addOutput("rec", {
+      source: "master",
+      destination: STREAM,
+      format: "stereo",
+    });
     expect(mm.stream).toBeNull();
     expect(mm.channels).toBe(1);
     expect(rec.channels).toBe(2);

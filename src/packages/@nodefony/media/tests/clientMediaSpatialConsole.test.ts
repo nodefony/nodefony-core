@@ -383,9 +383,13 @@ function silenceSpeakers(s: IScene): void {
 }
 
 function recording(s: IScene): void {
-  const rec = s.desk.addOutput("rec", "master", { layout: "stereo" });
+  const rec = s.desk.addOutput("rec", {
+    source: "master",
+    destination: { kind: "stream" },
+    format: "stereo",
+  });
   silenceSpeakers(s);
-  rec.bus.output.connect(s.ctx.destination);
+  rec.output.connect(s.ctx.destination);
 }
 
 /** Plus grande dérivée seconde entre `t0` et `t1`. */
@@ -998,7 +1002,11 @@ describe("console spatialisée — limites (dispositions quelconques)", () => {
       a.place({ azimuth: 45 });
       music("b", 500, 700).diffuse("all");
       desk.soloGroup("voix", true);
-      desk.addOutput("rec", "voix", { layout: "stereo" });
+      desk.addOutput("rec", {
+        source: "voix",
+        destination: { kind: "stream" },
+        format: "stereo",
+      });
       desk.dispose();
       expect(desk.channels).toHaveLength(0);
     });
@@ -1591,9 +1599,13 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
         const m = s.voice("m", 800);
         m.assign("muet", true);
         m.assign("master", false);
-        const rec = s.desk.addOutput("rec", feed, { layout: "stereo" });
+        const rec = s.desk.addOutput("rec", {
+          source: feed,
+          destination: { kind: "stream" },
+          format: "stereo",
+        });
         silenceSpeakers(s);
-        rec.bus.output.connect(s.ctx.destination);
+        rec.output.connect(s.ctx.destination);
         if (mode.mode !== "stereo") s.desk.listen(mode, HP);
         gesture(s, at, mode.mode !== "stereo");
         if (clock !== undefined)
@@ -1644,9 +1656,13 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
         const mm = s.desk.createMixMinus(
           "mm",
           { from: "master", exclude: ["z"] },
-          { layout: "stereo" },
+          { format: "stereo" },
         );
-        const aux = s.desk.addOutput("aux", "x1", { layout: "stereo" });
+        const aux = s.desk.addOutput("aux", {
+          source: "x1",
+          destination: { kind: "stream" },
+          format: "stereo",
+        });
         // Le mix-minus sur 0 et 1, l'auxiliaire sur 2 et 3.
         const merger = s.ctx.createChannelMerger(8);
         const split = (n: AudioNode, at: number) => {
@@ -1655,8 +1671,8 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
           sp.connect(merger, 0, at);
           sp.connect(merger, 1, at + 1);
         };
-        split(mm.bus.output, 0);
-        split(aux.bus.output, 2);
+        split(mm.output, 0);
+        split(aux.output, 2);
         merger.connect(s.ctx.destination);
       });
     const ref = await outs(STEREO);
@@ -3009,7 +3025,12 @@ describe("console spatialisée — brassage de sortie (speakerPatch)", () => {
   it("refusé s'il n'est pas une permutation (deux canaux sur la même sortie, un perdu, hors bornes)", async () => {
     await render(0.1, ({ desk, graph }) => {
       desk.listen(SEVEN_ONE, HP);
-      for (const bad of [[0, 1, 2, 2, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 8], [], [0.5]])
+      for (const bad of [
+        [0, 1, 2, 2, 4, 5, 6, 7],
+        [0, 1, 2, 3, 4, 5, 6, 8],
+        [],
+        [0.5],
+      ])
         expect(() => desk.speakerPatch(bad)).toThrow(MediaGraphError);
       expect(graph.speakerPatch).toBeNull();
     });
