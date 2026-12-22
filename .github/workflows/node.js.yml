@@ -1652,7 +1652,8 @@ jobs:
   #
   # Seul check que les règles de protection de `dev` et `release/**` exigent
   # (et qu'attend `gh pr merge --auto`) : un nom stable, quelles que soient les
-  # matrices. Il échoue sur `failure` ou `cancelled` d'un job — un job
+  # matrices. Il n'accepte que `success` et `skipped` : tout autre résultat,
+  # connu ou non, le fait échouer (`abandoned` : job jamais attribué) — un job
   # sauté (prose seule) compte vert, c'est voulu. `needs` doit couvrir TOUS les
   # jobs de ce workflow : `scripts/release/release-workflow.test.mjs` le garde.
   # Il ne voit pas les autres workflows (mémoire, ORM, e2e, CodeQL, code
@@ -1665,19 +1666,25 @@ jobs:
     if: always()
     steps:
       - name: Chaque job a rendu un verdict acceptable
-        shell: bash
+        # Node, pas bash + jq : le test exécute CE script sur les 3 systèmes.
+        shell: node {0}
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key) : \(.value.result)"'
-          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')
-          if [ -n "$bad" ]; then
-            echo "::error::jobs en échec ou annulés : $bad"
-            exit 1
-          fi
-          # `changes` doit avoir RÉUSSI : sauté, il aurait fait sauter tous les
-          # tests, et un vert sans test n'en est pas un.
-          if [ "$(echo "$RESULTS" | jq -r '.changes.result')" != success ]; then
-            echo "::error::le tri prose/code n'a pas rendu de verdict"
-            exit 1
-          fi
+          // Liste BLANCHE : un résultat que GitHub ajouterait demain est refusé.
+          // Une liste noire a laissé passer `abandoned` (#1388).
+          const ACCEPTED = new Set(["success", "skipped"]);
+          const results = Object.entries(JSON.parse(process.env.RESULTS));
+          for (const [job, { result }] of results) console.log(`${job} : ${result}`);
+          const refused = results.filter(([, { result }]) => !ACCEPTED.has(result));
+          if (refused.length > 0) {
+            const names = refused.map(([job, { result }]) => `${job} (${result})`);
+            console.log(`::error::jobs sans verdict acceptable : ${names.join(", ")}`);
+            process.exitCode = 1;
+          }
+          // `changes` doit avoir RÉUSSI : sauté, il aurait fait sauter tous les
+          // tests, et un vert sans test n'en est pas un.
+          if (results.find(([job]) => job === "changes")?.[1].result !== "success") {
+            console.log("::error::le tri prose/code n'a pas rendu de verdict");
+            process.exitCode = 1;
+          }

@@ -121,8 +121,8 @@ l'autre était vert. Estampiller ou promouvoir depuis `main` est donc refusé
 ### D11 — Un seul check exigé : `ci-ok`
 
 Les règles de protection de `dev` et `release/**` exigent le seul job `ci-ok` de `node.js.yml`,
-qui attend tous les autres jobs du workflow (`if: always()`) et échoue sur un échec ou une
-annulation. Le filtre de prose vit dans le job `changes`, pas au déclencheur : un workflow filtré
+qui attend tous les autres jobs du workflow (`if: always()`) et n'accepte que `success` et
+`skipped` : un job abandonné faute de machine n'a rien prouvé, il bloque la fusion. Le filtre de prose vit dans le job `changes`, pas au déclencheur : un workflow filtré
 au déclencheur ne démarre pas, et le check exigé ne se rapporterait jamais sur une PR de prose.
 `gh pr merge --auto` n'attend que les checks exigés ; sans protection, `pr-finish.mjs` le
 constate et surveille la PR en arrière-plan au lieu de fusionner tout de suite.
