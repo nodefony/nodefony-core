@@ -62,7 +62,11 @@ import type {
 } from "../../model/spatial";
 import type { SourceKind } from "../../model/types";
 import { RAMP_TAU_S, dbToGain } from "../../model/units";
-import { createBinauralDecoder } from "./Binaural";
+import {
+  binauralFiltersAt,
+  createBinauralDecoder,
+  createVirtualSpeakers,
+} from "./Binaural";
 import { createDiffusion, createSpatializer } from "./Spatializer";
 
 /** Un étage de nœuds : une entrée, une sortie. */
@@ -524,6 +528,34 @@ export const consolePlacement = {
     d.input.gain.value = 0;
     ramp(ctx, d.input.gain, 1);
     return stage(d.input, d.output, [d]);
+  },
+  /**
+   * Les enceintes virtuelles d'un mode d'enceintes (D25, décision 2) : les
+   * canaux du master → les deux oreilles, pour une sortie `binaural`. `null`
+   * hors d'un mode d'enceintes (la stéréo passe telle quelle ; au casque, le
+   * décodeur du master a déjà tout rendu) — les filtres sont vérifiés quand
+   * même : la sortie ne lèvera plus au changement de mode. `SpatialError`
+   * `option` sans filtres, ou s'ils sont mal formés.
+   */
+  virtual(
+    ctx: BaseAudioContext,
+    mode: ListeningMode,
+    filters: IBinauralFilters | undefined,
+  ): IAudioStage | null {
+    if (filters === undefined)
+      throw new SpatialError(
+        "option",
+        "sortie binaurale : décodeur absent (`addOutput(id, { decoder })`)",
+      );
+    if (mode.mode !== "speakers") {
+      binauralFiltersAt(filters, filters.rate);
+      return null;
+    }
+    // Comme le décodeur : des filtres ont une mémoire, l'entrée monte en rampe.
+    const v = createVirtualSpeakers(ctx, filters, mode.layout);
+    v.input.gain.value = 0;
+    ramp(ctx, v.input.gain, 1);
+    return stage(v.input, v.output, [v]);
   },
   /** La balance d'un azimut : `sin(azimut)`, l'arrière replié sur l'avant. */
   pan: stereoPan,

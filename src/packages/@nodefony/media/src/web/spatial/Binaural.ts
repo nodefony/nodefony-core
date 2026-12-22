@@ -19,8 +19,16 @@ import {
   HEADPHONE_BUS_CHANNELS,
   HEADPHONE_DIRECT,
   SpatialError,
+  isPlaneSpeaker,
+  layoutChannels,
+  resolveLayout,
+  sphericalHarmonics,
 } from "../../model/spatial";
-import type { IBinauralFilters } from "../../model/spatial";
+import type {
+  IBinauralFilters,
+  ISpeaker,
+  SpeakerLayoutName,
+} from "../../model/spatial";
 
 /** Le décodeur posé dans un graphe : 18 canaux en entrée, 2 en sortie. */
 export interface IBinauralDecoder {
@@ -30,6 +38,18 @@ export interface IBinauralDecoder {
   readonly output: AudioNode;
   disconnect(): void;
 }
+
+/** Les enceintes virtuelles posées dans un graphe : N canaux en entrée, 2 en sortie. */
+export interface IVirtualSpeakers {
+  /** Les canaux de la disposition, `discrete` ; son gain porte une rampe d'entrée. */
+  readonly input: GainNode;
+  /** Les deux oreilles. */
+  readonly output: AudioNode;
+  disconnect(): void;
+}
+
+/** Un filtre absent (le jeu est vérifié : jamais lu). */
+const NONE = new Float32Array(0);
 
 /** Demi-largeur du noyau de rééchantillonnage, en échantillons à la plus basse fréquence. */
 const HALF = 16;
@@ -165,6 +185,90 @@ export function decoderNodes(
     nodes.push(conv);
   });
   return { input, output };
+}
+
+/**
+ * Les ENCEINTES VIRTUELLES d'une disposition (ADR D25, décision 2) : le mix
+ * des enceintes rendu au casque. Chaque canal est encodé à l'angle de son
+ * enceinte dans le bus ambisonique de D22 (une matrice statique, N canaux →
+ * (ordre + 1)²), que le décodeur fixe rend aux deux oreilles.
+ *
+ * La matrice et le décodeur sont linéaires et fixes : leur produit se calcule
+ * UNE fois, ici — par enceinte et par oreille, `h = Σ Y_k(enceinte) · filtre_k`
+ * (`Y_k` : {@link sphericalHarmonics}, AmbiX). Le graphe ne porte donc qu'UN
+ * `ConvolverNode` stéréo par enceinte (5 en 5.1, 7 en 7.1) au lieu des gains
+ * de la matrice suivis des 16 convolutions du décodeur : le même son (à
+ * l'arrondi flottant près, tenu par un test contre la chaîne écrite en
+ * entier), pour moins de calcul.
+ *
+ * Les enceintes sont celles du PLACEMENT ({@link isPlaneSpeaker}), à leur
+ * azimut et à leur élévation déclarés (tables de la lib : ITU-R BS.775-4 et
+ * BS.2051-3, système I). Le LFE est omis, comme dans la descente stéréo (Web
+ * Audio §4.5, ITU-R BS.775-4 annexe 4) et dans la scène d'une tranche
+ * multicanale au casque (D21) ; une enceinte haute ne reçoit rien du
+ * placement (D14), elle n'a donc pas de filtre.
+ *
+ * Entrée à N canaux `discrete` (ceux de la disposition), sortie à deux.
+ * `SpatialError` `option` si le jeu de filtres est mal formé.
+ */
+export function createVirtualSpeakers(
+  ctx: BaseAudioContext,
+  filters: IBinauralFilters,
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): IVirtualSpeakers {
+  checked(filters);
+  const f = filtersAt(filters, ctx.sampleRate);
+  const taps = f.left[0]?.length ?? 0;
+  const k = (f.order + 1) ** 2;
+  const count = layoutChannels(layout);
+  const input = ctx.createGain();
+  input.channelCount = count;
+  input.channelCountMode = "explicit";
+  input.channelInterpretation = "discrete";
+  const split = ctx.createChannelSplitter(count);
+  const output = ctx.createGain();
+  output.channelCount = 2;
+  output.channelCountMode = "explicit";
+  input.connect(split);
+  const nodes: AudioNode[] = [input, split, output];
+  const y = new Float64Array(k);
+  // Un tampon de travail par oreille, repris d'une enceinte à l'autre : le
+  // `ConvolverNode` garde sa copie (`copyToChannel`).
+  const left = new Float32Array(taps);
+  const right = new Float32Array(taps);
+  for (const s of resolveLayout(layout)) {
+    if (!isPlaneSpeaker(s)) continue;
+    sphericalHarmonics(f.order, s.azimuth, s.elevation ?? 0, y);
+    left.fill(0);
+    right.fill(0);
+    for (let h = 0; h < k; h++) {
+      const g = y[h] ?? 0;
+      // À hauteur d'oreille, six harmoniques sur seize sont nulles.
+      if (g === 0) continue;
+      const l = f.left[h] ?? NONE;
+      const r = f.right[h] ?? NONE;
+      for (let i = 0; i < taps; i++) {
+        left[i] = (left[i] ?? 0) + g * (l[i] ?? 0);
+        right[i] = (right[i] ?? 0) + g * (r[i] ?? 0);
+      }
+    }
+    const ir = ctx.createBuffer(2, taps, f.rate);
+    ir.copyToChannel(left, 0);
+    ir.copyToChannel(right, 1);
+    const conv = ctx.createConvolver();
+    // Avant le tampon, comme le décodeur (attribut `normalize`).
+    conv.normalize = false;
+    conv.buffer = ir;
+    split.connect(conv, s.channel).connect(output);
+    nodes.push(conv);
+  }
+  return {
+    input,
+    output,
+    disconnect() {
+      for (const n of nodes) n.disconnect();
+    },
+  };
 }
 
 /**

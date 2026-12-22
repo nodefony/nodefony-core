@@ -4,6 +4,8 @@
  * fondu, mesure, destination), la sortie PROGRAMME (le master vers la sortie
  * du contexte) et les sorties en flux portées dessus. Les critères de D6
  * (sorties en flux, mix-minus) restent dans `clientMediaRender.test.ts`.
+ * Étape 2, en fin de fichier : la sortie BINAURALE (le casque de la régie par
+ * enceintes virtuelles).
  *
  * Rendu réel sous Node (`node-web-audio-api`). Le temps réel est simulé
  * comme dans `clientMediaSpatialConsole.test.ts` : la console se croit en
@@ -11,9 +13,21 @@
  */
 import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ListeningMode } from "../src/model/spatial";
+import {
+  HEADPHONE_BUS_CHANNELS,
+  HEADPHONE_DIRECT,
+  SPEAKER_LAYOUTS,
+  SpatialError,
+  sphericalHarmonics,
+} from "../src/model/spatial";
+import type {
+  ISpeaker,
+  ListeningMode,
+  SpeakerLayoutName,
+} from "../src/model/spatial";
 import { silentStereo } from "../src/web/engine/taps/LevelTap";
 import {
+  MONITOR_SOURCE,
   OUTPUT_DELAY_MAX_MS,
   createConsole,
 } from "../src/web/console/Console";
@@ -21,16 +35,25 @@ import type {
   IConsole,
   IConsoleChannel,
   IConsoleOutput,
+  OutputSpec,
 } from "../src/web/console/Console";
 import {
   MediaGraphError,
   createAudioGraph,
 } from "../src/web/engine/AudioGraph";
 import type { IAudioGraph } from "../src/web/engine/AudioGraph";
+import {
+  createBinauralDecoder,
+  createVirtualSpeakers,
+} from "../src/web/spatial/Binaural";
 import { consolePlacement } from "../src/web/spatial/ConsolePlacement";
 import { KU100 } from "../src/web/spatial/ku100";
-import { maxDifference, sine } from "../src/web/testing/signals";
-import { renderScene } from "./offlineRender";
+import {
+  maxDifference,
+  noise,
+  sine,
+} from "../src/web/testing/signals";
+import { renderChannels, renderScene } from "./offlineRender";
 import type { At } from "./offlineRender";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -143,7 +166,8 @@ interface IClock {
 }
 
 function makeClock(ctx: BaseAudioContext): IClock {
-  const queue: { due: number; fn: () => void }[] = [];
+  const queue: { id: number; due: number; fn: () => void }[] = [];
+  let ids = 0;
   // Pendant un geste, le rendu hors ligne est suspendu : la console doit y
   // lire un contexte qui tourne, comme en temps réel.
   Object.defineProperty(ctx, "state", {
@@ -152,14 +176,21 @@ function makeClock(ctx: BaseAudioContext): IClock {
   });
   const capture = <T>(act: () => T): T => {
     const real = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
     vi.stubGlobal("setTimeout", (fn: () => void, ms = 0) => {
-      queue.push({ due: ctx.currentTime + ms / 1000, fn });
-      return 0;
+      queue.push({ id: ++ids, due: ctx.currentTime + ms / 1000, fn });
+      return ids;
+    });
+    // Un minuteur annulé ne sonne pas, comme sur le mur.
+    vi.stubGlobal("clearTimeout", (id: unknown) => {
+      const at = queue.findIndex((q) => q.id === id);
+      if (at >= 0) queue.splice(at, 1);
     });
     try {
       return act();
     } finally {
       vi.stubGlobal("setTimeout", real);
+      vi.stubGlobal("clearTimeout", realClear);
     }
   };
   return {
@@ -473,15 +504,16 @@ describe("sorties (D25) — une sortie en flux : retard, fader, mute", () => {
     const s = open(0.1, { sinks: true });
     const create = vi.spyOn(s.ctx, "createDelay");
     const out = recOf(s);
-    const direct = out.output;
+    const point = out.output;
     out.delay(20);
     expect(out.delayMs).toBe(20);
-    expect(out.output).not.toBe(direct);
+    // Le point de sortie est stable : le même nœud, avec ou sans ligne.
+    expect(out.output).toBe(point);
     const [line] = made(create);
     if (line === undefined) throw new Error("aucune ligne à retard");
     const cutLine = vi.spyOn(line, "disconnect");
     out.delay(0);
-    expect(out.output).toBe(direct);
+    expect(out.output).toBe(point);
     expect(cutLine).toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(1);
   });
@@ -697,7 +729,11 @@ describe("sorties (D25) — la sortie PROGRAMME : le master vers la sortie du co
         stream: null,
         meter: null,
       });
-      expect(pgm.output).toBe(s.desk.masterOutput);
+      // Le point de sortie : un seul nœud, posé à la première lecture.
+      const gains = vi.spyOn(s.ctx, "createGain");
+      const point = pgm.output;
+      expect(pgm.output).toBe(point);
+      expect(gains).toHaveBeenCalledTimes(1);
     });
     expect(nodes).toBe(0);
     for (const c of [0, 1]) expect(maxDifference(ch(x, c), ch(ref, c))).toBe(0);
@@ -950,6 +986,8 @@ describe("sorties (D25) — mémoire : brancher et débrancher, 200 fois", () =>
         }),
       ]);
       for (const out of outs) await out.openMeter({ loudness: false });
+      // Le point de sortie de chacune, posé (un nœud) : rendu au retrait.
+      for (const out of outs) expect(out.output).toBeDefined();
       // Des réglages en cours au moment du retrait : leurs rendez-vous attendent.
       s.clock.capture(() => {
         for (const out of outs) {
@@ -1084,5 +1122,586 @@ describe("sorties (D25) — la mesure : ce qui sort, après le retard, chargée 
     s.desk.removeOutput("rec");
     expect(await rejection(opening)).toBe("unknown");
     expect(out.meter).toBeNull();
+  });
+});
+
+// ── D25, étape 2 : la sortie binaurale ──
+
+const FIVE: ListeningMode = { mode: "speakers", layout: "5.1" };
+const SEVEN: ListeningMode = { mode: "speakers", layout: "7.1" };
+/** Une console spatialisée, des flux mesurables, 14 canaux rendus : 8 … 13 pour les mesures. */
+const EARS: ISceneOptions = { channels: 14, spatial: true, sinks: true };
+
+/** Dérive un nœud stéréo vers les canaux `to` et `to + 1` du rendu. */
+function tap(ctx: BaseAudioContext, node: AudioNode, to: number): void {
+  const split = ctx.createChannelSplitter(2);
+  const merge = ctx.createChannelMerger(ctx.destination.channelCount);
+  node.connect(split);
+  split.connect(merge, 0, to);
+  split.connect(merge, 1, to + 1);
+  merge.connect(ctx.destination);
+}
+
+/** Le faux flux de la dernière sortie ouverte. */
+function lastSink(s: IScene): AudioNode {
+  const sink = s.sinks.at(-1);
+  if (sink === undefined) throw new Error("pas de flux : option sinks");
+  return sink;
+}
+
+/** Ouvre une sortie binaurale (filtres KU100), mesurée aux canaux `to`, `to + 1`. */
+function earsOf(
+  s: IScene,
+  id: string,
+  source: "master" | "monitor",
+  to: number,
+  delayMs = 0,
+): IConsoleOutput {
+  const out = s.desk.addOutput(id, {
+    source,
+    destination: STREAM,
+    format: "binaural",
+    decoder: KU100,
+    delayMs,
+  });
+  tap(s.ctx, lastSink(s), to);
+  return out;
+}
+
+/** Plus grande dérivée seconde entre `t0` et `t1`. */
+function curveIn(a: Float32Array, t0: number, t1: number): number {
+  let m = 0;
+  for (let i = Math.round(t0 * SR) + 2; i < Math.round(t1 * SR); i++)
+    m = Math.max(
+      m,
+      Math.abs((a[i] ?? 0) - 2 * (a[i - 1] ?? 0) + (a[i - 2] ?? 0)),
+    );
+  return m;
+}
+
+describe("sorties (D25, étape 2) — les enceintes virtuelles : matrice et décodeur en UN filtre par enceinte", () => {
+  /**
+   * La chaîne ÉCRITE EN ENTIER (D25, décision 2) : chaque canal encodé à
+   * l'angle de son enceinte dans le bus ambisonique (matrice statique,
+   * N → 16), puis le décodeur fixe de D22. Le LFE n'y entre pas.
+   */
+  const written = (
+    ctx: BaseAudioContext,
+    speakers: readonly ISpeaker[],
+    count: number,
+  ): { input: AudioNode; output: AudioNode } => {
+    const input = ctx.createGain();
+    input.channelCount = count;
+    input.channelCountMode = "explicit";
+    input.channelInterpretation = "discrete";
+    const split = ctx.createChannelSplitter(count);
+    const bus = ctx.createChannelMerger(HEADPHONE_BUS_CHANNELS);
+    const decoder = createBinauralDecoder(ctx, KU100);
+    input.connect(split);
+    const y = new Float64Array(16);
+    for (const s of speakers) {
+      if (s.lfe === true) continue;
+      sphericalHarmonics(3, s.azimuth, s.elevation ?? 0, y);
+      y.forEach((g, h) => {
+        const cell = ctx.createGain();
+        cell.gain.value = g;
+        split.connect(cell, s.channel);
+        cell.connect(bus, 0, HEADPHONE_DIRECT + h);
+      });
+    }
+    bus.connect(decoder.input);
+    return { input, output: decoder.output };
+  };
+
+  /** Un bruit différent par canal (ou sur le seul canal `only`). */
+  const noises = (
+    ctx: BaseAudioContext,
+    count: number,
+    only = -1,
+  ): AudioNode => {
+    const buffer = ctx.createBuffer(count, Math.round(0.3 * SR), SR);
+    for (let c = 0; c < count; c++)
+      if (only < 0 || only === c)
+        buffer.getChannelData(c).set(noise(0.1, 0.3, SR, c + 1));
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.start();
+    return node;
+  };
+
+  /** Rend les enceintes virtuelles de `layout` (canaux 0, 1) et la chaîne écrite de `reference` (2, 3). */
+  const both = async (
+    layout: SpeakerLayoutName | readonly ISpeaker[],
+    reference: readonly ISpeaker[],
+    count: number,
+    only = -1,
+  ): Promise<{ x: Float32Array[]; convolvers: number }> => {
+    const ctx = new OfflineAudioContext(4, Math.round(0.3 * SR), SR);
+    const source = noises(ctx, count, only);
+    const spy = vi.spyOn(ctx, "createConvolver");
+    const v = createVirtualSpeakers(ctx, KU100, layout);
+    const convolvers = spy.mock.calls.length;
+    const w = written(ctx, reference, count);
+    source.connect(v.input);
+    source.connect(w.input);
+    tap(ctx, v.output, 0);
+    tap(ctx, w.output, 2);
+    return { x: await renderChannels(ctx), convolvers };
+  };
+
+  it.each([
+    ["5.1", 6, 5],
+    ["7.1", 8, 7],
+  ] as const)(
+    "%s : le même son que la matrice suivie du décodeur, avec un filtre stéréo par enceinte (LFE omis)",
+    async (layout, count, mains) => {
+      const { x, convolvers } = await both(
+        layout,
+        SPEAKER_LAYOUTS[layout],
+        count,
+      );
+      // 16 dans le décodeur seul : ici, un par enceinte de placement.
+      expect(convolvers).toBe(mains);
+      expect(peakIn(ch(x, 0), 0, 0.3)).toBeGreaterThan(0.05);
+      expect(maxDifference(ch(x, 0), ch(x, 2))).toBeLessThan(2e-6);
+      expect(maxDifference(ch(x, 1), ch(x, 3))).toBeLessThan(2e-6);
+      // Les deux oreilles ne sont pas la même : la comparaison juge un rendu.
+      expect(maxDifference(ch(x, 0), ch(x, 1))).toBeGreaterThan(0.01);
+    },
+  );
+
+  it("TÉMOIN : une enceinte déplacée de 10° s'entend ; le LFE seul ne rend rien", async () => {
+    const moved = SPEAKER_LAYOUTS["5.1"].map((s) =>
+      s.label === "SL" ? { ...s, azimuth: -100 } : s,
+    );
+    const { x } = await both(moved, SPEAKER_LAYOUTS["5.1"], 6);
+    expect(maxDifference(ch(x, 0), ch(x, 2))).toBeGreaterThan(1e-3);
+    const lfe = await both("5.1", SPEAKER_LAYOUTS["5.1"], 6, 3);
+    expect(peakIn(ch(lfe.x, 0), 0, 0.3)).toBe(0);
+    expect(peakIn(ch(lfe.x, 1), 0, 0.3)).toBe(0);
+  });
+});
+
+describe("sorties (D25, étape 2) — la sortie binaurale : le casque de la régie pendant que la salle reste en enceintes", () => {
+  it("en 5.1 : la sortie est le master rendu par ses enceintes virtuelles ; une source à droite sonne à droite", async () => {
+    const x = await render(0.6, EARS, (s) => {
+      s.desk.listen(FIVE);
+      s.a.place({ azimuth: 90 });
+      const out = earsOf(s, "casque", "master", 8);
+      expect(out.format).toBe("binaural");
+      expect(out.channels).toBe(2);
+      expect(out.destination).toEqual(STREAM);
+      expect(out.source).toBe("master");
+      expect(s.desk.outputs).toEqual([out]);
+      const ref = createVirtualSpeakers(s.ctx, KU100, "5.1");
+      s.desk.master.output.connect(ref.input);
+      tap(s.ctx, ref.output, 10);
+    });
+    for (const ear of [0, 1])
+      expect(
+        maxDifference(
+          cut(ch(x, 8 + ear), 0.4, 0.59),
+          cut(ch(x, 10 + ear), 0.4, 0.59),
+        ),
+      ).toBeLessThan(1e-6);
+    // La salle garde ses enceintes : droite et arrière droite (VBAP, D14).
+    expect(ampIn(ch(x, 1), 1000, 0.4, 0.59)).toBeGreaterThan(-40);
+    expect(ampIn(ch(x, 5), 1000, 0.4, 0.59)).toBeGreaterThan(-40);
+    // À 90° à droite, l'oreille droite est plus forte que la gauche.
+    expect(
+      ampIn(ch(x, 9), 1000, 0.4, 0.59) - ampIn(ch(x, 8), 1000, 0.4, 0.59),
+    ).toBeGreaterThan(3);
+  });
+
+  it("coût fixe : aucun nœud de plus par tranche, sortie ouverte ou non", () => {
+    const perStrip = (ears: boolean): number => {
+      const s = open(0.1, EARS);
+      s.desk.listen(FIVE);
+      if (ears) earsOf(s, "casque", "monitor", 8);
+      const spies = [
+        vi.spyOn(s.ctx, "createGain"),
+        vi.spyOn(s.ctx, "createConvolver"),
+        vi.spyOn(s.ctx, "createChannelSplitter"),
+        vi.spyOn(s.ctx, "createChannelMerger"),
+        vi.spyOn(s.ctx, "createDelay"),
+      ];
+      const b = s.desk.addChannel("b", {
+        node: player(s.ctx, sine(3000, -20, 0.1, SR)),
+        kind: "voice",
+      });
+      b.place({ azimuth: -40 });
+      return spies.reduce((n, spy) => n + spy.mock.calls.length, 0);
+    };
+    const without = perStrip(false);
+    expect(without).toBeGreaterThan(0);
+    expect(perStrip(true)).toBe(without);
+  });
+
+  it("refus codés : sans placement, autre source, sans filtres ou filtres faux, identifiant pris — et rien ne reste", () => {
+    const bare = open(0.1, { sinks: true });
+    expect(
+      faultOf(() =>
+        bare.desk.addOutput("casque", {
+          source: "master",
+          destination: STREAM,
+          format: "binaural",
+          decoder: KU100,
+        }),
+      ),
+    ).toBe("unsupported");
+    const s = open(0.1, EARS);
+    s.desk.listen(FIVE);
+    s.desk.addGroup("g");
+    const before = JSON.stringify(s.graph.dump());
+    const ofGroup = JSON.parse(
+      '{"source":"g","destination":{"kind":"stream"},"format":"binaural"}',
+    ) as OutputSpec;
+    expect(faultOf(() => s.desk.addOutput("casque", ofGroup))).toBe(
+      "unsupported",
+    );
+    // Aucun filtre donné, aucun en service (le mode casque n'a jamais été pris).
+    expect(() =>
+      s.desk.addOutput("casque", {
+        source: "master",
+        destination: STREAM,
+        format: "binaural",
+      }),
+    ).toThrow(SpatialError);
+    expect(() =>
+      s.desk.addOutput("casque", {
+        source: "master",
+        destination: STREAM,
+        format: "binaural",
+        decoder: { order: 3, rate: SR, left: [], right: [] },
+      }),
+    ).toThrow(SpatialError);
+    expect(
+      faultOf(() =>
+        s.desk.addOutput("casque", {
+          source: "master",
+          destination: STREAM,
+          format: "binaural",
+          decoder: KU100,
+          delayMs: OUTPUT_DELAY_MAX_MS + 1,
+        }),
+      ),
+    ).toBe("unsupported");
+    expect(s.desk.outputs).toHaveLength(0);
+    expect(JSON.stringify(s.graph.dump())).toBe(before);
+    earsOf(s, "casque", "master", 8);
+    const held = JSON.stringify(s.graph.dump());
+    expect(
+      faultOf(() =>
+        s.desk.addOutput("casque", {
+          source: "monitor",
+          destination: STREAM,
+          format: "binaural",
+          decoder: KU100,
+        }),
+      ),
+    ).toBe("duplicate");
+    expect(JSON.stringify(s.graph.dump())).toBe(held);
+    expect(s.desk.outputs).toHaveLength(1);
+  });
+
+  it.each(["solo", "solo à part", "écoute avant de prendre"] as const)(
+    "source « monitor », %s : le bus de solo remplace le master, au centre de la tête, puis le master revient ; source « master » : jamais",
+    async (how) => {
+      const x = await render(1, EARS, (s, at) => {
+        s.desk.listen(FIVE);
+        s.a.place({ azimuth: 90 });
+        if (how === "solo à part") s.desk.setSoloRoute("separate");
+        const tone = player(s.ctx, sine(3000, -20, 1, SR));
+        // Hors du master (fader fermé) : seul son PFL la fait entendre.
+        const b =
+          how === "écoute avant de prendre"
+            ? null
+            : s.desk.addChannel("b", { node: tone, kind: "music" });
+        b?.fader(-Infinity);
+        const out = earsOf(s, "casque", MONITOR_SOURCE, 8);
+        expect(out.source).toBe("monitor");
+        earsOf(s, "mix", "master", 10);
+        at(0.3, () => {
+          if (b === null) s.desk.audition({ node: tone });
+          else b.solo(true);
+        });
+        at(0.6, () => {
+          if (b === null) s.desk.audition(null);
+          else b.solo(false);
+        });
+      });
+      const [l, r, mix] = [ch(x, 8), ch(x, 9), ch(x, 10)];
+      // Avant : le master (1 kHz), par ses enceintes virtuelles.
+      expect(ampIn(r, 1000, 0.2, 0.29)).toBeGreaterThan(-40);
+      expect(ampIn(r, 3000, 0.2, 0.29)).toBeLessThan(-70);
+      // Pendant : le solo seul, le même aux deux oreilles (aucun filtre).
+      expect(ampIn(l, 3000, 0.5, 0.59)).toBeGreaterThan(-40);
+      expect(ampIn(l, 1000, 0.5, 0.59)).toBeLessThan(-70);
+      // (À 10⁻⁸ près : le master, fondu, finit de s'éteindre sous le solo.)
+      expect(maxDifference(cut(l, 0.5, 0.59), cut(r, 0.5, 0.59))).toBeLessThan(
+        1e-8,
+      );
+      // La sortie du master, elle, ne voit pas le solo.
+      expect(ampIn(mix, 1000, 0.5, 0.59)).toBeGreaterThan(-40);
+      expect(ampIn(mix, 3000, 0.5, 0.59)).toBeLessThan(-70);
+      // Après : le master revient.
+      expect(ampIn(r, 1000, 0.9, 0.99)).toBeGreaterThan(-40);
+      expect(ampIn(r, 3000, 0.9, 0.99)).toBeLessThan(-70);
+      // Les deux bascules sont des fondus (D5) : aucune discontinuité.
+      const steady = Math.max(
+        curveIn(l, 0.2, 0.29),
+        curveIn(l, 0.5, 0.59),
+        curveIn(l, 0.9, 0.99),
+      );
+      expect(curveIn(l, 0.2, 0.99) / steady).toBeLessThanOrEqual(2);
+    },
+  );
+
+  it("la sortie suit le mode d'écoute, sans clic : stéréo telle quelle, 5.1 et 7.1 par enceintes virtuelles, casque par le décodeur du master", async () => {
+    const x = await render(1.5, { ...EARS, live: true }, (s, at) => {
+      s.a.place({ azimuth: 90 });
+      earsOf(s, "casque", MONITOR_SOURCE, 8);
+      const five = createVirtualSpeakers(s.ctx, KU100, "5.1");
+      const seven = createVirtualSpeakers(s.ctx, KU100, "7.1");
+      s.desk.master.output.connect(five.input);
+      s.desk.master.output.connect(seven.input);
+      tap(s.ctx, five.output, 10);
+      tap(s.ctx, seven.output, 12);
+      at(0.2, () => {
+        s.desk.listen(FIVE);
+      });
+      at(0.6, () => {
+        s.desk.listen({ mode: "binaural" }, { decoder: KU100 });
+      });
+      at(1, () => {
+        s.desk.listen(SEVEN);
+      });
+      for (let k = 20; k < 149; k++)
+        at((k + 0.5) / 100, () => {
+          s.clock.flush();
+        });
+    });
+    const same = (t0: number, t1: number, ref: number): number =>
+      Math.max(
+        maxDifference(cut(ch(x, 8), t0, t1), cut(ch(x, ref), t0, t1)),
+        maxDifference(cut(ch(x, 9), t0, t1), cut(ch(x, ref + 1), t0, t1)),
+      );
+    // Stéréo : ce que reçoivent les haut-parleurs.
+    expect(same(0.16, 0.19, 0)).toBeLessThan(1e-6);
+    // 5.1 : les enceintes virtuelles du 5.1.
+    expect(same(0.5, 0.59, 10)).toBeLessThan(1e-6);
+    // Casque : ce que rend le décodeur du master (les haut-parleurs).
+    expect(same(0.9, 0.99, 0)).toBeLessThan(1e-6);
+    // 7.1 : les enceintes virtuelles du 7.1.
+    expect(same(1.4, 1.49, 12)).toBeLessThan(1e-6);
+    const windows = [
+      [0.16, 0.19],
+      [0.5, 0.59],
+      [0.9, 0.99],
+      [1.4, 1.49],
+    ] as const;
+    for (const [t0, t1] of windows)
+      expect(db(peakIn(ch(x, 9), t0, t1))).toBeGreaterThan(-40);
+    for (const ear of [8, 9]) {
+      const e = ch(x, ear);
+      const steady = Math.max(...windows.map(([t0, t1]) => curveIn(e, t0, t1)));
+      expect(curveIn(e, 0.16, 1.49) / steady).toBeLessThanOrEqual(2);
+    }
+  });
+});
+
+describe("sorties (D25) — le point de sortie est STABLE : une dérivation survit au retard et au mode d'écoute", () => {
+  it("flux : le même nœud d'un retard à l'autre, et la dérivation porte toujours exactement ce qui part dans le flux", async () => {
+    const x = await render(1.3, { ...LIVE_STREAM, channels: 6 }, (s, at) => {
+      const out = recOf(s);
+      const point = out.output;
+      tap(s.ctx, point, 4);
+      for (const [t, ms] of [
+        [0.3, 50],
+        [0.6, 20],
+        [0.9, 0],
+      ] as const)
+        at(t, () => {
+          out.delay(ms);
+          expect(out.output).toBe(point);
+        });
+      for (let k = 30; k < 125; k++)
+        at((k + 0.5) / 100, () => {
+          s.clock.flush();
+          expect(out.output).toBe(point);
+        });
+    });
+    expect(maxDifference(ch(x, 4), ch(x, 2))).toBe(0);
+    for (const t of [0.2, 0.55, 0.85, 1.2])
+      expect(ampIn(ch(x, 4), 1000, t, t + 0.04)).toBeGreaterThan(-21);
+  });
+
+  it("programme : le même nœud après delay() et listen() ; la dérivation suit ce que reçoivent les haut-parleurs, sans clic", async () => {
+    const x = await render(1.6, { ...EARS, live: true }, (s, at) => {
+      s.a.place({ azimuth: -20 });
+      const pgm = s.desk.addOutput("pgm", {
+        source: "master",
+        destination: CONTEXT,
+      });
+      const point = pgm.output;
+      tap(s.ctx, point, 8);
+      const gestures: [number, () => void][] = [
+        [
+          0.2,
+          () => {
+            pgm.delay(30);
+          },
+        ],
+        [
+          0.5,
+          () => {
+            s.desk.listen({ mode: "binaural" }, { decoder: KU100 });
+          },
+        ],
+        [
+          0.9,
+          () => {
+            s.desk.listen(SEVEN);
+          },
+        ],
+        [
+          1.2,
+          () => {
+            pgm.delay(0);
+          },
+        ],
+      ];
+      for (const [t, act] of gestures)
+        at(t, () => {
+          act();
+          expect(pgm.output).toBe(point);
+        });
+      for (let k = 20; k < 159; k++)
+        at((k + 0.5) / 100, () => {
+          s.clock.flush();
+          expect(pgm.output).toBe(point);
+        });
+    });
+    // Chaque fenêtre : 0,15 s au moins après le geste (les fondus sont finis).
+    const windows = [
+      [0.15, 0.19],
+      [0.44, 0.49],
+      [0.84, 0.89],
+      [1.15, 1.19],
+      [1.54, 1.59],
+    ] as const;
+    const e = ch(x, 8);
+    for (const [t0, t1] of windows) {
+      // Le canal gauche : celui des haut-parleurs, au même instant.
+      expect(
+        maxDifference(cut(e, t0, t1), cut(ch(x, 0), t0, t1)),
+        String(t0),
+      ).toBeLessThan(1e-6);
+      expect(db(peakIn(e, t0, t1)), String(t0)).toBeGreaterThan(-40);
+    }
+    const steady = Math.max(...windows.map(([t0, t1]) => curveIn(e, t0, t1)));
+    expect(curveIn(e, 0.15, 1.59) / steady).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("sorties (D25, étape 2) — mémoire : la sortie binaurale branchée et débranchée, 200 fois", () => {
+  it("200 cycles (casque retardé et mesuré, solo, 5.1 → 7.1 → 5.1, réglages en cours au retrait) : chaque nœud est débranché, rien ne reste, rien ne grossit", async () => {
+    const s = open(0.1, {
+      channels: 8,
+      spatial: true,
+      live: true,
+      liveGraph: true,
+      sinks: true,
+    });
+    // L'horloge audio, menée à la main : les rendez-vous d'un changement de
+    // mode attendent le fond du creux (aucun rendu ne la fait avancer ici).
+    let now = 0;
+    Object.defineProperty(s.ctx, "currentTime", {
+      configurable: true,
+      get: () => now,
+    });
+    const settle = (): void => {
+      now += 1;
+      s.clock.flush(true);
+    };
+    s.clock.capture(() => {
+      s.desk.listen(FIVE);
+      // Le solo à part : le câble du master vers les haut-parleurs, qui
+      // n'est pas à la sortie, ne bouge pas (le casque suit quand même).
+      s.desk.setSoloRoute("separate");
+    });
+    settle();
+    const cuts: { mock: { calls: unknown[] } }[] = [];
+    const watch = <N extends AudioNode>(node: N): N => {
+      const seen: AudioNode = node;
+      cuts.push(vi.spyOn(seen, "disconnect"));
+      return node;
+    };
+    const gain = s.ctx.createGain.bind(s.ctx);
+    const delay = s.ctx.createDelay.bind(s.ctx);
+    const splitter = s.ctx.createChannelSplitter.bind(s.ctx);
+    const convolver = s.ctx.createConvolver.bind(s.ctx);
+    vi.spyOn(s.ctx, "createGain").mockImplementation(() => watch(gain()));
+    vi.spyOn(s.ctx, "createDelay").mockImplementation((max) =>
+      watch(delay(max)),
+    );
+    vi.spyOn(s.ctx, "createChannelSplitter").mockImplementation((n) =>
+      watch(splitter(n)),
+    );
+    const convolvers = vi
+      .spyOn(s.ctx, "createConvolver")
+      .mockImplementation(() => watch(convolver()));
+    const listen = vi.spyOn(s.ctx, "addEventListener");
+    const unlisten = vi.spyOn(s.ctx, "removeEventListener");
+    const state = (): string =>
+      JSON.stringify([
+        s.graph.dump(),
+        s.graph.buses.map((b) => b.id),
+        s.desk.outputs.length,
+      ]);
+    const before = state();
+    const perCycle: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      const from = cuts.length;
+      const out = s.clock.capture(() =>
+        s.desk.addOutput("casque", {
+          source: MONITOR_SOURCE,
+          destination: STREAM,
+          format: "binaural",
+          decoder: KU100,
+          delayMs: 20,
+        }),
+      );
+      await out.openMeter({ loudness: false });
+      expect(out.output).toBeDefined();
+      s.clock.capture(() => {
+        s.a.solo(true);
+        s.desk.listen(SEVEN);
+      });
+      settle();
+      // Des réglages et un changement de mode en cours au moment du retrait.
+      s.clock.capture(() => {
+        s.desk.listen(FIVE);
+        s.a.solo(false);
+        out.delay(40);
+        out.fader(-3);
+        out.mute(true);
+        s.desk.removeOutput("casque");
+      });
+      settle();
+      settle();
+      expect(s.clock.pending()).toBe(0);
+      perCycle.push(cuts.length - from);
+    }
+    // 5 filtres (5.1), 7 (7.1), 5 (5.1) par cycle : jamais les 16 du décodeur.
+    expect(convolvers).toHaveBeenCalledTimes(200 * 17);
+    // Tout nœud fabriqué a été débranché.
+    expect(cuts.filter((c) => c.mock.calls.length === 0)).toHaveLength(0);
+    // Le graphe est celui d'avant : mêmes câbles, mêmes bus, aucune sortie.
+    expect(state()).toBe(before);
+    // Autant de nœuds au dernier cycle qu'au premier : rien ne s'accumule.
+    expect(new Set(perCycle).size).toBe(1);
+    // Aucun écouteur du contexte ne reste.
+    expect(listen.mock.calls.length).toBe(unlisten.mock.calls.length);
   });
 });

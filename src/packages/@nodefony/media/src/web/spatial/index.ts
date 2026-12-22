@@ -26,6 +26,10 @@ export {
 } from "../../model/decorrelate";
 export type { IDecorrelationFilter } from "../../model/decorrelate";
 export * from "./Spatializer";
-export { binauralFiltersAt, createBinauralDecoder } from "./Binaural";
-export type { IBinauralDecoder } from "./Binaural";
+export {
+  binauralFiltersAt,
+  createBinauralDecoder,
+  createVirtualSpeakers,
+} from "./Binaural";
+export type { IBinauralDecoder, IVirtualSpeakers } from "./Binaural";
 export * from "./ConsolePlacement";

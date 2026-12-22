@@ -47,6 +47,8 @@
  *   bus (master, sous-groupe, aux) ══ sortie ─ [retard] ─ MediaStreamAudioDestinationNode ─ .stream
  *   tranches de `from` sauf `exclude` ── envois post-fader ─ mix-minus ─ (idem)
  *   master ─ [retard] ─ câble à gain (fader, mute, solo) ─ sortie du contexte     (programme)
+ *   master ─ enceintes virtuelles ─┬─ sortie ─ [retard] ─ flux à deux oreilles    (binaural)
+ *   bus de solo (stéréo, tel quel) ┘   (source `monitor` : l'un OU l'autre, en fondu)
  *
  *  - une SORTIE est un objet (`IConsoleOutput`, D25) : une source, un format,
  *    un retard (un `DelayNode` seulement s'il n'est pas nul), un fader et un
@@ -154,6 +156,12 @@ const MULTICHANNEL_REFUSED: ReadonlySet<Treatment> = new Set<Treatment>([
   "spatial",
 ]);
 export const SOLO_BUS = "solo";
+/**
+ * La source « écoute de la régie » d'une sortie `binaural` (ADR D25) : le
+ * master, que le solo remplace tant qu'un solo (ou une écoute avant de
+ * prendre) est actif.
+ */
+export const MONITOR_SOURCE = "monitor";
 /** Le point d'écoute d'une entrée avant de la prendre (`audition`), vu par le moniteur. */
 const AUDITION = "ecoute";
 /** Un câble à gain sort en 8 τ (≈ −70 dB) : l'entrée se débranche après. */
@@ -414,8 +422,38 @@ export interface IContextOutputSpec {
   readonly delayMs?: number;
 }
 
+/**
+ * Une sortie BINAURALE à ouvrir (ADR D25, décision 2) : le casque de la
+ * régie pendant que la salle reste sur ses enceintes. Elle rend le master
+ * comme l'entendrait un auditeur au centre des enceintes du mode d'écoute
+ * (« enceintes virtuelles »), et suit `listen` : en mode stéréo, la stéréo
+ * telle quelle ; en mode `binaural`, ce que rend le décodeur du master.
+ */
+export interface IBinauralOutputSpec {
+  /**
+   * `master` : le mix, toujours. `monitor` ({@link MONITOR_SOURCE}) :
+   * l'écoute de la régie — le master, que le bus de solo remplace (stéréo,
+   * sans filtre : au centre de la tête) tant qu'un solo ou une écoute avant
+   * de prendre est actif, quel que soit `soloRoute`.
+   */
+  readonly source: typeof MASTER_BUS | typeof MONITOR_SOURCE;
+  /** Un flux à deux canaux, les deux oreilles. */
+  readonly destination: { readonly kind: "stream" };
+  readonly format: "binaural";
+  readonly label?: string;
+  /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
+  readonly delayMs?: number;
+  /**
+   * Les filtres du décodeur (ceux de la tête KU100 :
+   * `media/web/spatial/ku100`). Absents : ceux du mode `binaural` en
+   * service ; aucun : refus (`SpatialError` `option`).
+   */
+  readonly decoder?: IBinauralFilters;
+}
+
 /** Une sortie à ouvrir ({@link IConsole.addOutput}). */
-export type OutputSpec = IStreamOutputSpec | IContextOutputSpec;
+export type OutputSpec =
+  IStreamOutputSpec | IContextOutputSpec | IBinauralOutputSpec;
 
 /** Les options d'un mix-minus ({@link IConsole.createMixMinus}). */
 export type MixMinusOptions = Omit<IStreamOutputSpec, "source" | "destination">;
@@ -472,11 +510,17 @@ export interface IConsoleOutput {
   readonly muted: boolean;
   mute(on: boolean): void;
   /**
-   * Le point d'où part la destination, APRÈS le retard : pour y poser une
-   * dérivation (spectre, enregistreur). Il change à chaque changement de
-   * retard, et, pour une sortie `context`, de mode d'écoute (`listen`). Une sortie
-   * `context` joue son fader et son mute sur son câble vers la destination
-   * (aucun nœud de plus) : ce point est pris juste avant eux.
+   * Le point d'où dériver ce qui sort, APRÈS le retard (spectre,
+   * enregistreur). STABLE : le même nœud tant que la sortie existe, quels
+   * que soient les changements de retard et de mode d'écoute — une
+   * dérivation posée dessus reste branchée. C'est un `GainNode` en
+   * dérivation, posé à la première lecture seulement (aucun nœud tant que
+   * personne ne le demande, aucun dans le chemin de la sortie). Quand ce
+   * qui le nourrit change en plein son (retard ou mode du programme), il
+   * descend, change d'amont et remonte en fondu (D5 : un creux de 8 τ,
+   * jamais un saut). Une sortie `context` joue son fader et son mute sur son
+   * câble vers la destination : ce point est pris juste avant eux. Retirée,
+   * la sortie rend ce nœud.
    */
   readonly output: AudioNode;
   /**
@@ -573,12 +617,20 @@ export interface IConsole {
    *    sortie du contexte audio et lui donne un retard, un fader, un mute et
    *    une mesure ; sans elle, le master y va tel quel. Un solo écouté sur
    *    les haut-parleurs la remplace le temps du solo, comme il remplace le
-   *    master.
+   *    master ;
+   *  - `format: "binaural"`, `destination: { kind: "stream" }` : le casque
+   *    de la régie ({@link IBinauralOutputSpec}), par enceintes virtuelles
+   *    tant que le mode d'écoute est en enceintes. Coût fixe : un filtre
+   *    stéréo par enceinte, aucun nœud par tranche.
    *
    * @throws MediaGraphError `unknown` (bus absent), `duplicate` (identifiant
    *   pris), `unsupported` (retard hors de 0 … `OUTPUT_DELAY_MAX_MS`, format
    *   d'un flux autre que mono ou stéréo, destination inconnue, sortie
-   *   `context` d'une autre source que `master` ou en double)
+   *   `context` d'une autre source que `master` ou en double, sortie
+   *   `binaural` d'une autre source que `master` ou `monitor`, ou d'une
+   *   console sans `spatial`)
+   * @throws SpatialError `option` : sortie `binaural` sans filtres, ou mal
+   *   formés
    */
   addOutput(id: string, spec: OutputSpec): IConsoleOutput;
   /**
@@ -687,6 +739,16 @@ export interface ISpatialKit {
     ctx: BaseAudioContext,
     filters: IBinauralFilters | undefined,
   ): IConsoleStage;
+  /**
+   * Les enceintes virtuelles d'un mode d'enceintes (D25) : ses canaux → les
+   * deux oreilles. `null` hors d'un mode d'enceintes ; les filtres sont
+   * vérifiés dans tous les cas (`SpatialError` `option`).
+   */
+  virtual(
+    ctx: BaseAudioContext,
+    mode: ListeningMode,
+    filters: IBinauralFilters | undefined,
+  ): IConsoleStage | null;
   /** Une stéréo vers la paire stéréo du mode (`null` : inutile). */
   route(ctx: BaseAudioContext, mode: ListeningMode): IConsoleStage | null;
   /** Vérifie les réglages d'une diffusion (lève `SpatialError` `option`). */
@@ -731,8 +793,13 @@ export interface IConsoleOptions {
 export const LISTEN_DIP_S = 8 * RAMP_TAU_S;
 
 /** La sortie demandée part-elle dans un flux ? */
-const toStream = (spec: OutputSpec): spec is IStreamOutputSpec =>
+const toStream = (
+  spec: OutputSpec,
+): spec is IStreamOutputSpec | IBinauralOutputSpec =>
   spec.destination.kind === "stream";
+/** La sortie demandée est-elle binaurale ? */
+const toEars = (spec: OutputSpec): spec is IBinauralOutputSpec =>
+  "format" in spec && spec.format === "binaural";
 
 /** Les formats d'une sortie en flux (RFC 7587 : stéréo au plus). */
 const STREAM_FORMATS: ReadonlySet<string> = new Set<StreamFormat>([
@@ -833,7 +900,15 @@ export function createConsole(
   /** Les sorties en flux, et ce qu'il faut défaire pour les retirer. */
   const outputs = new Map<
     string,
-    { output: IConsoleOutput; close: () => void; retarget?: () => void }
+    {
+      output: IConsoleOutput;
+      close: () => void;
+      retarget?: () => void;
+      /** Une sortie binaurale : prépare son étage pour `mode` (sans rien toucher), et rend de quoi le poser. */
+      remode?: (mode: ListeningMode) => () => void;
+      /** Une sortie binaurale `monitor` : le solo a commencé ou fini. */
+      follow?: () => void;
+    }
   >();
   /**
    * Une détection de parole qui commande : ses voix, et combien de tranches
@@ -1175,6 +1250,71 @@ export function createConsole(
   };
   const unity = (): number => 1;
 
+  /** Le point de sortie stable d'une sortie ({@link IConsoleOutput.output}). */
+  interface IOutputPoint {
+    readonly node: AudioNode;
+    /** Ce qui sort a changé de nœud ; `silent` : rien n'y sonne à cet instant. */
+    feed(silent: boolean): void;
+    close(): void;
+  }
+  /**
+   * Le point STABLE d'où dériver ce qui sort par `from()` : un `GainNode`
+   * en dérivation (jamais dans le chemin de la sortie), posé seulement quand
+   * on le demande, et qui reste le même nœud quand le retard ou le mode
+   * d'écoute changent ce qui le nourrit. Le changement est un fondu (D5) :
+   * le point descend (8 τ), change d'amont, remonte — jamais un saut d'une
+   * ligne à retard à l'autre ; quand rien ne sonne, d'un coup.
+   */
+  const pointOf = (from: () => AudioNode): IOutputPoint => {
+    let node: GainNode | null = null;
+    let fed: AudioNode | null = null;
+    let moving = false;
+    let closed = false;
+    const posed = (): boolean => node !== null;
+    const plug = (): void => {
+      if (node === null) return;
+      const next = from();
+      if (next !== fed) {
+        if (fed !== null) unplug(fed, node);
+        fed = next;
+        next.connect(node);
+      }
+      if (moving) rampTo(ctx, node.gain, 1);
+      moving = false;
+    };
+    return {
+      get node() {
+        if (closed) return from();
+        if (node === null) {
+          node = ctx.createGain();
+          fed = from();
+          fed.connect(node);
+        }
+        return node;
+      },
+      feed(silent) {
+        // Un fondu en cours prendra l'amont du moment : le dernier vaut.
+        if (node === null || moving || from() === fed) return;
+        if (silent || !realtime) {
+          plug();
+          return;
+        }
+        moving = true;
+        rampTo(ctx, node.gain, 0);
+        atTime(posed, ctx.currentTime + FADE_MS / 1000, plug);
+      },
+      close() {
+        closed = true;
+        if (node !== null) {
+          if (fed !== null) unplug(fed, node);
+          node.disconnect();
+        }
+        node = null;
+        fed = null;
+      },
+    };
+  };
+
   /**
    * Ouvre une sortie en flux : un bus (sa somme, son fader, son mute), sa
    * ligne à retard s'il y en a un, puis son flux. Mixage des canaux
@@ -1184,10 +1324,11 @@ export function createConsole(
   const openStream = (
     id: string,
     source: OutputSource,
-    asked: MixMinusOptions,
+    asked: Omit<MixMinusOptions, "format"> & { readonly format?: OutputFormat },
+    ears = false,
   ): { output: IConsoleOutput; bus: IBus } => {
-    const format = asked.format ?? "mono";
-    if (!STREAM_FORMATS.has(format))
+    const format: OutputFormat = ears ? "binaural" : (asked.format ?? "mono");
+    if (!ears && !STREAM_FORMATS.has(format))
       throw refused(
         `format « ${format} » : une sortie en flux est mono ou stéréo (RFC 7587)`,
       );
@@ -1211,6 +1352,7 @@ export function createConsole(
     let gone = false;
     const tail = (): AudioNode => line ?? bus.output;
     const meter = metering(tail, unity);
+    const point = pointOf(tail);
     /** Pose le retard `ms`, d'un coup : à faire quand ce qui sort est muet. */
     const pose = (ms: number): void => {
       if (line !== null) {
@@ -1223,6 +1365,8 @@ export function createConsole(
       if (line !== null) bus.output.connect(line);
       if (node !== null) tail().connect(node);
       meter.feed(tail());
+      // Posé quand ce qui sort est muet : le point change d'amont d'un coup.
+      point.feed(true);
     };
     pose(wanted);
     const alive = (): boolean => !gone;
@@ -1271,7 +1415,7 @@ export function createConsole(
         if (!holding) bus.mute(on);
       },
       get output() {
-        return tail();
+        return point.node;
       },
       get meter() {
         return meter.meter;
@@ -1285,6 +1429,7 @@ export function createConsole(
       close: () => {
         gone = true;
         meter.close(true);
+        point.close();
         line?.disconnect();
         node?.disconnect();
         graph.removeBus(id);
@@ -1361,6 +1506,73 @@ export function createConsole(
     return output;
   };
 
+  /**
+   * Ouvre une sortie BINAURALE (D25, décision 2) : une sortie en flux à deux
+   * canaux, nourrie par le master rendu aux deux oreilles — ses enceintes
+   * virtuelles en mode d'enceintes (un étage du kit, posé UNE fois derrière
+   * le master : aucun nœud par tranche), le master tel quel en stéréo, ce
+   * que rend son décodeur au casque. Source `monitor` : le bus de solo
+   * (stéréo, sans filtre : au centre de la tête) remplace le master tant
+   * qu'un solo est actif, en fondu croisé (D5).
+   */
+  const openEars = (id: string, spec: IBinauralOutputSpec): IConsoleOutput => {
+    if (kit === null) throw unplaced();
+    const placement = kit;
+    // Une chaîne quelconque : un appelant sans types peut tout donner.
+    const source: string = spec.source;
+    const monitored = source === MONITOR_SOURCE;
+    if (!monitored && source !== MASTER_BUS)
+      throw refused(
+        "une sortie `binaural` rend `master` ou `monitor` (l'écoute de la régie)",
+      );
+    const filters = spec.decoder ?? decoding ?? undefined;
+    // Vérifié et fabriqué d'abord : un refus ne laisse rien dans le graphe.
+    let stage = placement.virtual(ctx, listening, filters);
+    let opened: { output: IConsoleOutput; bus: IBus };
+    try {
+      opened = openStream(id, spec.source, spec, true);
+    } catch (error) {
+      stage?.disconnect();
+      throw error;
+    }
+    const { output, bus } = opened;
+    const name = `${id}:enceintes`;
+    /** Ce que la sortie écoute du master, dans le mode en service. */
+    let from = staged(name, master.output, stage, masterOut);
+    /** Le bus de solo a pris la place du master. */
+    let solo = monitored && soloing;
+    graph.connect(solo ? soloBus : from, bus);
+    const entry = outputs.get(id);
+    if (entry === undefined) return output;
+    const close = entry.close;
+    entry.close = (): void => {
+      close();
+      unstage(from, master.output, stage);
+    };
+    entry.remode = (mode) => {
+      const next = placement.virtual(ctx, mode, filters);
+      return (): void => {
+        const was = from;
+        const old = stage;
+        stage = next;
+        from = staged(name, master.output, next, masterOut);
+        if (was.id === from.id) return;
+        // Le nouveau câble monte au fond du creux du master, comme son
+        // décodeur : avant, le master porte encore l'ancien format.
+        if (!solo) swap(was, from, [bus], LISTEN_DIP_S);
+        retire(was, master.output, old);
+      };
+    };
+    if (monitored)
+      entry.follow = (): void => {
+        if (solo === soloing) return;
+        solo = soloing;
+        if (solo) swap(from, soloBus, [bus]);
+        else swap(soloBus, from, [bus]);
+      };
+    return output;
+  };
+
   /** La sortie programme en service (D25) : elle porte le master vers la sortie du contexte. */
   interface IProgram {
     readonly id: string;
@@ -1368,6 +1580,7 @@ export function createConsole(
     /** Le niveau de son câble vers la destination : son fader, ou `-Infinity` coupée. */
     db: Gain;
     readonly meter: IOutputMetering;
+    readonly point: IOutputPoint;
   }
   let program: IProgram | null = null;
   /** Ce que la régie écoute du master : `masterOut`, ou la ligne à retard du programme. */
@@ -1408,6 +1621,7 @@ export function createConsole(
       heardAt = 0;
     }
     program?.meter.feed(heard.output);
+    program?.point.feed(false);
     // L'ancienne ligne part avec son câble, une fois fondu (le graphe le retire).
     if (old !== null)
       afterFade(() => {
@@ -1456,6 +1670,7 @@ export function createConsole(
         () => heard.output,
         () => dbToGain(state.db),
       ),
+      point: pointOf(() => heard.output),
     };
     const level = (): void => {
       state.db = muted ? -Infinity : faderDb;
@@ -1522,7 +1737,7 @@ export function createConsole(
         level();
       },
       get output() {
-        return heard.output;
+        return state.point.node;
       },
       get meter() {
         return state.meter.meter;
@@ -1536,6 +1751,7 @@ export function createConsole(
       output,
       close: () => {
         state.meter.close(true);
+        state.point.close();
         program = null;
         rehear();
       },
@@ -1565,6 +1781,9 @@ export function createConsole(
         ...[...soloedGroups].map((id) => ({ id, solo: true })),
         { id: AUDITION, solo: auditioned !== null },
       ]) === "solo";
+    // Les casques de la régie (sorties binaurales `monitor`) suivent le solo,
+    // où qu'il soit aiguillé.
+    for (const o of outputs.values()) o.follow?.();
     const next: MonitorSource =
       soloing && soloRoute === "speakers" ? "solo" : "master";
     if (next === monitor) return;
@@ -2561,6 +2780,7 @@ export function createConsole(
         throw refused(
           `destination « ${String(spec.destination.kind)} » inconnue`,
         );
+      if (toEars(spec)) return openEars(id, spec);
       const feed = spec.source;
       if (typeof feed !== "string") return openMinus(id, feed, spec);
       const source =
@@ -2664,6 +2884,9 @@ export function createConsole(
           : null;
       const commits = [...placers.values()].map((p) => p.plan(mode, true));
       const pair = kit.route(ctx, mode);
+      const remodes: (() => void)[] = [];
+      for (const o of outputs.values())
+        if (o.remode !== undefined) remodes.push(o.remode(mode));
       // Le rendu stéréo parallèle s'ouvre AVANT tout changement (creux,
       // balances, étages) : il porte alors ce que portent les bus.
       if (twinsWanted(mode)) openTwins();
@@ -2706,6 +2929,8 @@ export function createConsole(
         // (Par la sortie programme, s'il y en a une : sa ligne à retard est refaite.)
         rehear(LISTEN_DIP_S);
       }
+      // Les sorties binaurales passent à l'étage du nouveau mode.
+      for (const remode of remodes) remode();
       decoding = filters;
       // Au fond du creux : la destination prend ses canaux (à la montée
       // comme à la descente : jamais sous le son), les sorties en flux
