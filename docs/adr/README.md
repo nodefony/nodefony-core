@@ -48,4 +48,4 @@ status: stable
 | [0030](0030-services-portes-par-le-superviseur.md)            | Services portés par le superviseur de développement — un hôte, un plan, des états poussés       | accepted | 2026-11-23 |
 | [0031](0031-messages-sortants.md)                             | Messages sortants — courriel, SMS, poussée et application, par un module complet                | proposed | 2026-11-29 |
 | [0032](0032-modules-charges-selon-le-profil.md)               | Modules chargés selon le profil d'exécution — un module qui ne sert que le trafic se déclare    | accepted | 2026-12-11 |
-| [0033](0033-hote-d-agents-normes-comme-frontieres.md)         | Héberger des agents de moteurs tiers — les normes comme frontières, une voie d'outils gouvernée | proposed | 2026-12-21 |
+| [0033](0033-hote-d-agents-normes-comme-frontieres.md)         | Héberger des agents de moteurs tiers — les normes comme frontières, une voie d'outils gouvernée | accepted | 2026-12-21 |

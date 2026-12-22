@@ -4,7 +4,7 @@ title: "Héberger des agents de moteurs tiers — les normes comme frontières, 
 lang: fr
 navTitle: Hôte d'agents
 date: 2026-12-21
-status: proposed
+status: accepted
 publish: false
 deciders: [Christophe CAMENSULI]
 tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
@@ -24,10 +24,11 @@ tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
 
 ## Statut
 
-**Proposé — BROUILLON** issu de la table d'experts du 2026-12-21 (#1031). **Toutes les décisions,
-D0 à D10, sont validées par l'auteur**, sauf l'origine de l'agent du Deck (D9), orientée mais pas figée ;
-reste sa relecture d'ensemble avant le statut Accepté. Chacune
-porte la ligne `**Décision (validée par l'auteur le <date>) :**`.
+**Accepté par l'auteur le 2026-12-22**, à l'issue de la table d'experts du 2026-12-21 (#1031). Les
+décisions D0 à D10 sont validées, chacune porte la ligne `**Décision (validée par l'auteur le <date>) :**`.
+
+**Un point reste ouvert, à dessein** : l'origine de l'agent du Deck (D9) — l'auteur s'oriente vers la
+réutilisation de l'agent de l'application, sans la figer. Elle se tranche dans #539, après un essai réel.
 
 Scénarios : [catalogue « agents hébergés »](scenarios/agents.md).
 
@@ -328,10 +329,6 @@ deux moteurs qui doivent traverser la fonction de D1 avant que D4 la rende stabl
 
 **À reprendre** — dans le module, sans en faire un paquet :
 
-- `THREADS_MAX` est global : un seul ensemble de cent fils pour tous, le plus ancien effacé
-  quel que soit son appelant (`LangchainService.ts#LangchainService`). L'action est ouverte à
-  l'anonyme, donc un visiteur efface les conversations des autres → fils bornés **par appelant**
-  (S-ag-38) ;
 - la mémoire en RAM (`MemorySaver`), perdue au redémarrage → avec #1021 ;
 - le modèle Claude Code, qui lance un binaire par tour hors du superviseur
   ([ADR-0004](0004-inference-llm-backend-supervise.md), [ADR-0030](0030-services-portes-par-le-superviseur.md) D9,
@@ -339,16 +336,17 @@ deux moteurs qui doivent traverser la fonction de D1 avant que D4 la rende stabl
 - appeler les outils par la fonction de D1 dès qu'elle existe ;
 - appliquer la règle de droits de D6.
 
-Retirés de la liste : **l'annulation**, faite (#1377 — `LangchainController.ts#LangchainController`
+Retirés de la liste : **les conversations effacées par un autre visiteur** (S-ag-38), corrigé par
+#1390 — le plafond commun de cent fils a disparu, un fil vit aussi longtemps que sa connexion ;
+**l'annulation**, faite (#1377 — `LangchainController.ts#LangchainController`
 passe `call.signal` à l'agent) ; **les plafonds par appelant**, qui ne sont plus le travail de
 l'exemple — les étapes appartiennent au moteur, le débit au transport (D1, S-ag-15).
 
 **Pourquoi** : une démonstration se recopie, ses défauts avec elle. Corriger le module n'en fait
 pas un paquet ; le laisser tel quel apprend le défaut à qui le recopie.
 
-**Garde** : chaque point « à reprendre » a son ticket à la réécriture des enfants de l'Epic #1024 ;
-le premier, les fils par appelant, porte le test « cent questions d'un anonyme n'effacent pas le
-fil d'un autre appelant », à voir rouge une fois sur le `#touch` actuel.
+**Garde** : chaque point « à reprendre » a son ticket — la mémoire (#1021), le modèle Claude Code
+(#1400), la voie d'appel (#1027), les droits (#1394).
 
 ### D8 — Le moteur propre reste au jalon 12
 
@@ -496,20 +494,22 @@ d'agent (#252).
 
 ## Conséquences
 
-Tickets à ouvrir après validation (non ouverts) :
+Tickets ouverts à l'acceptation :
 
-- la voie d'outils gouvernée (D1) ;
-- le débit des messages sur une socket ouverte, que le limiteur par IP ne borne pas (S-ag-15) ;
-- l'émission de la base d'AG-UI, en option (D3) ;
-- la porte A2A entrante (D5) ;
-- le client MCP de `@nodefony/ai`, prérequis de l'assistant du Deck (D9) ;
-- la règle d'héritage des droits (D6) ;
-- la reprise du POC (D7) ;
-- le gabarit, le skill livré et la doc (D10) .
+- la voie d'outils tracée et confirmée (D1, D4) : #1027, réécrit ;
+- la règle d'héritage des droits (D6) : #1394 ;
+- les événements en AG-UI dans la démonstration, et le contrôle des dépendances de moteurs (D3, D0) :
+  #1395 — la publication en option prend son ticket quand #1025 l'emploie aussi ;
+- la porte A2A entrante (D5) : #1396 ;
+- le client MCP de `@nodefony/ai`, prérequis de l'assistant du Deck (D9) : #1397 ;
+- le débit des messages sur une socket ouverte, que le limiteur par IP ne borne pas (S-ag-15) : #1398 ;
+- le gabarit, le skill livré et la doc (D10) : #1399 ;
+- la reprise du POC (D7) : #1400, et #1021 pour la mémoire.
 
-Déjà faits : l'annulation d'une action temps réel (D2, #1377), la correction d'ADR-0013 §8 (D8, D9).
+Déjà faits : l'annulation d'une action temps réel (D2, #1377), les conversations effacées par un autre
+visiteur (D7, #1390), la correction d'ADR-0013 §8 (D8, D9).
 
-Les enfants de l'Epic #1024 se réécrivent selon ces décisions.
+Les autres enfants de l'Epic #1024 (#1003, #1025, #1026, #1029, #1030) sont réécrits selon ces décisions.
 
 ## Références
 
