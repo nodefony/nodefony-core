@@ -1136,6 +1136,13 @@ YML
   # ce qu'un `fetch` direct ne peut pas voir.
   # Le certificat est auto-signé : on le DONNE à Node plutôt que de désarmer la
   # validation, qui ferait passer la suite contre n'importe quel certificat.
+  #
+  # Le test du front ouvre la page dans un vrai navigateur : le pilote se pose
+  # d'abord, HORS du projet, comme dans la CI que l'application reçoit. Son échec
+  # se dit ici — sans quoi la suite accuserait la page.
+  (cd "$EAPP" && npx nodefony see --install) > "$WORK/.edge-see.out" 2>&1 \
+    || { tail -20 "$WORK/.edge-see.out"; fail "nodefony see --install (edge) — le test du front n'a pas de navigateur"; }
+  ok "pilote du navigateur posé (nodefony see --install)"
   (cd "$EAPP" && NF_E2E_BASE_URL="$EDGE_URL" \
     NODE_EXTRA_CA_CERTS="$EAPP/nodefony/config/certificates/ca/nodefony-root-ca.crt.pem" \
     npm run test:e2e -- --reporter=verbose) > "$WORK/.edge-e2e.out" 2>&1 \
