@@ -15,7 +15,7 @@ tags: [ia, agent, mcp, a2a, ag-ui, securite, design]
 > **Summary.** Nodefony hosts agents written with a third-party engine (LangChain/LangGraph, the
 > Vercel AI SDK, Mastra…). This record decides that Nodefony publishes **no engine abstraction**:
 > no host contract, no per-engine adapter package, no engine of its own. What it publishes instead
-> are the edges that no engine provides — one governed, audited, capped in-process tool path bound
+> are the edges that no engine provides — one governed, audited in-process tool path bound
 > to the caller, cancellation delivered by the transport, and an **A2A** inbound gate declared like
 > an MCP gate. Open standards (MCP for tools, A2A between agents, a standard event stream towards
 > the UI) are the only frontiers; engines are examples and templates, never API.
@@ -56,9 +56,9 @@ Faits relevés au code, qui pèsent sur toutes les options :
   ne trace pas ; seule la porte HTTP (`src/packages/@nodefony/ai/nodefony/mcp/gate.ts`) audite. Et elle
   ne revérifie pas les droits, À DESSEIN (une seule décision, à la collecte) : sa seule garde est
   une phrase de TSDoc, « ne jamais passer ici une liste non filtrée ».
-- **La socket temps réel ne livre pas l'annulation à une action** : le client parti, la boucle va à
-  son terme (`src/modules/langchain/nodefony/controllers/LangchainController.ts#LangchainController.ask`).
-  Le transport SSE, lui, l'a (`sse.onClose`, [SSE](../../src/packages/@nodefony/http/docs/sse.md)).
+- **La socket temps réel ne livrait pas l'annulation à une action** : le client parti, la boucle allait
+  à son terme (`src/modules/langchain/nodefony/controllers/LangchainController.ts#LangchainController.ask`)
+  — corrigé depuis par #1377 (D2). Le transport SSE, lui, l'avait déjà (`sse.onClose`, [SSE](../../src/packages/@nodefony/http/docs/sse.md)).
 - **Le format d'événements est maison** (`src/modules/langchain/nodefony/interfaces/IAgentEvent.ts`, trois
   variantes, aucune d'erreur) et **copié sans test de parité** par l'aperçu Studio
   (`src/packages/@nodefony/studio/frontend/src/routes/ai/aiPreviewModel.ts#AgentEventType`, sept types différents).
@@ -114,8 +114,8 @@ gabarits (D10).
 ### D1 — Une voie d'appel d'outils gouvernée, UNIQUE, en processus
 
 **Décision (validée par l'auteur le 2026-12-21) :** `@nodefony/ai` publie UNE fonction, liée à
-l'appelant, par laquelle tout agent hébergé appelle les outils de l'application, quel que soit son
-moteur. Elle **collecte** (`collectMcpTools`), **appelle** (`callMcpTool`), **trace** et
+l'appelant, par laquelle tout agent hébergé DANS le serveur appelle les outils de l'application, quel
+que soit son moteur (l'assistant du Deck, hors du serveur, passe par la porte MCP : D9). Elle **collecte** (`collectMcpTools`), **appelle** (`callMcpTool`), **trace** et
 **demande confirmation**. Elle vit à côté de `audit.ts` et naît `@experimental`.
 `collectMcpTools` / `callMcpTool` restent publics mais cessent d'être la voie recommandée aux
 agents. Deux précisions font partie du oui :
@@ -159,7 +159,7 @@ reçoit l'appel en cours, `IRpcCall` (`signal`, `progress`), en second argument 
 gestionnaire à un paramètre reste valide. **Aucun symbole neuf** : le cœur porte déjà le mécanisme
 (`JsonRpcPeer.ts#JsonRpcPeer.registerCall`, signal abattu sur `$/cancelRequest` et à
 `JsonRpcPeer.dispose`, créé à la première lecture) ; le défaut est que `RealtimeController`
-enregistre les actions par `register`, la variante non annulable. Correctif : #1377 (jalon 10.1.0).
+enregistrait les actions par `register`, la variante non annulable. **Livré** par #1377 (10.1.0).
 
 - **Arrêt** (ADR-0027, S-ag-27) : la phase 1 congédie les WebSocket en 1001
   (`http-kernel.ts#HttpKernel.drainTraffic`), la fermeture passe par `onFinish` puis
@@ -236,7 +236,8 @@ contrôle prend le relais.
 
 **Décision (validée par l'auteur le 2026-12-22) :** A2A est la **frontière externe** : la porte par
 laquelle l'agent d'un tiers confie une tâche à celui de l'application. La page de chat et le Deck
-n'en sont **pas** des clients : le chat passe par la socket ou SSE, et ses outils par D1.
+n'en sont **pas** des clients : le chat passe par la socket ou SSE, et ses outils par D1 ;
+l'assistant du Deck a sa propre voie (D9).
 
 - **Pourquoi** : à 300 conversations par pod (~9 000 événements/s), le coût d'A2A face à un simple
   flux de jetons n'est pas mesuré (S-ag-7) ; l'annulation est déjà donnée par le transport (D2) ; et
@@ -270,7 +271,7 @@ mesuré (S-ag-7).
 
 **Décision (validée par l'auteur le 2026-12-21) :** ce qui sépare les deux cas, c'est le JETON.
 
-- **En processus, dans la session d'un utilisateur** (le chat, l'assistant du Deck) : l'agent n'est
+- **En processus, dans la session d'un utilisateur** (le chat) : l'agent n'est
   pas un tiers — aucun jeton, l'humain est là et confirme toute écriture (D1). Il a **les droits de
   qui lui parle**, ses rôles. C'est déjà ce que fait le POC
   (`LangchainController.ts#LangchainController`). Un outil à scope lui est ouvert si ces rôles
@@ -283,6 +284,9 @@ mesuré (S-ag-7).
   (`subjectPolicy: "require"`), ou un compte jetable aux rôles ÉCRITS dans la configuration
   (`ephemeralRoles`) — et ses droits sont **rôles du compte ∧ scopes du jeton**. Aucun scope ne
   se déduit jamais des rôles.
+- **L'assistant du Deck** est hors processus (D9) : il a les droits que la porte MCP de développement
+  accorde — les rôles d'opérateur sans pare-feu, ceux de son jeton quand la porte est protégée. Aucun
+  passe-droit : les mêmes qu'un agent externe.
 - **Au nom d'un utilisateur** (un agent tiers qui agit pour Alice) : échange de jetons RFC 8693,
   chaîne `act` — `tokenExchange` n'est qu'un emplacement de configuration, non implémenté.
   Renvoyé à D5.
@@ -353,9 +357,9 @@ réécrire par l'audit qui ouvrira ce jalon. Seuls les préalables communs se pa
 D1 (la fonction d'appel d'outils) et D2 (l'annulation, livrée par #1377).
 
 L'[ADR-0013](0013-terminal-de-developpement.md) §8 citait `@nodefony/llm`, `@nodefony/agent` et
-`OllamaProvider`, dont aucun n'existe dans le dépôt : il renvoie désormais à la fonction de D1
-pour la boucle d'outils, et au jalon 12 (#1064) pour le moteur propre. Aucune de ses décisions ne
-change.
+`OllamaProvider`, dont aucun n'existe dans le dépôt : il renvoie désormais à D9 pour
+la boucle d'outils, et au jalon 12 (#1064) pour le moteur propre. D9 a depuis tranché le foyer de
+l'assistant et précisé ses amendements D6 et D7.
 
 **Pourquoi** : bâtir le moteur avant que deux moteurs tiers aient traversé D1 (D4), ce serait
 figer un contrat sur un seul exemple.
@@ -485,14 +489,14 @@ Tickets à ouvrir après validation (non ouverts) :
 
 - la voie d'outils gouvernée (D1) ;
 - le débit des messages sur une socket ouverte, que le limiteur par IP ne borne pas (S-ag-15) ;
-- le signal de fin de connexion d'une action temps réel (D2) ;
 - l'émission de la base d'AG-UI, en option (D3) ;
 - la porte A2A entrante (D5) ;
 - le client MCP de `@nodefony/ai`, prérequis de l'assistant du Deck (D9) ;
 - la règle d'héritage des droits (D6) ;
 - la reprise du POC (D7) ;
-- le gabarit, le skill livré et la doc (D10) ;
-- la correction d'ADR-0013 §8 (D8).
+- le gabarit, le skill livré et la doc (D10) .
+
+Déjà faits : l'annulation d'une action temps réel (D2, #1377), la correction d'ADR-0013 §8 (D8, D9).
 
 Les enfants de l'Epic #1024 se réécrivent selon ces décisions.
 
