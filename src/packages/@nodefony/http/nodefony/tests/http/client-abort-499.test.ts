@@ -4,6 +4,7 @@ import https from "node:https";
 import http2 from "node:http2";
 import { randomUUID } from "node:crypto";
 import { IS_PROD_TARGET } from "../helpers/targetEnv";
+import { waitInAction } from "../helpers/abortInAction";
 import { watchScopes } from "../helpers/scopeDrain";
 import {
   compteDansJournal,
@@ -33,13 +34,6 @@ function getJson(path: string): Promise<{ status: number }> {
   });
 }
 
-/** Réponse de `/abort/state?id=X` : la requête X est-elle dans l'action ? */
-const isInflight = (body: unknown): boolean =>
-  typeof body === "object" &&
-  body !== null &&
-  "inflight" in body &&
-  body.inflight === true;
-
 /** GET HTTP/1.1, corps JSON décodé — la voie du témoin des scopes. */
 function getBody(path: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -54,18 +48,25 @@ function getBody(path: string): Promise<unknown> {
   });
 }
 
-// Fires GET /abort/wait (hangs 2s server-side) and destroys the socket after
-// `abortAfterMs` < 2000 → client gone before any response → internal 499.
-function abortedGet(path: string, abortAfterMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    const req = https.request({ ...BASE, path, method: "GET" }, (res) => {
-      res.resume();
-    });
+// Fires GET /abort/wait (hangs 2s server-side) and destroys the socket once the
+// request is SEEN in the action → client gone before any response → 499.
+async function abortedGet(path: string): Promise<void> {
+  const id = `nf-499-${randomUUID()}`;
+  const req = https.request(
+    { ...BASE, path, method: "GET", headers: { "x-request-id": id } },
+    (res) => res.resume(),
+  );
+  const closed = new Promise<void>((resolve) => {
     req.on("error", () => resolve());
     req.on("close", () => resolve());
-    req.end();
-    setTimeout(() => req.destroy(), abortAfterMs);
   });
+  req.end();
+  try {
+    await waitInAction(id);
+  } finally {
+    req.destroy();
+  }
+  await closed;
 }
 
 /**
@@ -219,7 +220,7 @@ describe.skipIf(IS_PROD_TARGET)(
       const N = 8;
       await Promise.all(
         Array.from({ length: N }, () =>
-          abortedGet("/nodefony/test/abort/wait", 100),
+          abortedGet("/nodefony/test/abort/wait"),
         ),
       );
       // Let the close → teardown → logRequest handlers settle.
@@ -328,6 +329,8 @@ describe.skipIf(IS_PROD_TARGET)(
       // détruisant. Lire ce seul champ prenait un client parti pour une
       // réponse finie : 200 au journal, abandon jamais signalé au contrôleur.
       const marque = randomUUID();
+      const id = `nf-499-h2-${marque}`;
+      let seen: Promise<void> = Promise.resolve();
       await new Promise<void>((resolve) => {
         const client = http2.connect("https://localhost:5152", {
           rejectUnauthorized: false,
@@ -335,6 +338,7 @@ describe.skipIf(IS_PROD_TARGET)(
         client.on("error", () => resolve());
         const req = client.request({
           ":path": `/nodefony/test/abort/wait?m=${marque}`,
+          "x-request-id": id,
         });
         req.on("error", () => undefined);
         req.on("close", () => {
@@ -343,8 +347,11 @@ describe.skipIf(IS_PROD_TARGET)(
         });
         req.resume();
         req.end();
-        setTimeout(() => req.close(http2.constants.NGHTTP2_CANCEL), 100);
+        seen = waitInAction(id).finally(() =>
+          req.close(http2.constants.NGHTTP2_CANCEL),
+        );
       });
+      await seen;
       // `/abort/wait` répond à 2 s : on attend qu'il ait fini de travailler.
       await new Promise((r) => setTimeout(r, 2500));
       if (journal === null) {
@@ -375,7 +382,7 @@ describe.skipIf(IS_PROD_TARGET)(
     // appel coupé à 3 s. La durée court jusqu'à la collecte.
     it("la durée profilée d'une requête abandonnée court jusqu'au départ du client", async () => {
       const id = `nf646-wait-${randomUUID()}`;
-      let seenInAction = false;
+      let seen: Promise<void> = Promise.resolve();
       await new Promise<void>((resolve) => {
         const req = https.request(
           {
@@ -394,22 +401,11 @@ describe.skipIf(IS_PROD_TARGET)(
         // contient les 150 ms. Armé sur la session TLS établie, il supposait
         // que le serveur lisait la requête aussitôt — chargé, il la voyait en
         // retard (vécu en CI macOS : 124,9 puis 115,3 ms).
-        void (async () => {
-          for (let i = 0; i < 400; i++) {
-            const state = await getBody(`/nodefony/test/abort/state?id=${id}`);
-            if (isInflight(state)) {
-              seenInAction = true;
-              break;
-            }
-            await new Promise((r) => setTimeout(r, 5));
-          }
+        seen = waitInAction(id).finally(() => {
           setTimeout(() => req.destroy(), 150);
-        })();
+        });
       });
-      expect(
-        seenInAction,
-        "requête constatée dans l'action avant de partir",
-      ).to.equal(true);
+      await seen;
       const profil = await profilDe(id, await loginAsAdmin());
       expect(profil.status).to.equal(499);
       expect(

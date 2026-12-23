@@ -68,6 +68,30 @@ describe("escapeAttributeBrackets — échapper < et > dans les attributs, rien 
   });
 });
 
+describe("inlineStyles — ce que le moteur garde ou ajoute", () => {
+  const page = (css: string, body: string): string =>
+    `<html><head><style>${css}</style></head><body>${body}</body></html>`;
+
+  it("garde une règle qui vise ce que la MESSAGERIE pose (thème sombre d'Outlook)", async () => {
+    const out = await inlineStyles(
+      page(".a{color:red}[data-ogsc] .a{color:#fff}", '<p class="a">x</p>'),
+    );
+    expect(out).toContain("[data-ogsc] .a");
+    expect(out).toContain('style="color:red"');
+  });
+
+  it("répète fond et largeur en attributs, que lit Outlook classique", async () => {
+    const out = await inlineStyles(
+      page(
+        ".t{background-color:#eeeeee;width:600px}",
+        '<table class="t"><tr><td>x</td></tr></table>',
+      ),
+    );
+    expect(out).toMatch(/<table[^>]* width="600"/);
+    expect(out).toMatch(/<table[^>]* bgcolor="#eeeeee"/);
+  });
+});
+
 describe("inlineStyles — de bout en bout", () => {
   it("recopie la règle en ligne et échappe l'attribut que le moteur laisse en clair", async () => {
     const out = await inlineStyles(

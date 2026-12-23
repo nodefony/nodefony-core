@@ -755,30 +755,48 @@ describe("GrpcEndpoint.serve — sur un vrai serveur HTTP/1.1", () => {
     }
   });
 
-  it("une requête sans autorité (HTTP/1.0 sans Host) : 400 rendu au pipeline, réponse non prise", async () => {
-    const service = makeService();
-    const srv = await serveWith(
-      new GrpcEndpoint(service),
-      () => new Target("A"),
-    );
-    try {
-      const status = await new Promise<string>((resolve, reject) => {
-        const socket = net.connect(srv.port, "127.0.0.1", () => {
-          socket.write(
-            `POST ${path(service)} HTTP/1.0\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}`,
-          );
-        });
-        let data = "";
-        socket.on("data", (d) => (data += String(d)));
-        socket.on("end", () => resolve(data.split("\r\n")[0] ?? ""));
-        socket.on("error", reject);
+  /** Première ligne de la réponse à une tête HTTP écrite octet par octet. */
+  async function rawStatus(port: number, head: string): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const socket = net.connect(port, "127.0.0.1", () => {
+        socket.write(
+          `${head}\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}`,
+        );
       });
-      expect(status).to.match(/ 400 /);
-      const [rec] = srv.served;
-      expect(rec?.context.sended, "la réponse revient au pipeline").to.equal(
-        false,
+      let data = "";
+      socket.on("data", (d) => (data += String(d)));
+      socket.on("end", () => resolve(data.split("\r\n")[0] ?? ""));
+      socket.on("error", reject);
+    });
+  }
+
+  it("HTTP/1.0 sans Host : servie, la norme le permet (RFC 9112 §3.2)", async () => {
+    const service = makeService();
+    const target = new Target("A");
+    const srv = await serveWith(new GrpcEndpoint(service), () => target);
+    try {
+      const status = await rawStatus(
+        srv.port,
+        `POST ${path(service)} HTTP/1.0`,
       );
-      expect(rec?.context.logged).to.have.length(1);
+      expect(status).to.match(/ 200 /);
+      expect(target.calls).to.have.length(1);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("Host invalide : 400, la méthode n'est pas appelée (RFC 9112 §3.2)", async () => {
+    const service = makeService();
+    const target = new Target("A");
+    const srv = await serveWith(new GrpcEndpoint(service), () => target);
+    try {
+      const status = await rawStatus(
+        srv.port,
+        `POST ${path(service)} HTTP/1.1\r\nHost: user@example.com`,
+      );
+      expect(status).to.match(/ 400 /);
+      expect(target.calls).to.have.length(0);
     } finally {
       await srv.close();
     }
