@@ -49,12 +49,23 @@ class LangchainController extends RealtimeController {
    * n'a été posée (allocation paresseuse).
    */
   #threadId: string | null = null;
+  /** La connexion est fermée : plus aucun fil ne doit lui survivre. */
+  #closed = false;
 
   constructor(
     context: ContextType,
     @Inject("LangchainService") private readonly agent: ILangchainService,
   ) {
     super("langchain", context);
+    // La conversation vit aussi longtemps que sa connexion : son fil n'est connu
+    // de personne d'autre, il serait gardé pour rien. `once` : le contexte
+    // détache l'écouteur en le tirant, et meurt avec la connexion.
+    context.once("onFinish", () => {
+      this.#closed = true;
+      this.#forgetThread().catch((error: unknown) => {
+        this.log(error, "ERROR");
+      });
+    });
   }
 
   /** Handshake de la socket Nodefony — toutes les frames passent par ici. */
@@ -101,10 +112,15 @@ class LangchainController extends RealtimeController {
   /** Nouvelle conversation : l'agent oublie ce qui a été dit sur cette connexion. */
   @RealtimeAction("langchain:reset", { authenticated: false })
   async reset(): Promise<{ reset: true }> {
+    await this.#forgetThread();
+    return { reset: true };
+  }
+
+  /** Détache le fil de la connexion, puis l'efface de la mémoire de l'agent. */
+  async #forgetThread(): Promise<void> {
     const threadId = this.#threadId;
     this.#threadId = null;
     if (threadId !== null) await this.agent.forget(threadId);
-    return { reset: true };
   }
 
   /**
@@ -154,13 +170,13 @@ class LangchainController extends RealtimeController {
       );
     }
     this.#asking = true;
+    const threadId = (this.#threadId ??= randomUUID());
     try {
-      this.#threadId ??= randomUUID();
       return await this.agent.ask(
         question,
         this.#caller(),
         (event: IAgentEvent) => this.notifyClient("langchain:agent", event),
-        { threadId: this.#threadId, model: rawModel, signal: call.signal },
+        { threadId, model: rawModel, signal: call.signal },
       );
     } catch (error) {
       // Un modèle hors catalogue est une faute de l'appelant, dite comme telle
@@ -174,6 +190,11 @@ class LangchainController extends RealtimeController {
       throw error;
     } finally {
       this.#asking = false;
+      // Fil abandonné PENDANT la question (fermeture, « Nouvelle conversation ») :
+      // la boucle a pu l'écrire après son effacement — on l'efface de nouveau.
+      if (this.#closed || this.#threadId !== threadId) {
+        await this.agent.forget(threadId);
+      }
     }
   }
 
