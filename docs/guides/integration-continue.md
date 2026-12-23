@@ -109,6 +109,7 @@ La règle s'écrit par deux expressions recopiées dans chaque matrice, gardées
 
 **Un job jamais attribué est relancé, pas compté vert.** L'abandon faute
 de machine frappe encore (annotation « The job was not acquired by Runner »).
+`ci-ok` n'accepte que `success` et `skipped` : la fusion attend donc que ces jobs aient tourné.
 `rerun-unacquired.yml` relance alors le run, deux fois au plus, mais seulement si
 TOUS ses jobs en échec sont des jobs jamais attribués ou les agrégateurs qui en
 dépendent (`ci-ok`, « Trois moteurs exercés ») : un vrai rouge interdit la

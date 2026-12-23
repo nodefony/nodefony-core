@@ -27,14 +27,6 @@ interface IAgentEngine {
 }
 
 /**
- * Fils de conversation gardés en mémoire au plus : au-delà, le plus ancien
- * est oublié. Une connexion fermée n'efface pas son fil (la socket n'en
- * prévient pas l'action) — c'est cette borne qui empêche la mémoire de croître
- * sans fin.
- */
-const THREADS_MAX = 100;
-
-/**
  * Durée de vie du catalogue des modèles : Ollama n'est interrogé qu'une fois
  * par minute, quel que soit le nombre de pages ouvertes.
  */
@@ -56,8 +48,6 @@ class LangchainService extends Service implements ILangchainService {
   module: Module;
   private readonly cfg: ILangchainConfig;
   #engine: Promise<IAgentEngine> | null = null;
-  /** Fils connus, du plus ancien au plus récent (un `Set` garde l'ordre). */
-  #threads: Set<string> | null = null;
   /** Modèles déjà construits, par identifiant (`claude-code:haiku`). */
   #models: Map<string, Promise<BaseChatModel>> | null = null;
   /** Le catalogue, et l'instant où il a été établi. */
@@ -231,7 +221,6 @@ class LangchainService extends Service implements ILangchainService {
       this.#loadEngine(),
     ]);
     const { threadId } = options;
-    if (threadId !== undefined) await this.#touch(threadId, checkpointer);
     return runAgent({
       model,
       tools,
@@ -275,30 +264,17 @@ class LangchainService extends Service implements ILangchainService {
     });
   }
 
-  /** Oublie un fil — « Nouvelle conversation ». */
+  /**
+   * Oublie un fil — « Nouvelle conversation », ou connexion fermée.
+   *
+   * ⭐ C'est le SEUL effacement : la mémoire est bornée par les connexions
+   * ouvertes, jamais par un plafond commun — il ferait effacer la conversation
+   * d'un visiteur par un autre.
+   */
   async forget(threadId: string): Promise<void> {
-    this.#threads?.delete(threadId);
     if (this.#engine === null) return;
     const { checkpointer } = await this.#engine;
     await checkpointer.deleteThread(threadId);
-  }
-
-  /**
-   * Marque un fil comme le plus récent ; au-delà de {@link THREADS_MAX}, le plus
-   * ancien est effacé du checkpointer.
-   */
-  async #touch(
-    threadId: string,
-    checkpointer: BaseCheckpointSaver,
-  ): Promise<void> {
-    this.#threads ??= new Set();
-    this.#threads.delete(threadId);
-    this.#threads.add(threadId);
-    if (this.#threads.size <= THREADS_MAX) return;
-    const oldest = this.#threads.values().next().value;
-    if (oldest === undefined) return;
-    this.#threads.delete(oldest);
-    await checkpointer.deleteThread(oldest);
   }
 }
 

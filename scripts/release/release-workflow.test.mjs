@@ -9,6 +9,7 @@
  * Et la CI ne tourne qu’UNE fois par sha publié : aucun workflow de CI ne se
  * déclenche sur un push vers `main`, qui ne reçoit que des commits déjà poussés.
  */
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -111,6 +112,44 @@ describe("une seule CI par sha — rien ne rejoue la CI sur main (#796)", () => 
       )
       .map(({ file }) => file);
     expect(offenders).toEqual([]);
+  });
+
+  // Le script du job est EXÉCUTÉ, pas relu : une liste noire (`failure`,
+  // `cancelled`) a laissé fusionner une PR sur deux jobs `abandoned` (#1388).
+  const runCiOk = (results) => {
+    const { jobs } = parse(
+      readFileSync(path.join(WORKFLOWS, "node.js.yml"), "utf8"),
+    );
+    const [step] = jobs["ci-ok"].steps;
+    expect(step.shell).toBe("node {0}");
+    const needs = Object.fromEntries(
+      Object.entries(results).map(([job, result]) => [job, { result }]),
+    );
+    const { status, stdout } = spawnSync(process.execPath, ["-e", step.run], {
+      env: { ...process.env, RESULTS: JSON.stringify(needs) },
+      encoding: "utf8",
+    });
+    return { status, stdout };
+  };
+
+  it.each(["success", "skipped"])("ci-ok accepte un job rendu %s", (result) => {
+    const run = runCiOk({ changes: "success", "test-unit": result });
+    expect(run.status, run.stdout).toBe(0);
+  });
+
+  it.each(["failure", "cancelled", "abandoned", "resultat-inconnu"])(
+    "ci-ok refuse un job rendu %s, et le nomme",
+    (result) => {
+      const run = runCiOk({ changes: "success", "test-unit": result });
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain(`test-unit (${result})`);
+    },
+  );
+
+  it("ci-ok refuse un tri prose/code qui n'a pas réussi, même sauté", () => {
+    expect(runCiOk({ changes: "skipped", "test-unit": "skipped" }).status).toBe(
+      1,
+    );
   });
 
   it("ci-ok, le check exigé, attend TOUS les jobs de node.js.yml et tourne quoi qu'il arrive", () => {

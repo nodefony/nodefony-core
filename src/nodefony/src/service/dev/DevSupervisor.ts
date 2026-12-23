@@ -85,6 +85,7 @@ import { SingleInstanceLock } from "./singleInstance";
 import { DevBuilder } from "./DevBuilder";
 import { PromptSession } from "./devPromptSetup";
 import {
+  followTerminalSize,
   fullscreenOptions,
   processTerminalEnvironment,
   readProjectName,
@@ -431,18 +432,17 @@ export class DevSupervisor {
     this.#prompt.attach(terminal);
     // Le serveur écrit dans un tube : il ne reçoit pas `SIGWINCH`. La barre
     // se recompose ici, et la taille lui est relayée.
-    process.stdout.on("resize", () => {
-      terminal.resize();
-      const { columns, rows } = process.stdout;
-      if (columns > 0 && rows > 0) {
+    followTerminalSize(
+      { stdout: process.stdout, signals: process },
+      terminal,
+      (columns, rows) =>
         sendToServer(this.#child, {
           channel: DEV_CHANNEL,
           type: "resize",
           columns,
           rows,
-        });
-      }
-    });
+        }),
+    );
   }
 
   /**

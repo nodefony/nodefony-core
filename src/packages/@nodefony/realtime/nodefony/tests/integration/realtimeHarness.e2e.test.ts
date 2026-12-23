@@ -158,6 +158,20 @@ describe("createRealtimeHarness — le décor d'un test de socket, publié", () 
     h.dispose();
   });
 
+  it("la fermeture tire AUSSI l'écouteur du controller, une seule fois", async () => {
+    let left = 0;
+    const h = createRealtimeHarness((ctx) => {
+      ctx.once("onFinish", () => left++);
+      return new DemoRt(ctx);
+    });
+    await h.connect();
+    await h.subscribe("demo:ticker");
+    h.close();
+    h.dispose();
+    expect(left).to.equal(1);
+    expect(h.controller.disposed).to.deep.equal(["demo:ticker"]);
+  });
+
   it("abonnement REFUSÉ sans identité — le canal authentifié se tait", async () => {
     const h = createRealtimeHarness((ctx) => new DemoRt(ctx), {
       frameAuthorizer: realAuthorizer(),

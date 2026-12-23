@@ -70,6 +70,20 @@ describe("relance — la décision", () => {
     expect(d.realFailures).toEqual(["Tests unit (ubuntu-latest / Node 24.x)"]);
   });
 
+  it("relance un job rendu `abandoned`, et tient un résultat inconnu pour un rouge (#1388)", () => {
+    const abandoned = {
+      ...unacquired("Tests unit (macos-latest / Node 24.x)"),
+      conclusion: "abandoned",
+    };
+    expect(
+      decideRerun({ attempt: 1, jobs: [abandoned, failed("ci-ok")] }).rerun,
+    ).toBe(true);
+    const unknown = { name: "x", conclusion: "inconnu", unacquired: false };
+    expect(
+      decideRerun({ attempt: 1, jobs: [abandoned, unknown] }).realFailures,
+    ).toEqual(["x"]);
+  });
+
   it("ne relance PAS un job annulé pour une autre raison (main, concurrence)", () => {
     const cancelled = {
       name: "Filet CLI (macos-latest / Node 26.x)",

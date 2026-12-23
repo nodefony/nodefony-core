@@ -91,6 +91,7 @@ export function screenGestures(options: {
   }
   gestures.push(
     { keys: "Échap", does: "effacer la sélection" },
+    { keys: "Ctrl+L", does: "redessiner l'écran" },
     options.prompt === true
       ? { keys: "Ctrl+C", does: "effacer ; invite vide : 2× pour arrêter" }
       : { keys: "Ctrl+C", does: "arrêter le serveur" },
