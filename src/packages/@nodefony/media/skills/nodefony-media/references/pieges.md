@@ -139,6 +139,13 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     −180 dB en pause ; prise Safari TV seule −30 à −36 dB, −91 dB en pause. Le choisir par
     réglage de l'application (WebKit), pas par défaut partout : dans Chrome, l'horloge d'une
     `<video>` MSE muette fait des marches d'une image (40 ms) que le pont doit rattraper.
+  - **Safari 27, `texImage2D(video)` peut livrer une image VIDE alors que `readyState` vaut 4** (HLS
+    natif, surtout quand la page se recharge et que la vidéo reste en pause). La prendre donne du
+    noir, et une taille impossible à mesurer : le canvas restait à la taille annoncée, d'où une
+    bande noire à droite d'une source 1440 × 1080. `deinterlace` ne prend jamais une image vide :
+    il la redemande au rafraîchissement suivant. Contrôle : `livePlayer.mjs`, champ « cadrage ».
+  - **Safari 27, `video.seekable` finit à l'infini** avant la première liste d'un direct : un retard
+    calculé dessus vaut `Infinity` ; l'adaptateur natif rend alors `null`.
   - **Safari 27.2, `new VideoFrame(video)` d'une source anamorphosée** (HD 1440 × 1080, points
     4:3) : l'image sort affichée 1440 × 1080, SANS le rapport d'aspect, quand l'élément dit
     `videoWidth` 1920 (mesuré le 2026-12-13). Tout code qui compare la taille affichée de l'image à

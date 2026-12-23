@@ -1436,6 +1436,9 @@ describe("player — adaptateur natif", () => {
     v.currentTime = 150;
     expect(e.liveEdge()).toBe(157);
     expect(e.latency()).toBe(10);
+    // Avant sa première liste, Safari donne au direct une fin infinie.
+    v.seekable = ranges([[0, Infinity]]);
+    expect(e.latency()).toBeNull();
   });
 
   it("déchargé ou détruit : plus de source, plus d'erreur rapportée", () => {

@@ -69,9 +69,10 @@ export function createNativeEngine(
     },
     latency() {
       const s = video.seekable;
-      return s.length > 0
-        ? Math.max(0, s.end(s.length - 1) - video.currentTime)
-        : null;
+      if (s.length === 0) return null;
+      // Avant sa première liste, Safari donne au direct une fin INFINIE.
+      const late = s.end(s.length - 1) - video.currentTime;
+      return Number.isFinite(late) ? Math.max(0, late) : null;
     },
     bitrate: () => null,
     // Le lecteur d'Apple ne se laisse pas arrêter sans vider la vidéo.

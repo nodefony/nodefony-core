@@ -240,7 +240,7 @@ en tête de chaque fichier. Les outils livrés avec le skill sont dans `scripts/
 
 | Outil                                                       | Répond à                                                                                       |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `livePlayer.mjs` `<chrome\|firefox\|safari> <chaîne> [s]`   | le lecteur du direct : première image, images perdues, trous, erreurs de décodage              |
+| `livePlayer.mjs` `<chrome\|firefox\|safari> <chaîne> [s]`   | le lecteur du direct : première image, images perdues, trous, erreurs de décodage, cadrage     |
 | `ownDecode.mjs` `<chrome\|firefox> <extrait> <video\|own>`  | un `VideoDecoder` dans un Worker contre la `<video>`, page visible puis cachée                 |
 | `consoleTake.mjs` (Chrome), `consoleTakeSafari.mjs`         | une vraie prise de la console, découpée par étape ; `--jank` : la fluidité                     |
 | `consoleFirefox.mjs` `<chaîne> [s]`                         | où les images se perdent dans Firefox : montrées, copiées, entrées au mélangeur, sorties       |

@@ -798,7 +798,12 @@ async function pageStall(job: IStallJob): Promise<IStallResult> {
  *
  * @returns la largeur du canvas avant le zap, puis après
  */
-async function pageZapSize(ticks: number): Promise<number[]> {
+async function pageZapSize(job: {
+  ticks: number;
+  /** Ce que la source livre avant la vraie image, au départ : rien, ou l'image d'avant. */
+  first: "good" | "empty";
+}): Promise<number[]> {
+  const { ticks } = job;
   const lib = (globalThis as unknown as { NodefonyDeinterlace: TLib })
     .NodefonyDeinterlace;
   const source = document.createElement("canvas");
@@ -810,7 +815,12 @@ async function pageZapSize(ticks: number): Promise<number[]> {
     ctx.fillStyle = "rgb(128, 128, 128)";
     ctx.fillRect(0, 0, w, 16);
   };
-  paint(32);
+  if (job.first === "good") paint(32);
+  else {
+    // Une image vide (transparente) : WebGL n'y lit rien, sa taille est inconnue.
+    source.width = 24;
+    source.height = 16;
+  }
   let time = 0;
   Object.defineProperties(source, {
     videoWidth: { value: 32 },
@@ -838,9 +848,18 @@ async function pageZapSize(ticks: number): Promise<number[]> {
       await new Promise((resolve) => requestAnimationFrame(resolve));
   };
   await wait();
+  if (job.first === "empty") {
+    paint(24);
+    await wait();
+  }
   const widths = [target.width];
+  if (job.first === "good") {
+    // Le zap est annoncé, mais l'ancienne image est encore livrée un moment.
+    source.dispatchEvent(new Event("emptied"));
+    for (let i = 0; i < 2; i++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
   paint(24);
-  source.dispatchEvent(new Event("emptied"));
   await wait();
   widths.push(target.width);
   handle.stop();
@@ -1490,7 +1509,25 @@ describe.skipIf(lookup.path === null)(
     // attend 30 rafraîchissements d'écran, et n'a rien à disputer aux autres.
     describe("échecs", () => {
       it("zap vers une HD anamorphique (même taille annoncée, image livrée plus étroite) : le canvas suit l'image — pas de bande noire à droite", async () => {
-        expect(await inPage(pageZapSize, 12)).toEqual([32, 24]);
+        expect(await inPage(pageZapSize, { ticks: 12, first: "good" })).toEqual(
+          [32, 24],
+        );
+      });
+
+      it("une première image vide (Safari) : le canvas prend la taille de la suivante, sans bande noire", async () => {
+        const [width] = await inPage(pageZapSize, {
+          ticks: 12,
+          first: "empty",
+        });
+        expect(width).toBe(24);
+      });
+
+      it("une vidéo longtemps vide (en pause au chargement) : même résultat", async () => {
+        const [width] = await inPage(pageZapSize, {
+          ticks: 45,
+          first: "empty",
+        });
+        expect(width).toBe(24);
       });
 
       it("un canvas sans contexte WebGL : `deinterlace` rend null ; `webgl1` force WebGL 1", async () => {

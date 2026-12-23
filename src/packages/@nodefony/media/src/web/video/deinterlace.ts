@@ -591,7 +591,8 @@ export interface IDeinterlaceRenderer {
   /** Envoie une image dans la texture de réserve. `check` : relit le code d'erreur WebGL (coûteux). */
   upload: (source: TFrameSource, check: boolean) => string | null;
   /**
-   * Taille RÉELLE de l'image de réserve. Ce n'est pas forcément
+   * Taille RÉELLE de l'image de réserve ; `[0, 0]` : elle est arrivée vide ;
+   * `null` : mesure impossible ici. Ce n'est pas forcément
    * `videoWidth × videoHeight` : pour des pixels non carrés, Chrome annonce
    * 1024 × 576 et livre à WebGL les 720 × 576 codés (constaté sur un flux SD 16:9).
    * WebGL ne sait pas interroger la taille d'une texture : on la borne en
@@ -840,9 +841,17 @@ export function createRenderer(
           }
           return lo + 1;
         };
-        const w = extent((i) => inside(i, 0));
-        const h = extent((i) => inside(0, i));
-        if (w > 0 && h > 0) size = [w, h];
+        // La taille connue tient-elle toujours ? 4 pixels suffisent à le dire.
+        if (
+          inside(width - 1, height - 1) &&
+          !inside(width, 0) &&
+          !inside(0, height)
+        )
+          size = [width, height];
+        else {
+          const w = extent((i) => inside(i, 0));
+          size = [w, w > 0 ? extent((i) => inside(0, i)) : 0];
+        }
       }
       gl.framebufferTexture2D(
         gl.FRAMEBUFFER,
@@ -996,6 +1005,8 @@ const BLACK_AFTER_S = 5;
  * codé en PAFF : l'image du canvas restait figée. On rend la main à la vidéo.
  */
 const STALL_AFTER_S = 2;
+/** Premières images d'une source dont on relit le code d'erreur et la taille. */
+const CHECKS = 10;
 /** Fenêtre de mesure du repli adaptatif. */
 const WINDOW_MS = 3000;
 
@@ -1184,16 +1195,31 @@ export function deinterlace(
      * Le canvas à la taille de l'image LIVRÉE à WebGL : une ligne du shader =
      * une ligne de la vidéo, un pixel = un texel ; la mise à l'échelle (et les
      * pixels non carrés) est laissée au CSS.
+     *
+     * Vérifiée sur les `CHECKS` premières images d'une source : la première
+     * peut être encore celle d'avant le zap. Et une image VIDE n'est jamais
+     * prise : Safari 27 (Mac, HLS natif) en livre alors que `readyState` vaut
+     * 4, longtemps si la vidéo est en pause au chargement (constaté). La prendre
+     * montrait du noir et figeait le canvas à la taille annoncée — 1920 pour
+     * 1440 texels livrés, une bande noire à droite une fois la lecture partie.
+     *
+     * @returns `false` : image vide, redemandée au rafraîchissement suivant
      */
-    const fit = () => {
-      if (sized) return;
-      sized = true;
+    const take = (): boolean => {
+      error = r.upload(video, checks < CHECKS) ?? error;
+      if (sized && checks >= CHECKS) return true;
+      // Mesure impossible (tampon hors écran refusé) : la taille annoncée.
       const [tw, th] = r.measure() ?? [w, h];
-      if (canvas.width !== tw || canvas.height !== th) {
+      if (tw === 0 || th === 0) return false;
+      checks++;
+      const same = canvas.width === tw && canvas.height === th;
+      if (!same) {
         canvas.width = tw;
         canvas.height = th;
       }
-      r.resize(tw, th);
+      if (!same || !sized) r.resize(tw, th);
+      sized = true;
+      return true;
     };
 
     const time = video.currentTime;
@@ -1225,15 +1251,13 @@ export function deinterlace(
     let step = 1;
     try {
       if (blind) {
-        if (time !== lastTime) {
-          error = r.upload(video, checks++ < 10) ?? error;
-          fit();
+        if (time !== lastTime && take()) {
           fresh = true;
           alone = true;
           lastTime = time;
         }
       } else if (clock === "rvfc") {
-        if (presented !== taken || r.depth === 0) {
+        if ((presented !== taken || r.depth === 0) && take()) {
           // Rien d'annoncé (vidéo en pause, 1re image) : on amorce avec l'image
           // courante. Le navigateur l'annoncera peut-être ensuite : elle ne
           // doit pas passer pour la voisine d'elle-même (tissage à tort).
@@ -1241,8 +1265,6 @@ export function deinterlace(
           step = Math.max(presented - taken, 1);
           if (taken > 0 && step > 1) skipped += step - 1;
           taken = presented;
-          error = r.upload(video, checks++ < 10) ?? error;
-          fit();
           if (halfFrame) {
             gap = r.compare();
             // Demi-image : chaque image manquée est une trame perdue. Constaté :
@@ -1272,9 +1294,7 @@ export function deinterlace(
             mediaTime = presentedTime;
           }
         }
-      } else if (time !== lastTime || r.depth === 0) {
-        error = r.upload(video, checks++ < 10) ?? error;
-        fit();
+      } else if ((time !== lastTime || r.depth === 0) && take()) {
         gap = r.compare();
         if (gap[2] > 0) {
           fresh = true;
@@ -1318,6 +1338,8 @@ export function deinterlace(
         flushed = false;
         // `lookahead` : on montre l'image d'AVANT, dont la suivante vient d'arriver.
         paint(r, lookahead && r.depth === 3 ? 1 : 0, false);
+      } else if (r.depth === 0) {
+        // Rien à montrer encore : l'image attendue est arrivée vide.
       } else if (
         field === 0 &&
         level.rate === 2 &&
@@ -1373,13 +1395,16 @@ export function deinterlace(
       stale - probeAt >= 0.5
     ) {
       try {
-        r.upload(video, false);
-        fit();
-        r.commit();
-        r.cut();
-        paint(r, 0, false);
-        const signature = r.signature();
-        if (probeSignature !== null && signature !== probeSignature) {
+        // Vide : pas d'empreinte, ce sondage ne compte pas.
+        let signature: number | null = null;
+        if (take()) {
+          r.commit();
+          r.cut();
+          paint(r, 0, false);
+          signature = r.signature();
+        }
+        if (signature === null) probeSignature = null;
+        else if (probeSignature !== null && signature !== probeSignature) {
           if (clock === "rvfc" && options.clock === undefined) mute = true;
           else blind = true;
           stale = 0;
