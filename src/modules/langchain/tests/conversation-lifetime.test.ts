@@ -8,11 +8,24 @@ import LangchainController from "../nodefony/controllers/LangchainController";
 import LangchainService from "../nodefony/service/LangchainService";
 
 /** Ce que la boucle a vu, et de quoi la retenir en plein vol. */
-const seen = vi.hoisted(() => ({
-  checkpointers: new Set<unknown>(),
-  questions: [] as number[],
-  hold: null as Promise<void> | null,
-}));
+interface ISeen {
+  readonly checkpointers: Set<unknown>;
+  readonly questions: number[];
+  hold: Promise<void> | null;
+}
+
+/**
+ * Un relevé NEUF par test : un appel garde celui du test qui l'a lancé, si bien
+ * qu'un test abandonné en plein vol n'écrit pas dans le relevé du suivant.
+ */
+const state = vi.hoisted(() => {
+  const fresh = (): ISeen => ({
+    checkpointers: new Set(),
+    questions: [],
+    hold: null,
+  });
+  return { fresh, seen: fresh() };
+});
 
 // Tout est réel — service, contrôleur, mémoire LangGraph — sauf le modèle.
 vi.mock("../nodefony/src/runAgent", async (original) => {
@@ -22,6 +35,7 @@ vi.mock("../nodefony/src/runAgent", async (original) => {
     runAgent: async (
       options: Parameters<typeof actual.runAgent>[0],
     ): ReturnType<typeof actual.runAgent> => {
+      const { seen } = state;
       if (options.memory) seen.checkpointers.add(options.memory.checkpointer);
       const held = seen.hold;
       if (held !== null) await held;
@@ -58,26 +72,29 @@ const open = (service: LangchainService) =>
 
 /** Les fils que la mémoire de l'agent garde encore. */
 function keptThreads(): string[] {
-  return [...seen.checkpointers].flatMap((saver) =>
+  return [...state.seen.checkpointers].flatMap((saver) =>
     saver instanceof MemorySaver ? Object.keys(saver.storage) : [],
   );
 }
 
 describe("LangchainController — une conversation vit aussi longtemps que sa connexion (#1390)", () => {
   beforeEach(() => {
-    seen.checkpointers.clear();
-    seen.questions.length = 0;
-    seen.hold = null;
+    state.seen = state.fresh();
   });
   afterEach(() => getRealtimeHub().clear());
 
-  it("cent autres conversations n'effacent pas la première", async () => {
+  it("cent autres conversations n'effacent pas la première", async ({
+    signal,
+  }) => {
+    const { seen } = state;
     const service = createService();
     const first = open(service);
     await first.connect();
     await first.call("langchain:ask", { question: "Je m'appelle Alice" });
     const others = [];
     for (let i = 0; i < 100; i++) {
+      // Délai dépassé : la boucle s'arrête avec son test.
+      signal.throwIfAborted();
       const other = open(service);
       await other.connect();
       await other.call("langchain:ask", { question: "Bonjour" });
@@ -90,7 +107,8 @@ describe("LangchainController — une conversation vit aussi longtemps que sa co
     expect(keptThreads()).toHaveLength(101);
     for (const h of [first, ...others]) h.close();
     await vi.waitFor(() => expect(keptThreads()).toEqual([]));
-  });
+    // 101 agents montés l'un après l'autre : plus de 5 s sur un poste lent.
+  }, 60_000);
 
   it("la connexion fermée emporte sa conversation", async () => {
     const h = open(createService());
@@ -114,6 +132,7 @@ describe("LangchainController — une conversation vit aussi longtemps que sa co
   ])(
     "%s pendant une question : la réponse tardive ne ressuscite pas le fil",
     async (_geste, leave) => {
+      const { seen } = state;
       let release = (): void => {};
       seen.hold = new Promise((resolve) => (release = resolve));
       const h = open(createService());
