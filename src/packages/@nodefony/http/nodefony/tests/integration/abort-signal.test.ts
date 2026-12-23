@@ -12,8 +12,10 @@
  *   GET /nodefony/test/abort/state  — returns { abortedCount, completedCount, lastAbortReason }
  *   GET /nodefony/test/abort/reset  — resets counters
  */
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import https from "node:https";
+import { randomUUID } from "node:crypto";
+import { waitInAction } from "../helpers/abortInAction";
 
 const BASE = { hostname: "127.0.0.1", port: 5152, rejectUnauthorized: false };
 
@@ -42,20 +44,34 @@ function get(
   });
 }
 
-// Sends a request and destroys the socket after `abortAfterMs`.
-// Resolves once the socket is closed; ignores any client-side error.
-function getAndAbort(path: string, abortAfterMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    const r = https.request({ ...BASE, method: "GET", path }, (_res) => {
-      // ignore — we abort before headers
-    });
-    r.on("error", () => {});
-    r.end();
-    setTimeout(() => {
-      r.destroy();
-      resolve();
-    }, abortAfterMs);
+/** Lance la requête, la CONSTATE dans l'action, puis coupe la socket. */
+async function getAndAbort(path: string): Promise<void> {
+  const id = `nf-abort-${randomUUID()}`;
+  const r = https.request({
+    ...BASE,
+    method: "GET",
+    path,
+    headers: { "x-request-id": id },
   });
+  r.on("error", () => {});
+  r.end();
+  try {
+    await waitInAction(id);
+  } finally {
+    r.destroy();
+  }
+}
+
+/** Attend que le serveur ait compté `count` abandons, puis rend son état. */
+async function stateAfterAborts(count: number): ReturnType<typeof readState> {
+  return vi.waitFor(
+    async () => {
+      const state = await readState();
+      expect(state.abortedCount).to.equal(count);
+      return state;
+    },
+    { timeout: 8000, interval: 25 },
+  );
 }
 
 async function readState(): Promise<{
@@ -83,14 +99,8 @@ describe("P1.3 — Context.signal (AbortSignal)", () => {
 
   it("client abort before response → server observes signal.aborted", async () => {
     const before = await readState();
-    await getAndAbort("/nodefony/test/abort/wait", 150);
-    // Give the server a moment to observe the close and run the abort callback.
-    await wait(200);
-    const after = await readState();
-    expect(after.abortedCount - before.abortedCount).to.equal(
-      1,
-      "abortedCount must increment by 1",
-    );
+    await getAndAbort("/nodefony/test/abort/wait");
+    const after = await stateAfterAborts(before.abortedCount + 1);
     expect(after.completedCount - before.completedCount).to.equal(
       0,
       "completedCount must NOT increment",
@@ -109,9 +119,8 @@ describe("P1.3 — Context.signal (AbortSignal)", () => {
   });
 
   it("abort reason is propagated to signal.reason", async () => {
-    await getAndAbort("/nodefony/test/abort/wait", 100);
-    await wait(200);
-    const s = await readState();
+    await getAndAbort("/nodefony/test/abort/wait");
+    const s = await stateAfterAborts(1);
     expect(s.lastAbortReason).to.match(
       /aborted|closed/i,
       `unexpected reason: "${s.lastAbortReason}"`,
@@ -119,12 +128,10 @@ describe("P1.3 — Context.signal (AbortSignal)", () => {
   });
 
   it("multiple sequential aborts each increment the counter", async function () {
-    for (let i = 0; i < 3; i++) {
-      await getAndAbort("/nodefony/test/abort/wait", 80);
-      await wait(150);
+    for (let i = 1; i <= 3; i++) {
+      await getAndAbort("/nodefony/test/abort/wait");
+      await stateAfterAborts(i);
     }
-    const s = await readState();
-    expect(s.abortedCount).to.equal(3);
   });
 
   it("regression: requests that never read context.signal still succeed (lazy alloc)", async () => {
