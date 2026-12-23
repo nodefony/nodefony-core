@@ -964,25 +964,26 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
 
 ### 8. L'assistant : un client de l'application, jamais un passe-droit
 
-- **Inférence** : `@nodefony/llm`, backend externe supervisé —
+- **Inférence** : un backend externe supervisé —
   [ADR-0004](0004-inference-llm-backend-supervise.md), jamais dans le processus du superviseur.
-  `OllamaProvider` ne transmet aujourd'hui aucun outil et ne diffuse que des jetons : #539 dépend
+  Aucun fournisseur de modèle n'est encore branché sur l'invite : #539 dépend
   de l'audit d'état de l'art ([#245](https://github.com/nodefony/nodefony-core/issues/245)) et
   d'un fournisseur réel ([#246](https://github.com/nodefony/nodefony-core/issues/246)).
-- **Boucle d'outils** : `@nodefony/agent` (`IAgent.stream()` → évènements jeton / appel d'outil /
-  résultat) consommé comme **bibliothèque** — jamais une boucle propre au superviseur, qui
-  deviendrait un second moteur d'agent. Le **foyer** de la boucle est tranché par #245, sur ce
-  compromis : dans le superviseur (hôte), la conversation survit aux rechargements que l'agent
+- **Boucle d'outils** : elle vit dans un worker et appelle les outils par la porte MCP de
+  l'application ([ADR-0033](0033-hote-d-agents-normes-comme-frontieres.md) D9) ; la fonction d'appel
+  de D1 ne sert que les agents hébergés DANS le serveur. Le moteur est choisi dans #539 ; le moteur propre du framework reste au
+  jalon 12 ([#1064](https://github.com/nodefony/nodefony-core/issues/1064), ADR-0033 D8) — jamais une boucle propre au superviseur, qui
+  deviendrait un second moteur d'agent. Le **foyer** de la boucle est tranché par
+  l'ADR-0033 D9 : un worker porté par le superviseur, client MCP de l'application. Le compromis
+  était : dans le superviseur (hôte), la conversation survit aux rechargements que l'agent
   provoque lui-même (auto-développement, livre blanc §6.6), mais sans conteneur, sans syslog ni
   RBAC propres ; dans le serveur, tout cela existe, mais l'état meurt à chaque rechargement.
 - **Outils** : ceux du serveur MCP de l'application (`POST /nodefony/mcp`,
   `src/packages/@nodefony/devkit/nodefony/controllers/McpController.ts#McpController.mcp`) — les MÊMES qu'un
   agent externe, soumis au même RBAC. Aucun outil propre à l'invite.
-- **Confirmation** : pour tout outil dont `annotations.readOnlyHint !== true`. Ce champ, la
-  définition d'outil du dépôt (`IMcpTool`, `src/nodefony/src/types/IMcpTool.ts#IMcpTool`) ne le porte
-  PAS encore — `rg -c readOnlyHint src/nodefony/src` ne rend rien :
-  [#540](https://github.com/nodefony/nodefony-core/issues/540) l'ajoute et l'émet dans
-  `tools/list` AVANT #539 — sans lui, les défauts de la spécification rendent tout outil
+- **Confirmation** : pour tout outil dont `annotations.readOnlyHint !== true`. La définition d'outil du dépôt le porte
+  (`IMcpTool`, `src/nodefony/src/types/IMcpTool.ts#IMcpTool`) et l'émet dans `tools/list`
+  ([#540](https://github.com/nodefony/nodefony-core/issues/540)) — sans lui, les défauts de la spécification rendent tout outil
   destructif. Les annotations d'un serveur local de l'application sont tenues pour fiables ;
   celles d'un serveur tiers, non.
 - **Audit** : l'`id` de la décision voyage dans `tools/call._meta` ; c'est le SERVEUR qui
@@ -998,12 +999,11 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
 
 **Amendement #903 (D6, D7).**
 
-- **D7 — foyer pressenti : le superviseur.** Le compromis ci-dessus reste tranché par #245, mais
-  l'orientation est fixée : l'agent de développement vivra vraisemblablement dans le superviseur,
-  hôte qui survit aux rechargements. Rien dans le socle (§11) ne doit lui fermer la porte : ses
+- **D7 — foyer : le superviseur, dans un worker** (ADR-0033 D9). L'agent de développement survit
+  aux rechargements sans tourner sur la boucle qui dessine le Deck. Rien dans le socle (§11) ne doit lui fermer la porte : ses
   flux sont des canaux `agent:<id>`, sa conversation une vue, ses confirmations une bande.
-- **D6 — une boucle d'événements partagée.** Relais des enfants, rendu, flux du modèle et outils
-  de l'agent tourneront sur la MÊME boucle. Le rendu y est donc un invité borné : régions sales
+- **D6 — une boucle d'événements partagée.** Relais des enfants, rendu et affichage des réponses
+  tournent sur la MÊME boucle ; la boucle de l'agent a la sienne, dans son worker (ADR-0033 D9). Le rendu y est donc un invité borné : régions sales
   seulement, image sautée quand le terminal ne suit pas (§9). Un worker de rendu n'est envisagé
   que si le banc de #896 le montre nécessaire.
 
@@ -1343,7 +1343,7 @@ un tube local, deux pairs symétriques) ; MCP et A2A ne fournissent que des form
 | L'historique comme instance de `Syslog` (des `Pdu`)                   | l'écran porte la sortie BRUTE du serveur — journal formaté, `console.log`, pile d'un crash, bilan — qui n'a ni sévérité ni module ; la limitation de débit de `Syslog` jetterait une partie d'une rafale ; et le superviseur n'a pas de `Syslog`. Les journaux structurés restent dans `Syslog`, lus par le plan d'administration ; seul l'anneau est partagé |
 | Un type `IStatusView` dédié à la barre                                | `IStartupView` est déjà plat et sérialisable : un second type dériverait                                                                                                                                                                                                                                                                                      |
 | `confirm` booléen                                                     | perd qui a décidé, quand, et le refus motivé que l'elicitation MCP distingue de l'annulation ; changer la signature après #538 rouvrirait chaque action                                                                                                                                                                                                       |
-| Une boucle d'agent écrite dans le superviseur                         | second moteur d'agent à côté de `@nodefony/agent`                                                                                                                                                                                                                                                                                                             |
+| Une boucle d'agent écrite dans le superviseur                         | second moteur d'agent à côté de la fonction d'appel d'outils (ADR-0033 D1)                                                                                                                                                                                                                                                                                    |
 | Une ligne de journal par message IPC                                  | un JSON par ligne, quand un tube relaie les octets sans coût                                                                                                                                                                                                                                                                                                  |
 
 ## Pour aller plus loin
