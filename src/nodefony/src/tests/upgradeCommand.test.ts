@@ -289,7 +289,7 @@ describe("isUpgradePending — ce que `--check` compte", () => {
           field: "devDependencies",
           name: "svelte",
           from: "5.61.1",
-          to: "^5.62.0",
+          to: "^5.63.0",
         },
       ],
       imageRelays: [gap],

@@ -81,7 +81,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@node-rs/argon2": "^2.2.2",
   "@types/node": "^26.6.12",
   "@typescript/native-preview": "^7.0.0-dev.20260707.2",
-  oxlint: "^1.98.0",
+  oxlint: "^1.99.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
   // Plage TILDE, pas caret : la 7.1.2000 prête à un membre REDÉCLARÉ la
@@ -109,34 +109,34 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // laisserait npm installer une paire qui ne se parle plus. Le générateur
   // `buf` n'y figure pas : le code est généré dans le dépôt, jamais chez
   // l'utilisateur.
-  "@connectrpc/connect": "2.4.1",
-  "@connectrpc/connect-node": "2.4.1",
+  "@connectrpc/connect": "2.4.2",
+  "@connectrpc/connect-node": "2.4.2",
   "@bufbuild/protobuf": "2.17.0",
   // ── Frontend (consommées par FRONTEND_PARAMS) ──
-  vite: "^8.4.4",
+  vite: "^8.4.5",
   react: "^19.3.1",
   "react-dom": "^19.3.1",
-  "@vitejs/plugin-react": "^6.3.1",
+  "@vitejs/plugin-react": "^6.4.0",
   "@types/react": "^19.3.4",
   "@types/react-dom": "^19.3.0",
   // La scène 3D du jeu Prisme de la démo (`create app --demo`) : chargée à la
   // demande sur sa seule page, jamais par le framework.
-  three: "^0.187.0",
-  "@types/three": "^0.187.0",
+  three: "^0.188.0",
+  "@types/three": "^0.188.0",
   // Le chat de la démo : coloration du code (BSD-3) et formules (MIT), chargées
   // par `import()` au premier bloc qui en a besoin.
   "highlight.js": "^11.13.0",
   katex: "^0.19.1",
   vue: "^3.5.48",
   "@vitejs/plugin-vue": "^6.1.2",
-  svelte: "^5.62.0",
-  "@sveltejs/vite-plugin-svelte": "^7.3.3",
+  svelte: "^5.63.0",
+  "@sveltejs/vite-plugin-svelte": "^7.4.0",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
   // `.svelte`. Tous deux chargent le paquet `typescript`, que l'application
   // déclare déjà — pairs `typescript >=5` et `^5 || ^6`.
-  "vue-tsc": "^3.4.3",
-  "svelte-check": "^4.8.1",
+  "vue-tsc": "^3.4.4",
+  "svelte-check": "^4.8.2",
   // Prettier 3 ne lit un `.svelte` qu'avec ce greffon, DÉCLARÉ dans la config
   // (`plugins`) : sans lui, `format:check` passait sans regarder les composants.
   "prettier-plugin-svelte": "^4.2.0",
@@ -151,7 +151,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@angular/core": "~22.3.4",
   "@angular/common": "~22.3.4",
   "@angular/platform-browser": "~22.3.4",
-  "@analogjs/vite-plugin-angular": "^3.2.0",
+  "@analogjs/vite-plugin-angular": "^3.2.1",
   "@angular/build": "~22.3.2",
   "@angular/compiler-cli": "~22.3.4",
 };

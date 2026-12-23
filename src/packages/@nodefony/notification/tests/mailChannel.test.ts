@@ -297,6 +297,31 @@ describe("Canal courriel — verdict d'un échec (docs nodemailer, errors.md)", 
   });
 });
 
+describe("Canal courriel — destinataires écartés d'un envoi accepté", () => {
+  it("envoyé, avec un avertissement qui dit combien, jamais les adresses", async () => {
+    logs.length = 0;
+    const mail = new MailChannel({
+      from: "app@exemple.fr",
+      transport: () =>
+        Promise.resolve({
+          sendMail: () =>
+            Promise.resolve({
+              accepted: ["lea@exemple.fr"],
+              rejected: ["perdu@exemple.fr", "pas-une-adresse"],
+            }),
+          close: () => {},
+        }),
+      log: (message, severity) => logs.push(`${severity} ${message}`),
+    });
+    const outcome = await mail.deliver(WELCOME, delivery("m-ecarte"));
+    expect(outcome).toBe("sent");
+    const warnings = logs.filter((line) => line.startsWith("WARNING"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("2 destinataires écartés");
+    expect(logs.join("\n")).not.toMatch(/perdu|pas-une-adresse/);
+  });
+});
+
 describe("Canal courriel — URL de connexion", () => {
   it("retire les options qui journaliseraient le contenu ou changeraient de transport", () => {
     const c = readMailConnection(
