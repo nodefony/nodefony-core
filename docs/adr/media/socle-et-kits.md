@@ -215,3 +215,22 @@ d'images, dépôt des kits.
 4. **Les calques remplacent l'incrustation** avant la sortie.
 5. **L'insert** se place après l'égaliseur, sur une tranche, un bus ou le master.
 6. **mediasoup** et ffmpeg viennent après la 10.1.
+
+## 9. Réponse du core sur la faisabilité (2026-12-30)
+
+Relevé par la session du core, en lecture seule, avec un essai jetable ; rien n'est validé par l'auteur.
+
+- **Faisable.** Rangement proposé : `src/packages/@nodefony/media/`, `nodefony/` pour le serveur, `src/`
+  pour le navigateur et l'isomorphe ; deux passes de build, deux tsconfig.
+- **Workers** (essayé) : bâti tel quel, un Worker n'est pas émis. Chaque `*.worker.ts` doit être une
+  entrée du build, son URL réécrite en `.js`. Quatre sont concernés : `encode`, `waveform`, `wake`,
+  `mixer`.
+- **AudioWorklets en `blob:`** : devraient passer sur une page rendue, pas sur un document servi en
+  statique. Déduit de la norme et de la configuration, **non essayé**.
+- **CSP** : une application générée n'autorise pas `media-src blob:` ; le module serveur doit le déclarer.
+- **Les sources d'une application** se déclarent dans son front (`frontend/src/media/sources.ts`), par la
+  table de `createSources` ; un relais éventuel est un contrôleur ordinaire de l'application.
+- **Isomorphe** : une seule copie par processus, donc importé par son nom public.
+- **Première publication** d'un paquet neuf : à la main, par l'auteur (2FA), avant la CI.
+- **Peu d'entrées publiques.** Proposition d'ici, d'après l'usage réel : 17 sur 25, 3 à discuter, 5
+  internes au départ.
