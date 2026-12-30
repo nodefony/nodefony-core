@@ -65,7 +65,14 @@ class FakeVideo extends EventTarget {
   readyState = 0;
   error: { code: number } | null = null;
   seekable = { length: 0, start: () => 0, end: () => 0 };
-  readonly textTracks: FakeTextTrack[] = [];
+  /** Une liste, et une cible d'événements, comme `TextTrackList`. */
+  readonly textTracks = Object.assign([] as FakeTextTrack[], {
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  });
+  querySelectorAll(): never[] {
+    return [];
+  }
   get src(): string {
     return this.source;
   }

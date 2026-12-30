@@ -609,7 +609,7 @@ describe.skipIf(!runnable)(
         const back = p.currentTime - t1;
         // Bas descend dans les commandes, gauche et droite y circulent, haut remonte.
         const path = [];
-        for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowUp"]) {
+        for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowUp"]) {
           eb.press(key);
           path.push(eb.focus(p));
         }
@@ -652,7 +652,9 @@ describe.skipIf(!runnable)(
       expect(r.path).toEqual([
         "play",
         "mute",
+        "rate",
         "audio",
+        "pip",
         "fullscreen",
         "play",
         "fullscreen",
@@ -699,6 +701,140 @@ describe.skipIf(!runnable)(
       expect(r.events).toBe(4);
       expect(r.size).toBe(true);
       expect(r.left).toBe(false);
+    });
+
+    it("plein écran de repli : le reste de la page est inerte, Échap sort où que soit le focus, la page revient où elle était", async () => {
+      const r = await run<{
+        inert: boolean[];
+        full: boolean[];
+        scroll: [number, number];
+        removed: number;
+      }>(`
+        document.body.innerHTML = '<button id="b">page</button><div style="height:900px"></div><section><p id="s">voisin</p><nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted></nodefony-player></section><div style="height:3000px"></div>';
+        const p = document.getElementById("p"), b = document.getElementById("b"), s = document.getElementById("s");
+        Object.defineProperty(document, "fullscreenEnabled", { value: false, configurable: true });
+        scrollTo(0, 700);
+        const y0 = scrollY;
+        await p.toggleFullscreen();
+        const inert = [b.inert && s.inert && !p.inert];
+        const full = [p.fullscreen];
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        full.push(p.fullscreen);
+        inert.push(b.inert || s.inert);
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+        const y1 = scrollY;
+        // Retirée de la page en plein écran : la page l'apprend, et redevient utilisable.
+        await p.toggleFullscreen();
+        let removed = 0;
+        document.addEventListener("fullscreenchange", () => removed++, { once: true });
+        p.remove();
+        inert.push(b.inert || s.inert);
+        delete document.fullscreenEnabled;
+        return { inert, full, scroll: [y0, y1], removed };
+      `);
+      expect(r.inert).toEqual([true, false, false]);
+      expect(r.full).toEqual([true, false]);
+      expect(r.scroll).toEqual([700, 700]);
+      expect(r.removed).toBe(1);
+    });
+
+    it("au doigt : le premier toucher ramène les commandes sans rien actionner, le suivant les cache, deux touchers avancent", async () => {
+      const r = await run<{
+        blind: [boolean, boolean, boolean];
+        hidden: boolean;
+        muted: boolean;
+        forward: number;
+      }>(`
+        document.body.innerHTML = '<nodefony-player id="p" style="width:600px" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player>';
+        const p = document.getElementById("p"), sr = p.shadowRoot;
+        await eb.wait(p, "firstframe", ${WAIT_MS});
+        const video = sr.querySelector("video"), mute = sr.querySelector("[part=mute]");
+        const tap = (el, x = 0.5) => {
+          const b = p.getBoundingClientRect();
+          const at = { bubbles: true, composed: true, cancelable: true, clientX: b.left + b.width * x, clientY: b.top + 5 };
+          el.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "touch" }));
+          el.dispatchEvent(new MouseEvent("click", at));
+        };
+        const rest = () => new Promise((ok) => setTimeout(ok, 400));
+        p.setAttribute("data-idle", "");
+        const gone = getComputedStyle(sr.querySelector("[part=controls]")).opacity !== undefined;
+        tap(video);
+        const blind = [gone, p.hasAttribute("data-idle"), p.paused];
+        await rest();
+        tap(video);
+        const hidden = p.hasAttribute("data-idle") && !p.paused;
+        tap(mute); // invisible : rien
+        const muted = p.muted;
+        await rest();
+        const t0 = p.currentTime;
+        tap(video, 0.9); tap(video, 0.9);
+        await eb.wait(p, "seeked", ${WAIT_MS});
+        return { blind, hidden, muted, forward: p.currentTime - t0 };
+      `);
+      expect(r.blind).toEqual([true, false, false]);
+      expect(r.hidden).toBe(true);
+      expect(r.muted).toBe(true);
+      expect(r.forward).toBeGreaterThan(8.5);
+    });
+
+    it("tourner le téléphone : plein écran si la vidéo joue, retour en le remettant droit ; `no-rotate` le coupe", async () => {
+      const r = await run<boolean[]>(`
+        document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted></nodefony-player>';
+        const real = window.matchMedia;
+        let type = "portrait-primary";
+        const define = (o, k, get) => Object.defineProperty(o, k, { get, configurable: true });
+        window.matchMedia = (q) => (q.includes("coarse") ? { matches: true } : real.call(window, q));
+        define(screen, "width", () => 390); define(screen, "height", () => 844);
+        define(screen.orientation, "type", () => type);
+        define(document, "fullscreenEnabled", () => false);
+        const turn = (to) => { type = to; screen.orientation.dispatchEvent(new Event("change")); return p.fullscreen; };
+        const p = document.getElementById("p");
+        await eb.until(() => p.state !== null, ${WAIT_MS}, "le lecteur");
+        const seen = [turn("landscape-primary")]; // en pause : rien
+        turn("portrait-primary");
+        await p.play();
+        seen.push(turn("landscape-primary"), turn("portrait-primary"));
+        p.setAttribute("no-rotate", "");
+        seen.push(turn("landscape-primary"));
+        window.matchMedia = real;
+        delete screen.width; delete screen.height; delete screen.orientation.type; delete document.fullscreenEnabled;
+        return seen;
+      `);
+      expect(r).toEqual([false, true, false, false]);
+    });
+
+    it("déplacé dans la page, la lecture continue ; étroit, rien ne déborde ; les textes suivent la langue de la page", async () => {
+      const r = await run<{
+        same: boolean;
+        t: [number, number];
+        overflow: number[];
+        play: string | null;
+        custom: (string | null)[];
+      }>(`
+        document.body.innerHTML = '<div id="a"><nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player></div><div id="b" lang="en-GB"></div>';
+        const p = document.getElementById("p"), sr = p.shadowRoot;
+        await eb.wait(p, "firstframe", ${WAIT_MS});
+        await eb.until(() => p.currentTime > 0.5, ${WAIT_MS}, "la lecture avance");
+        const before = p.player, t0 = p.currentTime;
+        document.getElementById("b").append(p);
+        await new Promise((ok) => setTimeout(ok, 100));
+        const same = p.player === before, t1 = p.currentTime;
+        const play = sr.querySelector("[part=play]").getAttribute("aria-label");
+        p.labels = { pause: "Halt" };
+        const custom = ["play", "mute"].map((n) => sr.querySelector("[part=" + n + "]").getAttribute("aria-label"));
+        const overflow = [];
+        for (const w of [900, 480, 320, 280, 160]) {
+          p.style.width = w + "px";
+          const right = p.getBoundingClientRect().right;
+          overflow.push(Math.max(0, ...[...sr.querySelectorAll("[part=controls] > *")].map((c) => Math.round(c.getBoundingClientRect().right - right))));
+        }
+        return { same, t: [t0, t1], overflow, play, custom };
+      `);
+      expect(r.same).toBe(true);
+      expect(r.t[1]).toBeGreaterThanOrEqual(r.t[0]);
+      expect(r.play).toBe("Pause");
+      expect(r.custom).toEqual(["Halt", "Unmute"]);
+      expect(r.overflow).toEqual([0, 0, 0, 0, 0]);
     });
 
     it("direct : « Direct » affiché, pas de barre de position, gauche et droite laissées à l'application", async () => {

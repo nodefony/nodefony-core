@@ -6,4 +6,5 @@
 export * from "./defineNodefonyPlayer";
 export * from "./keys";
 export * from "./labels";
+export * from "./rotate";
 export { NODEFONY_PLAYER_PARTS } from "./template";

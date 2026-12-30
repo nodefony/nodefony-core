@@ -135,6 +135,26 @@ export function readFileTexts(
   const halted = (): boolean => stopped;
   const jumped = (): boolean => jump !== null;
 
+  /**
+   * Safari pose AUSSI les pistes du fichier (`tx3g`, `wvtt`), et les montre
+   * selon les réglages du système : le même sous-titre deux fois, impossible à
+   * couper. Les siennes sont éteintes ; celles d'un `<track>` sont à la page.
+   */
+  const quiet = (): void => {
+    if (made.length === 0) return;
+    const own = new Set([
+      ...(POOL.get(video) ?? []),
+      ...Array.from(video.querySelectorAll("track"), (t) => t.track),
+    ]);
+    for (const t of Array.from(video.textTracks))
+      if (
+        !own.has(t) &&
+        t.kind !== "metadata" &&
+        t.kind !== "chapters" &&
+        t.mode !== "disabled"
+      )
+        t.mode = "disabled";
+  };
   const show = (idOrLang: string | null): void => {
     const target =
       list.find((t) => t.id === idOrLang) ??
@@ -142,6 +162,7 @@ export function readFileTexts(
     selected = target?.id ?? null;
     for (const m of made)
       m.track.mode = m.id === selected ? "showing" : "disabled";
+    quiet();
     options.report(list, selected);
   };
   const onTime = (): void => {
@@ -240,6 +261,8 @@ export function readFileTexts(
 
   const EVENTS = ["timeupdate", "seeking"] as const;
   for (const type of EVENTS) video.addEventListener(type, onTime);
+  const LISTS = ["addtrack", "change"] as const;
+  for (const type of LISTS) video.textTracks.addEventListener(type, quiet);
   /** Cesse de lire ; ce qui est posé reste. */
   const halt = (): void => {
     stopped = true;
@@ -258,6 +281,8 @@ export function readFileTexts(
     select: show,
     stop() {
       halt();
+      for (const type of LISTS)
+        video.textTracks.removeEventListener(type, quiet);
       for (const m of made.splice(0)) release(m.track);
     },
     done,

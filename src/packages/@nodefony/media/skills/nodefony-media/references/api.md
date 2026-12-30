@@ -1757,8 +1757,9 @@ n'est déclaré à l'import. Autres exports : `NODEFONY_PLAYER_TAG`, `NODEFONY_P
 | `muted`      | —           | posé sur la `<video>` ; la propriété `muted` est celle de la `<video>`, non reflétée  |
 | `controls`   | `controls`  | la barre de commandes de secours                                                      |
 | `keep-frame` | `keepFrame` | la dernière image reste quand la vidéo se vide (zap, reprise, déplacement réparé)     |
+| `no-rotate`  | —           | tourner le téléphone ne met plus la vidéo en plein écran                              |
 
-Tout attribut changé — sauf `muted`, `controls` et `keep-frame` — reconstruit le lecteur au microtâche suivant ;
+Tout attribut changé — sauf `muted`, `controls`, `keep-frame` et `no-rotate` — reconstruit le lecteur au microtâche suivant ;
 la propriété `options` aussi. `load()` reconstruit tout de suite et annule la reconstruction
 programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
 
@@ -1768,8 +1769,8 @@ programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
   `load()`, `canPlayType()`, `requestPictureInPicture()`.
 - **Le lecteur** : `video`, `canvas`, `player` (`IPlayer | null`), `state` (`IPlayerState |
 null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `paff`,
-  `autoplay`, `audioLang`), `labels` (`Partial<INodefonyPlayerLabels>`, complété par les libellés
-  français par défaut), `canvasRenderer` (`(video, canvas) => { stop() } | null` : le canvas est
+  `autoplay`, `audioLang`), `labels` (`Partial<INodefonyPlayerLabels>`, posé par-dessus ceux de
+  la langue de la page), `canvasRenderer` (`(video, canvas) => { stop() } | null` : le canvas est
   montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `setTextTrack(idOrLang | null)`,
   `textTracks` (ceux de la `<video>` : les sous-titres d'un fichier y sont posés), `seekToLive()`, `suspend()`,
   `reload()`, `toggleFullscreen()` (l'élément entier ; sans l'API ou refusé — iPhone — il remplit
@@ -1788,7 +1789,7 @@ null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `p
   `<video>`, canvas du désentrelaceur compris. Mesuré au banc Chrome : changement de source
   ≈ 2 ms dans la page, copie comprise.
 - **Habillage** : `::part(screen | video | canvas | still | spinner | message | retry | controls | play |
-seek | time | live | mute | audio | fullscreen)` ; `--nodefony-player-aspect` force le format
+seek | time | live | mute | volume | rate | text | audio | pip | fullscreen)` ; `--nodefony-player-aspect` force le format
   du canvas — un NOMBRE (`1.7778`), pas `16/9` ; l'hôte est en `aspect-ratio: 16/9` par défaut ;
   `data-idle` posé après 3 s sans geste pendant la lecture (commandes effacées). Feuille adoptée,
   aucun `style` dans le gabarit : une CSP stricte ne la refuse pas. Pictogrammes en SVG, sans
@@ -1796,6 +1797,21 @@ seek | time | live | mute | audio | fullscreen)` ; `--nodefony-player-aspect` fo
   `mute` et `fullscreen` portent leurs deux icônes et `data-on` quand l'état est actif (en
   lecture, muet, en plein écran). Un navigateur qui ignore les pixels non carrés (Chromium du
   Pi) : `--nodefony-player-aspect: 1.7778` et `::part(video) { object-fit: fill }`.
+- **Langue** : le `lang` le plus proche dans la page choisit les textes à l'insertion
+  (`playerLabels(lang)` : `fr-CA` → français ; inconnue → anglais ; pas de `lang` → français).
+  Une langue de plus : `NODEFONY_PLAYER_LANGUAGES.set("de", { … })` avant de poser le lecteur.
+- **Au doigt** : un toucher montre ou cache les commandes, et n'actionne jamais un bouton effacé ;
+  deux touchers sur un côté : ±10 s (VOD), au milieu : plein écran. À la souris : clic, lecture ou
+  pause ; double clic, plein écran. **Tourner un téléphone** pendant la lecture : plein écran, et
+  retour en le redressant (`fullscreenOnRotate({ playing, fullscreen, toggle })` → l'arrêt, exporté
+  pour un lecteur à toi).
+- **Largeur** (`@container`, sur la barre) : sous 44 em, volume et vitesse s'effacent ; 27 em, la
+  durée et l'image dans l'image ; 19 em, langue et sous-titres ; 13 em, le muet. Les touches
+  restent. Rien ne déborde de 160 px à 1280 px, texte à 200 % compris.
+- **Plein écran de repli** : le reste de la page est `inert`, Échap sort où que soit le focus, la
+  page revient où elle était. Sans `popover` (iOS 16), un ancêtre `transform` ou
+  `backdrop-filter` l'enferme encore.
+- **Déplacé dans la page** (`append` ailleurs), il garde son lecteur et sa position.
 - **Slot `controls`** : tes commandes y remplacent la barre de secours. Leur nom accessible
   contient le texte visible (WCAG 2.5.3 ; axe `label-content-name-mismatch`).
 - **Sans `controls` ni slot rempli, l'élément est une surface** : ni `tabindex`, ni touches, ni
@@ -1805,12 +1821,12 @@ seek | time | live | mute | audio | fullscreen)` ; `--nodefony-player-aspect` fo
 
 Touches (`playerKeyAction(key, context)`, pure ; ignorées avec Ctrl, Méta ou Alt) :
 
-| Où                         | Touches                                                                                                                                                                                                                            |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| partout                    | `MediaPlayPause`, `MediaPlay`, `MediaPause`/`MediaStop` ; `m` muet ; `f` plein écran ; `a` langue suivante ; `+`/`-` volume ; Échap, `GoBack`, `BrowserBack` : quitter le plein écran (hors plein écran, laissées à l'application) |
-| l'écran (focus sur l'hôte) | Entrée, Espace, `k` : lire ou mettre en pause ; ← `j` / → `l` : −10 s / +10 s (VOD seulement) ; ↓ : vers les commandes                                                                                                             |
-| un bouton                  | ← / → : commande précédente ou suivante ; ↑ : vers l'écran ; Entrée, Espace : le clic du bouton                                                                                                                                    |
-| la barre de position       | ← / → restent au curseur ; ↑ : vers l'écran                                                                                                                                                                                        |
+| Où                         | Touches                                                                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| partout                    | `MediaPlayPause`, `MediaPlay`, `MediaPause`/`MediaStop` ; `m` muet ; `f` plein écran ; `a` langue suivante ; `c` sous-titres suivants, puis aucun ; `+`/`-` volume ; Échap, `GoBack`, `BrowserBack` : quitter le plein écran (hors plein écran, laissées à l'application) |
+| l'écran (focus sur l'hôte) | Entrée, Espace, `k` : lire ou mettre en pause ; ← `j` / → `l` : −10 s / +10 s (VOD seulement) ; ↓ : vers les commandes                                                                                                                                                    |
+| un bouton                  | ← / → : commande précédente ou suivante ; ↑ : vers l'écran ; Entrée, Espace : le clic du bouton                                                                                                                                                                           |
+| la barre de position       | ← / → : −10 s / +10 s ; ↑ : vers l'écran ; ↓ : vers les boutons (volume : ← / → au curseur)                                                                                                                                                                               |
 
 Typage : la balise est déclarée dans `HTMLElementTagNameMap` (`querySelector("nodefony-player")`
 rend un `INodefonyPlayerElement`). `INodefonyPlayerEventMap` étend

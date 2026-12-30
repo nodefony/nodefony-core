@@ -95,6 +95,13 @@
                 "text": "boolean"
               },
               "description": "Garder la dernière image quand la vidéo se vide (zap, reprise, déplacement réparé), jusqu'à l'image suivante ; noir en erreur définitive. Sans lui : noir, comme une <video>."
+            },
+            {
+              "name": "no-rotate",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Tourner le téléphone ne met pas la vidéo en plein écran."
             }
           ],
           "members": [
@@ -112,7 +119,7 @@
               "type": {
                 "text": "Partial<INodefonyPlayerLabels>"
               },
-              "description": "Libellés (français par défaut)."
+              "description": "Libellés posés par-dessus ceux de la langue de la page (lang) : français et anglais fournis, NODEFONY_PLAYER_LANGUAGES pour en ajouter."
             },
             {
               "kind": "field",
@@ -207,7 +214,9 @@
               "kind": "field",
               "name": "fullscreen",
               "readonly": true,
-              "type": { "text": "boolean" },
+              "type": {
+                "text": "boolean"
+              },
               "description": "L'élément remplit l'écran, par le navigateur ou par lui-même (attribut data-fill)."
             },
             {
@@ -306,7 +315,7 @@
             },
             {
               "name": "time",
-              "description": "Position et durée, ou « Direct »."
+              "description": "Position et durée (VOD)."
             },
             {
               "name": "live",
@@ -317,8 +326,24 @@
               "description": "Couper / rétablir le son."
             },
             {
+              "name": "volume",
+              "description": "Volume (caché en petite largeur, et sur iOS qui le refuse)."
+            },
+            {
+              "name": "rate",
+              "description": "Vitesse de lecture (VOD, caché en petite largeur)."
+            },
+            {
+              "name": "text",
+              "description": "Sous-titres suivants, puis aucun (une piste ou plus)."
+            },
+            {
               "name": "audio",
               "description": "Langue suivante (deux pistes ou plus)."
+            },
+            {
+              "name": "pip",
+              "description": "Image dans l'image (où le navigateur l'a)."
             },
             {
               "name": "fullscreen",

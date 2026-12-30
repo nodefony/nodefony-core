@@ -9,9 +9,9 @@
  *   avancent de 10 s (VOD), bas descend dans les commandes ;
  * - dans les **commandes** : gauche et droite passent d'une commande à
  *   l'autre, haut remonte à l'écran ; sur la barre de position, gauche et
- *   droite restent au curseur (comportement natif) ;
+ *   droite reculent ou avancent de 10 s, bas va aux boutons ;
  * - partout : touches média, `m` (muet), `f` (plein écran), `a` (langue
- *   suivante), Échap ou Retour sortent du plein écran — hors plein écran,
+ *   suivante), `c` (sous-titres suivants), Échap ou Retour sortent du plein écran — hors plein écran,
  *   Retour est laissé à l'application.
  *
  * Le volume ne passe pas par les flèches : sur une télévision, il est au
@@ -19,7 +19,7 @@
  */
 
 /** Où se trouve le focus. */
-export type PlayerKeyZone = "screen" | "button" | "seek";
+export type PlayerKeyZone = "screen" | "button" | "seek" | "volume";
 
 export type PlayerKeyAction =
   | "toggle"
@@ -33,6 +33,7 @@ export type PlayerKeyAction =
   | "fullscreen"
   | "exit-fullscreen"
   | "next-audio"
+  | "next-text"
   | "focus-controls"
   | "focus-screen"
   | "focus-previous"
@@ -69,6 +70,8 @@ export function playerKeyAction(
       return "fullscreen";
     case "a":
       return "next-audio";
+    case "c":
+      return "next-text";
     case "+":
       return "volume-up";
     case "-":
@@ -105,6 +108,11 @@ export function playerKeyAction(
         return null;
     }
   }
-  // Barre de position : gauche et droite restent au curseur.
-  return key === "ArrowUp" ? "focus-screen" : null;
+  if (key === "ArrowUp") return "focus-screen";
+  if (key === "ArrowDown") return "focus-controls";
+  // Barre de position : le pas de l'écran — celui du curseur est trop fin.
+  // Volume : gauche et droite restent au curseur.
+  if (context.zone === "volume") return null;
+  if (key === "ArrowLeft") return "back";
+  return key === "ArrowRight" ? "forward" : null;
 }

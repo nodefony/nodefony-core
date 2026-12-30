@@ -11,6 +11,8 @@ import {
   NODEFONY_PLAYER_ATTRIBUTES,
   NODEFONY_PLAYER_EVENTS,
   NODEFONY_PLAYER_LABELS,
+  NODEFONY_PLAYER_LANGUAGES,
+  playerLabels,
   NODEFONY_PLAYER_PARTS,
   NODEFONY_PLAYER_TAG,
   clock,
@@ -61,15 +63,23 @@ describe("player/element — télécommande et clavier", () => {
     expect(playerKeyAction(" ", button)).toBeNull();
   });
 
-  it("barre de position : les flèches horizontales restent au curseur, haut remonte", () => {
+  it("barre de position : les flèches font le pas de l'écran, haut remonte, bas va aux boutons", () => {
     const seek = { ...screen, zone: "seek" as const };
-    expect(playerKeyAction("ArrowLeft", seek)).toBeNull();
-    expect(playerKeyAction("ArrowRight", seek)).toBeNull();
+    expect(playerKeyAction("ArrowLeft", seek)).toBe("back");
+    expect(playerKeyAction("ArrowRight", seek)).toBe("forward");
     expect(playerKeyAction("ArrowUp", seek)).toBe("focus-screen");
+    expect(playerKeyAction("ArrowDown", seek)).toBe("focus-controls");
+  });
+
+  it("volume : gauche et droite restent au curseur, haut remonte", () => {
+    const volume = { ...screen, zone: "volume" as const };
+    expect(playerKeyAction("ArrowLeft", volume)).toBeNull();
+    expect(playerKeyAction("ArrowRight", volume)).toBeNull();
+    expect(playerKeyAction("ArrowUp", volume)).toBe("focus-screen");
   });
 
   it("partout : touches média, muet, plein écran, langue, volume", () => {
-    for (const zone of ["screen", "button", "seek"] as const) {
+    for (const zone of ["screen", "button", "seek", "volume"] as const) {
       const c = { ...screen, zone };
       expect(playerKeyAction("MediaPlayPause", c)).toBe("toggle");
       expect(playerKeyAction("MediaPlay", c)).toBe("play");
@@ -78,6 +88,7 @@ describe("player/element — télécommande et clavier", () => {
       expect(playerKeyAction("m", c)).toBe("mute");
       expect(playerKeyAction("f", c)).toBe("fullscreen");
       expect(playerKeyAction("a", c)).toBe("next-audio");
+      expect(playerKeyAction("c", c)).toBe("next-text");
       expect(playerKeyAction("+", c)).toBe("volume-up");
       expect(playerKeyAction("-", c)).toBe("volume-down");
     }
@@ -99,6 +110,19 @@ describe("player/element — télécommande et clavier", () => {
 });
 
 describe("player/element — libellés", () => {
+  it("la langue de la page choisit : `fr-CA` le français, une langue inconnue l'anglais, une langue ajoutée la sienne", () => {
+    expect(playerLabels("")).toBe(NODEFONY_PLAYER_LABELS);
+    expect(playerLabels("fr-CA").play).toBe("Lire");
+    expect(playerLabels("en-US").play).toBe("Play");
+    expect(playerLabels("de").play).toBe("Play");
+    NODEFONY_PLAYER_LANGUAGES.set("de", {
+      ...NODEFONY_PLAYER_LABELS,
+      play: "Abspielen",
+    });
+    expect(playerLabels("de-AT").play).toBe("Abspielen");
+    NODEFONY_PLAYER_LANGUAGES.delete("de");
+  });
+
   it("horloge : m:ss, h:mm:ss, et --:-- sans durée", () => {
     expect(clock(0)).toBe("0:00");
     expect(clock(65.9)).toBe("1:05");

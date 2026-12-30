@@ -35,8 +35,9 @@ import type {
 } from "../types";
 import { playerKeyAction } from "./keys";
 import type { PlayerKeyAction, PlayerKeyZone } from "./keys";
-import { NODEFONY_PLAYER_LABELS, clock } from "./labels";
+import { NODEFONY_PLAYER_LABELS, clock, playerLabels } from "./labels";
 import type { INodefonyPlayerLabels } from "./labels";
+import { fullscreenOnRotate } from "./rotate";
 import { STYLE, TEMPLATE } from "./template";
 
 /** Le nom de balise par défaut. */
@@ -54,6 +55,7 @@ export const NODEFONY_PLAYER_ATTRIBUTES = [
   "controls",
   "audio-lang",
   "keep-frame",
+  "no-rotate",
 ] as const;
 
 /** Les événements de la `<video>`, relayés sur l'élément sans changer de forme. */
@@ -206,7 +208,50 @@ const VOLUME_STEP = 0.1;
 /** Sans geste pendant ce temps, en lecture, les commandes s'effacent. */
 const IDLE_MS = 3000;
 /** Les commandes parcourues par gauche et droite (la barre de position garde ses flèches). */
-const ROVING = ["play", "live", "mute", "audio", "fullscreen"] as const;
+const ROVING = [
+  "play",
+  "live",
+  "mute",
+  "rate",
+  "text",
+  "audio",
+  "pip",
+  "fullscreen",
+] as const;
+const RATES = [1, 1.25, 1.5, 2, 0.5];
+/** Deux touchers dans ce délai : un double toucher. */
+const DOUBLE_TAP_MS = 300;
+
+/** iOS garde le volume pour ses boutons : `volume` s'y écrit sans effet. */
+function volumeSettable(): boolean {
+  const probe = document.createElement("video");
+  probe.volume = 0.5;
+  return probe.volume === 0.5;
+}
+
+/** Rend `inert` tout ce qui n'est ni `el` ni un de ses ancêtres ; rend l'annulation. */
+function isolate(el: Element): () => void {
+  const done: HTMLElement[] = [];
+  let at: Node = el;
+  for (;;) {
+    const parent: Node | null = at.parentNode;
+    if (parent === null) break;
+    for (const c of parent.childNodes)
+      if (
+        c !== at &&
+        c instanceof HTMLElement &&
+        c !== document.head &&
+        !c.inert
+      ) {
+        c.inert = true;
+        done.push(c);
+      }
+    at = parent instanceof ShadowRoot ? parent.host : parent;
+  }
+  return () => {
+    for (const c of done) c.inert = false;
+  };
+}
 
 /** Les pièces du Shadow DOM, trouvées une fois. */
 interface IParts {
@@ -225,7 +270,11 @@ interface IParts {
   time: HTMLElement;
   live: HTMLButtonElement;
   mute: HTMLButtonElement;
+  volume: HTMLInputElement;
+  rate: HTMLButtonElement;
+  text: HTMLButtonElement;
   audio: HTMLButtonElement;
+  pip: HTMLButtonElement;
   fullscreen: HTMLButtonElement;
   /** Le slot des commandes : celles de l'application, s'il en reçoit. */
   slot: HTMLSlotElement;
@@ -290,6 +339,8 @@ export function defineNodefonyPlayer(
     #player: IPlayer | null = null;
     #options: INodefonyPlayerOptions = {};
     #labels: INodefonyPlayerLabels = NODEFONY_PLAYER_LABELS;
+    /** Ceux de l'application, par-dessus ceux de la langue. */
+    #custom: Partial<INodefonyPlayerLabels> = {};
     #renderer: NodefonyCanvasRenderer | null = null;
     #drawing: { stop(): void } | null = null;
     #rebuildQueued = false;
@@ -327,7 +378,11 @@ export function defineNodefonyPlayer(
         time: find(root, "time", HTMLElement),
         live: find(root, "live", HTMLButtonElement),
         mute: find(root, "mute", HTMLButtonElement),
+        volume: find(root, "volume", HTMLInputElement),
+        rate: find(root, "rate", HTMLButtonElement),
+        text: find(root, "text", HTMLButtonElement),
         audio: find(root, "audio", HTMLButtonElement),
+        pip: find(root, "pip", HTMLButtonElement),
         fullscreen: find(root, "fullscreen", HTMLButtonElement),
         slot: slotOf(root),
       };
@@ -335,15 +390,42 @@ export function defineNodefonyPlayer(
       for (const type of NODEFONY_PLAYER_MEDIA_EVENTS)
         p.video.addEventListener(type, () => {
           this.dispatchEvent(new Event(type));
-          if (type === "volumechange" || type === "play" || type === "pause")
+          if (
+            type === "volumechange" ||
+            type === "ratechange" ||
+            type === "play" ||
+            type === "pause"
+          )
             this.#render();
+          // Une lecture partie d'elle-même efface aussi ses commandes.
+          if (type === "play") this.#wake();
         });
       p.play.addEventListener("click", () => this.#act("toggle"));
       // Un clic sur l'image lit ou met en pause (pas sur le message d'erreur) —
       // avec des commandes seulement : sans elles, les gestes sont à l'application.
-      const tap = (): void => {
-        if (this.#interactive()) this.#act("toggle");
+      // Au doigt : le toucher montre ou cache les commandes, le double toucher
+      // recule, avance (les côtés) ou met en plein écran (le milieu).
+      const tap = (e: MouseEvent): void => {
+        if (!this.#interactive()) return;
+        if (!this.#touch) {
+          this.#act("toggle");
+          return;
+        }
+        const twice = e.timeStamp - this.#tapAt < DOUBLE_TAP_MS;
+        this.#tapAt = twice ? Number.NEGATIVE_INFINITY : e.timeStamp;
+        if (twice) {
+          const box = this.getBoundingClientRect();
+          const x = (e.clientX - box.left) / box.width;
+          if (this.live || (x > 1 / 3 && x < 2 / 3)) this.#act("fullscreen");
+          else this.#act(x < 0.5 ? "back" : "forward");
+        } else if (p.video.paused) this.#act("toggle");
+        else this.setAttribute("data-idle", "");
       };
+      const double = (): void => {
+        if (this.#interactive() && !this.#touch) this.#act("fullscreen");
+      };
+      for (const el of [p.video, p.canvas, p.still])
+        el.addEventListener("dblclick", double);
       p.video.addEventListener("click", tap);
       p.canvas.addEventListener("click", tap);
       p.still.addEventListener("click", tap);
@@ -363,18 +445,68 @@ export function defineNodefonyPlayer(
       p.mute.addEventListener("click", () => this.#act("mute"));
       p.fullscreen.addEventListener("click", () => this.#act("fullscreen"));
       p.audio.addEventListener("click", () => this.#act("next-audio"));
-      p.live.addEventListener("click", () => this.seekToLive());
-      p.retry.addEventListener("click", () => this.reload());
+      p.live.addEventListener("click", () => {
+        this.seekToLive();
+        this.#act("play");
+      });
+      p.retry.addEventListener("click", () => {
+        // Le bouton va disparaître : le focus ne doit pas partir avec lui.
+        this.focus();
+        this.reload();
+      });
+      p.text.addEventListener("click", () => this.#act("next-text"));
+      p.rate.addEventListener("click", () => {
+        this.playbackRate =
+          RATES[(RATES.indexOf(this.playbackRate) + 1) % RATES.length] ?? 1;
+      });
+      p.pip.addEventListener("click", () => {
+        (root.pictureInPictureElement === null
+          ? this.requestPictureInPicture()
+          : document.exitPictureInPicture()
+        ).catch(() => undefined);
+      });
+      p.volume.hidden = !volumeSettable();
+      p.volume.addEventListener("input", () => {
+        this.volume = Number(p.volume.value);
+        p.video.muted = this.volume === 0;
+      });
       p.seek.addEventListener("input", () => {
         this.#dragging = true;
+        this.#track(p.seek);
         this.#renderTime(Number(p.seek.value));
       });
       p.seek.addEventListener("change", () => {
         this.#dragging = false;
         this.currentTime = Number(p.seek.value);
       });
-      this.addEventListener("keydown", (e) => this.#onKey(e));
-      for (const type of ["pointermove", "pointerdown", "keydown", "focusin"])
+      // Un toucher sur des commandes effacées les ramène, et rien d'autre : il
+      // ne met pas en pause, et n'actionne pas un bouton qu'on ne voyait pas.
+      this.addEventListener("pointerdown", (e) => {
+        this.#touch = e.pointerType === "touch";
+        this.#blind =
+          this.#touch &&
+          this.hasAttribute("data-idle") &&
+          // Le second d'un double toucher compte, sur l'image seulement.
+          (e.timeStamp - this.#tapAt >= DOUBLE_TAP_MS ||
+            this.#zone(e.composedPath()[0]) !== "screen");
+      });
+      this.addEventListener(
+        "click",
+        (e) => {
+          if (!this.#blind) return;
+          this.#blind = false;
+          this.#tapAt = e.timeStamp;
+          e.stopPropagation();
+          e.preventDefault();
+        },
+        true,
+      );
+      this.addEventListener("keydown", (e) => {
+        this.#blind = this.#touch = false;
+        this.#wake(); // avant l'action : une commande cachée ne prend pas le focus
+        this.#onKey(e);
+      });
+      for (const type of ["pointermove", "pointerdown", "focusin"])
         this.addEventListener(type, () => this.#wake());
     }
 
@@ -384,19 +516,35 @@ export function defineNodefonyPlayer(
       this.#ownsTabindex = !this.hasAttribute("tabindex") || this.#ownsTabindex;
       this.#syncFocus();
       if (!this.hasAttribute("role")) this.setAttribute("role", "region");
+      this.#translate();
       this.#applyLabels();
       document.addEventListener("fullscreenchange", this.#onFullscreen);
+      this.#unrotate ??= fullscreenOnRotate({
+        playing: () =>
+          this.#interactive() &&
+          !this.#parts.video.paused &&
+          !this.hasAttribute("no-rotate"),
+        fullscreen: () => this.fullscreen,
+        toggle: () => this.#act("fullscreen"),
+      });
       this.#startCanvas();
-      this.#queueRebuild();
+      // Déplacé dans la page : le lecteur est encore là, la lecture continue.
+      if (this.#player === null) this.#queueRebuild();
     }
 
     disconnectedCallback(): void {
       document.removeEventListener("fullscreenchange", this.#onFullscreen);
+      this.#unrotate?.();
+      this.#unrotate = null;
       if (this.#filling) this.#fill(false);
-      this.#stopCanvas();
-      this.#teardown();
-      this.#release();
-      if (this.#idleTimer !== null) clearTimeout(this.#idleTimer);
+      // Un déplacement (`append`) retire puis remet dans la même tâche.
+      queueMicrotask(() => {
+        if (this.isConnected) return;
+        this.#stopCanvas();
+        this.#teardown();
+        this.#release();
+        if (this.#idleTimer !== null) clearTimeout(this.#idleTimer);
+      });
     }
 
     attributeChangedCallback(
@@ -414,6 +562,7 @@ export function defineNodefonyPlayer(
         this.#parts.video.muted = after !== null;
         return;
       }
+      if (name === "no-rotate") return; // relu à chaque rotation
       if (name === "keep-frame") {
         if (after === null) this.#release();
         return;
@@ -555,7 +704,13 @@ export function defineNodefonyPlayer(
       return this.#parts.video.canPlayType(type);
     }
     requestPictureInPicture(): Promise<PictureInPictureWindow> {
-      return this.#parts.video.requestPictureInPicture();
+      const video = this.#parts.video;
+      // Firefox n'a pas l'API : un refus, comme les autres, jamais une exception.
+      return document.pictureInPictureEnabled
+        ? video.requestPictureInPicture()
+        : Promise.reject(
+            new DOMException("Picture-in-Picture absent", "NotSupportedError"),
+          );
     }
 
     // ── Le lecteur ──
@@ -583,7 +738,8 @@ export function defineNodefonyPlayer(
       return this.#labels;
     }
     set labels(value: Partial<INodefonyPlayerLabels>) {
-      this.#labels = { ...NODEFONY_PLAYER_LABELS, ...value };
+      this.#custom = value;
+      this.#translate();
       this.#applyLabels();
       this.#render();
     }
@@ -641,14 +797,46 @@ export function defineNodefonyPlayer(
 
     /** L'élément remplit la fenêtre sans l'API plein écran. */
     #filling = false;
+    /** Rend la page au clavier et aux lecteurs d'écran, et à sa place. */
+    #unfill: (() => void) | null = null;
+    #unrotate: (() => void) | null = null;
+    /** Le dernier pointeur était un doigt. */
+    #touch = false;
+    /** Le doigt s'est posé sur des commandes effacées. */
+    #blind = false;
+    #tapAt = Number.NEGATIVE_INFINITY;
+    /** La position vient de changer au clavier : la dire. */
+    #spoken = false;
 
     /**
      * Remplit la fenêtre, ou la rend. `popover` le met dans la couche du
      * dessus (HTML, « top layer ») : ni un ancêtre `transform`, ni un
      * `z-index` de la page ne l'enferment. Sans lui, `position: fixed` seul.
+     * Le reste de la page devient `inert` : le clavier n'y part pas
+     * (WCAG 2.4.3, 2.4.11), et Échap sort où que soit le focus.
      */
     #fill(on: boolean): void {
       this.#filling = on;
+      this.#unfill?.();
+      this.#unfill = null;
+      if (on) {
+        const x = scrollX;
+        const y = scrollY;
+        const release = isolate(this);
+        const onKey = (e: KeyboardEvent): void => {
+          if (e.key !== "Escape" || e.defaultPrevented) return;
+          e.preventDefault();
+          this.#fill(false);
+        };
+        document.addEventListener("keydown", onKey);
+        this.#unfill = () => {
+          document.removeEventListener("keydown", onKey);
+          release();
+          requestAnimationFrame(() =>
+            scrollTo({ left: x, top: y, behavior: "instant" }),
+          );
+        };
+      }
       this.toggleAttribute("data-fill", on);
       if (typeof this.showPopover === "function") {
         if (on) {
@@ -657,7 +845,9 @@ export function defineNodefonyPlayer(
         } else this.removeAttribute("popover");
       }
       // Le même nom que le navigateur : la page n'écoute qu'un événement.
-      this.dispatchEvent(new Event("fullscreenchange", { bubbles: true, composed: true })); // prettier-ignore
+      // Retiré de la page, l'élément n'y remonte plus rien : au document.
+      const target = this.isConnected ? this : document;
+      target.dispatchEvent(new Event("fullscreenchange", { bubbles: true, composed: true })); // prettier-ignore
       this.#render();
     }
 
@@ -809,12 +999,30 @@ export function defineNodefonyPlayer(
       this.#parts.canvas.hidden = true;
     }
 
+    /** La part remplie d'un curseur, pour sa piste (`--np-p`). */
+    #track(input: HTMLInputElement): void {
+      const max = Number(input.max);
+      const p = max > 0 ? (Number(input.value) / max) * 100 : 0;
+      input.style.setProperty("--np-p", `${p.toFixed(2)}%`);
+    }
+
+    /** La langue du contenu : le `lang` le plus proche (HTML, « The lang attribute »). */
+    #translate(): void {
+      const near = this.closest<HTMLElement>("[lang]");
+      this.#labels = {
+        ...playerLabels(near?.lang ?? document.documentElement.lang),
+        ...this.#custom,
+      };
+    }
+
     #applyLabels(): void {
       const l = this.#labels;
       this.setAttribute("aria-label", l.player);
       const p = this.#parts;
       p.controls.setAttribute("aria-label", l.controls);
       p.seek.setAttribute("aria-label", l.seek);
+      p.volume.setAttribute("aria-label", l.volume);
+      p.pip.setAttribute("aria-label", l.pip);
       p.live.textContent = l.live;
       p.live.setAttribute("aria-label", l.goLive);
       p.retry.textContent = l.retry;
@@ -832,6 +1040,16 @@ export function defineNodefonyPlayer(
       // Son.
       p.mute.setAttribute("aria-label", video.muted ? l.unmute : l.mute);
       p.mute.toggleAttribute("data-on", video.muted);
+      p.volume.value = String(video.muted ? 0 : video.volume);
+      p.volume.setAttribute(
+        "aria-valuetext",
+        `${Math.round(Number(p.volume.value) * 100)} %`,
+      );
+      this.#track(p.volume);
+      const rate = `${video.playbackRate}×`;
+      p.rate.textContent = rate;
+      p.rate.setAttribute("aria-label", `${l.rate} : ${rate}`);
+      p.pip.hidden = !document.pictureInPictureEnabled;
       // Plein écran.
       const full = this.fullscreen;
       p.fullscreen.setAttribute(
@@ -861,11 +1079,22 @@ export function defineNodefonyPlayer(
         !state.live && Number.isFinite(state.duration) && state.duration > 0;
       p.seek.hidden = !vod;
       p.live.hidden = !state.live;
+      p.time.hidden = state.live; // le bouton « Direct » le dit déjà
+      p.rate.hidden = !vod;
       if (vod) {
         p.seek.max = String(state.duration);
         if (!this.#dragging) p.seek.value = String(state.currentTime);
+        this.#track(p.seek);
       }
       if (!this.#dragging) this.#renderTime(state.currentTime, state);
+      // Sous-titres.
+      p.text.hidden = state.textTracks.length === 0;
+      const shown = state.textTracks.find((t) => t.id === state.textTrack);
+      p.text.toggleAttribute("data-on", shown !== undefined);
+      p.text.setAttribute(
+        "aria-label",
+        `${l.text} : ${shown?.label ?? l.textOff}`,
+      );
       // Langue.
       const current = state.audioTracks.find((t) => t.id === state.audioTrack);
       p.audio.hidden = state.audioTracks.length < 2;
@@ -887,16 +1116,32 @@ export function defineNodefonyPlayer(
       }
       const d = state?.duration ?? Number.NaN;
       p.time.textContent = `${clock(t)} / ${clock(d)}`;
-      p.seek.setAttribute(
-        "aria-valuetext",
-        this.#labels.position
-          .replace("{current}", clock(t))
-          .replace("{duration}", clock(d)),
-      );
+      // Pendant la lecture, un lecteur d'écran posé sur la barre dirait chaque
+      // seconde : la position ne se dit qu'à la demande (APG, « slider »).
+      const quiet =
+        this.shadowRoot?.activeElement === p.seek &&
+        !p.video.paused &&
+        !this.#dragging &&
+        !this.#spoken;
+      const text = this.#labels.position
+        .replace("{current}", clock(t))
+        .replace("{duration}", clock(d));
+      if (quiet || p.seek.getAttribute("aria-valuetext") === text) return;
+      this.#spoken = false;
+      p.seek.setAttribute("aria-valuetext", text);
     }
 
     #zone(target: EventTarget | undefined): PlayerKeyZone | null {
-      if (target === this) return "screen";
+      const p = this.#parts;
+      // Firefox donne le focus à la `<video>` elle-même quand on la clique.
+      if (
+        target === this ||
+        target === p.video ||
+        target === p.canvas ||
+        target === p.still
+      )
+        return "screen";
+      if (target === p.volume) return "volume";
       if (target === this.#parts.seek) return "seek";
       if (
         target instanceof HTMLButtonElement &&
@@ -935,9 +1180,11 @@ export function defineNodefonyPlayer(
           this.pause();
           return;
         case "back":
+          this.#spoken = true;
           this.currentTime = Math.max(0, this.currentTime - SEEK_STEP_S);
           return;
         case "forward":
+          this.#spoken = true;
           this.currentTime = Math.min(
             Number.isFinite(this.duration)
               ? this.duration
@@ -968,6 +1215,14 @@ export function defineNodefonyPlayer(
           );
           const next = state.audioTracks.at((i + 1) % state.audioTracks.length);
           if (next !== undefined) this.setAudioTrack(next.id);
+          return;
+        }
+        case "next-text": {
+          const state = this.state;
+          if (state === null || state.textTracks.length === 0) return;
+          // Une piste après l'autre, puis aucune.
+          const i = state.textTracks.findIndex((t) => t.id === state.textTrack);
+          this.setTextTrack(state.textTracks.at(i + 1)?.id ?? null);
           return;
         }
         case "focus-controls": {
@@ -1012,7 +1267,7 @@ export function defineNodefonyPlayer(
       if (on)
         this.setAttribute(
           "aria-keyshortcuts",
-          "Enter Space ArrowLeft ArrowRight ArrowDown m f a",
+          "Enter Space ArrowLeft ArrowRight ArrowDown m f a c",
         );
       else this.removeAttribute("aria-keyshortcuts");
     }
@@ -1024,19 +1279,23 @@ export function defineNodefonyPlayer(
 
     /** Les commandes visibles que parcourent gauche et droite. */
     #roving(): HTMLButtonElement[] {
-      return ROVING.map((part) => this.#parts[part]).filter((b) => !b.hidden);
+      return ROVING.map((part) => this.#parts[part]).filter(
+        // Ni cachée, ni retirée par la largeur (`@container`).
+        (b) => b.getClientRects().length > 0,
+      );
     }
 
     #wake(): void {
       this.removeAttribute("data-idle");
       if (this.#idleTimer !== null) clearTimeout(this.#idleTimer);
       this.#idleTimer = setTimeout(() => {
-        // Le focus sur une commande (la nôtre, ou celle de l'application
-        // dans le slot) : la barre reste, sinon le focus serait invisible.
-        const focused = document.activeElement;
+        // Le focus VISIBLE sur une commande (la nôtre, ou celle de
+        // l'application dans le slot) : la barre reste, sinon il se perdrait.
+        // Un clic laisse le focus au bouton sans le montrer : elle s'efface.
         const inside =
-          (this.shadowRoot?.activeElement ?? null) !== null ||
-          (focused !== this && this.contains(focused));
+          this.#dragging ||
+          this.shadowRoot?.activeElement?.matches(":focus-visible") === true ||
+          this.querySelector(":focus-visible") !== null;
         if (!this.#parts.video.paused && !inside)
           this.setAttribute("data-idle", "");
       }, IDLE_MS);

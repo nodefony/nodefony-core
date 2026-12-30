@@ -33,7 +33,17 @@
   (constaté : un `catch` vide, et le bouton semble mort). `<nodefony-player>` remplit donc la
   fenêtre lui-même (`toggleFullscreen()`). À la main : un plein écran CSS (l'élément en
   `position: fixed` sur toute la fenêtre) ; il reste enfermé dans son ancêtre si celui-ci porte un
-  `transform` — une animation d'entrée suffit. L'image dans l'image ne prend aussi que la
+  `transform` (une animation d'entrée suffit) ou un `backdrop-filter` (une carte en verre dépoli :
+  image décalée, bouton de sortie hors de l'écran). L'attribut `popover="manual"` et
+  `showPopover()` le sortent de tout ancêtre.
+- **Tes propres boutons sur l'image** : contrôle-les à la taille RÉELLE du lecteur dans la page
+  (328 × 185 sur un iPhone 13), pas à celle de l'écran — une rangée au plus, 44 px par bouton, le
+  reste en plein écran ; un menu qui s'ouvre s'affiche dans la couche du dessus, sinon le cadre
+  (`overflow: hidden`) le coupe.
+- **Lecture refusée sans geste** : iOS refuse parfois même le muet (page rechargée, économie
+  d'énergie). Deux refus de suite : un bouton « lire », jamais une roue. Un `play()` annulé
+  (`AbortError`, la source se chargeait) se relance à `canplay`.
+- **iPhone, plein écran (suite)** : L'image dans l'image ne prend aussi que la
   `<video>`, et Safari n'a pas Document Picture-in-Picture. **C**
 
 ## Les défauts
