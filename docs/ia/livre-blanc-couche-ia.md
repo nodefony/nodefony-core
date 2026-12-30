@@ -1,5 +1,5 @@
 ---
-title: "Nodefony — Une couche IA agentique souveraine, par construction"
+title: "Nodefony — Vision : une couche IA agentique maîtrisée"
 lang: fr
 type: livre blanc
 version: 0.1 (brouillon)
@@ -9,7 +9,11 @@ date: 2026-05-29
 licence: Apache 2.0 (open source)
 ---
 
-# Livre blanc — Nodefony : une couche IA agentique souveraine, par construction
+# Livre blanc — Vision : une couche IA agentique maîtrisée
+
+> **Où on en est.** Le socle (serveur, transport, injection, sécurité, observabilité) est
+> opérationnel et testé. **La couche IA décrite ici est à l'état d'esquisses** : ce document est une
+> vision d'architecture, pas la description d'un produit.
 
 ---
 
@@ -28,11 +32,8 @@ testables), et une **observabilité IA-first** où l'agent consomme les mêmes s
 tableau de bord d'administration.
 
 Ce document décrit une **architecture cible** et les **décisions structurantes** déjà
-prises. Il est honnête sur l'état réel : **le socle (serveur, transport, injection,
-sécurité, observabilité) est opérationnel et testé ; la couche IA proprement dite est à
-l'état d'esquisses.** C'est une vision d'architecture posée sur des fondations mûres — pas
-un état produit. La conformité (souveraineté, AI Act, RGPD) y est traitée **par
-construction**, non en option.
+prises. La conformité (souveraineté, AI Act, RGPD) y est une **contrainte de conception**,
+non une option ajoutée après coup.
 
 ---
 
@@ -382,7 +383,7 @@ disposerait alors de tout ce dont il a besoin pour intervenir sur le framework l
 La boucle de travail est un **Red-Green-Refactor** : l'agent édite, lance le banc
 mémoire/CPU, **rejette son propre code si un seuil régresse**, puis présente une _pull
 request_ avec un rapport avant/après. Garde-fous non négociables : **aucun _merge_ sans
-relecture humaine** ; le framework reste conçu et architecturé par un humain (licence
+décision humaine** ; le framework reste conçu et architecturé par un humain (licence
 Apache 2.0). À noter : la majorité de ces outils existent déjà sous forme de _skills_ — la
 Phase 12 consiste à les exposer en MCP, non à les inventer.
 

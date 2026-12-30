@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Nodefony — couche IA agentic</title>
+    <title>Nodefony — Vision : une couche IA agentique maîtrisée</title>
     <style>
       @page {
         size: A4;
@@ -135,10 +135,18 @@
     </style>
   </head>
   <body>
-    <h1>
-      Livre blanc — Nodefony : une couche IA agentique souveraine, par
-      construction
-    </h1>
+    <h1>Livre blanc — Vision : une couche IA agentique maîtrisée</h1>
+    <blockquote>
+      <p>
+        <strong>Où on en est.</strong> Le socle (serveur, transport, injection,
+        sécurité, observabilité) est opérationnel et testé.
+        <strong
+          >La couche IA décrite ici est à l&#39;état d&#39;esquisses</strong
+        >
+        : ce document est une vision d&#39;architecture, pas la description
+        d&#39;un produit.
+      </p>
+    </blockquote>
     <hr />
     <h2>Résumé exécutif</h2>
     <p>
@@ -163,16 +171,10 @@
     </p>
     <p>
       Ce document décrit une <strong>architecture cible</strong> et les
-      <strong>décisions structurantes</strong> déjà prises. Il est honnête sur
-      l&#39;état réel :
-      <strong
-        >le socle (serveur, transport, injection, sécurité, observabilité) est
-        opérationnel et testé ; la couche IA proprement dite est à l&#39;état
-        d&#39;esquisses.</strong
-      >
-      C&#39;est une vision d&#39;architecture posée sur des fondations mûres —
-      pas un état produit. La conformité (souveraineté, AI Act, RGPD) y est
-      traitée <strong>par construction</strong>, non en option.
+      <strong>décisions structurantes</strong> déjà prises. La conformité
+      (souveraineté, AI Act, RGPD) y est une
+      <strong>contrainte de conception</strong>, non une option ajoutée après
+      coup.
     </p>
     <hr />
     <h2>1. Contexte et problème</h2>
@@ -787,11 +789,10 @@
       <strong>rejette son propre code si un seuil régresse</strong>, puis
       présente une <em>pull request</em> avec un rapport avant/après. Garde-fous
       non négociables :
-      <strong>aucun <em>merge</em> sans relecture humaine</strong> ; le
-      framework reste conçu et architecturé par un humain (licence Apache 2.0).
-      À noter : la majorité de ces outils existent déjà sous forme de
-      <em>skills</em> — la Phase 12 consiste à les exposer en MCP, non à les
-      inventer.
+      <strong>aucun <em>merge</em> sans décision humaine</strong> ; le framework
+      reste conçu et architecturé par un humain (licence Apache 2.0). À noter :
+      la majorité de ces outils existent déjà sous forme de <em>skills</em> — la
+      Phase 12 consiste à les exposer en MCP, non à les inventer.
     </p>
     <blockquote>
       <p>
