@@ -2,7 +2,7 @@
   "name": "@nodefony/media",
   "version": "10.0.3",
   "type": "module",
-  "description": "Browser media for Nodefony: audio console, sources, player, recording, and the server half they need",
+  "description": "Browser media for Nodefony (experimental): load Web Workers, AudioWorklets and WebAssembly under a strict Content-Security-Policy",
   "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
@@ -12,17 +12,30 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./runtime": {
+      "types": "./dist/client/types/runtime/index.d.ts",
+      "import": "./dist/client/runtime/index.js",
+      "default": "./dist/client/runtime/index.js"
+    },
     "./package.json": "./package.json"
   },
+  "sideEffects": [
+    "**/*.worker.js",
+    "**/*.processor.js"
+  ],
   "files": [
     "dist",
-    "docs"
+    "docs",
+    "skills"
   ],
   "scripts": {
-    "build": "rolldown -c rolldown.config.ts && tsgo -p tsconfig.declarations.json",
+    "build": "rolldown -c rolldown.config.ts && tsgo -p tsconfig.declarations.json && tsgo -p tsconfig.client.json --emitDeclarationOnly",
     "clean": "node --eval \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "typecheck": "tsgo --noEmit -p tsconfig.json && tsgo --noEmit -p tsconfig.tests.json",
-    "test": "vitest run"
+    "typecheck": "tsgo --noEmit -p tsconfig.json && tsgo --noEmit -p tsconfig.tests.json && tsgo --noEmit -p tsconfig.client.json",
+    "test": "vitest run",
+    "test:browsers": "node tests/browsers/run.mjs",
+    "native:build": "node native/build.mjs",
+    "native:check": "node native/build.mjs --check"
   },
   "nodefony": {
     "configSchema": "./dist/nodefony/config/configSchema.js",

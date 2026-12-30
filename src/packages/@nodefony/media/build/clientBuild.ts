@@ -18,7 +18,9 @@ const NOT_SHIPPED = /\.(?:d|test|spec)\.ts$|(?:^|\/)tests\//u;
 const RELATIVE_URL =
   /new URL\(\s*(["'])(\.{1,2}\/[^"'\n]+)\1\s*,\s*import\.meta\.url\s*,?\s*\)/gu;
 
-const WORKER_SUFFIX = ".worker.ts";
+/** Fichiers TypeScript qu'une URL peut désigner : bâtis à part, en `.js`. */
+const BUILT_BY_URL = /\.(?:worker|processor)\.ts$/u;
+const PROCESSOR = ".processor.ts";
 
 const toPosix = (file: string): string => file.split(path.sep).join("/");
 
@@ -26,7 +28,8 @@ const toPosix = (file: string): string => file.split(path.sep).join("/");
  * Fait suivre au paquet bâti ce que le code désigne par URL, que le bundler ne
  * voit pas : ce n'est pas un `import`.
  *
- * - `*.worker.ts` : déjà bâti comme entrée, l'URL passe de `.ts` à `.js` ;
+ * - `*.worker.ts` et `*.processor.ts` : bâtis à part, l'URL passe de `.ts` à
+ *   `.js` ;
  * - tout autre fichier (`.wasm`…) : copié tel quel, au même chemin relatif.
  *
  * Une cible absente ARRÊTE le build : à l'exécution, un Worker introuvable se
@@ -42,18 +45,21 @@ export function urlTargetsPlugin(srcDir: string): Plugin {
       handler(code, id) {
         const rewritten = code.replace(
           RELATIVE_URL,
-          (whole: string, _quote: string, target: string) => {
+          (whole: string, _quote: string, target: string, offset: number) => {
+            // Un exemple dans un commentaire ne désigne aucun fichier.
+            const line = code.slice(code.lastIndexOf("\n", offset) + 1, offset);
+            if (/^\s*(?:\/\/|\/?\*)/u.test(line)) return whole;
             const file = path.resolve(path.dirname(id), target);
             const inside = path.relative(root, file);
             if (inside.startsWith("..") || path.isAbsolute(inside))
               this.error(`${id} : « ${target} » sort de ${srcDir}`);
             if (!existsSync(file))
               this.error(`${id} : « ${target} » n'existe pas`);
-            if (target.endsWith(WORKER_SUFFIX))
+            if (BUILT_BY_URL.test(target))
               return whole.replace(/\.ts(["'])/u, ".js$1");
             if (target.endsWith(".ts"))
               this.error(
-                `${id} : « ${target} » — un Worker se nomme *.worker.ts`,
+                `${id} : « ${target} » — un Worker se nomme *.worker.ts, un processeur audio *.processor.ts`,
               );
             this.emitFile({
               type: "asset",
@@ -71,13 +77,54 @@ export function urlTargetsPlugin(srcDir: string): Plugin {
 }
 
 /**
+ * Refuse un processeur audio qui garde un import.
+ *
+ * Le bundler de l'application recopie ce fichier sans le lire : un import
+ * restant pointerait dans le vide, et `addModule` échouerait chez l'utilisateur.
+ */
+const standalonePlugin: Plugin = {
+  name: "nodefony-media:standalone",
+  generateBundle(_options, bundle) {
+    for (const output of Object.values(bundle)) {
+      if (output.type !== "chunk") continue;
+      const left = [...output.imports, ...output.dynamicImports].at(0);
+      if (left !== undefined)
+        this.error(
+          `${output.fileName} : « ${left} » reste importé, or un processeur audio tient en UN fichier`,
+        );
+    }
+  },
+};
+
+/** Un `*.processor.ts` → un fichier autonome, dépendances comprises. */
+function processorConfig(
+  root: string,
+  file: string,
+  outDir: string,
+): RolldownOptions {
+  return {
+    input: path.join(root, file),
+    platform: "browser",
+    tsconfig: "tsconfig.client.json",
+    plugins: [standalonePlugin],
+    output: {
+      file: path.join(outDir, file.replace(/\.ts$/u, ".js")),
+      format: "esm",
+      codeSplitting: false,
+    },
+  };
+}
+
+/**
  * Build du code NAVIGATEUR et isomorphe : `src/` → `dist/client/`.
  *
- * Une seule passe, chaque fichier est une entrée, l'arborescence est conservée :
- * un module à état n'existe donc qu'en un exemplaire, partagé par la page, les
- * entrées et les Workers. Rien n'est minifié ici, c'est l'application qui le fait.
+ * Une passe pour tout, chaque fichier est une entrée, l'arborescence est
+ * conservée : le paquet ne contient qu'un exemplaire de chaque module. (À
+ * l'exécution, un Worker a toujours SA copie : c'est un autre contexte.) Puis une
+ * passe par `*.processor.ts`, empaqueté en un fichier autonome. Rien n'est
+ * minifié ici, c'est l'application qui le fait.
  *
- * @returns la config, ou un tableau vide tant que `src/` ne contient rien.
+ * @returns les configs, ou un tableau vide tant que `src/` ne contient rien.
  */
 export function clientBuildConfigs(
   options: IClientBuildOptions = {},
@@ -89,22 +136,26 @@ export function clientBuildConfigs(
     .sort();
   if (files.length === 0) return [];
   const root = realpathSync(srcDir);
-  return [
-    {
+  const outDir = options.outDir ?? "dist/client";
+  const processors = files.filter((file) => file.endsWith(PROCESSOR));
+  const modules = files.filter((file) => !file.endsWith(PROCESSOR));
+  const configs = processors.map((file) => processorConfig(root, file, outDir));
+  if (modules.length > 0)
+    configs.unshift({
       ...defineNodefonyRolldownConfig({
         externalDeps: true,
         platform: "browser",
         input: Object.fromEntries(
-          files.map((file) => [
+          modules.map((file) => [
             file.replace(/\.ts$/u, ""),
             path.join(root, file),
           ]),
         ),
-        outDir: options.outDir ?? "dist/client",
+        outDir,
         preserveModulesRoot: root,
         plugins: [urlTargetsPlugin(srcDir)],
       }),
       tsconfig: "tsconfig.client.json",
-    },
-  ];
+    });
+  return configs;
 }

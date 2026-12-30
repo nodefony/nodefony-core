@@ -1,0 +1,6 @@
+# Version EXACTE : le .wasm versionné se reconstruit octet pour octet.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

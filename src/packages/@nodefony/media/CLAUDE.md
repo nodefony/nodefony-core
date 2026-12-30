@@ -16,6 +16,11 @@ Le média du navigateur (console audio, sources, lecteur, enregistrement) et sa 
 - **Code isomorphe : une copie par process.** La moitié serveur l'importe par le nom public du paquet,
   jamais en relatif.
 - **Rien n'entre dans `nodefony/client`** : la lib média n'est pas dans son budget (ADR-0007 D10).
+- **Un processeur audio se nomme `*.processor.ts`, un Worker `*.worker.ts`**, visés par
+  `new URL("./x.processor.ts", import.meta.url)`. Le build les émet en `.js` ; tout autre `.ts` est refusé.
+- **Natif en Rust, contrat neutre** (`native/README.md`) : aucune API publique ne nomme le langage. Le
+  `.wasm` est versionné et se rebâtit par `npm run native:build`, jamais à la main.
+- **`exports` déclarés un par un**, jamais `./client/*` : chaque chemin publié est un engagement.
 - **Config Zod** : `config/config.ts` est la source unique des défauts.
 
 ## Interdits sans accord
@@ -27,4 +32,7 @@ Le média du navigateur (console audio, sources, lecteur, enregistrement) et sa 
 
 ```bash
 npm run typecheck && npm test && npm run build
+npm run test:browsers                          # Chrome et Firefox réels
+npm run test:browsers -- chrome firefox safari # avant toute publication ; ouvre un onglet Safari
+npm run native:check                           # si native/ a changé
 ```

@@ -1,6 +1,13 @@
+import { addProcessor, compileWasm } from "../../../src/runtime";
 import { double } from "./shared";
 
-export { double };
+export { compileWasm, double };
+
+export interface IGainOptions {
+  readonly module: WebAssembly.Module;
+  readonly channels: number;
+  readonly gain: number;
+}
 
 export function startEcho(): Worker {
   return new Worker(new URL("./echo.worker.ts", import.meta.url), {
@@ -8,39 +15,32 @@ export function startEcho(): Worker {
   });
 }
 
-export async function loadAdd(): Promise<WebAssembly.Exports> {
-  const url = new URL("./native/add.wasm", import.meta.url);
-  const { instance } = await WebAssembly.instantiateStreaming(fetch(url));
-  return instance.exports;
+export function loadGain(): Promise<WebAssembly.Module> {
+  return compileWasm(new URL("./native/gain.wasm", import.meta.url));
 }
 
-/** Même forme que la lib : le processeur est une fonction mise en texte. */
-function processor(scope: {
-  AudioWorkletProcessor: new () => { port: MessagePort };
-  registerProcessor(name: string, ctor: unknown): void;
-}): void {
-  class Probe extends scope.AudioWorkletProcessor {
-    process(): boolean {
-      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un MessagePort n'a pas de targetOrigin
-      this.port.postMessage("alive");
-      return false;
-    }
-  }
-  scope.registerProcessor("probe", Probe);
+/** Un noyau Rust dans un AudioWorklet chargé en FICHIER. */
+export async function createGain(
+  context: BaseAudioContext,
+  options: IGainOptions,
+): Promise<AudioWorkletNode> {
+  await addProcessor(context, new URL("./gain.processor.ts", import.meta.url));
+  return new AudioWorkletNode(context, "fixture-gain", {
+    outputChannelCount: [options.channels],
+    processorOptions: options,
+  });
 }
 
-export async function startWorklet(
+/** Fichier absent : seul le repli en texte peut enregistrer le processeur. */
+export async function createFallback(
   context: BaseAudioContext,
 ): Promise<AudioWorkletNode> {
-  const url = URL.createObjectURL(
-    new Blob([`(${processor.toString()})(globalThis);`], {
-      type: "text/javascript",
-    }),
+  await addProcessor(
+    context,
+    "/absent.processor.js",
+    () =>
+      'registerProcessor("fixture-fallback", class extends AudioWorkletProcessor {' +
+      'process() { this.port.postMessage("alive"); return false; } });',
   );
-  try {
-    await context.audioWorklet.addModule(url);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-  return new AudioWorkletNode(context, "probe");
+  return new AudioWorkletNode(context, "fixture-fallback");
 }

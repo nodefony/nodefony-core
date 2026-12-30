@@ -86,7 +86,7 @@ Télécharger — une image Docker, les dépendances d'un `npm ci` — en surviv
 
 - **Usage** : `node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak`
 - **Usage** : `node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund`
-- **Appelé par** : `e2e-autonomes.yml` · `memory.yml` · `node.js.yml` · `orm.yml` · `pages.yml` · `release-smoke.yml` · `release.yml` · `scaffold.yml` · `soak.yml` · `.claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs`
+- **Appelé par** : `e2e-autonomes.yml` · `media.yml` · `memory.yml` · `node.js.yml` · `orm.yml` · `pages.yml` · `release-smoke.yml` · `release.yml` · `scaffold.yml` · `soak.yml` · `.claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs`
 - **Testé par** : `ci/retry-pull.test.mjs`
 
 ## [`retry-pull.test.mjs`](retry-pull.test.mjs)

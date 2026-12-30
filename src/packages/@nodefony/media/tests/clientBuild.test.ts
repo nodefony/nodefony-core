@@ -2,7 +2,6 @@ import {
   cpSync,
   existsSync,
   globSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -15,31 +14,19 @@ import { rolldown } from "rolldown";
 import { build as viteBuild } from "vite";
 import { clientBuildConfigs } from "../build/clientBuild";
 
-/**
- * `add(a, b)` en WebAssembly, suivi d'une section inerte : sous 4 Ko, Vite
- * recopie le fichier en `data:`, que `connect-src 'self'` refuse.
- */
-function wasmBytes(): Uint8Array<ArrayBuffer> {
-  const code = [
-    0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 7, 1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f,
-    3, 2, 1, 0, 7, 7, 1, 3, 0x61, 0x64, 0x64, 0, 0, 10, 9, 1, 7, 0, 0x20, 0,
-    0x20, 1, 0x6a, 0x0b,
-  ];
-  // Section 0 (« custom ») de 5 000 octets : un nom d'un caractère, puis du vide.
-  const padding = new Uint8Array(3 + 5000);
-  padding.set([0, 0x88, 0x27, 1, 0x70]);
-  return Uint8Array.from([...code, ...padding]);
-}
+const PACKAGE = path.join(import.meta.dirname, "..");
+/** Même profondeur que `tests/fixtures/client` : ses imports relatifs tiennent. */
+const PROBE = path.join("probe", "files", "client");
 
 let root: string;
-let src: string;
 let out: string;
+let probe: string;
 
 const read = (file: string): string => readFileSync(file, "utf8");
 
 async function buildClient(srcDir: string, outDir: string): Promise<void> {
   for (const { output, ...input } of clientBuildConfigs({ srcDir, outDir })) {
-    const bundle = await rolldown({ ...input, logLevel: "silent" });
+    const bundle = await rolldown(input);
     try {
       for (const target of [output ?? []].flat()) await bundle.write(target);
     } finally {
@@ -50,13 +37,15 @@ async function buildClient(srcDir: string, outDir: string): Promise<void> {
 
 beforeAll(async () => {
   root = mkdtempSync(path.join(tmpdir(), "nf-media-build-"));
-  src = path.join(root, "src");
+  const src = path.join(root, "src-tree");
   out = path.join(root, "app", "node_modules", "media-fixture");
-  cpSync(path.join(import.meta.dirname, "fixtures", "client"), src, {
-    recursive: true,
-  });
-  mkdirSync(path.join(src, "native"));
-  writeFileSync(path.join(src, "native", "add.wasm"), wasmBytes());
+  probe = path.join(out, PROBE);
+  cpSync(path.join(PACKAGE, "src"), path.join(src, "src"), { recursive: true });
+  cpSync(
+    path.join(PACKAGE, "tests", "fixtures", "client"),
+    path.join(src, PROBE),
+    { recursive: true },
+  );
   await buildClient(src, out);
 });
 
@@ -65,29 +54,47 @@ afterAll(() => {
 });
 
 describe("build navigateur — le paquet publié", () => {
-  it("le module WebAssembly du décor est valide", () => {
-    expect(WebAssembly.validate(wasmBytes())).toBe(true);
-  });
-
   it("bâtit le Worker, et l'URL désigne le fichier bâti", () => {
-    expect(read(path.join(out, "index.js"))).toContain("./echo.worker.js");
-    expect(existsSync(path.join(out, "echo.worker.js"))).toBe(true);
+    expect(read(path.join(probe, "index.js"))).toContain("./echo.worker.js");
+    expect(existsSync(path.join(probe, "echo.worker.js"))).toBe(true);
   });
 
   it("la page et le Worker importent le MÊME module partagé", () => {
     for (const entry of ["index.js", "echo.worker.js"])
-      expect(read(path.join(out, entry))).toContain('from "./shared.js"');
+      expect(read(path.join(probe, entry))).toContain('from "./shared.js"');
   });
 
   it("garde l'import à la demande dans le Worker", () => {
-    expect(read(path.join(out, "echo.worker.js"))).toMatch(
+    expect(read(path.join(probe, "echo.worker.js"))).toMatch(
       /import\("\.\/lazy\.js"\)/u,
     );
   });
 
+  it("bâtit le processeur audio en UN fichier, dépendances comprises", () => {
+    expect(read(path.join(probe, "index.js"))).toContain("./gain.processor.js");
+    const code = read(path.join(probe, "gain.processor.js"));
+    expect(code).toContain('registerProcessor("fixture-gain"');
+    expect(code).toContain("kernel-incompatible");
+    expect(code).not.toMatch(/\b(?:import|export)\b\s*[{("*]/u);
+  });
+
   it("copie le .wasm octet pour octet, au même chemin", () => {
-    const copied = readFileSync(path.join(out, "native", "add.wasm"));
-    expect(new Uint8Array(copied)).toEqual(wasmBytes());
+    const file = path.join("native", "gain.wasm");
+    expect(
+      readFileSync(path.join(probe, file)).equals(
+        readFileSync(path.join(PACKAGE, "tests", "fixtures", "client", file)),
+      ),
+    ).toBe(true);
+  });
+
+  it("un chemin cité dans un commentaire n'est pas une cible", async () => {
+    const dir = mkdtempSync(path.join(root, "comment-"));
+    writeFileSync(
+      path.join(dir, "index.ts"),
+      '/**\n * new URL("./x.worker.ts", import.meta.url)\n */\nexport const here = import.meta.url;\n',
+    );
+    await buildClient(dir, path.join(dir, "out"));
+    expect(existsSync(path.join(dir, "out", "index.js"))).toBe(true);
   });
 
   it("n'émet rien tant qu'il n'y a pas de source", () => {
@@ -99,6 +106,7 @@ describe("build navigateur — le paquet publié", () => {
 describe("build navigateur — une cible fausse arrête le build", () => {
   const cases: Array<[string, RegExp]> = [
     ["./absent.worker.ts", /n'existe pas/u],
+    ["./absent.processor.ts", /n'existe pas/u],
     ["./other.ts", /un Worker se nomme \*\.worker\.ts/u],
     ["../../outside.wasm", /sort de/u],
   ];
@@ -115,10 +123,21 @@ describe("build navigateur — une cible fausse arrête le build", () => {
       );
     });
   }
+
+  it("refuse un processeur audio qui garde un import", async () => {
+    const dir = mkdtempSync(path.join(root, "bad-"));
+    writeFileSync(
+      path.join(dir, "leaky.processor.ts"),
+      'import { readFile } from "node:fs";\nconsole.log(readFile);\n',
+    );
+    await expect(buildClient(dir, path.join(dir, "out"))).rejects.toThrow(
+      /tient en UN fichier/u,
+    );
+  });
 });
 
 describe("build navigateur — l'application qui installe le paquet", () => {
-  it("Vite émet le Worker et le .wasm dans sa sortie de production", async () => {
+  it("Vite émet le Worker, le processeur et le .wasm en production", async () => {
     const app = path.join(root, "app");
     writeFileSync(
       path.join(out, "package.json"),
@@ -126,7 +145,7 @@ describe("build navigateur — l'application qui installe le paquet", () => {
         name: "media-fixture",
         version: "0.0.0",
         type: "module",
-        exports: "./index.js",
+        exports: "./probe/files/client/index.js",
       }),
     );
     writeFileSync(
@@ -142,9 +161,11 @@ describe("build navigateur — l'application qui installe le paquet", () => {
       configFile: false,
       logLevel: "silent",
       worker: { format: "es" },
+      build: { assetsInlineLimit: 0 },
     });
     const files = globSync("**/*", { cwd: path.join(app, "dist") });
     expect(files.some((f) => /echo\.worker-.*\.js$/u.test(f))).toBe(true);
-    expect(files.some((f) => /add-.*\.wasm$/u.test(f))).toBe(true);
+    expect(files.some((f) => /gain\.processor-.*\.js$/u.test(f))).toBe(true);
+    expect(files.some((f) => /gain-.*\.wasm$/u.test(f))).toBe(true);
   });
 });
