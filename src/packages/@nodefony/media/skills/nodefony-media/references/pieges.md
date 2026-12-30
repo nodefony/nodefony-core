@@ -325,11 +325,13 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
     minuteur jusqu'à 1 ms trop tôt). Un minuteur qui doit agir « à partir de tel instant de
     régie » relit `now()` à son rappel et, en avance, attend le reste. Sinon l'action est
     sautée sans bruit (mesuré : un fichier jamais préroulé, 2 à 3 passages sur 5 sous Safari).
+  - **Un geste armé se range par NOM** (`IMixer.arm`) : deux fichiers, deux noms ; sinon
+    l'armement de l'un remplace celui de l'autre, et fermer l'un désarme l'autre.
   - **Un `AudioBufferSourceNode` ne part qu'une fois** : un blip par décompte, c'est un nœud
     par décompte (le tampon, lui, est fait une fois). L'annuler : `stop()` avant son départ.
 - **Sources générées — mire, PLUGE, son d'alignement, bruits, amorce** (`references/api.md`
-  `@nodefony/media/generate`, ADR D19 ; modèle : `consoleCalibration.ts` et `MixingConsole.svelte`
-  de l'application d'origine) :
+  `@nodefony/media/generate`, ADR D19 ; modèle : `consoleSignals.ts`, et
+  `consoleCalibration.ts` pour l'amorce, de l'application d'origine) :
   - **La mire n'est exacte que SEULE à l'antenne** (passage direct, codes intacts jusqu'à
     l'encodeur). Dans un fondu, une mise à l'échelle ou une incrustation, elle est recomposée :
     ne pas la juger là. Et l'encodeur H.264 matériel de Chrome sur macOS, après une image RGB,

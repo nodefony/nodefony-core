@@ -7182,12 +7182,20 @@ annoncé, nœud stable, 200 cycles sans reste. Il reste avec les tests :
 - La mire est `broadcast` ; un bruit est `music`, il se place vers une
   enceinte à la fois.
 - L'amorce attend : elle dépend du temps de régie, pas seulement du contexte.
+- **Branchés sur la console (2026-12-30)** : les trois types s'ouvrent par le
+  registre, une tranche chacun, autant qu'on veut ; un bruit arrive coupé ;
+  le son d'une mire suit le mode d'écoute, sauf choisi. L'amorce reste ouverte
+  à part.
 
 **À qui est la source** : à qui l'a ouverte. La console ne ferme jamais une
 source ; débrancher une tranche la fait taire. Chaque tranche et chaque
 écran se déclarent par `sources.hold(source, qui)` : le registre compte, et
 l'application ferme la source quand `holders` est vide. Un fichier à plusieurs
-pistes tient plusieurs tranches, par `IChannelInput.track`.
+pistes tient plusieurs tranches, par `IChannelInput.track`. Sur la console
+(2026-12-30), plusieurs fichiers s'ouvrent à la fois par le registre : chacun
+son transport, son cadre de tranches, et ses gestes armés SOUS SON NOM — le
+mélangeur les range par nom, un nom partagé ferait qu'un fichier remplace ou
+désarme la sortie calée de l'autre.
 
 **La performance, comme critère d'acceptation.**
 

@@ -25,8 +25,11 @@ export interface IFileAsk {
   /** `music` par défaut. */
   readonly kind?: SourceKind;
 }
-/** Ce que le conteneur dit du fichier : codecs, pistes écartées, ordre des canaux. */
-export type FileContent = Pick<IContainerSource, "info" | "tracks" | "skipped">;
+/** Ce que le conteneur dit du fichier : codecs, pistes écartées, ordre des canaux, image lisible et son décodeur. */
+export type FileContent = Pick<
+  IContainerSource,
+  "info" | "tracks" | "skipped" | "video"
+>;
 export interface IFileSource extends IConsoleSource {
   readonly sound: SourceTracks;
   readonly transport: SourceTransport;
