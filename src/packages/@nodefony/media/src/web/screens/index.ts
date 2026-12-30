@@ -8,8 +8,32 @@
  */
 export { mountGrid } from "./grid";
 export type { IGrid, IGridOptions, IGridTile } from "./grid";
-export * from "./screens";
-export * from "./sync";
+export { followPreview, openScreens } from "./screens";
+export type {
+  IMosaic,
+  IMosaicSpec,
+  IMultiview,
+  IMultiviewSpec,
+  IMultiviewTile,
+  IPreviewSource,
+  IScreenOutput,
+  IScreenOutputSpec,
+  IScreenSoundSpec,
+  IScreenSoundState,
+  IScreens,
+  IScreensOptions,
+  PlacementFault,
+  ScreenSoundRoute,
+} from "./screens";
+export {
+  R37_EARLY_MS,
+  R37_LATE_MS,
+  SYNC_DELAY_MAX_MS,
+  alignDelay,
+  judgeAvSync,
+  residualOf,
+} from "./sync";
+export type { AvVerdict, IAvSync } from "./sync";
 export { ScreenError } from "./types";
 export type {
   IScreenDetailed,

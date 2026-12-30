@@ -10,6 +10,76 @@
  * place rien, n'en paie pas le poids. La géométrie (conversions, proximité,
  * clavier, textes, rangements) est PURE : elle se charge sans DOM.
  */
-export * from "../../../model/placement";
-export * from "./PlacementPainter";
-export * from "./PlacementController";
+export {
+  DEFAULT_PLACEMENT_GRIP,
+  DEFAULT_PLACEMENT_KEYMAP,
+  DEFAULT_PLACEMENT_STEPS,
+  PLACEMENT_LABELS_FR,
+  PLACEMENT_MAX_DISTANCE,
+  PLACEMENT_MAX_ELEVATION,
+  PLACEMENT_MIN_DISTANCE,
+  PLACEMENT_MIN_ELEVATION,
+  arrangePlacement,
+  azimuthAt,
+  azimuthText,
+  crowdText,
+  distanceAt,
+  distanceText,
+  elevationActive,
+  elevationText,
+  foldFront,
+  groupPoints,
+  nearestPoint,
+  neighbourId,
+  placementGeometry,
+  placementGrip,
+  placementKeyAction,
+  placementLimits,
+  placementSteps,
+  placementText,
+  pointOf,
+  prepareSpeakerRing,
+  radiusOf,
+  ringPair,
+  sliderKeyAction,
+  snapAzimuth,
+  speakerMark,
+  speakerName,
+  stepPlacement,
+  stepSlider,
+} from "../../../model/placement";
+export type {
+  IPlacementGeometry,
+  IPlacementGeometryOptions,
+  IPlacementGrip,
+  IPlacementKeymap,
+  IPlacementLabels,
+  IPlacementLimits,
+  IPlacementPatch,
+  IPlacementPoint,
+  IPlacementSteps,
+  ISpeakerRing,
+  PlacementAction,
+  PlacementAxis,
+  PlacementBackdrop,
+  PlacementSliderAction,
+} from "../../../model/placement";
+export {
+  PLACEMENT_THEME,
+  createPlacementPainter,
+  readPlacementTheme,
+} from "./PlacementPainter";
+export type {
+  IPlacementFrame,
+  IPlacementPainter,
+  IPlacementPainterOptions,
+  IPlacementSprite,
+  IPlacementTheme,
+} from "./PlacementPainter";
+export { createPlacementController } from "./PlacementController";
+export type {
+  IPlacementController,
+  IPlacementControllerOptions,
+  IPlacementElements,
+  IPlacementSource,
+} from "./PlacementController";

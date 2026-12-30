@@ -21,6 +21,8 @@ export interface IBox {
  * sont pas une boîte : du remplissage (QuickTime termine `udta` par 4 octets
  * nuls), ignoré. `base` : adresse de la vue dans la source, pour l'`offset`
  * des refus.
+ *
+ * @yields chaque boîte, dans l'ordre
  */
 export function* boxes(
   v: DataView,

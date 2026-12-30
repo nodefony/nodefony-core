@@ -428,7 +428,7 @@ const RESTART_MARGIN_S = 1;
  * limite qui laisse à l'appareil le temps qu'il vient de mettre. Jamais plus que
  * la longueur de la liste : au-delà, le serveur n'a plus la suite.
  *
- * @param moveTo le déplacement d'un direct réparé ; `null` : hls.js saute lui-même
+ * @param moveTo - le déplacement d'un direct réparé ; `null` : hls.js saute lui-même
  * @returns de quoi retirer les écouteurs posés sur la vidéo
  */
 function catchUp(

@@ -4,10 +4,44 @@
  * compositeur du navigateur le lit, l'interface le pilote, un serveur peut le
  * tenir (témoins, télécommande).
  */
-export * from "./switcher";
+export {
+  AFV_POINTS,
+  ARMED_MAX,
+  INSTANT_EPS,
+  Switcher,
+  afvDefault,
+  afvGainAt,
+  afvGainIn,
+  afvLead,
+  blackAt,
+  positionAt,
+  shareIn,
+  tallyIn,
+} from "./switcher";
+export type {
+  ArmedOutcome,
+  DatedGesture,
+  IArmOptions,
+  IArmed,
+  IArmedEnd,
+  ISwitcherMotion,
+  ISwitcherOptions,
+  ISwitcherState,
+  ISwitcherView,
+  ITake,
+  Tally,
+  TransitionKind,
+} from "./switcher";
 export { LAYERS_MAX, cornerLayer, gridLayers, layersRefusal } from "./layers";
 export type { ILayer, IRect, LayerCorner, LayersRefusal } from "./layers";
 export { TRANSITIONS } from "./transitions";
 export type { ITransitionSpec, TransitionShares } from "./transitions";
-export * from "./director";
-export * from "./watchdog";
+export { Director } from "./director";
+export type {
+  DirectorReason,
+  IDirectorDecision,
+  IDirectorOptions,
+  IDirectorView,
+} from "./director";
+export { Watchdog } from "./watchdog";
+export type { Fault, IWatchdogOptions } from "./watchdog";

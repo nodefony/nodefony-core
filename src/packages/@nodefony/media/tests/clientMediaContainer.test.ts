@@ -102,7 +102,11 @@ const sine = (
     { length: frames },
     (_, i) => amp * Math.sin((2 * Math.PI * hz * (i + from)) / rate),
   );
-/** Un signal découpé en blocs de tailles irrégulières (1 à 3 000 trames). */
+/**
+ * Un signal découpé en blocs de tailles irrégulières (1 à 3 000 trames).
+ *
+ * @yields le rang de la première trame, et le bloc
+ */
 function* blocks(
   data: Float32Array,
   seed = 7,

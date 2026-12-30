@@ -322,7 +322,7 @@ async function openHttpStream(
     const conclude = host.rekey(to.url);
     const signal = renew();
     loading = true;
-    let next: IDeck | null = null;
+    let next: IDeck;
     try {
       next = await tuneIn(to.url, signal);
     } catch (e) {

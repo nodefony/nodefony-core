@@ -64,8 +64,8 @@ export function cString(v: DataView, at: number): [string, number] {
  * Lève `unsupported` sur un contenu chiffré ; `RangeError` hors de l'entrée
  * (à appeler sous `bounded`).
  *
- * @param v le corps de l'entrée (après son en-tête de boîte)
- * @param base adresse de `v` dans la source, pour l'`offset` des refus
+ * @param v - le corps de l'entrée (après son en-tête de boîte)
+ * @param base - adresse de `v` dans la source, pour l'`offset` des refus
  */
 export function readEntry(
   v: DataView,

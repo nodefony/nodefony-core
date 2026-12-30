@@ -7,8 +7,19 @@
  * `media/format/mp4/mux` : seule une page qui enregistre la paie. Aucun effet
  * à l'import, aucun accès au DOM avant l'appel.
  */
-export * from "./capture";
-export * from "./sinks";
+export { CaptureError, HOLD_S, createMp4Capture } from "./capture";
+export type {
+  CaptureReason,
+  CaptureSource,
+  CaptureState,
+  ICaptureEvents,
+  IDroppedFrames,
+  IMp4Capture,
+  IMp4CaptureOptions,
+  IMp4CaptureResult,
+} from "./capture";
+export { fileSystemSink, memorySink } from "./sinks";
+export type { IMemorySink, IWritableFileHandle } from "./sinks";
 export {
   CAPTURE_PROCESSOR,
   captureWorkletMain,

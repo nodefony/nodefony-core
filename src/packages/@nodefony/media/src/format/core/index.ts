@@ -6,7 +6,33 @@
  * de codec de WebCodecs, l'ordre des canaux des codecs, le multiplexage par
  * morceaux. Isomorphe : ni DOM, ni module Node, ni `Buffer`.
  */
-export type * from "./types";
+export type {
+  ContainerFormat,
+  FormatNote,
+  FormatReason,
+  IAudioConfig,
+  IAudioTrack,
+  IByteSink,
+  IByteSource,
+  IDemuxer,
+  IFormatLimits,
+  IMediaInfo,
+  IMetadataTrack,
+  IMuxer,
+  INewTrack,
+  IRecordedSegment,
+  ISample,
+  ISegmentSink,
+  ITextCue,
+  ITextTrack,
+  ITrack,
+  ITrackBase,
+  ITrackRole,
+  IVideoColorSpace,
+  IVideoConfig,
+  IVideoTrack,
+  Speaker,
+} from "./types";
 export { DEFAULT_LIMITS, FormatError } from "./error";
 export { ByteWindow, WINDOW_BYTES, bytesSource } from "./window";
 export { bounded, bytesOf, fourcc, u64, viewOf, vint, within } from "./bytes";

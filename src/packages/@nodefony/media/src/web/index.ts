@@ -8,30 +8,247 @@
  * `media/web/spatial` : une console qui ne place rien n'en paie pas le poids.
  * Pas encore de conférence (#1100).
  */
-export * from "./engine/Ramp";
-export * from "./engine/worklets/loadWorklet";
-export * from "./engine/AudioSession";
-export * from "./engine/AudioGraph";
-export * from "./engine/AudioEngine";
-export * from "./engine/AudioOutputs";
-export * from "./engine/Devices";
-export * from "./engine/ProgramSelector";
-export * from "./engine/Monitor";
-export type * from "./engine/taps/Tap";
-export * from "./engine/taps/LevelTap";
-export * from "./engine/taps/PeakBank";
-export * from "./engine/taps/SpectrumTap";
-export * from "./engine/taps/LoudnessTap";
-export * from "./engine/taps/VoiceActivityTap";
-export * from "./engine/taps/RecorderTap";
-export * from "./engine/worklets/loudness.worklet";
-export * from "./engine/worklets/voiceActivity.worklet";
-export * from "./engine/worklets/levels.worklet";
-export * from "./console/presets";
-export * from "./console/ChannelStrip";
-export * from "./console/afv";
-export * from "./console/SoloLogic";
-export * from "./console/Console";
+export { CROSSFADE_TAU_S, rampAt, rampTo } from "./engine/Ramp";
+export { loadWorklet } from "./engine/worklets/loadWorklet";
+export {
+  CARRIER_DBFS,
+  createAudioSession,
+  deriveSessionState,
+  hasAudioContext,
+  latencyOf,
+  startCarrier,
+} from "./engine/AudioSession";
+export type {
+  IAudioSession,
+  IAudioSessionOptions,
+} from "./engine/AudioSession";
+export {
+  INPUT_SWAP_S,
+  MediaGraphError,
+  checkPatch,
+  createAudioGraph,
+} from "./engine/AudioGraph";
+export type {
+  GraphReason,
+  GraphRole,
+  IAudioGraph,
+  IAudioGraphOptions,
+  IBus,
+  IBusTwin,
+  IConnectOptions,
+  IConnection,
+  IElementPort,
+  IElementSource,
+  IGraphDump,
+  IGraphEdge,
+  IGraphNode,
+  IInlet,
+  INodeSource,
+  IOutlet,
+  ISource,
+  ISourceLayout,
+  ISpeakers,
+  IStreamSource,
+  ITrackSource,
+  MediaTransport,
+  SourceInput,
+  SourceOrigin,
+  SourceSpec,
+} from "./engine/AudioGraph";
+export {
+  MediaRouteError,
+  createAudioEngine,
+  routeRefusal,
+} from "./engine/AudioEngine";
+export type {
+  IAudioEngine,
+  IRouteProbe,
+  ISourceOptions,
+  RefusalCode,
+} from "./engine/AudioEngine";
+export {
+  DEFAULT_DEVICE,
+  canChooseOutput,
+  canChooseSpeakers,
+  createDeviceOutput,
+  inputConstraints,
+  listAudioDevices,
+  revealDevices,
+  setSpeakersDevice,
+} from "./engine/AudioOutputs";
+export type {
+  AudioDeviceKind,
+  IDeviceDirectory,
+  IDeviceInfo,
+  IDeviceList,
+  IDeviceOutput,
+  IOutputDevice,
+  IProbeTrack,
+  ISinkElement,
+  IStreamContext,
+} from "./engine/AudioOutputs";
+export {
+  cameraConstraints,
+  deviceOf,
+  exclusiveCapture,
+  inputQuality,
+  listVideoDevices,
+  openCamera,
+  watchDevices,
+} from "./engine/Devices";
+export type {
+  ICameraOpener,
+  ICameraSize,
+  IDeviceEvents,
+  IDeviceLister,
+  IInputQuality,
+} from "./engine/Devices";
+export { createProgramSelector } from "./engine/ProgramSelector";
+export type {
+  CrossfadeLaw,
+  IProgramSelector,
+  IProgramSelectorOptions,
+} from "./engine/ProgramSelector";
+export { createMonitor } from "./engine/Monitor";
+export type {
+  IMonitor,
+  IMonitorOptions,
+  IMonitorProgram,
+} from "./engine/Monitor";
+export type { ITap } from "./engine/taps/Tap";
+export { createLevelTap, silentStereo } from "./engine/taps/LevelTap";
+export type { ILevelTap } from "./engine/taps/LevelTap";
+export { BANK_INPUTS, createPeakBank } from "./engine/taps/PeakBank";
+export type { IPeakBank, IPeakReader } from "./engine/taps/PeakBank";
+export { createSpectrumTap } from "./engine/taps/SpectrumTap";
+export type { ISpectrumOptions, ISpectrumTap } from "./engine/taps/SpectrumTap";
+export {
+  createLoudnessTap,
+  loadLoudnessWorklet,
+} from "./engine/taps/LoudnessTap";
+export type { ILoudnessTap } from "./engine/taps/LoudnessTap";
+export {
+  createVoiceActivityNode,
+  createVoiceActivityTap,
+  loadVoiceActivityWorklet,
+} from "./engine/taps/VoiceActivityTap";
+export type { IVoiceActivityTap } from "./engine/taps/VoiceActivityTap";
+export { createRecorderTap, recordingType } from "./engine/taps/RecorderTap";
+export type {
+  IRecorderOptions,
+  IRecorderTap,
+  IRecordingDevice,
+} from "./engine/taps/RecorderTap";
+export {
+  LOUDNESS_PROCESSOR,
+  loudnessWorkletMain,
+  loudnessWorkletSource,
+} from "./engine/worklets/loudness.worklet";
+export type {
+  ILoudnessMessage,
+  ILoudnessProcessorOptions,
+  IWorkletScope,
+} from "./engine/worklets/loudness.worklet";
+export {
+  VOICE_ACTIVITY_PROCESSOR,
+  voiceActivityWorkletMain,
+  voiceActivityWorkletSource,
+} from "./engine/worklets/voiceActivity.worklet";
+export type {
+  IVoiceActivityMessage,
+  IVoiceWorkletScope,
+} from "./engine/worklets/voiceActivity.worklet";
+export {
+  LEVELS_PROCESSOR,
+  levelsWorkletMain,
+  levelsWorkletSource,
+} from "./engine/worklets/levels.worklet";
+export type {
+  ILevelsProcessorOptions,
+  ILevelsScope,
+} from "./engine/worklets/levels.worklet";
+export {
+  DIALOGUE,
+  GAIN_MAX_DB,
+  GAIN_MIN_DB,
+  GAIN_STEP_DB,
+  LOW_CUT,
+  NEUTRAL_SETTINGS,
+  NIGHT_MODE,
+  NORMALIZER,
+  clampGainDb,
+  isNeutral,
+  normalizerGain,
+  sanitizeSettings,
+} from "./console/presets";
+export type {
+  ICompressorPreset,
+  IDialoguePreset,
+  INormalizerPreset,
+  IStripSettings,
+} from "./console/presets";
+export {
+  EQ_GAIN_MAX_DB,
+  EQ_HIGH_HZ,
+  EQ_HIGH_SHELF_HZ,
+  EQ_LOW_HZ,
+  EQ_LOW_SHELF_HZ,
+  EQ_MID_MAX_HZ,
+  EQ_MID_MIN_HZ,
+  EQ_MID_Q,
+  FLAT_EQ,
+  TRIM_MAX_DB,
+  TRIM_MIN_DB,
+  createChannelStrip,
+  nextEq,
+} from "./console/ChannelStrip";
+export type {
+  IChannelStrip,
+  IChannelStripOptions,
+  IEqSettings,
+  StripFactory,
+} from "./console/ChannelStrip";
+export { AFV_POINTS, afvBetween, createAfv } from "./console/afv";
+export type { IAfv, IAfvHost } from "./console/afv";
+export { monitorSource, soloFeeds } from "./console/SoloLogic";
+export type { ISoloPoint, MonitorSource, SoloMode } from "./console/SoloLogic";
+export {
+  CLOSED_SEND,
+  LISTEN_DIP_S,
+  MASTER_BUS,
+  MONITOR_SOURCE,
+  OUTPUT_DELAY_MAX_MS,
+  SEND_MAX_DB,
+  SOLO_BUS,
+  createConsole,
+} from "./console/Console";
+export type {
+  IBinauralOutput,
+  IBinauralOutputSpec,
+  ICardDestination,
+  ICardOutputSpec,
+  IChannelState,
+  IConsole,
+  IConsoleChannel,
+  IConsoleOptions,
+  IConsoleOutput,
+  IConsoleStage,
+  IContextOutputSpec,
+  IListenOptions,
+  IMixMinus,
+  IOutputMeter,
+  IOutputMeterOptions,
+  ISendState,
+  ISpatialKit,
+  IStreamOutputSpec,
+  MixMinusOptions,
+  OutputDestination,
+  OutputFormat,
+  OutputSource,
+  OutputSpec,
+  SoloRoute,
+  StreamFormat,
+} from "./console/Console";
 export type {
   IInsert,
   IInsertDriver,
@@ -42,9 +259,60 @@ export type {
   ITunedInsertSlot,
   InsertState,
 } from "./console/inserts";
-export * from "./ui/LedMeter";
-export * from "./ui/LevelFeed";
-export * from "./console/PlayerAudio";
-export * from "./ui/MeterPainter";
-export * from "./ui/MeterFeed";
-export * from "./nodefony/MediaService";
+export {
+  LED_THEME,
+  ledSignature,
+  ledThreshold,
+  ledZone,
+  litSegments,
+  paintLedMeter,
+} from "./ui/LedMeter";
+export type {
+  ILedTheme,
+  LedCanvas,
+  LedZone,
+  MeterChannels,
+} from "./ui/LedMeter";
+export { createLevelFeed, createPeakLevelFeed } from "./ui/LevelFeed";
+export type {
+  ILevelFeed,
+  ILevelFeedOptions,
+  ILevelFrame,
+  LevelListener,
+} from "./ui/LevelFeed";
+export { createPlayerAudio } from "./console/PlayerAudio";
+export type {
+  IMeterOptions,
+  IPlayerAudio,
+  TapPoint,
+} from "./console/PlayerAudio";
+export {
+  SPECTRUM_FLOOR_DB,
+  SPECTRUM_TOP_DB,
+  createMeterPainter,
+  readTheme,
+} from "./ui/MeterPainter";
+export type {
+  IMeterFrame,
+  IMeterPainter,
+  IMeterPainterOptions,
+  IMeterTheme,
+} from "./ui/MeterPainter";
+export {
+  CALM_PROFILE,
+  FULL_PROFILE,
+  LITE_PROFILE,
+  createMeterFeed,
+} from "./ui/MeterFeed";
+export type {
+  IMeterFeed,
+  IMeterProfile,
+  IMeterStats,
+  MeterListener,
+} from "./ui/MeterFeed";
+export {
+  MEDIA_SERVICE,
+  MediaService,
+  composeMedia,
+} from "./nodefony/MediaService";
+export type { IMediaServiceOptions } from "./nodefony/MediaService";

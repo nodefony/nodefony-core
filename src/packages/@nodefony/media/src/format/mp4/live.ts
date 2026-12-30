@@ -367,6 +367,8 @@ export class LiveMp4Demuxer implements IDemuxer {
       if (this.#closed) return;
       if (signal?.aborted === true) throw fail("aborted");
       let next: IKept | undefined;
+      /** Le dernier regardé, retenu ou non : on ne le relira pas. */
+      let seen: IKept | undefined;
       // Le premier à partir de `from` (`after(from, −∞)` : t ≥ from), puis
       // le premier après le dernier rendu.
       const start =
@@ -376,19 +378,20 @@ export class LiveMp4Demuxer implements IDemuxer {
       for (let i = start; i < this.#kept.length; i++) {
         const k = this.#kept.at(i);
         if (k === undefined) continue;
+        seen = k;
         if (only === undefined || only.includes(k.sample.trackId)) {
           next = k;
           break;
         }
-        lastT = k.t;
-        lastId = k.sample.trackId;
+      }
+      if (seen !== undefined) {
+        lastT = seen.t;
+        lastId = seen.sample.trackId;
       }
       if (next === undefined) {
         await this.#wait(signal);
         continue;
       }
-      lastT = next.t;
-      lastId = next.sample.trackId;
       yield next.sample;
     }
   }

@@ -90,7 +90,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       outlets.unpipe(m.n);
       return;
     case "gesture": {
-      let ok = false;
+      let ok: boolean;
       try {
         ok = mixer?.core.gesture(m.gesture) ?? false;
       } catch {

@@ -5,9 +5,23 @@
  * tableaux typés et rien d'autre : la page, le Worker du mélangeur ou un
  * serveur l'emploient de même.
  */
-export * from "./errors";
-export * from "./look";
-export * from "./bars";
-export * from "./pluge";
-export * from "./lineup";
-export * from "./noise";
+export { GenerateError } from "./errors";
+export type { GenerateReason } from "./errors";
+export { checkColorBarsLook } from "./look";
+export type { IColorBarsLook } from "./look";
+export { colorBars, yuvImage } from "./bars";
+export type { IColorBarsOptions, IPlaneLayout, IYuvImage } from "./bars";
+export { pluge } from "./pluge";
+export type { IPlugeOptions } from "./pluge";
+export {
+  EBU_R68_CREST,
+  LEADER_FLASH_S,
+  LEADER_LAST_DIGIT,
+  LEADER_S,
+  SMPTE_RP155_CREST,
+  blip,
+  lineup,
+} from "./lineup";
+export type { IBlipOptions, ILineup, ILineupOptions } from "./lineup";
+export { ALIGNMENT_RMS_DBFS, ST2095_RMS_DBFS, calibrationNoise } from "./noise";
+export type { INoise, INoiseOptions } from "./noise";

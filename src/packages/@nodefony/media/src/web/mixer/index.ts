@@ -6,9 +6,31 @@
  * régie est celui de `media/switcher`. Entrée séparée : seule une page qui
  * mêle des images la paie. Aucun effet à l'import.
  */
-export * from "./mixer";
-export * from "./sources";
-export * from "./follow";
+export { createMixer } from "./mixer";
+export type { IMixer, IMixerEvents, IMixerOptions } from "./mixer";
+export {
+  MixerError,
+  colorBarsSource,
+  countdownSource,
+  fromCanvas,
+  fromTrack,
+  fromVideo,
+  generatedFeed,
+  plugeSource,
+} from "./sources";
+export type {
+  FaultCause,
+  ICountdownOptions,
+  IImageSource,
+  MixerReason,
+} from "./sources";
+export { AFV_HORIZON_S, AFV_MESSAGE_MS, followImage } from "./follow";
+export type {
+  IFollowClock,
+  IFollowImage,
+  IFollowSource,
+  IFollowTarget,
+} from "./follow";
 export { fitRect } from "./gl";
 export type { IDraw } from "./gl";
 export type { ITransitionSpec } from "../../switcher/transitions";

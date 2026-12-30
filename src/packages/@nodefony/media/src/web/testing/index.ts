@@ -3,4 +3,4 @@
  * de saut) pour qu'une application teste sa propre chaîne de son : purs,
  * aucun DOM, sous Node comme dans un `OfflineAudioContext`.
  */
-export * from "./signals";
+export { concat, maxDifference, maxStep, noise, sine } from "./signals";

@@ -661,6 +661,24 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
     expect(loose.test("export default class A {}")).toBe(true);
   });
 
+  it("aucun point d'entrée n'a d'`export *` : le contrôle du module d'accueil ne le suit pas", () => {
+    const { imports } = JSON.parse(
+      readFileSync(
+        path.join(import.meta.dirname, "../../../package.json"),
+        "utf8",
+      ),
+    ) as { imports: Record<string, string> };
+    const entries = Object.entries(imports)
+      .filter(([name]) => name.startsWith("#media"))
+      .map(([, file]) => path.join(import.meta.dirname, "../../..", file));
+    expect(entries.length).toBeGreaterThan(20);
+    expect(
+      entries.filter((f) =>
+        /^export (?:type )?\*/mu.test(readFileSync(f, "utf8")),
+      ),
+    ).toEqual([]);
+  });
+
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
       zone.packages

@@ -97,7 +97,7 @@ export function readTextSample(
  * précédente (une piste `tx3g` montre un échantillon à la fois) ou ne dure
  * pas ; `limit` au-delà de 2 048 octets de texte (§5.17).
  *
- * @param from l'instant d'où partir, en ticks (0 ; ou la fin du lot
+ * @param from - l'instant d'où partir, en ticks (0 ; ou la fin du lot
  *   précédent, pour écrire une prise par lots)
  */
 export function textSamples(

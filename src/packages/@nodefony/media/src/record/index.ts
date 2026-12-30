@@ -7,5 +7,22 @@
  * des écrivains (`ChunkedMuxer` vers une `ISegmentSink`). Isomorphe ; aucun
  * effet à l'import.
  */
-export * from "./recorder";
-export * from "./http";
+export {
+  RECORDING_INDEX,
+  RECORDING_INIT,
+  RecordError,
+  hlsLayout,
+  segmentKey,
+  segmentRecorder,
+} from "./recorder";
+export type {
+  IRecorderState,
+  IRecordingIndex,
+  IRecordingLayout,
+  IRecordingTarget,
+  ISegmentRecorder,
+  ISegmentRecorderOptions,
+  RecordReason,
+} from "./recorder";
+export { httpTarget } from "./http";
+export type { IHttpTargetOptions } from "./http";

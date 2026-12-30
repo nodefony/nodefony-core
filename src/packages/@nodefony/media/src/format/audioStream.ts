@@ -260,7 +260,11 @@ export class AudioStreamDemuxer implements IDemuxer {
     };
   }
 
-  /** Les trames à venir, une seule fois : une vue, valable jusqu'à la suivante. */
+  /**
+   * Les trames à venir, une seule fois.
+   *
+   * @yields une vue, valable jusqu'à la suivante
+   */
   async *samples(options?: {
     readonly tracks?: readonly number[];
     readonly signal?: AbortSignal;
