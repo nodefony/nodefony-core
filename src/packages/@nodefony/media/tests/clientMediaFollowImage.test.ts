@@ -10,6 +10,7 @@ import type { ISwitcherState } from "../src/switcher";
 const base: ISwitcherState = {
   program: "tv",
   preview: "cam",
+  inset: null,
   position: 0,
   lever: 0,
   direction: 1,

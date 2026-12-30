@@ -2842,6 +2842,21 @@ Elle remplace la précédente sur quatre choix :
 Responsive : colonne à droite (≥ 1480 px), resserrée, bandeau au-dessus
 (< 1150 px), empilée sur téléphone ; aucune commande retirée.
 
+**L'incrustation, codée** [demandée par l'auteur le 2026-12-30]. Le bouton
+INCRUSTER met la source en PRÊT en petit dans un coin de l'antenne
+(`Switcher.setInset`, quatre coins, trois tailles).
+
+- **Fixée à sa source à l'appui**, pas « ce qui est en PRÊT » : PRÊT sert à
+  préparer la suite, le changer ne doit jamais changer l'antenne. Elle reste
+  après une coupe ; elle tombe si sa source passe elle-même plein écran.
+- **Elle est à l'antenne** : témoin rouge, pleine cadence. Son son qui suit
+  l'image reste coupé : le son est celui de l'image principale.
+- **Le coût** : un second dessin, petit, avec le même programme — rien sans
+  incrustation. Avec elle, plus de passage direct (l'image est recomposée).
+- **Sous le fondu au noir**, et par-dessus une transition.
+- La tranche Composition (côte à côte, 2×2) reste à faire ; ce dessin lui
+  servira. Banc aux pixels : `benches/mixer/run.mjs incrust`.
+
 **Ce que la maquette retenue change à D16** [tranché par l'auteur le
 2026-12-13] :
 

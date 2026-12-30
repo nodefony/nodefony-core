@@ -1,0 +1,167 @@
+// L'incrustation (ADR D16) : une source en petit sur l'antenne, relue AUX
+// PIXELS de la sortie du mélangeur — sa place dans chaque coin, l'antenne
+// intacte autour, le fondu au noir par-dessus, sa disparition quand elle passe
+// plein écran — et la cadence, sans et avec elle.
+//
+// Requête : worker=0 (rendu dans la page).
+import { createMixer, fromTrack } from "#media/web/mixer";
+import type { InsetCorner } from "#media/switcher";
+import { query, stageCanvas, start, wait } from "./page";
+
+const W = 1920;
+const H = 1080;
+
+start(async () => {
+  // Des aplats, pas la mire : elle contient toutes les couleurs.
+  const tvScene = stageCanvas(W, H);
+  const scene = stageCanvas(640, 360);
+  const tvCtx = tvScene.getContext("2d");
+  const ctx = scene.getContext("2d");
+  const small = document.createElement("canvas");
+  small.width = W;
+  small.height = H;
+  const look = small.getContext("2d", { willReadFrequently: true });
+  if (tvCtx === null || ctx === null || look === null)
+    throw new Error("canvas 2D absent");
+  let n = 0;
+  const painting = setInterval(() => {
+    tvCtx.fillStyle = "#04c";
+    tvCtx.fillRect(0, 0, W, H);
+    tvCtx.fillStyle = "#fff";
+    tvCtx.fillRect((n * 8) % W, H / 2, 20, 20);
+    ctx.fillStyle = "#c0c";
+    ctx.fillRect(0, 0, 640, 360);
+    // Un point qui bouge, loin du centre : l'image change à chaque fois.
+    ctx.fillStyle = "#fff";
+    ctx.fillRect((n++ * 8) % 640, 0, 20, 20);
+  }, 40);
+  const tv = tvScene.captureStream(25).getVideoTracks().at(0);
+  const track = scene.captureStream(25).getVideoTracks().at(0);
+  if (tv === undefined || track === undefined)
+    throw new Error("piste du canvas absente");
+
+  const mixer = await createMixer({
+    canvas: stageCanvas(640, 360),
+    worker: query.get("worker") !== "0",
+  });
+  let sorties = 0;
+  let ask: ((px: string[]) => void) | null = null;
+  let points: readonly (readonly [number, number])[] = [];
+  mixer.output.subscribe((frame) => {
+    sorties++;
+    const done = ask;
+    if (done !== null) {
+      ask = null;
+      look.drawImage(frame, 0, 0, W, H);
+      done(
+        points.map(([x, y]) => {
+          const [r = 0, g = 0, b = 0] = look.getImageData(x, y, 1, 1).data;
+          if (r > 150 && b > 150 && g < 70) return "cam";
+          if (r + g + b < 30) return "noir";
+          return b > 150 && r < 70 ? "tv" : `${r},${g},${b}`;
+        }),
+      );
+    }
+    frame.close();
+  });
+  /** Ce que montrent ces points de la prochaine sortie. */
+  const at = (...p: (readonly [number, number])[]): Promise<string> =>
+    new Promise((resolve) => {
+      points = p;
+      const none = setTimeout(() => {
+        ask = null;
+        resolve("aucune sortie");
+      }, 3000);
+      ask = (px) => {
+        clearTimeout(none);
+        resolve(px.join(" "));
+      };
+    });
+  const rate = async (ms: number): Promise<number> => {
+    const from = sorties;
+    const t = performance.now();
+    await wait(ms);
+    return ((sorties - from) * 1000) / (performance.now() - t);
+  };
+
+  mixer.add("tv", fromTrack(tv));
+  mixer.add("cam", fromTrack(track));
+  await wait(1500);
+
+  // Le milieu de sa place dans chaque coin (30 %, marge de 4 %), et juste dehors.
+  const x = { l: 77 + 288, r: W - 77 - 288 };
+  const y = { t: 43 + 162, b: H - 43 - 162 };
+  const middle: Readonly<Record<InsetCorner, readonly [number, number]>> = {
+    tl: [x.l, y.t],
+    tr: [x.r, y.t],
+    bl: [x.l, y.b],
+    br: [x.r, y.b],
+  };
+  const seen: Record<string, string> = {};
+  const fps: Record<string, number> = {};
+  const all = [middle.tl, middle.tr, middle.bl, middle.br] as const;
+  seen.sans = await at(...all);
+  fps.sans = await rate(4000);
+  const order = ["tl", "tr", "bl", "br"] as const;
+  for (const corner of order) {
+    mixer.setInset({ id: "cam", corner, size: 0.3 });
+    await wait(400);
+    seen[corner] = await at(...all);
+  }
+  // Ses bords : 10 px dedans, 10 px dehors, à gauche et en haut du coin bas droit.
+  seen.bords = await at(
+    [W - 77 - 576 + 10, y.b],
+    [W - 77 - 576 - 10, y.b],
+    [x.r, H - 43 - 324 + 10],
+    [x.r, H - 43 - 324 - 10],
+  );
+  const before = await mixer.stats();
+  fps.avec = await rate(4000);
+  const after = await mixer.stats();
+  const repos = mixer.resting("cam");
+  // Au noir complet, plus rien ne sort (rien ne change) : la dernière image lue.
+  mixer.fadeToBlack();
+  for (let more = true; more;) {
+    const px = await at(...all);
+    more = px !== "aucune sortie";
+    if (more) seen.noir = px;
+  }
+  mixer.fadeToBlack();
+  await wait(1400);
+  mixer.cut();
+  await wait(400);
+  seen.pleinEcran = await at(...all);
+  const tombee = mixer.state.inset === null;
+  mixer.cut();
+  await wait(400);
+  seen.retour = await at(...all);
+  const inWorker = mixer.inWorker;
+  mixer.close();
+  clearInterval(painting);
+
+  const expected: Readonly<Record<string, string>> = {
+    sans: "tv tv tv tv",
+    tl: "cam tv tv tv",
+    tr: "tv cam tv tv",
+    bl: "tv tv cam tv",
+    br: "tv tv tv cam",
+    bords: "cam tv cam tv",
+    noir: "noir noir noir noir",
+    pleinEcran: "cam cam cam cam",
+    retour: "tv tv tv tv",
+  };
+  const wrong = Object.entries(expected).filter(([k, v]) => seen[k] !== v);
+  return {
+    ok:
+      wrong.length === 0 &&
+      tombee &&
+      !repos &&
+      (fps.avec ?? 0) > 24 &&
+      (fps.avec ?? 0) < 26,
+    inWorker,
+    wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
+    fps,
+    drawMs: after?.drawMs ?? null,
+    direct: (after?.direct ?? 0) - (before?.direct ?? 0),
+  };
+});

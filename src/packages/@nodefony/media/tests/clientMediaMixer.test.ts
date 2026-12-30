@@ -11,7 +11,7 @@ import type {
   IMixerCoreHost,
   IMixerCoreOptions,
 } from "../src/web/mixer/core";
-import { fitRect } from "../src/web/mixer/gl";
+import { fitRect, insetRect } from "../src/web/mixer/gl";
 import type { IDraw } from "../src/web/mixer/gl";
 import { createOutlets } from "../src/web/mixer/outlets";
 import {
@@ -472,6 +472,67 @@ describe("mélangeur — le cœur", () => {
 
   it("une cadence invalide est refusée", () => {
     expect(() => bench({ rate: 0 })).toThrow(RangeError);
+  });
+});
+
+describe("mélangeur — l'incrustation", () => {
+  const cam = { id: "cam", corner: "br", size: 0.3 } as const;
+
+  it("plus de passage direct tant qu'elle est là ; retirée : il reprend, et l'image gardée est rendue", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(39);
+    b.core.frame("tv", new FakeImage("t1"), 40);
+    expect(b.direct).toEqual(["t1"]);
+    b.core.gesture({ g: "inset", inset: cam });
+    const c1 = new FakeImage("c1", 1280, 720);
+    b.core.frame("cam", c1, 60);
+    b.advance(80);
+    b.core.frame("tv", new FakeImage("t2"), 80);
+    expect(b.direct).toEqual(["t1"]);
+    expect(b.draws.at(-1)).toMatchObject({ a: "tv", b: null, inset: cam });
+    expect(b.uploads).toContain("cam:c1");
+    expect(c1.closed).toBe(true);
+    const c2 = new FakeImage("c2", 1280, 720);
+    b.core.frame("cam", c2, 100);
+    expect(c2.closed).toBe(false);
+    b.core.gesture({ g: "inset", inset: null });
+    expect(c2.closed).toBe(true);
+    b.advance(120);
+    b.core.frame("tv", new FakeImage("t3"), 120);
+    expect(b.direct).toEqual(["t1", "t3"]);
+    b.core.stop();
+  });
+
+  it("deux sources à 25 i/s, dont l'incrustée décalée : 25 sorties par seconde, pas 50", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("tv");
+    b.core.add("cam");
+    b.core.gesture({ g: "inset", inset: cam });
+    for (let i = 1; i <= 25; i++) {
+      b.advance(i * 40);
+      b.core.frame("tv", new FakeImage(`t${i}`), i * 40);
+      b.advance(i * 40 + 17);
+      b.core.frame("cam", new FakeImage(`c${i}`), i * 40 + 17);
+    }
+    expect(b.outputs.filter((t) => t >= 40 && t < 1040).length).toBe(25);
+    b.core.stop();
+  });
+
+  it("sa place : dans son coin, à ses proportions, entière — une image debout aussi", () => {
+    // Origine en bas à gauche ; marge de 4 % : 77 et 43 px.
+    expect(insetRect(1280, 720, 1920, 1080, "br", 0.3)).toEqual([
+      1267, 43, 576, 324,
+    ]);
+    expect(insetRect(1280, 720, 1920, 1080, "tl", 0.3)).toEqual([
+      77, 713, 576, 324,
+    ]);
+    const [x, y, w, h] = insetRect(1080, 1920, 1920, 1080, "tr", 0.3);
+    expect([w, h]).toEqual([182, 324]);
+    expect([x + w + 77, y + h + 43]).toEqual([1920, 1080]);
+    // Plein cadre : jamais hors de la sortie.
+    expect(insetRect(16, 9, 1920, 1080, "br", 1)).toEqual([0, 0, 1920, 1080]);
   });
 });
 

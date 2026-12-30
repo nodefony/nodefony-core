@@ -40,6 +40,17 @@ export interface ISwitcherOptions {
   readonly durationS?: number;
 }
 
+/** Le coin d'une incrustation : haut ou bas, gauche ou droite. */
+export type InsetCorner = "tl" | "tr" | "bl" | "br";
+
+/** Une source incrustée : en petit, par-dessus l'antenne, dans un coin. */
+export interface IInset {
+  readonly id: string;
+  readonly corner: InsetCorner;
+  /** Sa place, en part de la largeur et de la hauteur de la sortie (0 … 1) : l'image y tient entière. */
+  readonly size: number;
+}
+
 /** Une prise d'antenne : ce qui est passé à l'antenne, et comment. */
 export interface ITake {
   readonly from: string | null;
@@ -112,6 +123,8 @@ export const INSTANT_EPS = 1e-4;
 export interface ISwitcherState {
   readonly program: string | null;
   readonly preview: string | null;
+  /** L'incrustation sur l'antenne ; `null` : aucune. */
+  readonly inset: IInset | null;
   /** Avancement de la transition en cours, 0 … 1 (0 : aucune). */
   readonly position: number;
   /** Position du levier dans sa course, 0 (haut) … 1 (bas). */
@@ -151,6 +164,7 @@ export interface ISwitcherState {
 export class Switcher {
   #program: string | null = null;
   #preview: string | null = null;
+  #inset: IInset | null = null;
   #position = 0;
   #direction: 1 | -1 = 1;
   /** AUTO : l'avancement au départ et son instant (NaN : aucun AUTO). */
@@ -210,6 +224,7 @@ export class Switcher {
       this.#since = now;
     }
     if (this.#preview === id) this.#preview = null;
+    if (this.#inset?.id === id) this.#inset = null;
     this.#drop((a) => a.to === id, "void", now);
     this.#emit();
   }
@@ -232,6 +247,27 @@ export class Switcher {
       return false;
     if (this.#preview === id) return true;
     this.#preview = id;
+    this.#emit();
+    return true;
+  }
+
+  /**
+   * Incruste une source sur l'antenne, la déplace ou l'agrandit ; `null` la
+   * retire. Elle y est FIXÉE : un autre PRÊT, une coupe, une transition ne la
+   * changent pas — seule sa propre prise d'antenne (elle passe plein écran)
+   * ou son retrait l'enlève. Refusé pour la source à l'antenne, inconnue, ou
+   * une taille hors de 0 … 1.
+   */
+  setInset(inset: IInset | null): boolean {
+    if (
+      inset !== null &&
+      (!this.#sources.has(inset.id) ||
+        inset.id === this.#program ||
+        !(inset.size > 0 && inset.size <= 1))
+    )
+      return false;
+    if (inset === this.#inset) return true;
+    this.#inset = inset;
     this.#emit();
     return true;
   }
@@ -357,6 +393,10 @@ export class Switcher {
   get preview(): string | null {
     return this.#preview;
   }
+  /** L'incrustation sur l'antenne ; `null` : aucune. */
+  get inset(): IInset | null {
+    return this.#inset;
+  }
   /** Avancement de la transition en cours, 0 … 1. */
   get position(): number {
     return this.#position;
@@ -460,6 +500,7 @@ export class Switcher {
     return {
       program: this.#program,
       preview: this.#preview,
+      inset: this.#inset,
       position: this.#position,
       lever: this.#direction === 1 ? this.#position : 1 - this.#position,
       direction: this.#direction,
@@ -517,6 +558,7 @@ export class Switcher {
   #swap(now: number, by: TransitionKind | "cut"): void {
     const from = this.#program;
     this.#program = this.#preview;
+    if (this.#inset?.id === this.#program) this.#inset = null;
     this.#preview = from !== null && this.#sources.has(from) ? from : null;
     // Une transition finit le levier au bout de sa course : il y reste, le
     // sens s'inverse. Un CUT ne bouge pas le levier : la course suivante

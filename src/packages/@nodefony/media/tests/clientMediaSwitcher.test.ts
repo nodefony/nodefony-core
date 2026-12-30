@@ -178,6 +178,59 @@ describe("media/switcher — Switcher : PRÊT, ANTENNE, levier", () => {
   });
 });
 
+describe("media/switcher — l'incrustation", () => {
+  const rig = () => {
+    const s = new Switcher();
+    for (const id of ["tv", "cam", "film"]) s.add(id, 0);
+    return s;
+  };
+  const cam = { id: "cam", corner: "br", size: 0.3 } as const;
+
+  it("fixée à la source : un autre PRÊT, une coupe vers une autre ne l'enlèvent pas ; elle est dite à l'antenne, sa part et son son qui suit restent nuls", () => {
+    const s = rig();
+    expect(s.setInset(cam)).toBe(true);
+    s.setPreview("film");
+    s.cut(1);
+    expect(s.state).toMatchObject({
+      program: "film",
+      preview: "tv",
+      inset: cam,
+    });
+    expect(s.tally("cam")).toBe("program");
+    expect(s.share("cam")).toBe(0);
+    expect(s.afvGain("cam")).toBe(0);
+    s.setInset(null);
+    expect(s.tally("cam")).toBeNull();
+  });
+
+  it("elle passe plein écran (coupe, fin d'un AUTO), ou part : l'incrustation tombe", () => {
+    const cut = rig();
+    cut.setInset(cam);
+    cut.cut(1);
+    expect(cut.state).toMatchObject({ program: "cam", inset: null });
+    const auto = rig();
+    auto.setInset(cam);
+    auto.auto(1);
+    auto.tick(1.5);
+    expect(auto.state.inset).toEqual(cam);
+    auto.tick(2);
+    expect(auto.state).toMatchObject({ program: "cam", inset: null });
+    const gone = rig();
+    gone.setInset(cam);
+    gone.remove("cam", 1);
+    expect(gone.state.inset).toBeNull();
+  });
+
+  it("refusée : la source à l'antenne, une inconnue, une taille hors de 0 … 1", () => {
+    const s = rig();
+    expect(s.setInset({ ...cam, id: "tv" })).toBe(false);
+    expect(s.setInset({ ...cam, id: "?" })).toBe(false);
+    for (const size of [0, -1, 1.1, Number.NaN])
+      expect(s.setInset({ ...cam, size })).toBe(false);
+    expect(s.state.inset).toBeNull();
+  });
+});
+
 describe("media/switcher — Director : la régie auto", () => {
   const view = (program: string, since = 0, transitioning = false) => ({
     program,

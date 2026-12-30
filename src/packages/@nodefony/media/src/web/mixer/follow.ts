@@ -142,6 +142,8 @@ export function followImage(
   const predicted = {
     program: null as string | null,
     preview: null as string | null,
+    // Le son n'en dépend pas : il suit l'image principale.
+    inset: null,
     position: 0,
     transition: "mix" as ISwitcherState["transition"],
     black: 0,

@@ -27,6 +27,7 @@ import type {
   ITake,
   Tally,
   TransitionKind,
+  IInset,
 } from "../../switcher/switcher";
 import type { IFrameFeed } from "../engine/frames";
 import type { Fault } from "../../switcher/watchdog";
@@ -102,6 +103,12 @@ export interface IMixer {
   setLever(lever: number): void;
   fadeToBlack(): void;
   setPreview(id: string): void;
+  /**
+   * Incruste une source en petit sur l'antenne, dans un coin ; la même avec un
+   * autre coin ou une autre taille la déplace ; `null` la retire. Elle reste
+   * quand PRÊT ou l'antenne changent, sauf si elle passe elle-même plein écran.
+   */
+  setInset(inset: IInset | null): void;
   setTransition(kind: TransitionKind): void;
   setDuration(s: number): void;
   /**
@@ -217,6 +224,7 @@ const WORKER_READY_MS = 5000;
 const initialState = (options: IMixerOptions): ISwitcherState => ({
   program: null,
   preview: null,
+  inset: null,
   position: 0,
   lever: 0,
   direction: 1,
@@ -447,9 +455,10 @@ export async function createMixer(
       if (a.to === id) return a.at - now() < WARM_MS / 1000;
     return false;
   };
-  /** Voulue à pleine cadence : à l'antenne, montrée en PRÊT, ou sur le point d'y passer. */
+  /** Voulue à pleine cadence : à l'antenne, incrustée, montrée en PRÊT, ou sur le point d'y passer. */
   const wanted = (id: string): boolean =>
     state.program === id ||
+    state.inset?.id === id ||
     (state.preview === id &&
       (state.position > 0 || state.auto || previewShown)) ||
     armedSoon(id);
@@ -471,6 +480,8 @@ export async function createMixer(
         sources.get(s.preview)?.refresh?.();
       if (s.program !== was.program && s.program !== null)
         sources.get(s.program)?.refresh?.();
+      if (s.inset !== null && s.inset.id !== was.inset?.id)
+        sources.get(s.inset.id)?.refresh?.();
       // De même la cible d'un geste armé tout proche (un LANCER) : sa case
       // la montrera sans attendre d'image.
       for (const a of s.armed)
@@ -668,6 +679,7 @@ export async function createMixer(
     setLever: (lever) => engine.gesture({ g: "lever", lever }),
     fadeToBlack: () => engine.gesture({ g: "ftb" }),
     setPreview: (id) => engine.gesture({ g: "preview", id }),
+    setInset: (inset) => engine.gesture({ g: "inset", inset }),
     setTransition: (kind) => engine.gesture({ g: "transition", kind }),
     arm: (name, gesture, at, opts = {}) =>
       engine.gesture({ g: "arm", name, gesture, at, options: opts }),

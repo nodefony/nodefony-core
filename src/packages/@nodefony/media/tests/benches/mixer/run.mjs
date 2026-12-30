@@ -100,6 +100,8 @@ const BENCHES = {
     q: "cas=flux,cas=video,cas=canvas,cas=flux&worker=0",
     timeoutS: 40,
   },
+  // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
+  incrust: { q: "worker=1,worker=0", timeoutS: 40 },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.

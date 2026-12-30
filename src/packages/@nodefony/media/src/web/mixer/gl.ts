@@ -3,13 +3,18 @@
  * images au plus (la sortante et l'entrante d'une transition), chacune posée
  * entière dans l'image de sortie à ses proportions (bandes noires au besoin),
  * mêlées par fondu, passage par le noir ou volet, puis le fondu au noir de
- * l'écran entier. Un seul passage, un seul dessin.
+ * l'écran entier. Un seul dessin ; une incrustation en ajoute un, petit
+ * (le même programme, dans son seul rectangle) — rien quand il n'y en a pas.
  *
  * Les shaders sont en GLSL ES 1.00, que WebGL 2 accepte aussi : un GPU qui
  * n'a que WebGL 1 garde le mélangeur. Mêmes formules que `shareIn`
  * (`media/switcher`) : ce qu'on voit est ce que l'état dit.
  */
-import type { TransitionKind } from "../../switcher/switcher";
+import type {
+  IInset,
+  InsetCorner,
+  TransitionKind,
+} from "../../switcher/switcher";
 
 type TGl = WebGL2RenderingContext | WebGLRenderingContext;
 
@@ -24,6 +29,8 @@ export interface IDraw {
   readonly position: number;
   /** Fondu au noir de l'écran, 0 … 1. */
   readonly black: number;
+  /** L'incrustation, par-dessus (sous le fondu au noir) ; `null` : aucune. */
+  readonly inset: IInset | null;
 }
 
 export interface IRenderer {
@@ -115,6 +122,35 @@ export function fitRect(
     return [0, (1 - k) / 2, 1, (1 + k) / 2];
   }
   return [(1 - r) / 2, 0, (1 + r) / 2, 1];
+}
+
+/** Marge d'une incrustation au bord de la sortie, en part de sa taille (un choix, pas une norme). */
+const INSET_MARGIN = 0.04;
+
+/**
+ * Où tombe une image de `w` × `h` incrustée dans une sortie de `W` × `H` :
+ * entière dans une place de `size` fois la sortie, collée à son coin —
+ * (x, y, largeur, hauteur) en pixels, l'origine en BAS à gauche (WebGL).
+ */
+export function insetRect(
+  w: number,
+  h: number,
+  W: number,
+  H: number,
+  corner: InsetCorner,
+  size: number,
+): readonly [number, number, number, number] {
+  const k = Math.min((size * W) / w, (size * H) / h);
+  const iw = Math.round(w * k);
+  const ih = Math.round(h * k);
+  const mx = Math.min(Math.round(W * INSET_MARGIN), W - iw);
+  const my = Math.min(Math.round(H * INSET_MARGIN), H - ih);
+  return [
+    corner === "tl" || corner === "bl" ? mx : W - iw - mx,
+    corner === "bl" || corner === "br" ? my : H - ih - my,
+    iw,
+    ih,
+  ];
 }
 
 interface ITexture {
@@ -343,6 +379,25 @@ export function createRenderer(
       gl.uniform1f(uniforms.p, d.b === null ? 0 : d.position);
       gl.uniform1f(uniforms.kind, KIND[d.kind]);
       gl.uniform1f(uniforms.black, d.black);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const i = d.inset;
+      const t = i === null ? undefined : textures.get(i.id);
+      if (i === null || t === undefined || !(t.width > 0 && t.height > 0))
+        return;
+      // Le même programme, son image seule, dans son rectangle.
+      const [x, y, w, h] = insetRect(
+        t.width,
+        t.height,
+        canvas.width,
+        canvas.height,
+        i.corner,
+        i.size,
+      );
+      gl.viewport(x, y, w, h);
+      bind(0, i.id, uniforms.ra, uniforms.ha);
+      gl.uniform4fv(uniforms.ra, FULL);
+      gl.uniform1f(uniforms.p, 0);
+      gl.uniform1f(uniforms.kind, KIND.mix);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
     destroy() {

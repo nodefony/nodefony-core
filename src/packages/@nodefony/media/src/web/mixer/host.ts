@@ -177,6 +177,7 @@ export function browserCore(
     kind: "mix",
     position: 0,
     black: 0,
+    inset: null,
   };
   return {
     core,

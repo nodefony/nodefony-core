@@ -67,6 +67,7 @@ import type {
   DatedGesture,
   IArmOptions,
   IArmedEnd,
+  IInset,
   ISwitcherState,
   ITake,
   TransitionKind,
@@ -116,6 +117,7 @@ export type MixerGesture =
   | { readonly g: "lever"; readonly lever: number }
   | { readonly g: "ftb" }
   | { readonly g: "preview"; readonly id: string }
+  | { readonly g: "inset"; readonly inset: IInset | null }
   | { readonly g: "transition"; readonly kind: TransitionKind }
   | { readonly g: "duration"; readonly s: number }
   /** Un geste daté (ADR D18) : `at` en secondes de régie ; refusé sans régie (`clock`). */
@@ -332,6 +334,7 @@ export function createMixerCore<F extends ICoreImage>(
   const faults = new Map<string, Fault>();
   let screen: ICorePreview<F> | null = null;
   let shownPreview: string | null = null;
+  let insetId: string | null = null;
   let dirty = true;
   let lastOut = -Infinity;
   /** La grille des sorties : son origine (ms) et la dernière case servie. */
@@ -369,6 +372,7 @@ export function createMixerCore<F extends ICoreImage>(
     kind: "mix",
     position: 0,
     black: 0,
+    inset: null,
   };
 
   const offState = sw.onChange((s) => {
@@ -383,6 +387,11 @@ export function createMixerCore<F extends ICoreImage>(
       shownPreview = s.preview;
       screen.show(shownPreview);
     }
+    // L'ancienne incrustée sort de l'image : l'image gardée d'elle est rendue
+    // (elle tient un tampon de son décodeur), sa texture reste fraîche.
+    const was = insetId;
+    insetId = s.inset?.id ?? null;
+    if (was !== null && was !== insetId && !onScreen(was)) upload(was);
     host.state(s);
   });
   const offTake = sw.onTake((t) => {
@@ -403,9 +412,11 @@ export function createMixerCore<F extends ICoreImage>(
   /** Le dernier instant donné au `Switcher` (s) : son temps ne recule jamais. */
   let swT = -Infinity;
   const swNow = (s: number): number => (s > swT ? (swT = s) : swT);
-  /** Dans l'image de l'antenne : la source à l'antenne, l'entrante d'une transition. */
+  /** Dans l'image de l'antenne : la source à l'antenne, l'incrustée, l'entrante d'une transition. */
   const onScreen = (id: string): boolean =>
-    id === sw.program || (id === sw.preview && sw.position > 0);
+    id === sw.program ||
+    id === sw.inset?.id ||
+    (id === sw.preview && sw.position > 0);
   /** Quand la source à l'antenne a changé pour la dernière fois (ms). */
   let changedAt = -Infinity;
   let lastProgram: string | null = null;
@@ -475,7 +486,13 @@ export function createMixerCore<F extends ICoreImage>(
   /** L'image de la source à l'antenne, si elle peut ÊTRE la sortie. */
   const passable = (): F | null => {
     const program = sw.program;
-    if (program === null || sw.position > 0 || sw.black > 0) return null;
+    if (
+      program === null ||
+      sw.position > 0 ||
+      sw.black > 0 ||
+      sw.inset !== null
+    )
+      return null;
     const img = slots.get(program)?.pending ?? null;
     const r = host.renderer;
     return img !== null &&
@@ -581,6 +598,9 @@ export function createMixerCore<F extends ICoreImage>(
     const position = sw.position;
     upload(program);
     upload(preview);
+    const inset = sw.inset;
+    if (inset !== null) upload(inset.id);
+    scene.inset = inset;
     scene.a = program;
     scene.b = position > 0 ? preview : null;
     scene.kind = sw.transition;
@@ -684,8 +704,8 @@ export function createMixerCore<F extends ICoreImage>(
     // Au noir complet, une image de source ne change rien à l'écran : gardée, sans dessin.
     if (sw.black >= 1) return;
     if (id !== sw.program) {
-      // L'entrante d'une transition : vue au prochain tic.
-      if (sw.position > 0) dirty = true;
+      // L'entrante d'une transition, l'incrustée : vue au prochain dessin.
+      dirty = true;
       return;
     }
     dirty = true;
@@ -893,6 +913,8 @@ export function createMixerCore<F extends ICoreImage>(
           return true;
         case "preview":
           return sw.setPreview(g.id);
+        case "inset":
+          return sw.setInset(g.inset);
         case "transition":
           sw.transition = g.kind;
           return true;
