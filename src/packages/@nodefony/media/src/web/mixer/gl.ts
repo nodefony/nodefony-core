@@ -355,14 +355,36 @@ export function createRenderer(
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        image,
-      );
+      // Une image à pixels non carrés (taille affichée ≠ celle de ses points)
+      // part à la taille de ses POINTS : le dessin l'étire déjà (`rect`).
+      // Envoyée à sa taille affichée, Firefox 162 la remet à l'échelle sur le
+      // processeur — 25 ms par image 1080p contre 0,1 (banc `envoi`,
+      // 2026-12-30). La même ressource sous une autre enveloppe, fermée ici.
+      let points: TexImageSource = image;
+      let own: VideoFrame | null = null;
+      if ("visibleRect" in image) {
+        const r = image.visibleRect;
+        if (
+          r !== null &&
+          (r.width !== image.displayWidth || r.height !== image.displayHeight)
+        )
+          points = own = new VideoFrame(image, {
+            displayWidth: r.width,
+            displayHeight: r.height,
+          });
+      }
+      try {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          points,
+        );
+      } finally {
+        own?.close();
+      }
     },
     has: (id) => textures.has(id),
     forget(id) {

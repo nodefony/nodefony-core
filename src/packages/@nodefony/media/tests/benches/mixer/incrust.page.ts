@@ -252,6 +252,9 @@ start(async () => {
     wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
     fps,
     drawMs: { sans: alone?.drawMs ?? null, avec: after?.drawMs ?? null },
+    // L'image de sortie tirée du canvas, et le trajet d'une image de la page au cœur.
+    outputMs: { sans: alone?.outputMs ?? null, avec: after?.outputMs ?? null },
+    inMs: after?.inMs ?? null,
     videos,
     images,
     faults,

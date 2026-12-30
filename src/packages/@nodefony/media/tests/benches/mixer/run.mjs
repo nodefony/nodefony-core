@@ -111,6 +111,8 @@ const BENCHES = {
   incrust: { q: "worker=1,worker=0", timeoutS: 75 },
   // Le mélangeur page CACHÉE (Safari : la fenêtre réduite par le lanceur).
   cachee: { q: "worker=1,worker=0", timeoutS: 60 },
+  // D'où vient le coût d'un dessin à deux images : chaque voie d'envoi au GPU.
+  envoi: { q: "fil=worker,fil=page", timeoutS: 90 },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.
