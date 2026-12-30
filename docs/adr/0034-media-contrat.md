@@ -578,7 +578,7 @@ implémentée en Rust, exposée par napi).
 | ------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------- |
 | `nodefony/media`                | **6 Ko**                                                  | 5,6 Ko                                                             | 4 Ko (2026-12-04)                      |
 | `nodefony/media/web`            | **25 Ko**                                                 | 22,0 Ko (rolldown, 2026-12-10, console branchée)                   | 22 Ko (2026-12-06)                     |
-| `nodefony/media/format`         | **8 Ko**                                                  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié)                  | — (entrée nouvelle)                    |
+| `nodefony/media/format`         | **8,5 Ko** (8 Ko avant le 2026-12-30)                     | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié)                  | — (entrée nouvelle)                    |
 | `nodefony/media/web/video`      | **7 Ko**                                                  | 6,4 Ko                                                             | — (entrée nouvelle)                    |
 | `nodefony/media/web/spatial`    | **6 Ko**                                                  | 5,6 Ko (rolldown, 2026-12-10, console branchée)                    | 5 Ko (4,3 Ko mesurés avant la console) |
 | `nodefony/media/web/spatial/ui` | **11,5 Ko** (8 Ko validé, relevé deux fois le 2026-12-10) | 10,98 Ko après les retouches (rolldown, 2026-12-10) ; 9,3 Ko avant | — (entrée nouvelle)                    |
@@ -1728,7 +1728,7 @@ mesurer** à la livraison, puis tranchés comme en D13.
 
 | Format                                 | Audio | Vidéo | Métadonnées                                    | Lecture | Écriture          | Entrée                            | Budget proposé | Ticket |
 | -------------------------------------- | ----- | ----- | ---------------------------------------------- | ------- | ----------------- | --------------------------------- | -------------- | ------ |
-| H.264, HLS, PAFF                       | —     | H.264 | —                                              | oui     | réécriture PAFF   | `nodefony/media/format`           | 8 Ko           | —      |
+| H.264, HLS, PAFF                       | —     | H.264 | —                                              | oui     | réécriture PAFF   | `nodefony/media/format`           | 8,5 Ko         | —      |
 | socle commun des conteneurs            | —     | —     | —                                              | —       | —                 | `nodefony/media/format/core`      | 3 Ko           | #1227  |
 | MP4 / ISO BMFF (progressif, fragmenté) | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | oui     | —                 | `nodefony/media/format/mp4/demux` | 9 Ko + socle   | #1227  |
 | MP4 fragmenté                          | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | —       | fragmenté         | `nodefony/media/format/mp4/mux`   | 5 Ko + socle   | #1227  |

@@ -902,6 +902,9 @@ chaque déplacement coûterait aux 83 autres. Banc `liveEntry.mjs`, 111 segments
 réels, Chrome 159, mêmes instants visés : 4 ouvertures sur 36 sans image avant,
 0 après ; première image 76 → 51 ms (médiane).
 
+Budgets relevés par l'auteur le 2026-12-30 : `media/format` 8 → 8,5 Ko (8,10
+mesuré), `media/server` 11 → 11,5 Ko (11,12 mesuré).
+
 Reste connu : au raccord de deux tampons (recul hors tampon, puis lecture
 jusqu'à l'ancien), le segment suivant passe pour une arrivée alors que le
 décodeur est en lecture continue (lu dans le code, pas reproduit).
@@ -1238,11 +1241,11 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 
 ## Les entrées [décidé]
 
-| Entrée publique                     | Contenu                                                                             | Budget (b)               |
-| ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
-| `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
-| `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 11 Ko (9,5 Ko mesuré)  |
+| Entrée publique                     | Contenu                                                                             | Budget (b)                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------- | --------------------------- |
+| `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                     |
+| `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur    |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 11,5 Ko (11,12 Ko mesuré) |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
