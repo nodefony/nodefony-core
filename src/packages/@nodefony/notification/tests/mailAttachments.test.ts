@@ -425,6 +425,20 @@ describe("pièces jointes — référence relue à l'envoi (N13-D1, D2)", () => 
     };
     expect(await mail.deliver(row, delivery())).toBe("failed");
   });
+
+  it.each(["QUJD!A==", "QU=DQUJD", "=QUJ", "QUJD\nQUJ", "QUJDRA", "    "])(
+    "octets rangés abîmés (%j) : refusés, jamais une pièce tronquée envoyée",
+    async (base64) => {
+      const recorder = recordingTransport();
+      const mail = channel(recorder.factory);
+      const row = {
+        ...INVOICE,
+        attachments: [{ filename: "a.pdf", base64 }],
+      };
+      expect(await mail.deliver(row, delivery())).toBe("failed");
+      expect(recorder.sent).toHaveLength(0);
+    },
+  );
 });
 
 describe("pièces jointes — lecteur disque (racine déclarée)", () => {
