@@ -303,7 +303,7 @@ export interface ICountdownOptions {
  * À l'arrêt, « 10 » et l'identification. Lancée (`zero`) : un chiffre par
  * seconde de 9 à 3, chacun sur SA case de régie ; à `zero − 2`, UNE image de
  * blanc 100 % (le flash, UER R 37 — le blip du son, `blip` de
- * `nodefony/media/generate`, se pose sur le début de cette case) ; puis le
+ * `@nodefony/media/generate`, se pose sur le début de cette case) ; puis le
  * noir jusqu'au 0 et après (UER R 49, Table 2). Elle ne coupe rien : entrer
  * à `zero − 10` et sortir à `zero` sont deux gestes armés (`IMixer.arm`).
  *

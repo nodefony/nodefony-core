@@ -4,7 +4,7 @@
  * la même date, et leur rang dans le segment. Un lecteur natif saccade dessus ;
  * hls.js, servi en TS, n'a rien (le muxeur HLS fMP4 de ffmpeg 9.0.1 donne à la
  * première image d'un segment le décalage d'affichage de la première du flux ;
- * remède : `repairFirstDate`, `nodefony/media/format`).
+ * remède : `repairFirstDate`, `@nodefony/media/format`).
  *
  * Lit les boîtes `tfhd`, `tfdt` et `trun` (ISO/IEC 14496-12 §8.8.7, §8.8.12,
  * §8.8.8) sans ffprobe ni décodage : ce que le segment DIT, pas ce qu'un outil

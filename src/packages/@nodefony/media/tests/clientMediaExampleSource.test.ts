@@ -34,7 +34,7 @@ describe("une source à soi, dans l'application", () => {
     const example = await format(
       read("exampleSource.ts").replaceAll(
         "../src/web/sources/index",
-        "nodefony/media/web/sources",
+        "@nodefony/media/web/sources",
       ),
       { parser: "typescript" },
     );

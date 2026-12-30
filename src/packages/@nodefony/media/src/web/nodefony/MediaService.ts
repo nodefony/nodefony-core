@@ -12,7 +12,7 @@
  *    le prévoit pour tout service d'application.
  *
  * C'est le SEUL fichier de `media/` qui importe `nodefony/client`. Dans la
- * lib (epic nodefony-core#459 §9), il deviendra l'entrée de `nodefony/media/web`.
+ * lib (epic nodefony-core#459 §9), il deviendra l'entrée de `@nodefony/media/web`.
  */
 import { Service } from "nodefony/client";
 import type { INodefonyKernel } from "nodefony/client";

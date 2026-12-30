@@ -1,6 +1,6 @@
 # Bancs du mélangeur d'images (ADR D16)
 
-Les mesures qui ont fait les choix du compositeur (`nodefony/media/web/mixer`), rejouables d'une
+Les mesures qui ont fait les choix du compositeur (`@nodefony/media/web/mixer`), rejouables d'une
 commande, dans un **vrai navigateur affiché** (le GPU de la machine) :
 
 ```sh

@@ -139,9 +139,7 @@ describe("player/element — custom-elements.json tenu d'accord avec le code", (
     readFileSync(
       path.join(
         import.meta.dirname,
-        "..",
-        "client",
-        "media",
+        "../src",
         "web",
         "player",
         "element",

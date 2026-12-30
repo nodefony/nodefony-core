@@ -1,6 +1,6 @@
 /**
  * Vocabulaire média partagé — réduction de l'epic nodefony-core#459 §5
- * (`nodefony/media`). ISOMORPHE : aucun DOM, aucun Web Audio ; ce dossier
+ * (`@nodefony/media/model`). ISOMORPHE : aucun DOM, aucun Web Audio ; ce dossier
  * s'importe tel quel dans Node (les tests le prouvent).
  *
  * Écart de nommage : la règle du dépôt préfixe les interfaces par `I`

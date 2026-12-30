@@ -80,8 +80,8 @@ premier segment court (2 s) et segment suivant lu d'avance. Une instance pour l'
 un service :
 
 ```ts
-import { createHlsAssistant } from "nodefony/media/server";
-import type { HlsQuery, IHlsReply } from "nodefony/media/server";
+import { createHlsAssistant } from "@nodefony/media/server";
+import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
 
 readonly #hls = createHlsAssistant({
   // `null` : inconnu (404). Les octets viennent de l'application : fichier, disque réseau…
@@ -146,8 +146,8 @@ n'est lu au-delà des en-têtes.
 ```ts
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createHlsLiveRelay } from "nodefony/media/server";
-import type { ILiveSource } from "nodefony/media/server";
+import { createHlsLiveRelay } from "@nodefony/media/server";
+import type { ILiveSource } from "@nodefony/media/server";
 
 // Le dossier où l'encodeur écrit : le nom du manifeste d'entrée, et ses fichiers par leur nom.
 const folder = (dir: string, playlist: string): ILiveSource => ({
@@ -182,7 +182,7 @@ réutilisés) : `references/video.md` « Le direct ». Le HLS natif charge lui-m
 bien que les paramètres du manifeste (`paff=`…) ne les atteignent pas. Le relais les recopie
 donc dans chaque adresse qu'il écrit.
 
-**À la main (`nodefony/media/format`)** : quand le serveur ne passe pas par le relais ni par
+**À la main (`@nodefony/media/format`)** : quand le serveur ne passe pas par le relais ni par
 l'assistant, la lib juge et répare les octets sans décoder une image :
 
 ```ts
@@ -194,7 +194,7 @@ import {
   psiOf,
   videoPidOf,
   vodPlaylist,
-} from "nodefony/media/format";
+} from "@nodefony/media/format";
 
 // Une fois par enregistrement : `index` = ses images clés ({ ms, offset }), `size` = sa taille.
 const segments = planSegments(index, size, 4000); // ≈ 4 s, chacun ouvert sur une image clé
@@ -227,10 +227,10 @@ if (videoPid !== null) {
 - La lib n'ouvre aucun fichier et ne construit pas l'index des images clés : il vient de ton
   enregistreur, ou de `ffprobe` (`references/ffmpeg.md`).
 
-**Au client (`nodefony/media/web/video`)** — quand le serveur copie une vidéo entrelacée :
+**Au client (`@nodefony/media/web/video`)** — quand le serveur copie une vidéo entrelacée :
 
 ```ts
-import { deinterlace } from "nodefony/media/web/video";
+import { deinterlace } from "@nodefony/media/web/video";
 
 // Le canvas recouvre la <video>, qui reste dessous et joue le son.
 const handle = deinterlace(video, canvas, {

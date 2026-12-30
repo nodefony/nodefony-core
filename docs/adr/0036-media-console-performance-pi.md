@@ -409,7 +409,7 @@ La spec ne change pas : rien n'est retiré, aucune scène n'est allégée. C'est
 
 Pourquoi :
 
-- La console fait partie de `nodefony/media/web`, qui tourne dans **le
+- La console fait partie de `@nodefony/media/web`, qui tourne dans **le
   navigateur de l'utilisateur**. Le Pi 3 n'est que la machine la plus faible du
   projet.
 - Sur ce Pi, le plancher de la console complète est de 101–104 % (D7). La seule

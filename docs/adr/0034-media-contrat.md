@@ -1,6 +1,6 @@
 ---
 adr: TBD
-title: nodefony/media et nodefony/media/web — figer le contrat du modèle média partagé et du moteur audio du navigateur
+title: @nodefony/media et @nodefony/media/web — figer le contrat du modèle média partagé et du moteur audio du navigateur
 lang: fr
 navTitle: Modèle média et moteur audio
 date: 2026-11-29
@@ -9,7 +9,7 @@ deciders: [Christophe CAMENSULI]
 tags: [client, media, audio, web-audio, isomorphisme, release-10]
 ---
 
-# ADR-00XX — `nodefony/media` et `nodefony/media/web` : figer le contrat
+# ADR-00XX — `@nodefony/media/model` et `@nodefony/media/web` : figer le contrat
 
 > **Brouillon rédigé dans l'application d'origine**, à côté du code qu'il décrit
 > (`app/frontend/src/client/media/`). Le jour de la migration :
@@ -89,11 +89,11 @@ qui ne montre aucun bus.
 
 ### D1 — Deux sous-chemins, un modèle isomorphe et un moteur navigateur [mesuré]
 
-| Sous-chemin              | Contenu                                                                                                                                   | Dépendances                                                     |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `nodefony/media`         | le **modèle** : types, unités, loi de fader, politique par `kind`, balistique, bandes, intensité BS.1770, pistes                          | aucune : ni DOM, ni Web Audio, ni `nodefony`                    |
-| `nodefony/media/web`     | l'**implémentation Web Audio** : moteur, session, graphe, console, points de mesure, vumètres canvas, façade de lecteur, service Nodefony | DOM + Web Audio ; `nodefony/client` pour le seul `MediaService` |
-| `nodefony/media/testing` | [conçu] signaux de référence et rendu hors temps réel pour les tests des applications                                                     | `nodefony/media`                                                |
+| Sous-chemin               | Contenu                                                                                                                                   | Dépendances                                                     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `@nodefony/media/model`   | le **modèle** : types, unités, loi de fader, politique par `kind`, balistique, bandes, intensité BS.1770, pistes                          | aucune : ni DOM, ni Web Audio, ni `nodefony`                    |
+| `@nodefony/media/web`     | l'**implémentation Web Audio** : moteur, session, graphe, console, points de mesure, vumètres canvas, façade de lecteur, service Nodefony | DOM + Web Audio ; `nodefony/client` pour le seul `MediaService` |
+| `@nodefony/media/testing` | [conçu] signaux de référence et rendu hors temps réel pour les tests des applications                                                     | `@nodefony/media/model`                                         |
 
 - **Emplacement** : `src/nodefony/src/client/media/{model,web}`.
 - **Aucune dépendance à mediasoup** : le pont vit dans `src/modules/mediasoup`.
@@ -574,14 +574,14 @@ implémentée en Rust, exposée par napi).
 
 **Budgets en vigueur (révision du 2026-12-06)** — gzip, socle client externe :
 
-| Sous-chemin                     | Budget                                                    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)                    | Budget précédent                       |
-| ------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------- |
-| `nodefony/media`                | **6 Ko**                                                  | 5,6 Ko                                                             | 4 Ko (2026-12-04)                      |
-| `nodefony/media/web`            | **25 Ko**                                                 | 22,0 Ko (rolldown, 2026-12-10, console branchée)                   | 22 Ko (2026-12-06)                     |
-| `nodefony/media/format`         | **8,5 Ko** (8 Ko avant le 2026-12-30)                     | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié)                  | — (entrée nouvelle)                    |
-| `nodefony/media/web/video`      | **7 Ko**                                                  | 6,4 Ko                                                             | — (entrée nouvelle)                    |
-| `nodefony/media/web/spatial`    | **6 Ko**                                                  | 5,6 Ko (rolldown, 2026-12-10, console branchée)                    | 5 Ko (4,3 Ko mesurés avant la console) |
-| `nodefony/media/web/spatial/ui` | **11,5 Ko** (8 Ko validé, relevé deux fois le 2026-12-10) | 10,98 Ko après les retouches (rolldown, 2026-12-10) ; 9,3 Ko avant | — (entrée nouvelle)                    |
+| Sous-chemin                      | Budget                                                    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)                    | Budget précédent                       |
+| -------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------- |
+| `@nodefony/media/model`          | **6 Ko**                                                  | 5,6 Ko                                                             | 4 Ko (2026-12-04)                      |
+| `@nodefony/media/web`            | **25 Ko**                                                 | 22,0 Ko (rolldown, 2026-12-10, console branchée)                   | 22 Ko (2026-12-06)                     |
+| `@nodefony/media/format`         | **8,5 Ko** (8 Ko avant le 2026-12-30)                     | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié)                  | — (entrée nouvelle)                    |
+| `@nodefony/media/web/video`      | **7 Ko**                                                  | 6,4 Ko                                                             | — (entrée nouvelle)                    |
+| `@nodefony/media/web/spatial`    | **6 Ko**                                                  | 5,6 Ko (rolldown, 2026-12-10, console branchée)                    | 5 Ko (4,3 Ko mesurés avant la console) |
+| `@nodefony/media/web/spatial/ui` | **11,5 Ko** (8 Ko validé, relevé deux fois le 2026-12-10) | 10,98 Ko après les retouches (rolldown, 2026-12-10) ; 9,3 Ko avant | — (entrée nouvelle)                    |
 
 **Décision (2026-12-06) : les budgets passent à 6 et 22 Ko, et les deux
 entrées nouvelles reçoivent 8 et 7 Ko.** La croissance depuis le 2026-12-04
@@ -600,7 +600,7 @@ branchée (mode d'écoute, bus à N canaux, poids du LUFS), et la marge de 3 Ko
 reste une alarme. La fenêtre de placement n'y entre pas : elle vit hors de
 `web`, pour qu'une console qui ne place rien ne la paie pas.
 **Décision (2026-12-10, choix validé par l'auteur)** : la fenêtre de
-placement est une entrée à elle, `nodefony/media/web/spatial/ui` (dossier
+placement est une entrée à elle, `@nodefony/media/web/spatial/ui` (dossier
 `web/spatial/ui/`), qui n'importe que `model/` : ni `media/web` ni
 `media/web/spatial` n'en paient rien. Budget **validé par l'auteur le
 2026-12-10** : 8 Ko pour 7,5 Ko mesurés alors (contrôleur, peintre,
@@ -632,10 +632,10 @@ l'arrêt ; au banc, un encodeur rendu muet est relancé et l'image reprend.
 
 **Historique — décisions du 2026-12-04, remplacées par la révision ci-dessus :**
 
-| Sous-chemin          | Budget de l'epic    | Mesuré (esbuild minifié, gzip −9)   |
-| -------------------- | ------------------- | ----------------------------------- |
-| `nodefony/media/web` | ≤ 15 Ko → **18 Ko** | **16,6 Ko** (13,9 Ko avant console) |
-| `nodefony/media`     | ≤ 3 Ko → **4 Ko**   | **3,5 Ko**                          |
+| Sous-chemin             | Budget de l'epic    | Mesuré (esbuild minifié, gzip −9)   |
+| ----------------------- | ------------------- | ----------------------------------- |
+| `@nodefony/media/web`   | ≤ 15 Ko → **18 Ko** | **16,6 Ko** (13,9 Ko avant console) |
+| `@nodefony/media/model` | ≤ 3 Ko → **4 Ko**   | **3,5 Ko**                          |
 
 **Décision (2026-12-04) : le budget du modèle passe à 4 Ko.** Ce qui dépasse 3 Ko, c'est le
 calcul BS.1770 (filtre K, portes) et la balistique. Ils doivent rester **dans
@@ -652,13 +652,13 @@ Pi). 18 Ko laisse la même marge qu'avant (≈ 8 %) au-dessus des 16,6 Ko mesur�
 
 ### D14 — Spatialisation et sortie multicanale [décidé le 2026-12-10 ; moteur livré]
 
-**Livré le 2026-12-10**, entrée `nodefony/media/web/spatial` (D13) : la
+**Livré le 2026-12-10**, entrée `@nodefony/media/web/spatial` (D13) : la
 géométrie (`model/spatial.ts`, pure), les trois rendus, le glissement, la
 diffusion d'une stéréo, les refus codés ; 59 tests en rendu réel sous Node,
 deux relectures. **Livré le 2026-12-10, branchement dans la console** (§
 « Branchement dans la console » ci-dessous ; 61 tests ; 69 sabotages, tous
 détectés). **Livré le 2026-12-10, la fenêtre de placement** (§ « La fenêtre
-de placement » ci-dessous ; entrée `nodefony/media/web/spatial/ui`, D13 ;
+de placement » ci-dessous ; entrée `@nodefony/media/web/spatial/ui`, D13 ;
 92 tests sous Node après la relecture ; sabotages en copie hors dépôt). **À venir** : le signal d'identification des
 canaux, le banc dans de vrais navigateurs (glissement, `maxChannelCount`,
 changement de mode en temps réel, la fenêtre sous un vrai pointeur et un
@@ -1120,7 +1120,7 @@ serveur (programme `straight`, Enhancer coupé) : hors lib.
     dessin et les gestes, sans framework, dans `web/spatial/ui/` ;
   - **l'application** : la fenêtre (dialogue, composant de sa console).
 
-**Livré le 2026-12-10** — entrée `nodefony/media/web/spatial/ui`. Quatre
+**Livré le 2026-12-10** — entrée `@nodefony/media/web/spatial/ui`. Quatre
 choix **validés par l'auteur** le même jour :
 
 1. **Une entrée à elle**, `web/spatial/ui/`, avec son budget (D13) ; elle
@@ -1385,7 +1385,7 @@ même rang que l'audio**, et a exigé que chaque conteneur lu devienne une
 source de la console. Epic : #1226 ; tickets en fin de section.
 
 **L'état de départ [mesuré, code lu le 2026-12-10].** L'entrée
-`nodefony/media/format` (D13 : 8 Ko de budget, 7,0 Ko mesurés) lit des
+`@nodefony/media/format` (D13 : 8 Ko de budget, 7,0 Ko mesurés) lit des
 en-têtes H.264, des paquets MPEG-TS et le segment d'entrée HLS, des manifestes
 HLS. **Elle n'a aucun écrivain de conteneur** : `paff.ts` réécrit le `trun`
 d'un segment MP4 fragmenté **existant** (réassemblage des trames PAFF), ne crée
@@ -1694,7 +1694,7 @@ mélange alors toutes ses pistes audio en une), un `MediaStream`, une
 [mesuré, code lu]
 
 Une **cinquième origine, « une piste d'un conteneur »**, entrée
-`nodefony/media/web/container` (#1227) :
+`@nodefony/media/web/container` (#1227) :
 
 - démultiplexée par `IDemuxer`, décodée par `AudioDecoder` (WebCodecs), lue
   **par blocs** : une fenêtre d'avance par piste (proposée : 2 s, à
@@ -1722,28 +1722,28 @@ piste dont la fréquence n'est pas celle du contexte — le worklet, mesuré
 #### Les familles : une entrée chacune, un budget chacune (complète D13)
 
 Une entrée par famille, pour qu'un lecteur WAV ne paie pas Matroska. Les
-entrées de famille importent le socle de `nodefony/media/format`, compté
+entrées de famille importent le socle de `@nodefony/media/format`, compté
 **externe** dans leur mesure, comme le socle client. Budgets **proposés, à
 mesurer** à la livraison, puis tranchés comme en D13.
 
-| Format                                 | Audio | Vidéo | Métadonnées                                    | Lecture | Écriture          | Entrée                            | Budget proposé | Ticket |
-| -------------------------------------- | ----- | ----- | ---------------------------------------------- | ------- | ----------------- | --------------------------------- | -------------- | ------ |
-| H.264, HLS, PAFF                       | —     | H.264 | —                                              | oui     | réécriture PAFF   | `nodefony/media/format`           | 8,5 Ko         | —      |
-| socle commun des conteneurs            | —     | —     | —                                              | —       | —                 | `nodefony/media/format/core`      | 3 Ko           | #1227  |
-| MP4 / ISO BMFF (progressif, fragmenté) | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | oui     | —                 | `nodefony/media/format/mp4/demux` | 9 Ko + socle   | #1227  |
-| MP4 fragmenté                          | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | —       | fragmenté         | `nodefony/media/format/mp4/mux`   | 5 Ko + socle   | #1227  |
-| WAV, RF64, BW64, BWF                   | oui   | —     | `bext`, `iXML`, `axml`/`chna`, `LIST`          | oui     | oui               | `nodefony/media/format/wav`       | 4 Ko           | #1228  |
-| Matroska / WebM                        | oui   | oui   | `Tags`, sous-titres texte                      | oui     | oui, + réparation | `nodefony/media/format/matroska`  | 8 Ko           | #1230  |
-| Ogg (Opus, Vorbis, FLAC)               | oui   | —     | commentaires Vorbis                            | oui     | Ogg Opus          | `nodefony/media/format/ogg`       | 5 Ko           | #1231  |
-| FLAC natif, MP3, AAC ADTS              | oui   | —     | ID3v2/v1, APEv2 (sauté), commentaires Vorbis   | oui     | —                 | `nodefony/media/format/audio`     | 6 Ko           | #1232  |
-| MPEG-TS                                | oui   | oui   | descripteurs de PMT (langue, audiodescription) | oui     | —                 | `nodefony/media/format/ts`        | 6 Ko           | #1233  |
-| AVI / OpenDML, MPEG-PS, FLV            | oui   | oui   | `strn`, `onMetaData`                           | oui     | —                 | `nodefony/media/format/legacy`    | 6 Ko           | #1234  |
-| source de console                      | oui   | —     | —                                              | (joue)  | —                 | `nodefony/media/web/container`    | 5 Ko           | #1227  |
-| scène : modèle, validation             | —     | —     | `IScene`                                       | oui     | oui               | `nodefony/media/scene`            | 3 Ko           | #1229  |
-| scène : capture, lecture               | oui   | —     | événements                                     | oui     | oui               | `nodefony/media/web/scene`        | 6 Ko           | #1229  |
+| Format                                 | Audio | Vidéo | Métadonnées                                    | Lecture | Écriture          | Entrée                             | Budget proposé | Ticket |
+| -------------------------------------- | ----- | ----- | ---------------------------------------------- | ------- | ----------------- | ---------------------------------- | -------------- | ------ |
+| H.264, HLS, PAFF                       | —     | H.264 | —                                              | oui     | réécriture PAFF   | `@nodefony/media/format`           | 8,5 Ko         | —      |
+| socle commun des conteneurs            | —     | —     | —                                              | —       | —                 | `@nodefony/media/format/core`      | 3 Ko           | #1227  |
+| MP4 / ISO BMFF (progressif, fragmenté) | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | oui     | —                 | `@nodefony/media/format/mp4/demux` | 9 Ko + socle   | #1227  |
+| MP4 fragmenté                          | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | —       | fragmenté         | `@nodefony/media/format/mp4/mux`   | 5 Ko + socle   | #1227  |
+| WAV, RF64, BW64, BWF                   | oui   | —     | `bext`, `iXML`, `axml`/`chna`, `LIST`          | oui     | oui               | `@nodefony/media/format/wav`       | 4 Ko           | #1228  |
+| Matroska / WebM                        | oui   | oui   | `Tags`, sous-titres texte                      | oui     | oui, + réparation | `@nodefony/media/format/matroska`  | 8 Ko           | #1230  |
+| Ogg (Opus, Vorbis, FLAC)               | oui   | —     | commentaires Vorbis                            | oui     | Ogg Opus          | `@nodefony/media/format/ogg`       | 5 Ko           | #1231  |
+| FLAC natif, MP3, AAC ADTS              | oui   | —     | ID3v2/v1, APEv2 (sauté), commentaires Vorbis   | oui     | —                 | `@nodefony/media/format/audio`     | 6 Ko           | #1232  |
+| MPEG-TS                                | oui   | oui   | descripteurs de PMT (langue, audiodescription) | oui     | —                 | `@nodefony/media/format/ts`        | 6 Ko           | #1233  |
+| AVI / OpenDML, MPEG-PS, FLV            | oui   | oui   | `strn`, `onMetaData`                           | oui     | —                 | `@nodefony/media/format/legacy`    | 6 Ko           | #1234  |
+| source de console                      | oui   | —     | —                                              | (joue)  | —                 | `@nodefony/media/web/container`    | 5 Ko           | #1227  |
+| scène : modèle, validation             | —     | —     | `IScene`                                       | oui     | oui               | `@nodefony/media/scene`            | 3 Ko           | #1229  |
+| scène : capture, lecture               | oui   | —     | événements                                     | oui     | oui               | `@nodefony/media/web/scene`        | 6 Ko           | #1229  |
 
-Le modèle `nodefony/media` (5,6 Ko pour 6) n'absorbe pas le format de
-scène : d'où `nodefony/media/scene`.
+Le modèle `@nodefony/media/model` (5,6 Ko pour 6) n'absorbe pas le format de
+scène : d'où `@nodefony/media/scene`.
 
 #### Bibliothèques existantes : vérifier avant d'écrire
 
@@ -1778,7 +1778,7 @@ décidé par l'auteur]. Poids minifié puis gzip (`esbuild --bundle --minify`,
 
 - **4 à 6 fois chaque budget**, et pas par accident : Mediabunny embarque
   environ 24 Ko de socle (entrée, file, conversions) même pour un seul
-  format ; la lib écrit son socle une fois, dans `nodefony/media/format`, et
+  format ; la lib écrit son socle une fois, dans `@nodefony/media/format`, et
   chaque famille n'ajoute que sa partie.
 - **Ce qui manque est ce qui fait la scène** : Mediabunny écrit FLAC
   (`dfLa`), PCM (`ipcm`), le MP4 fragmenté et `udta`, mais ni piste de
@@ -1948,7 +1948,7 @@ vidéo reste dans le contrat dès le départ, seul l'ordre de livraison change :
 | 0     | FLAC dans WebCodecs, encodage et décodage, Chrome et Safari : FLAC ou `ipcm` | 0,1   |
 | 1     | socle commun (`IByteSource`, `FormatError`, notes, banc) et lecture MP4      | 2     |
 | 2     | écriture fMP4 audio : FLAC ou `ipcm`, `chnl`, piste `mett` des placements    | 1,5   |
-| 3     | source de console `nodefony/media/web/container`                             | 2     |
+| 3     | source de console `@nodefony/media/web/container`                            | 2     |
 | 4     | vidéo : lecture et écriture                                                  | 1,5   |
 
 #### #1227 : ce qui est livré [mesuré le 2026-12-11]
@@ -1965,7 +1965,7 @@ vidéo reste dans le contrat dès le départ, seul l'ordre de livraison change :
   10,32 Ko hors socle, au-dessus des 9 Ko proposés.
 - **Une seule `IByteSource`** : celle de l'assistant VOD (`server/tsVod.ts`,
   `read(from, to)`) est remplacée par celle du socle (`read(offset,
-length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
+length)`), réexportée par `@nodefony/media/server` avec `fileByteSource` et
   `fileByteSink` (adaptateurs du `FileHandle` de Node, hors entrée
   isomorphe).
 - **Preuves** : 233 tests (`clientMediaFormatCore`, `clientMediaMp4`,
@@ -2036,7 +2036,7 @@ length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
 
 #### #1227, étape 3 : la source de console [mesuré le 2026-12-12]
 
-`nodefony/media/web/container` : `openContainerSource(source, { context })`
+`@nodefony/media/web/container` : `openContainerSource(source, { context })`
 rend, pour chaque piste audio d'un MP4, un `AudioNode` que l'application
 branche par `addStrip(id, { node, kind, label, layout })` ; le moteur de la
 console ne change pas. Entrée navigateur seule (WebCodecs, `AudioWorklet`).
@@ -2163,7 +2163,7 @@ decodeQueueSize < 4` (l'évènement `dequeue` relance). Un minuteur réarmé
 
 #### L'onde des pistes d'un fichier [mesuré le 2026-12-17]
 
-`nodefony/media/web/container/waveform` : `computeWaveform(blob)` rend,
+`@nodefony/media/web/container/waveform` : `computeWaveform(blob)` rend,
 par piste audio, trois rangées de crêtes (graves < 250 Hz, médiums, aigus
 
 > 2,5 kHz), 0 … 255 — l'onde des têtes de tranche de la maquette validée
@@ -2328,7 +2328,7 @@ mutations et troncatures du banc commun ; budgets inchangés (`demux` ≤ 9 Ko,
     `mov_text` suivent les drapeaux du `trun` et la durée 0 écrite
     (`clientMediaMp4.test.ts`, exception commentée).
 
-#### Enregistrer en MP4 depuis la console : `nodefony/media/web/capture` [décidé par l'auteur le 2026-12-11]
+#### Enregistrer en MP4 depuis la console : `@nodefony/media/web/capture` [décidé par l'auteur le 2026-12-11]
 
 **Le besoin** : un bouton « REC MP4 » de la console qui écrit, dans UN
 fichier relu par `<nodefony-player>` (ADR du lecteur, D7), l'image d'une
@@ -2348,8 +2348,8 @@ tapés pendant la prise. Mac d'abord ; jamais réglé sur le Pi.
 3. **Sous-titres tapés pendant la prise** : une phrase validée commence à cet
    instant et dure jusqu'à la suivante, 4 s au plus ; `textSamples` comble
    les trous. Import d'un `.vtt` : plus tard.
-4. **Une entrée de la lib, `nodefony/media/web/capture`** (navigateur seul,
-   WebCodecs), base `nodefony/media/format/mp4/mux` : seule une page qui
+4. **Une entrée de la lib, `@nodefony/media/web/capture`** (navigateur seul,
+   WebCodecs), base `@nodefony/media/format/mp4/mux` : seule une page qui
    enregistre la paie ; l'enregistreur de scène (#1229) la reprendra.
    L'application ne fait que l'interface.
 
@@ -2365,10 +2365,10 @@ simultanés, enregistrée, écart mesuré par ffprobe < 1 image (40 ms).
 
 #### Enregistrer en MP4 : ce qui est livré [mesuré le 2026-12-11]
 
-Entrée `nodefony/media/web/capture` (`web/capture/` : `capture.ts`,
+Entrée `@nodefony/media/web/capture` (`web/capture/` : `capture.ts`,
 `capture.worklet.ts`, `sinks.ts`) ; dans l'application, `ConsoleRecMp4.svelte`
 (bouton « REC MP4 » de la baie des sorties, à côté du REC WebM). API et
-détail : `skill/references/api.md`, « `nodefony/media/web/capture` ».
+détail : `skill/references/api.md`, « `@nodefony/media/web/capture` ».
 
 | Point                                                                                                                    | Source                                                                                                                                       | Preuve                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2675,7 +2675,7 @@ son de la TV à −31 dB.
 images : une chaîne, une webcam, un fichier, et demain un partage
 d'écran, une scène 3D WebGL, un tableau blanc, les participants d'une
 visio. Un mélangeur d'images en sort UN programme (le « master image »),
-que l'enregistreur (`nodefony/media/web/capture`, D15) écrit avec le
+que l'enregistreur (`@nodefony/media/web/capture`, D15) écrit avec le
 master son.
 
 **Le principe : le mélangeur ne connaît qu'« une source qui donne des
@@ -2871,8 +2871,8 @@ INCRUSTER met la source en PRÊT en petit dans un coin de l'antenne
   mêmes places (la règle des réflexes tient) ; ses réglages propres
   (disposition de la Composition, Partager…) vont dans la fenêtre de la
   source — la maquette, qui les mettait à la place du son, sera reprise ;
-- **l'état du mélangeur est une entrée isomorphe**, `nodefony/media/switcher`
-  (3 Ko ; 1,60 Ko mesurés) : le modèle `nodefony/media` (5,6 Ko pour 6)
+- **l'état du mélangeur est une entrée isomorphe**, `@nodefony/media/switcher`
+  (3 Ko ; 1,60 Ko mesurés) : le modèle `@nodefony/media/model` (5,6 Ko pour 6)
   ne l'absorbe pas, et un serveur peut le tenir (témoins, télécommande).
 
 **L'ancienne maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
@@ -2910,7 +2910,7 @@ source à l'autre. La scène venait d'abord parce qu'elle réutilisait les
 briques MP4 fraîchement écrites : une raison de confort, pas de besoin.
 
 **Le compositeur, étape 2 de l'image** [écrit et mesuré le 2026-12-13 ;
-entrée `nodefony/media/web/mixer`] : `createMixer` mélange des sources
+entrée `@nodefony/media/web/mixer`] : `createMixer` mélange des sources
 (`fromVideo`, `fromTrack`, `fromCanvas`) en UNE sortie d'antenne, un
 `IFrameFeed` que l'enregistreur prend (`createMp4Capture({ video:
 mixer.output })`). L'état est celui du `Switcher` ; le rendu est WebGL dans un
@@ -3053,7 +3053,7 @@ doit pas s'y adosser.
 
 **L'état de départ [mesuré, code lu le 2026-12-12].**
 
-- `nodefony/media/web/capture` écrit **un** fichier dans une `IByteSink`
+- `@nodefony/media/web/capture` écrit **un** fichier dans une `IByteSink`
   (`write`, `writeAt` facultatif, `close`). L'écrivain
   (`format/mp4/mux`) est **déjà fragmenté** : `ftyp` + `moov` (avec `mvex`),
   puis un `moof` + `mdat` par fragment, chacun en **une** écriture, puis
@@ -3088,7 +3088,7 @@ doit pas s'y adosser.
    horodatés. Aujourd'hui `web/capture` (WebCodecs) ; demain un enregistreur
    serveur qui reçoit des flux déjà encodés (visio, caméra réseau) et ne fait
    que les ranger.
-2. **Le découpage en segments** (nouveau, dans `nodefony/media/format`,
+2. **Le découpage en segments** (nouveau, dans `@nodefony/media/format`,
    isomorphe) : regroupe les fragments en **segments fermés** de quelques
    secondes, chacun ouvert sur une image clé. Un segment fini **ne change
    plus** et sa **taille est connue** : c'est la seule forme que tous les
@@ -3298,7 +3298,7 @@ est la recopie du serveur.
 - **3a — le découpage** [livré le 2026-12-12] : un écrivain vers une
   `ISegmentSink` livre ses octets en segments (une seule écriture, comme
   ffmpeg — `hls` en fMP4 sur l'écrivain `mp4` — ou GStreamer) et
-  `eventPlaylist` (entrée `nodefony/media/format`). D'abord une sous-classe
+  `eventPlaylist` (entrée `@nodefony/media/format`). D'abord une sous-classe
   `Mp4Segmenter` ; puis, à la demande de l'auteur (généricité), le
   découpage est DESCENDU dans le socle `ChunkedMuxer` (`format/core`) :
   tout format par morceaux (WebM demain) l'a sans rien écrire, et
@@ -3309,7 +3309,7 @@ est la recopie du serveur.
   par la lib et par ffmpeg, manifeste lu par ffmpeg comme une source HLS
   (25 images sur 25).
 - **3b — la console envoie les segments pendant la prise** [livré le
-  2026-12-12] : entrée `nodefony/media/record` — `segmentRecorder` (file
+  2026-12-12] : entrée `@nodefony/media/record` — `segmentRecorder` (file
   bornée, réessais, refus codés), `IRecordingTarget` et `httpTarget`,
   l'organisation des objets en RÉGLAGE (`IRecordingLayout` ; `hlsLayout`
   par défaut : HLS + fMP4 ; HLS + MPEG-TS, DASH + WebM, un dossier sans
@@ -4663,7 +4663,7 @@ norme ; ce qui n'en a pas est marqué [A].
 - **Le calcul est pur et isomorphe** : plans I420 de la mire, tampons des
   sons d'alignement — des tableaux typés, sans DOM ni Web Audio, utilisables
   aussi sous Node (fixtures de tests, serveur). Une **entrée à part**,
-  proposée `nodefony/media/generate` (budget à demander, mesure en main ;
+  proposée `@nodefony/media/generate` (budget à demander, mesure en main ;
   `package.json` à ne toucher qu'avec l'accord de l'auteur).
 - **L'image naît dans le Worker du mélangeur**, là où bat la grille (D18) :
   une source générée n'a pas de trajet page → Worker, et le flash tombe sur
@@ -6035,7 +6035,7 @@ sortie et la sortie programme.
   - Tenu par `clientMediaOutputs.test.ts` : même nœud après chaque geste,
     dérivation égale à ce qui sort, aucun clic, rendu au retrait (200
     cycles).
-- **Budget** : `nodefony/media/web` passe de 26,88 à 28,40 Ko gzip ; budget
+- **Budget** : `@nodefony/media/web` passe de 26,88 à 28,40 Ko gzip ; budget
   porté à 30 Ko par l'auteur (MIGRATION.md).
 
 **Étape 2 FAITE (2026-12-22).** Le casque de la régie en binaural, par
@@ -6104,7 +6104,7 @@ enceintes virtuelles.
   donnera des canaux de la carte (`context`) ou un appareil (`device`).
 - **Le garde-fou « CASQUE SEULEMENT »** du master reste : `listen("binaural")`
   existe toujours.
-- **Budgets** : `nodefony/media/web` passe de 28,40 à 28,96 Ko gzip (budget 30) ; `nodefony/media/web/spatial` de 11,18 à 11,44 Ko (budget 11,5).
+- **Budgets** : `@nodefony/media/web` passe de 28,40 à 28,96 Ko gzip (budget 30) ; `@nodefony/media/web/spatial` de 11,18 à 11,44 Ko (budget 11,5).
 
 **Décisions de l'auteur sur l'étape 2 (2026-12-22).**
 
@@ -6138,8 +6138,8 @@ enceintes virtuelles.
      oreilles ; réglé à chaud sans saut ; témoin juste en stéréo, 5.1, 7.1,
      casque et disposition sans LFE ; 200 cycles sans fuite, le repli
      ouvert.
-   - **Tailles** : `nodefony/media/web` 29,16 Ko (budget 30),
-     `nodefony/media/web/spatial` 11,59 Ko (budget 12, relevé par l'auteur).
+   - **Tailles** : `@nodefony/media/web` 29,16 Ko (budget 30),
+     `@nodefony/media/web/spatial` 11,59 Ko (budget 12, relevé par l'auteur).
 4. **`monitor` suit le solo même en `separate`** (la salle garde le master,
    le casque entend le solo ; pour un casque qui n'entend jamais le solo,
    la source `master`) : accepté.
@@ -6150,7 +6150,7 @@ enceintes virtuelles.
    - À vérifier d'abord : un sous-groupe garde-t-il la place de ses
      tranches ? (En enceintes, ses canaux sont ceux du master : le même
      étage devrait suffire. Son jumeau stéréo, lui, ne porte que le repli.)
-6. **Le budget de `nodefony/media/web/spatial`** : porté à 12 Ko par
+6. **Le budget de `@nodefony/media/web/spatial`** : porté à 12 Ko par
    l'auteur (MIGRATION.md).
 
 **Étape 3 FAITE (2026-12-22).** Les retours vers des canaux de la carte.
@@ -6203,15 +6203,15 @@ enceintes virtuelles.
   navigateur fait d'une destination dont on change `channelCount` pendant
   que le son joue, ni le brassage d'un périphérique agrégé. À écouter sur
   une carte réelle avant de s'y fier en direct.
-- **Tailles** : `nodefony/media/web` passe de 29,16 à 29,87 Ko gzip, sous le
+- **Tailles** : `@nodefony/media/web` passe de 29,16 à 29,87 Ko gzip, sous le
   budget de 30 Ko, avec 0,13 Ko de marge : l'étape 4 ne tient pas dans ce
-  budget sans décision. `nodefony/media/web/spatial` : 11,59 Ko, inchangé.
+  budget sans décision. `@nodefony/media/web/spatial` : 11,59 Ko, inchangé.
 
 **Décisions de l'auteur sur l'étape 3 (2026-12-22).**
 
-1. **Le budget : l'étape 4 a son entrée, `nodefony/media/web/screens`.**
+1. **Le budget : l'étape 4 a son entrée, `@nodefony/media/web/screens`.**
    - Elle est chargée à la demande (`import()`), seulement quand une sortie
-     vers un écran s'ouvre. `nodefony/media/web` reste à 30 Ko.
+     vers un écran s'ouvre. `@nodefony/media/web` reste à 30 Ko.
    - Son budget est fixé sur la mesure et soumis à l'auteur (MIGRATION.md).
 2. **Pas de destination `device` dans la lib** : accepté.
    - Un autre appareil est un flux (`stream`) joué par l'application.
@@ -6221,7 +6221,7 @@ enceintes virtuelles.
 3. **Le retour MULTICANAL : oui sur le principe, APRÈS l'étape 4.**
    - `format: "5.1" | "7.1"` dans `addOutput`, destination `context` sur 6
      ou 8 canaux. D'ici là, le refus codé reste.
-   - Sa taille dans `nodefony/media/web` sera soumise à l'auteur.
+   - Sa taille dans `@nodefony/media/web` sera soumise à l'auteur.
    - Les noms : « retour multicanal » dans la doc ; dans l'interface,
      « stem » (un sous-groupe) et « départ programme » (le master).
 4. **`listen()` est REFUSÉ quand un retour tient un canal du nouveau mode** :
@@ -6252,9 +6252,9 @@ enceintes virtuelles.
 **Étape 4 FAITE dans la lib (2026-12-22).** L'image et le son vers un écran.
 L'interface de l'application reste à câbler.
 
-- **L'entrée** : `nodefony/media/web/screens`, chargée à la demande
+- **L'entrée** : `@nodefony/media/web/screens`, chargée à la demande
   (`await import()`), quand une sortie vers un écran s'ouvre.
-  `nodefony/media/web` n'en porte rien (gardé par
+  `@nodefony/media/web` n'en porte rien (gardé par
   `clientMediaScreens.test.ts`).
 - **L'API** :
   - `openScreens({ host?, texts? })` rend le gestionnaire `IScreens` :
@@ -6364,14 +6364,14 @@ L'interface de l'application reste à câbler.
   - le texte d'EBU R 37 et de BT.1359-1 n'a pas été relu ici : les seuils
     viennent de la veille du 2026-12-21. Window Management a été relu par
     extraits (brouillon de l'éditeur du 2026-12-11).
-- **Taille** : `nodefony/media/web/screens` pèse 3,80 Ko gzip.
-  `nodefony/media/web` est inchangé.
+- **Taille** : `@nodefony/media/web/screens` pèse 3,80 Ko gzip.
+  `@nodefony/media/web` est inchangé.
 
 **Étape 4, suite FAITE dans la lib (2026-12-22) : la grille autonome
 (décision 2) et toute tranche à image vers un écran (décision 3).**
 
 - **La grille** : `mountGrid(conteneur, { tiles?, columns?, stats? })`
-  (`web/screens/grid.ts`, exportée par `nodefony/media/web/screens`) rend
+  (`web/screens/grid.ts`, exportée par `@nodefony/media/web/screens`) rend
   une `IGrid` : `el`, `tiles`, `stats`, `setTile({ id, label?, image })`,
   `removeTile(id)`, `columns(n | null)`, `tally(id, nom | null)`, `via(id)`,
   `unmount()`.
@@ -6405,7 +6405,7 @@ L'interface de l'application reste à câbler.
     mélangeur n'en sait rien, et reçoit toujours les siennes d'avance.
   - **Une source générée** (mire, PLUGE, amorce) :
     `generatedFeed(source, { width?, height?, rate?, now? })` de
-    `nodefony/media/web/mixer`. Le même gestionnaire et le même calcul que
+    `@nodefony/media/web/mixer`. Le même gestionnaire et le même calcul que
     la mire du cœur, dans la page, chargés à la demande (`web/mixer/solo.ts`).
     Une mire : UNE image faite, une copie de poignée par abonné, aucun
     minuteur. Une amorce lancée : chaque image tenue jusqu'à son instant
@@ -6448,7 +6448,7 @@ L'interface de l'application reste à câbler.
   la fois sur une petite machine ; le coût en temps d'un dessin.
 
 **Étape 5 FAITE (2026-12-22) : les docs.** `skill/references/api.md`
-(« `nodefony/media/web/screens` », « Toute tranche à image », « La
+(« `@nodefony/media/web/screens` », « Toute tranche à image », « La
 grille », « Le son et le calage »), `skill/references/pieges.md`
 (« Sorties vers un écran »), `skill/SKILL.md` (vingt-quatre entrées, les
 façades) et `MIGRATION.md` (l'entrée, son budget dans le bloc, ce qui migre
@@ -6565,12 +6565,12 @@ Le rendu hors ligne prouve le graphe, pas ce que fait un navigateur quand
 
 **À décider par l'auteur** : (1) `listen()` refusé tant qu'un retour
 multicanal est ouvert ; (2) `patch` remplace `speakerPatch`, sens inversé ;
-(3) le budget de `nodefony/media/web` : 29,87 Ko pour 30, le chiffre viendra
+(3) le budget de `@nodefony/media/web` : 29,87 Ko pour 30, le chiffre viendra
 d'un prototype mesuré.
 
 **Proposé avec l'étape 4 ; les six points tranchés par l'auteur le 2026-12-22.**
 
-1. **Le budget de `nodefony/media/web/screens`** : **5 Ko, décidé par
+1. **Le budget de `@nodefony/media/web/screens`** : **5 Ko, décidé par
    l'auteur le 2026-12-22** (3,80 Ko mesurés ; un dépassement revient à
    l'auteur avec le chiffre).
 2. **« Un dessin pour toutes » tenu par le compositeur du navigateur**, et
@@ -7373,7 +7373,7 @@ micro ou une caméra ; la confirmation à l'antenne.
   principal, 17 % quand la lib décode le son.
 - **Un flux HTTP muet dans Safari** : corrigé, voir l'étape 4 (`sound`).
 
-**Budget** de `nodefony/media/web/sources` : 5 Ko, décidé par l'auteur le
+**Budget** de `@nodefony/media/web/sources` : 5 Ko, décidé par l'auteur le
 2026-12-22 (mesuré : 4,64 Ko).
 
 ### D27 — L'image d'un direct décodée par la lib, en option [demandé par l'auteur ; codé, relu deux fois par Fable et mesuré le 2026-12-30 ; à essayer à l'usage, l'élément reste le défaut]
@@ -7537,8 +7537,8 @@ Ces sujets sont écartés par décision, pas par oubli :
   5.1/7.1, au placement de la musique et à la fenêtre de placement (D14). Il ne
   dépend plus du sous-ticket 0, et deux nouveaux traitements, `placement` et
   `upmix`, entrent dans `Treatment`. Le moteur est livré (entrée
-  `nodefony/media/web/spatial`) ; restent la console, la fenêtre et le banc.
-- **#460** (boîtier) : il importe `nodefony/media` pour son `hello`, ses
+  `@nodefony/media/web/spatial`) ; restent la console, la fenêtre et le banc.
+- **#460** (boîtier) : il importe `@nodefony/media/model` pour son `hello`, ses
   niveaux (`ILevel`, même échelle que GStreamer `level`) et ses pistes
   (`ITrackDescriptor` avec `lang` et `role`).
 - **Coût accepté** : un `broadcast` porte un nœud dans la console, et le

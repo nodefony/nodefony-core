@@ -156,7 +156,7 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     `new VideoFrame(video, { displayWidth: video.videoWidth, displayHeight: video.videoHeight })`
     (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
     images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.
-- **Mélangeur d'images** (`references/api.md`, `nodefony/media/web/mixer`) :
+- **Mélangeur d'images** (`references/api.md`, `@nodefony/media/web/mixer`) :
   - **Safari dit « tainted » une `<video>` dont le flux n'a pas encore d'image** : `srcObject`
     posé, `readyState` 0 → `new VideoFrame(video)` lève `SecurityError` (« Video element is
     tainted »), là où la norme veut `InvalidStateError` (WebCodecs §9.4.2 : l'utilisabilité, étape
@@ -320,7 +320,7 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
   - **Un `AudioBufferSourceNode` ne part qu'une fois** : un blip par décompte, c'est un nœud
     par décompte (le tampon, lui, est fait une fois). L'annuler : `stop()` avant son départ.
 - **Sources générées — mire, PLUGE, son d'alignement, bruits, amorce** (`references/api.md`
-  `nodefony/media/generate`, ADR D19 ; modèle : `consoleCalibration.ts` et `MixingConsole.svelte`
+  `@nodefony/media/generate`, ADR D19 ; modèle : `consoleCalibration.ts` et `MixingConsole.svelte`
   de l'application d'origine) :
   - **La mire n'est exacte que SEULE à l'antenne** (passage direct, codes intacts jusqu'à
     l'encodeur). Dans un fondu, une mise à l'échelle ou une incrustation, elle est recomposée :
@@ -398,7 +398,7 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   - **Non vérifié sur une carte réelle** : le graphe est prouvé hors ligne (canaux, échantillon,
     refus, mémoire). Écouter sur la carte visée avant un direct : un navigateur peut brasser une
     destination « discrete » autrement que prévu.
-- **Sources de la console** (`references/api.md`, `nodefony/media/web/sources` ; ADR
+- **Sources de la console** (`references/api.md`, `@nodefony/media/web/sources` ; ADR
   `0034-media-contrat.md`, D26) :
   - **`prepare()` avant le geste** : `open` sans lui attend le code du pilote, le geste expire, et le
     navigateur refuse le micro, le partage ou le son.
@@ -411,7 +411,7 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
     `holders(source)` est vide, sinon le micro ou la place du boîtier reste pris.
   - **Partage d'écran, « Timeout starting video source »** : ordinateur trop chargé, ou autorisation
     du système en attente. Demander une image plus petite n'y change rien (mesuré).
-- **Sorties vers un écran** (`references/api.md`, `nodefony/media/web/screens` ; ADR
+- **Sorties vers un écran** (`references/api.md`, `@nodefony/media/web/screens` ; ADR
   `0034-media-contrat.md`, D25, étape 4) :
   - **Une fenêtre par geste** : Chrome n'ouvre qu'UNE fenêtre par geste de la personne ; la
     seconde est refusée (`ScreenError` `blocked`), sauf si le site est autorisé à ouvrir des

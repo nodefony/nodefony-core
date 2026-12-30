@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.1.0",
-  "readme": "ADR 0035-media-lecteur-generique.md, D2 — <nodefony-player>, le Web Component du moteur de lecture nodefony/media/web/player.",
+  "readme": "ADR 0035-media-lecteur-generique.md, D2 — <nodefony-player>, le Web Component du moteur de lecture @nodefony/media/web/player.",
   "modules": [
     {
       "kind": "javascript-module",

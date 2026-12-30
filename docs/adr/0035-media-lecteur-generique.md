@@ -1,6 +1,6 @@
 ---
 adr: TBD
-title: nodefony/media/web/player — un lecteur de streaming générique, sans framework, et son Web Component
+title: @nodefony/media/web/player — un lecteur de streaming générique, sans framework, et son Web Component
 lang: fr
 navTitle: Lecteur vidéo générique
 date: 2026-12-06
@@ -9,13 +9,13 @@ deciders: [Christophe CAMENSULI]
 tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 ---
 
-# ADR-00XX — `nodefony/media/web/player` : un lecteur de streaming générique
+# ADR-00XX — `@nodefony/media/web/player` : un lecteur de streaming générique
 
 > **Le lecteur est développé dans l'application d'origine**, la plateforme multimédia, à
 > côté du code qu'il remplace (le lecteur du direct de l'application et
 > `RecordingPlayer.svelte`) ; suivi : epic **l'application d'origine #1**. Le jour de la
 > migration de la lib (epic **#459** du core), le code part avec elle dans
-> `nodefony/media/web/player`, et cet ADR dans `docs/adr/` du core sous le
+> `@nodefony/media/web/player`, et cet ADR dans `docs/adr/` du core sous le
 > prochain numéro libre, comme `0034-media-contrat.md`. Il prolonge la « façade de
 > lecteur » de l'ADR média (D9).
 >
@@ -268,7 +268,7 @@ player.destroy();
 
 Le moteur est la mise en œuvre de D0 ; il porte **toute** l'intelligence :
 choix du moteur de lecture, capacité PAFF et variante demandée (a),
-désentrelacement (`deinterlace`, déjà dans `nodefony/media/web/video`),
+désentrelacement (`deinterlace`, déjà dans `@nodefony/media/web/video`),
 déplacements avec arrivée sur un segment réparé, reprises bornées et chien de
 garde (D4), pistes son et langues, branchement de `createPlayerAudio` (D9 de
 l'ADR média).
@@ -532,7 +532,7 @@ drapeau — d'un MP4 à plusieurs pistes son, il ne joue que la première.
 
 **Les sous-titres du fichier** : le navigateur ne les montre pas (Chrome
 ignore `tx3g` ; Safari les montre peut-être lui-même [NV, à mesurer]). Le
-moteur charge À LA DEMANDE (`import()`) `nodefony/media/format/mp4/demux` et
+moteur charge À LA DEMANDE (`import()`) `@nodefony/media/format/mp4/demux` et
 une source d'octets HTTP à plages (`IByteSource`, requêtes `Range`
 bornées), lit les pistes texte (D15), et pose chaque phrase par l'API
 standard : `video.addTextTrack("subtitles", label, langue)`, puis
@@ -695,7 +695,7 @@ n'est qu'un brouillon de 2019 : la navigation reste en JavaScript.
 Le lecteur suppose trois services du serveur :
 
 - le **segment d'arrivée réparé** (`prepareEntry`, `entrySegment`,
-  `planEntry` : déjà dans `nodefony/media/format`, isomorphe) ;
+  `planEntry` : déjà dans `@nodefony/media/format`, isomorphe) ;
 - le **choix de variante PAFF** selon la capacité déclarée (a) — copie,
   réassemblage (`mergePaffSegment`, déjà dans la lib) ou ré-encodage ;
 - les **sous-titres télétexte DVB convertis en WebVTT** : aucun moteur de
@@ -1294,11 +1294,11 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 
 ## Les entrées [décidé]
 
-| Entrée publique                     | Contenu                                                                             | Budget (b)                |
-| ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------- |
-| `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                   |
-| `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur  |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 12 Ko (11,45 Ko mesuré) |
+| Entrée publique                      | Contenu                                                                             | Budget (b)                |
+| ------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------- |
+| `@nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                   |
+| `@nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur  |
+| `@nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 12 Ko (11,45 Ko mesuré) |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
@@ -1306,7 +1306,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 - **`PlayerAudio` déménage** de `web/player/` à `web/console/` au début de
   l'étape 2 : c'est une console (une tranche `ChannelStrip` sur le moteur
   audio), sa vraie place. Son import public ne change pas : il reste publié
-  par `nodefony/media/web`. Seuls bougent un chemin interne et les mentions
+  par `@nodefony/media/web`. Seuls bougent un chemin interne et les mentions
   du fichier dans `MIGRATION.md`.
 - **L'élément est une entrée à part, et se déclare par une fonction** : la
   classe `extends HTMLElement` est créée dans `defineNodefonyPlayer()`, pas au
@@ -1331,7 +1331,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
   deux entrées de plus dans le champ `imports` et dans `ENTRIES` (voir
   « Les entrées », ci-dessous).
 - **Migration** : rien dans le lecteur ne dépend de l'application d'origine ; il part dans
-  `nodefony/media/web/player` avec le reste de la lib (epic #459, `MIGRATION.md`).
+  `@nodefony/media/web/player` avec le reste de la lib (epic #459, `MIGRATION.md`).
 - **Tests** : la logique du moteur (choix du moteur, capacité PAFF, reprises,
   chien de garde, déplacements) sous Node, sur un faux `<video>` ; la lecture
   réelle — décodage, variantes PAFF, déplacements, désentrelacement à l'écran —
@@ -1538,7 +1538,7 @@ contain`), la `<video>` visible sur les côtés : il prend désormais le
    lance aucun processus).
 
    _Décidé par l'auteur le 2026-12-07_ — **où vit le code serveur** : la
-   logique reste dans la lib (`nodefony/media/server`, sans framework), et le
+   logique reste dans la lib (`@nodefony/media/server`, sans framework), et le
    core ajoutera plus tard une fine façade Nodefony (service ou contrôleur
    prêt à l'emploi qui appelle `respond()`). Pourquoi : le contrat
    lecteur ↔ serveur (`paff`, `entry`, `at`) reste en UN endroit, versionné

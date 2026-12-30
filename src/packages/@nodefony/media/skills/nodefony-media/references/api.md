@@ -1,11 +1,11 @@
-# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/spatial/ku100`, `…/web/player`, `…/server`
+# API — `@nodefony/media/model`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/spatial/ku100`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
 > plutôt que cette page. Un nom absent d'ici n'est pas pour autant absent de la lib ; un nom
 > présent ici et absent du `.d.ts` est une erreur de cette page.
 
-## `nodefony/media` — le modèle (isomorphe, aucun DOM)
+## `@nodefony/media/model` — le modèle (isomorphe, aucun DOM)
 
 | Module          | Exports                                                                                                                                                                                                                                          | Sert à                                                                           |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -53,18 +53,18 @@ Signatures qui se devinent mal :
 RÉUTILISÉ, ne pas le garder), `onNormalization [db]`, `onTrack [track]`. Les niveaux des vumètres
 n'y passent pas : `media.meters.subscribe`.
 
-## `nodefony/media/format` — les formats, au niveau des octets (isomorphe)
+## `@nodefony/media/format` — les formats, au niveau des octets (isomorphe)
 
 Des `Uint8Array` et des chaînes en entrée et en sortie : ni DOM, ni module Node, ni fichier. Rien
 n'est décodé. ⚠ = **réécrit son tampon en place**.
 
-| Module          | Exports                                                                                                                                                                                                                               | Sert à                                                                                                     |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `hls`           | `planSegments`, `vodPlaylist`, `eventPlaylist`, `IEventSegment`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                    | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
-| `mpegts`        | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
-| `h264`          | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
-| `paff`          | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
-| `fragmentDates` | `repairFirstDate`                                                                                                                                                                                                                     | remettre à sa place la date de l'image clé en tête d'un segment fMP4 du muxeur HLS de ffmpeg               |
+| Module          | Exports                                                                                                                                                                                                                               | Sert à                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `hls`           | `planSegments`, `vodPlaylist`, `eventPlaylist`, `IEventSegment`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                    | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `@nodefony/media/model` |
+| `mpegts`        | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée                   |
+| `h264`          | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                                |
+| `paff`          | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun`     |
+| `fragmentDates` | `repairFirstDate`                                                                                                                                                                                                                     | remettre à sa place la date de l'image clé en tête d'un segment fMP4 du muxeur HLS de ffmpeg                   |
 
 Signatures qui se devinent mal :
 
@@ -117,7 +117,7 @@ Signatures qui se devinent mal :
   quel. Pour des images ENTIÈRES : un segment en trames séparées non réassemblées a ses propres
   dates (`mergePaffSegment`). Le défaut et sa trace : `video.md`, « Diagnostiquer ».
 
-## Les conteneurs — `nodefony/media/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux` (isomorphes)
+## Les conteneurs — `@nodefony/media/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux` (isomorphes)
 
 Un **conteneur** range des pistes dans un fichier (MP4, Matroska, WAV, Ogg…) ; un **codec**
 compresse une piste (PCM, FLAC, Opus, AAC, H.264, AV1…). Ces entrées **ouvrent et fabriquent des
@@ -144,8 +144,8 @@ fait une d'un tampon en mémoire. `IByteSink` = `{ write(chunk), writeAt?(offset
 
 ```ts
 import { open } from "node:fs/promises";
-import { Mp4Demuxer } from "nodefony/media/format/mp4/demux";
-import { fileByteSource } from "nodefony/media/server";
+import { Mp4Demuxer } from "@nodefony/media/format/mp4/demux";
+import { fileByteSource } from "@nodefony/media/server";
 
 const handle = await open(path, "r");
 const demuxer = new Mp4Demuxer(await fileByteSource(handle));
@@ -191,7 +191,7 @@ métadonnées texte (`metx`).
 **Écrire** — `new Mp4Muxer(sink, { chunkSeconds = 1, maxChunkBytes = 16 Mio })` :
 
 ```ts
-import { Mp4Muxer } from "nodefony/media/format/mp4/mux";
+import { Mp4Muxer } from "@nodefony/media/format/mp4/mux";
 
 const muxer = new Mp4Muxer(sink);
 const voice = muxer.addTrack({
@@ -237,7 +237,7 @@ première). Un segment se ferme **avant** le fragment qui dépasserait `segmentS
 dépasse si les images clés sont plus serrées que le segment. Bout à bout, ils forment un MP4
 fragmenté que `Mp4Demuxer` et ffmpeg relisent.
 
-**Ranger les segments** (`nodefony/media/record`, D17) — `segmentRecorder(target, options)` est
+**Ranger les segments** (`@nodefony/media/record`, D17) — `segmentRecorder(target, options)` est
 une `ISegmentSink` : à donner au découpage (ou à `createMp4Capture({ sink })`). Il dépose sur
 `target` (`IRecordingTarget` : `put(key, bytes, type)`, remplace l'objet existant ; `httpTarget(base)`
 = `PUT base/key`) la section d'initialisation, chaque segment, puis l'index — un dépôt à la fois,
@@ -292,8 +292,8 @@ Une piste `ITextTrack` : `kind: "text"`, `codec` (`"tx3g"` : texte 3GPP, 3GPP TS
 `wvtt`, W3C WebVTT §4.4).
 
 ```ts
-import { Mp4Demuxer, readTextSample } from "nodefony/media/format/mp4/demux";
-import { Mp4Muxer, textSamples } from "nodefony/media/format/mp4/mux";
+import { Mp4Demuxer, readTextSample } from "@nodefony/media/format/mp4/demux";
+import { Mp4Muxer, textSamples } from "@nodefony/media/format/mp4/mux";
 
 // Lire : chaque échantillon d'une piste texte donne ses phrases.
 const texts = info.tracks.filter((t) => t.kind === "text");
@@ -339,7 +339,7 @@ for (const sample of textSamples(subs, [
   boîte `udta`/`kind`.
 - **Ignorés** : `stpp` (TTML) et `stxt` — hors contrat.
 
-## `nodefony/media/web/capture` — enregistrer en MP4 (WebCodecs)
+## `@nodefony/media/web/capture` — enregistrer en MP4 (WebCodecs)
 
 Navigateur seul (ADR `0034-media-contrat.md`, D15, « Enregistrer en MP4 depuis la console ») : le son
 d'un nœud Web Audio, l'image de la sortie (`<video>` ou canvas du Master image : ADR D16), des
@@ -351,7 +351,7 @@ import {
   createMp4Capture,
   fileSystemSink,
   memorySink,
-} from "nodefony/media/web/capture";
+} from "@nodefony/media/web/capture";
 
 const out = desk.addOutput("rec-mp4", {
   source: "master",
@@ -494,7 +494,7 @@ VideoFrame(video)` sans `timestamp` : l'image à la position de lecture, WebCode
 - **Échec en cours de prise** (encodeur, cible pleine) : état `error`, événement `error`, la
   cible est fermée (les fragments déjà écrits se relisent), `stop()` rejette avec l'erreur.
 
-## `nodefony/media/web/container` — un fichier comme source de la console (WebCodecs)
+## `@nodefony/media/web/container` — un fichier comme source de la console (WebCodecs)
 
 Navigateur seul (ADR `0034-media-contrat.md`, D15, « Symbiose console ↔ conteneur ») : chaque piste
 audio d'un MP4 devient un `AudioNode`, que l'application branche comme toute origine « nœud » de la
@@ -502,7 +502,7 @@ console. Le moteur de la console ne change pas. Budget : 5 Ko gzip au-dessus de
 `…/format/mp4/demux` (4,42 Ko mesurés, 2026-12-12).
 
 ```ts
-import { openContainerSource } from "nodefony/media/web/container";
+import { openContainerSource } from "@nodefony/media/web/container";
 
 const src = await openContainerSource(file, { context: ctx }); // File, Blob ou IByteSource
 for (const t of src.tracks)
@@ -528,7 +528,7 @@ await src.close();
 | `ContainerSourceError` (`fault`)                                                                                           | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `blobByteSource(blob)` → `IByteSource`                                                                                     | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `decodedOrder(track)` → `{ order, perm }`                                                                                  | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `IContainerVideo` (`video: true`) : `image`, `width`, `height`, `track`, `thumbnail(canvas, everyMs?)`, `feed`, `failed`   | l'image du fichier sur l'horloge de son son : `mixer.add(id, src.video.image)` ; en pause, `image.refresh()` redonne l'image tenue au mélangeur qui la veut (PRÊT, antenne) ; une vignette de tête dessinée au plus 4 fois par s ; `failed` : le décodeur d'image en erreur, le son continue ; `feed` : la même image SEULE, en `IFrameFeed`, pour un écran (`screens.output`, voir `nodefony/media/web/screens`) — donnée à son instant, pas d'avance                                                                                                                                                                                                                         |
+| `IContainerVideo` (`video: true`) : `image`, `width`, `height`, `track`, `thumbnail(canvas, everyMs?)`, `feed`, `failed`   | l'image du fichier sur l'horloge de son son : `mixer.add(id, src.video.image)` ; en pause, `image.refresh()` redonne l'image tenue au mélangeur qui la veut (PRÊT, antenne) ; une vignette de tête dessinée au plus 4 fois par s ; `failed` : le décodeur d'image en erreur, le son continue ; `feed` : la même image SEULE, en `IFrameFeed`, pour un écran (`screens.output`, voir `@nodefony/media/web/screens`) — donnée à son instant, pas d'avance                                                                                                                                                                                                                        |
 | `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`                           | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 - **L'image du fichier (`video: true`), sur l'horloge de SON son.** La piste vidéo est lue par le
@@ -551,7 +551,7 @@ await src.close();
   ```
 
 - **L'onde des pistes, pour les têtes de tranche.** Entrée à part,
-  `nodefony/media/web/container/waveform` (0,12 Ko ; le calcul chargé à la demande) :
+  `@nodefony/media/web/container/waveform` (0,12 Ko ; le calcul chargé à la demande) :
   `computeWaveform(blob, { columns?, tracks?, share?, signal?, worker? })` → une `IWaveform` par piste
   audio décodable, `{ trackId, columns, durationS, low, mid, high }`, trois `Uint8Array` de crêtes
   0 … 255 (255 : le plus fort de la piste). Graves sous `LOW_HZ` (250 Hz), aigus au-dessus de
@@ -564,7 +564,7 @@ await src.close();
   retenu plus de 2 ms.
 
   ```ts
-  import { computeWaveform } from "nodefony/media/web/container/waveform";
+  import { computeWaveform } from "@nodefony/media/web/container/waveform";
   const waves = await computeWaveform(file, { columns: 400 }); // une par piste
   ```
 
@@ -612,7 +612,7 @@ await src.close();
 
 ### Le son d'un direct MSE — `openLiveAudio` (ADR `0034-media-contrat.md`, D15)
 
-Entrée à part, `nodefony/media/web/container/live` (2,39 Ko de plus que `web/container`) : une
+Entrée à part, `@nodefony/media/web/container/live` (2,39 Ko de plus que `web/container`) : une
 page qui joue un fichier ne la paie pas.
 
 Pour un navigateur où le son d'une `<video>` MSE n'entre pas dans Web Audio (WebKit : silence
@@ -621,8 +621,8 @@ décode (la source ci-dessus) et les cale sur l'IMAGE de l'élément, rendu muet
 l'application, pas un défaut de la lib.
 
 ```ts
-import { openLiveAudio } from "nodefony/media/web/container/live";
-import { createPlayer, hlsAudioFeed } from "nodefony/media/web/player";
+import { openLiveAudio } from "@nodefony/media/web/container/live";
+import { createPlayer, hlsAudioFeed } from "@nodefony/media/web/player";
 
 const live = openLiveAudio({ context: ctx, element: video }); // l'élément devient muet
 desk.addStrip("tv", {
@@ -664,7 +664,7 @@ l'instant joué ; ce qui reste à jouer n'est jamais oublié), `keep`
 (les pistes gardées), `base` (l'instant de l'élément qui vaut 0), `span` ; `samples()` attend les
 ajouts jusqu'à `close()`.
 
-## `nodefony/media/switcher` — le mélangeur d'images, son état (isomorphe)
+## `@nodefony/media/switcher` — le mélangeur d'images, son état (isomorphe)
 
 L'état d'une régie, sans une image (ADR `0034-media-contrat.md`, D16, maquette
 `adr/maquettes/regie-tv.html`) : ni DOM, ni horloge — chaque geste reçoit `now` (s, une horloge
@@ -677,7 +677,7 @@ import {
   Switcher,
   Watchdog,
   afvDefault,
-} from "nodefony/media/switcher";
+} from "@nodefony/media/switcher";
 
 const sw = new Switcher({ transition: "mix", durationS: 1 });
 sw.add("tv", now); // la première à l'antenne
@@ -729,7 +729,7 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
 En pratique, une option de la source HLS — l'élément est le défaut :
 
 ```ts
-import { hlsDriver } from "nodefony/media/web/sources";
+import { hlsDriver } from "@nodefony/media/web/sources";
 hlsDriver({ image: "decode" }); // tient sa cadence page cachée (Firefox : 0,2 → 25 images/s)
 ```
 
@@ -748,15 +748,15 @@ Ce qu'il coûte, ce qu'il ne fait pas : ADR D27.
 
 Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`).
 La lib ne sait pas QUELLE tranche suit QUELLE image : l'application le dit, par le même `id`
-pour la tranche et l'image. `followImage` (`nodefony/media/web/mixer`) fait la liaison : à
+pour la tranche et l'image. `followImage` (`@nodefony/media/web/mixer`) fait la liaison : à
 chaque état, chaque tranche qui suit reçoit son gain, et seulement s'il a changé. Avec une
-horloge du son (`clock` : `createRegie(ctx)` de `nodefony/media/web/clock`), un AUTO et un fondu
+horloge du son (`clock` : `createRegie(ctx)` de `@nodefony/media/web/clock`), un AUTO et un fondu
 au noir — à la main ou armés — sont **posés d'avance** en une courbe (`afvCurve`) : le son
 bascule à l'échantillon, avec l'image (ADR D18, F7).
 
 ```ts
-import { afvDefault } from "nodefony/media/switcher";
-import { followImage } from "nodefony/media/web/mixer";
+import { afvDefault } from "@nodefony/media/switcher";
+import { followImage } from "@nodefony/media/web/mixer";
 
 // Par tranche à image : suit-elle l'image ? Un défaut par type, réglable (ADR D16).
 const follow = followImage(mixer, (id) => desk.channel(id), [
@@ -820,7 +820,7 @@ de page (levier, voyants) se fait en CSS à partir de l'état reçu, pas à chaq
   `requestAnimationFrame`), donc rien ne tourne quand rien ne change. Preuves :
   `tests/clientMediaFollowImage.test.ts`.
 
-## `nodefony/media/generate` — les sources générées (isomorphe)
+## `@nodefony/media/generate` — les sources générées (isomorphe)
 
 La mire, le PLUGE, le son d'alignement, le bruit de réglage et le blip de l'amorce (ADR
 `0034-media-contrat.md`, D19) : des tableaux typés calculés UNE fois, rien du DOM — la page, le
@@ -828,7 +828,7 @@ Worker du mélangeur ou un serveur les emploient de même. Chaque choix cite sa 
 (`references/normes.md`) ; ce que la norme ne dit pas est marqué [A] dans le code.
 
 ```ts
-import { colorBars, lineup, EBU_R68_CREST } from "nodefony/media/generate";
+import { colorBars, lineup, EBU_R68_CREST } from "@nodefony/media/generate";
 
 // L'image : trois plans I420 décrits pour WebCodecs.
 const bars = colorBars({ width: 1920, height: 1080 }); // RP 219-1, 8 bits
@@ -884,15 +884,15 @@ JavaScript ni un message reçu : chaque entrée est revérifiée.
 - le niveau d'alignement est une CRÊTE (R 68, RP 155), le bruit une valeur EFFICACE (ST 2095-1) :
   à −18 dBFS de crête, un sinus est à −21 dBFS RMS.
 
-## `nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
+## `@nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
 
 Des sources d'images mélangées en UNE sortie d'antenne (ADR `0034-media-contrat.md`, D16), l'état
 étant celui du `Switcher`. Le rendu tourne en WebGL dans un Worker (`OffscreenCanvas`), dans la
 page s'il ne démarre pas. La sortie est un `IFrameFeed` que l'enregistreur prend tel quel.
 
 ```ts
-import { createMixer, fromCanvas, fromVideo } from "nodefony/media/web/mixer";
-import { createMp4Capture } from "nodefony/media/web/capture";
+import { createMixer, fromCanvas, fromVideo } from "@nodefony/media/web/mixer";
+import { createMp4Capture } from "@nodefony/media/web/capture";
 
 const mixer = await createMixer({ canvas: pgm }); // `canvas` : montre l'antenne (facultatif)
 mixer.add("tv", fromVideo(video)); // la première à l'antenne
@@ -910,7 +910,7 @@ mixer.close(); // rend Worker, contexte WebGL, images tenues
 | `IMixer`                                                                     | `add(id, source)` (un `id` présent : la source est REMPLACÉE, la dernière image tient), `remove`, gestes du `Switcher` (dont `setInset` : une source en petit dans un coin de l'antenne ; plus de passage direct tant qu'elle est là), `arm(nom, geste, at, options?)` / `disarm(nom?)` (gestes datés en secondes de RÉGIE, exécutés dans le Worker ; rien d'armé sans `clock` ; un armement refusé est dit par `armed`, issue `void`), `state` (ses instants en secondes de régie une fois `clock` reçu ; deux états par AUTO ou fondu au noir, jamais un par image), `clock(perfMs, regieS, rate, offset?)` (la droite de régie : la brancher sur `regie.onLine`, ses quatre nombres tels quels — `offset`, régie − contexte, cale l'image d'un fichier à l'échantillon), `now()` (l'horloge des gestes vue de la page), `tally`, `share`, `afvGain` (à `now()`), `fault(id)`, `resting(id)` (hors de l'image : une image par seconde VOULUE, pas un défaut), `showPreview(canvas)`, `on` (`state`, `take`, `armed`, `fault`), `stats()`, `close()` |
 | `mixer.output` (`IFrameFeed`)                                                | `width`, `height`, `subscribe(listener(frame, at))` (l'abonné FERME l'image ; `at` en ms de la page), `pipe(port)` (le canal direct vers un autre fil)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `fromVideo(video)`, `fromTrack(track)`, `fromCanvas(canvas)`                 | les sources ; une source non « origin-clean » est refusée à `add` ; une source à soi (`IImageSource`) : `start(push(frame, at, contextS?), wants?)` — `at` peut être À VENIR (image donnée d'avance, gardée jusque-là, 4 au plus), `contextS` l'instant du contexte audio où elle doit paraître (NaN : image tenue, retire ce qui était donné)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `generatedFeed(source, { width?, height?, rate?, now? })` → `IGeneratedFeed` | une source générée (mire, PLUGE, amorce) SEULE, en `IFrameFeed`, pour un écran sans passer par l'antenne (`nodefony/media/web/screens`, « Toute tranche à image ») ; faite dans la page par le même code, chargé à la demande ; à FERMER (`close()`) ; `failed` : l'image n'a pu être faite                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `generatedFeed(source, { width?, height?, rate?, now? })` → `IGeneratedFeed` | une source générée (mire, PLUGE, amorce) SEULE, en `IFrameFeed`, pour un écran sans passer par l'antenne (`@nodefony/media/web/screens`, « Toute tranche à image ») ; faite dans la page par le même code, chargé à la demande ; à FERMER (`close()`) ; `failed` : l'image n'a pu être faite                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `pipeSender(port)`, `pipeReceiver(port, onFrame)` (`engine/frames`, interne) | le protocole du canal direct : images TRANSFÉRÉES, 3 sans accusé au plus, dates en ms de l'époque Unix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `IMixerStats`                                                                | `drawMs`, `outputMs`, `inMs`, `received` (par source), `sources[id]` (`IMixerSourceStats` — le frame sync de chaque source : `received`, `unseen` remplacées avant d'être vues, `repeated` cases comblées par sa dernière image, elle à l'antenne), `unseen`, `warmed`, `direct` (sorties en passage direct), `led`, `ticked`, `lateTicks` (tics en retard d'une demi-case), `skipped` / `held` (cases sautées / tenues, battues par la régie), `repeated`, `pageDropped`, `pipeDropped`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
@@ -929,7 +929,7 @@ quatre nombres (ADR D18, amendement du 2026-12-20 ; banc `calee`).
 ### La mire et le PLUGE : `colorBarsSource`, `plugeSource` (ADR D19)
 
 ```ts
-import { colorBarsSource, plugeSource } from "nodefony/media/web/mixer";
+import { colorBarsSource, plugeSource } from "@nodefony/media/web/mixer";
 
 mixer.add("mire", colorBarsSource()); // RP 219-1, à la taille de la sortie
 mixer.add("mire", colorBarsSource({ pattern: "ebu" })); // barres UER 100/0/75/0
@@ -955,9 +955,9 @@ Une horloge de décompte FAITE PAR LE MÉLANGEUR, là où il tourne — comme la
 en sortir sont deux gestes armés de l'application.
 
 ```ts
-import { countdownSource, createMixer } from "nodefony/media/web/mixer";
-import { blip, LEADER_FLASH_S, LEADER_S } from "nodefony/media/generate";
-import { timecodeToSeconds } from "nodefony/media/web/clock";
+import { countdownSource, createMixer } from "@nodefony/media/web/mixer";
+import { blip, LEADER_FLASH_S, LEADER_S } from "@nodefony/media/generate";
+import { timecodeToSeconds } from "@nodefony/media/web/clock";
 
 mixer.add("amorce", countdownSource({ ident: "Sujet 3" })); // à l'arrêt : « 10 » et l'identification
 const zero = timecodeToSeconds("00:15:00:00", 25); // un instant de régie (NaN : illisible)
@@ -1001,7 +1001,7 @@ mixer.add("amorce", countdownSource()); // arrêter : de nouveau à l'arrêt
 ### Le secours et l'écran PRÊT : le mélangeur les tient
 
 - **Le secours** : chaque source d'image (vidéo, piste) est surveillée par un `Watchdog`
-  (`nodefony/media/switcher`) DANS le mélangeur — là où les images arrivent, sans un message
+  (`@nodefony/media/switcher`) DANS le mélangeur — là où les images arrivent, sans un message
   de plus. Pas d'image depuis `stallS` (2 s ; une source qui n'en a JAMAIS donné aussi, une
   webcam qui ne démarre pas) : `on("fault", { id, fault: "stalled", cause })`, une fois ; à la
   première image revenue, `fault: null`. `mixer.fault(id)` rend l'état. `cause` (et
@@ -1018,16 +1018,16 @@ mixer.add("amorce", countdownSource()); // arrêter : de nouveau à l'arrêt
   reçoit alors qu'une image par seconde (de quoi couper net), au lieu de chaque image.
 - Preuves : `tests/clientMediaMixer.test.ts` « le secours (sources surveillées) et l'écran PRÊT ».
 
-## `nodefony/media/web/screens` — l'image et le son vers un écran (DOM, WebCodecs)
+## `@nodefony/media/web/screens` — l'image et le son vers un écran (DOM, WebCodecs)
 
 Navigateur seul (ADR `0034-media-contrat.md`, D25, étape 4) : l'antenne, le PRÊT ou l'image d'une
 tranche en plein écran sur un écran choisi (USB-C, HDMI), avec son son ; un multiview ; une grille
-posable dans une page. Entrée à part, à charger À LA DEMANDE : `nodefony/media/web` n'en porte
+posable dans une page. Entrée à part, à charger À LA DEMANDE : `@nodefony/media/web` n'en porte
 rien. Budget : 5 Ko gzip (4,22 Ko mesurés, 2026-12-22).
 
 ```ts
 const { openScreens, followPreview } =
-  await import("nodefony/media/web/screens");
+  await import("@nodefony/media/web/screens");
 
 const screens = await openScreens(); // dans un geste : demande la permission « window-management »
 const hdmi = screens.list.find((s) => !s.current);
@@ -1075,7 +1075,7 @@ import {
   colorBarsSource,
   countdownSource,
   generatedFeed,
-} from "nodefony/media/web/mixer";
+} from "@nodefony/media/web/mixer";
 
 // L'image d'un fichier, seule sur un écran : le fichier n'a pas besoin d'être dans le mélangeur.
 const clip = screens.output({
@@ -1102,7 +1102,7 @@ const leader = await generatedFeed(countdownSource({ zero, ident }), {
 });
 ```
 
-- **`source.video.feed`** (`IContainerVideo`, `nodefony/media/web/container`) : un `IFrameFeed`.
+- **`source.video.feed`** (`IContainerVideo`, `@nodefony/media/web/container`) : un `IFrameFeed`.
   Chaque abonné reçoit une copie de la POIGNÉE (`clone()`, mêmes points) de chaque image
   montrée, et la FERME ; il reçoit d'abord l'image tenue (un fichier en pause montre la sienne ;
   un saut à l'arrêt en donne UNE, l'exacte). Sans abonné, rien. Le mélangeur n'en sait rien :
@@ -1121,7 +1121,7 @@ Le multiview de la régie et une galerie de visio sont le même objet : des case
 libellé et un témoin par case (ADR D25, « Le multiview et la visio »).
 
 ```ts
-const { mountGrid } = await import("nodefony/media/web/screens");
+const { mountGrid } = await import("@nodefony/media/web/screens");
 
 const grid = mountGrid(galerie); // `galerie` : un élément qui a une hauteur
 grid.setTile({
@@ -1166,7 +1166,7 @@ grid.unmount(); // rend vues, flux, feuille de style
   `tests/clientMediaScreensChrome.test.ts` et `tests/clientMediaContainerChrome.test.ts` (Chrome :
   dessins comptés, images fermées). Pièges : `pieges.md`, « Sorties vers un écran ».
 
-## `nodefony/media/web/sources` — les sources de la console (navigateur)
+## `@nodefony/media/web/sources` — les sources de la console (navigateur)
 
 Navigateur seul (ADR `0034-media-contrat.md`, D26). Une source est un OBJET (son, image, lecture, état),
 un type de source est un PILOTE, et un registre les ouvre toutes de la même façon. Le code de chaque
@@ -1179,7 +1179,7 @@ import {
   isSourceError,
   micDriver,
   openStrip,
-} from "nodefony/media/web/sources";
+} from "@nodefony/media/web/sources";
 
 const sources = createSources(
   {
@@ -1250,13 +1250,13 @@ import {
   createSources,
   lazyDriver,
   sourceLife,
-} from "nodefony/media/web/sources";
+} from "@nodefony/media/web/sources";
 import type {
   IConsoleSource,
   ISourceHost,
   SourcesHost,
   SourceTracks,
-} from "nodefony/media/web/sources";
+} from "@nodefony/media/web/sources";
 
 /** Ce qu'on demande pour l'ouvrir. */
 interface IToneAsk {
@@ -1329,7 +1329,7 @@ tranche vide.
   refaite, avec un silence d'environ 0,2 s ; les réglages interdits sont retenus et reviennent.
 - Après un fait `channel`, reprendre `strip.channel` : l'ancienne poignée n'est plus en service.
 
-## `nodefony/media/web/video` — le désentrelacement (WebGL)
+## `@nodefony/media/web/video` — le désentrelacement (WebGL)
 
 | Exports                                                                                                                                                                        | Sert à                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
@@ -1355,7 +1355,7 @@ tranche vide.
 Les fonctions marquées `@internal` dans les sources (décisions de cadence du désentrelaceur,
 appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pas publiées.
 
-## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
+## `@nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
 
 | Exports                                                                                                                                                                                                                                 | Sert à                                                                                                                      |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -1440,8 +1440,8 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 - **Les filtres** : `IBinauralFilters` = `{ order: 1 | 2 | 3, rate, left, right }`, (N + 1)²
   filtres par oreille, un par canal ACN, tous de même longueur. Ceux de la tête Neumann KU100
   (calculés depuis SADIE II, Apache 2.0, attribution dans `NOTICE`) sont l'entrée
-  `nodefony/media/web/spatial/ku100` (`KU100`, 48 kHz, 17,3 Ko gzip) : à charger À LA DEMANDE,
-  au premier passage au casque — `const { KU100 } = await import("nodefony/media/web/spatial/ku100")`.
+  `@nodefony/media/web/spatial/ku100` (`KU100`, 48 kHz, 17,3 Ko gzip) : à charger À LA DEMANDE,
+  au premier passage au casque — `const { KU100 } = await import("@nodefony/media/web/spatial/ku100")`.
   Tout jeu de même forme la remplace : une autre tête, des HRTF mesurées sur l'auditeur. Un
   décodeur d'ordre plus bas ne lit que les premiers canaux du bus (l'encodeur reste d'ordre 3).
 - **Les enceintes virtuelles** (D25) : `createVirtualSpeakers(ctx, filtres, disposition)` →
@@ -1465,7 +1465,7 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
   chemin direct aucun : un même signal par les deux (un auxiliaire « sec » renvoyé avec sa voix
   placée) fait un peigne (≈ 394 Hz).
 
-## `nodefony/media/web/spatial/ui` — la fenêtre de placement (canvas 2D ; géométrie pure)
+## `@nodefony/media/web/spatial/ui` — la fenêtre de placement (canvas 2D ; géométrie pure)
 
 La lib fournit le **dessin** et les **gestes**, sans framework ; l'application fournit la fenêtre
 (dialogue), le canvas, les curseurs et les champs numériques, et relie les intentions à sa console.
@@ -1587,7 +1587,7 @@ undoButton.onclick = () => ui?.undo();
   à 0,030 ms avant les retouches, même banc) ; `setActive` et `showFocus` = une image.
 - **Refus** : une disposition invalide lève `SpatialError` (D11) dans `setMode`, et rien ne change.
 
-## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
+## Lecteur vidéo — `@nodefony/media/web/player` (navigateur)
 
 | Exports                                                                                                                                                                                   | Sert à                                                                                          |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -1714,7 +1714,7 @@ Le contrat d'URL — deux paramètres, rien d'autre :
 | `entry=1&at=<ms>` | le segment où tombe l'instant visé, VOD et direct (`entryUrl(url, atMs)`) | hls.js seul     | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment        |
 | `entry=1`         | toute autre arrivée (`entryUrl(url, null)`)                               | hls.js seul     | réparer à partir de la première image clé                                                  |
 
-## L'élément — `nodefony/media/web/player/element` (navigateur)
+## L'élément — `@nodefony/media/web/player/element` (navigateur)
 
 `defineNodefonyPlayer(tag = "nodefony-player")` → `CustomElementConstructor` : déclare l'élément
 et rend sa classe. Idempotent (un second appel rend la classe déjà déclarée sous ce nom) ; rien
@@ -1799,7 +1799,7 @@ import type { HTMLAttributes } from "svelte/elements";
 import type {
   INodefonyPlayerElement,
   INodefonyPlayerEventMap,
-} from "nodefony/media/web/player/element";
+} from "@nodefony/media/web/player/element";
 
 declare module "svelte/elements" {
   interface SvelteHTMLElements {
@@ -1837,7 +1837,7 @@ ordinaire pour des commandes à soi. Un petit adaptateur (hook React, composable
 de lignes qui relaient `subscribe` dans l'état du framework) ne s'écrit **qu'à la demande d'une
 application** (ADR du lecteur, D3), sur le modèle de `nodefony/react` ou `nodefony/vue`.
 
-## L'assistant serveur — `nodefony/media/server` (isomorphe)
+## L'assistant serveur — `@nodefony/media/server` (isomorphe)
 
 ECMAScript et Fetch seuls : aucun module Node, aucun fichier ouvert, aucun processus lancé. Les
 octets, l'index des images clés et un éventuel ré-encodage viennent de l'application.
@@ -1956,7 +1956,7 @@ les octets du segment en paquets de 188 (M2TS converti), sans PAT/PMT ; `tsVodSe
 entry)` ⚠ réécrit `raw` et rend PAT/PMT + paquets, entrée réparée si `entry` (ms) n'est pas
 `null`. Les deux lèvent `RangeError` pour un segment inconnu.
 
-## `nodefony/media/testing` — signaux de référence (isomorphe)
+## `@nodefony/media/testing` — signaux de référence (isomorphe)
 
 Pour tester une chaîne de son SANS fichier audio : des signaux reproductibles et deux mesures. Purs,
 sous Node comme dans un `OfflineAudioContext`.
@@ -1972,7 +1972,7 @@ sous Node comme dans un `OfflineAudioContext`.
 Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pente du signal seul
 (un sinus de fréquence `f` à `a` de crête : `2π·f·a / sampleRate`).
 
-## `nodefony/media/web` — le navigateur (Web Audio)
+## `@nodefony/media/web` — le navigateur (Web Audio)
 
 ### Service, session et moteur
 
@@ -2303,8 +2303,8 @@ import {
   inputQuality,
   listAudioDevices,
   openCamera,
-} from "nodefony/media/web";
-import { fromTrack } from "nodefony/media/web/mixer";
+} from "@nodefony/media/web";
+import { fromTrack } from "@nodefony/media/web/mixer";
 
 const { devices } = await listAudioDevices("audioinput");
 const live = deviceOf(micTrack, devices); // le micro en service (peut être « default »)

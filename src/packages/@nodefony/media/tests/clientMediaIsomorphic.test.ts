@@ -34,7 +34,7 @@ const COMPILE = LIFE;
  *  6. toute la lib compile sous les options du paquet de destination, plus
  *     strictes que celles d'une application.
  */
-const MEDIA = path.join(import.meta.dirname, "..", "client", "media");
+const MEDIA = path.join(import.meta.dirname, "../src");
 const ISOMORPHIC = [
   "model",
   "format",

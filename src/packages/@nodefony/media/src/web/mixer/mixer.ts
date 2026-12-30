@@ -134,7 +134,7 @@ export interface IMixer {
   disarm(name?: string): void;
   /**
    * Bat le mélangeur au temps de la régie (ADR D18) : la droite que rend
-   * `createRegie(ctx).onLine` (`nodefony/media/web/clock`) —
+   * `createRegie(ctx).onLine` (`@nodefony/media/web/clock`) —
    * `régie(p) = regieS + (p − perfMs) / 1000 × rate`, `p` en ms de
    * `performance`. Les tics tombent sur ses cases, une transition finit sur
    * la sienne ; le son perd du temps : l'image l'attend (tic tenu). `perfMs`

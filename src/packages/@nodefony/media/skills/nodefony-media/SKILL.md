@@ -4,7 +4,7 @@ metadata:
   version: 0.29.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
-  `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
+  `@nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
   `<nodefony-player>` (HLS ou fichier MP4, langue, sous-titres, différé, télécommande), assistant
   serveur (enregistrement TS, relais du direct), vumètre et LUFS, console (solo, mix-minus,
   ducking), spatialisation (casque, 5.1, 7.1), lecture et écriture MP4 sans décoder, un fichier
@@ -45,59 +45,59 @@ description: >
 
 **Ordre de lecture selon la tâche** — ne lis que ta ligne :
 
-| Tâche                                              | Lire, dans l'ordre                                                                                         |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »                         |
-| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                                             |
-| désentrelacer une vidéo dans le navigateur         | `references/lecteur.md` « Au client », puis `references/api.md` « `nodefony/media/web/video` »             |
-| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                             |
-| relire un enregistrement TS (serveur et lecteur)   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `nodefony/media/server` » |
-| servir un direct en HLS (régie, diffusion)         | `references/lecteur.md` « Servir un direct », § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7                 |
-| écrire un manifeste, réparer un segment d'entrée   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `nodefony/media/format` » |
-| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou `references/lecteur.md` (flux) ; puis le script du § 7 qui constate                    |
-| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                                     |
-| un guide, un menu par-dessus le lecteur (TV, PC)   | `references/lecteur.md` « Par-dessus le lecteur »                                                          |
-| lire les pistes d'un MP4, écrire un MP4 fragmenté  | § 3 « Les conteneurs », § 5 « Conteneurs », puis `references/api.md` « Les conteneurs »                    |
-| des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                   |
-| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                         |
+| Tâche                                              | Lire, dans l'ordre                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »                          |
+| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                                              |
+| désentrelacer une vidéo dans le navigateur         | `references/lecteur.md` « Au client », puis `references/api.md` « `@nodefony/media/web/video` »             |
+| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                              |
+| relire un enregistrement TS (serveur et lecteur)   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `@nodefony/media/server` » |
+| servir un direct en HLS (régie, diffusion)         | `references/lecteur.md` « Servir un direct », § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7                  |
+| écrire un manifeste, réparer un segment d'entrée   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `@nodefony/media/format` » |
+| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou `references/lecteur.md` (flux) ; puis le script du § 7 qui constate                     |
+| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                                      |
+| un guide, un menu par-dessus le lecteur (TV, PC)   | `references/lecteur.md` « Par-dessus le lecteur »                                                           |
+| lire les pistes d'un MP4, écrire un MP4 fragmenté  | § 3 « Les conteneurs », § 5 « Conteneurs », puis `references/api.md` « Les conteneurs »                     |
+| des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                    |
+| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                          |
 
 ## 2. Vingt-cinq entrées, deux natures
 
-| Entrée                                  | Nature                                     | Contient                                                                                                                                                                                                                          |
-| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nodefony/media`                        | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                                                                                                              |
-| `nodefony/media/format`                 | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                                                                                                               |
-| `nodefony/media/format/core`            | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec                                                                                            |
-| `nodefony/media/format/mp4/demux`       | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                                                                              |
-| `nodefony/media/format/mp4/mux`         | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)                                                                            |
-| `nodefony/media/record`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                                                                                    |
-| `nodefony/media/server`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                             |
-| `nodefony/media/web`                    | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                      |
-| `nodefony/media/web/video`              | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                               |
-| `nodefony/media/web/spatial`            | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (ITU-R BS.2127 : hauteur, étendue) ; diffuser une stéréo sur un ampli multicanal ; refus codés                              |
-| `nodefony/media/web/spatial/ku100`      | **isomorphe** — des données                | `KU100` : le décodeur binaural de la tête KU100 (16 filtres par oreille, dérivés de SADIE II), à charger à la demande                                                                                                             |
-| `nodefony/media/web/spatial/ui`         | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                              |
-| `nodefony/media/web/player`             | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                              |
-| `nodefony/media/web/player/element`     | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                                                                                            |
-| `nodefony/media/web/capture`            | **navigateur seul** (WebCodecs)            | `createMp4Capture` : son d'un nœud, image d'une `<video>` ou d'un canvas, sous-titres tapés, en UN MP4 (AAC, Opus en repli ; H.264) ; `fileSystemSink`, `memorySink`                                                              |
-| `nodefony/media/web/container`          | **navigateur seul** (WebCodecs)            | `openContainerSource` : chaque piste audio d'un MP4 en `AudioNode` pour `addStrip`, et son image (`video: true`) sur l'horloge de son son pour le mélangeur ; un compteur commun (0 trame d'écart), saut exact, rééchantillonnage |
-| `nodefony/media/web/container/live`     | **navigateur seul** (WebCodecs, MSE)       | `openLiveAudio` : le son d'un direct MSE décodé et calé sur l'image (Safari, où l'élément rend du silence)                                                                                                                        |
-| `nodefony/media/web/container/waveform` | **navigateur seul** (WebCodecs, Worker)    | `computeWaveform` : l'onde des pistes d'un fichier par bandes (graves, médiums, aigus), dans un Worker, chargée à la demande                                                                                                      |
-| `nodefony/media/web/mixer`              | **navigateur seul** (WebGL, WebCodecs)     | `createMixer` : le compositeur d'images (D16), WebGL dans un Worker, une sortie d'antenne                                                                                                                                         |
-| `nodefony/media/web/clock`              | **navigateur seul** (Web Audio)            | `createRegie` : le temps de la régie (D18), battu par la carte son ; `timecodeOf`                                                                                                                                                 |
-| `nodefony/media/web/screens`            | **navigateur seul** (DOM, WebCodecs)       | `openScreens` : l'image et le son vers un écran (antenne, PRÊT, une tranche, multiview), calage son/image ; `mountGrid` : une grille de vignettes dans une page ; à charger à la demande                                          |
-| `nodefony/media/web/sources`            | **navigateur seul** (Web Audio)            | `createSources` : radio, HLS, micro, caméra, partage, fichier, signaux de réglage, un pilote par type, chargé à la demande ; `openStrip` : une tranche dont on change la source en direct                                         |
-| `nodefony/media/switcher`               | **isomorphe** — ECMAScript seul            | le mélangeur d'images, son état : `Switcher`, `Director` (régie auto), `Watchdog` (secours)                                                                                                                                       |
-| `nodefony/media/generate`               | **isomorphe** — ECMAScript seul            | les sources générées (D19) : mire, PLUGE, signaux d'alignement, bruit d'étalonnage                                                                                                                                                |
-| `nodefony/media/testing`                | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                                                                                                                |
+| Entrée                                   | Nature                                     | Contient                                                                                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nodefony/media/model`                  | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                                                                                                              |
+| `@nodefony/media/format`                 | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                                                                                                               |
+| `@nodefony/media/format/core`            | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec                                                                                            |
+| `@nodefony/media/format/mp4/demux`       | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                                                                              |
+| `@nodefony/media/format/mp4/mux`         | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)                                                                            |
+| `@nodefony/media/record`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                                                                                    |
+| `@nodefony/media/server`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                             |
+| `@nodefony/media/web`                    | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                      |
+| `@nodefony/media/web/video`              | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                               |
+| `@nodefony/media/web/spatial`            | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (ITU-R BS.2127 : hauteur, étendue) ; diffuser une stéréo sur un ampli multicanal ; refus codés                              |
+| `@nodefony/media/web/spatial/ku100`      | **isomorphe** — des données                | `KU100` : le décodeur binaural de la tête KU100 (16 filtres par oreille, dérivés de SADIE II), à charger à la demande                                                                                                             |
+| `@nodefony/media/web/spatial/ui`         | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                              |
+| `@nodefony/media/web/player`             | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                              |
+| `@nodefony/media/web/player/element`     | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                                                                                            |
+| `@nodefony/media/web/capture`            | **navigateur seul** (WebCodecs)            | `createMp4Capture` : son d'un nœud, image d'une `<video>` ou d'un canvas, sous-titres tapés, en UN MP4 (AAC, Opus en repli ; H.264) ; `fileSystemSink`, `memorySink`                                                              |
+| `@nodefony/media/web/container`          | **navigateur seul** (WebCodecs)            | `openContainerSource` : chaque piste audio d'un MP4 en `AudioNode` pour `addStrip`, et son image (`video: true`) sur l'horloge de son son pour le mélangeur ; un compteur commun (0 trame d'écart), saut exact, rééchantillonnage |
+| `@nodefony/media/web/container/live`     | **navigateur seul** (WebCodecs, MSE)       | `openLiveAudio` : le son d'un direct MSE décodé et calé sur l'image (Safari, où l'élément rend du silence)                                                                                                                        |
+| `@nodefony/media/web/container/waveform` | **navigateur seul** (WebCodecs, Worker)    | `computeWaveform` : l'onde des pistes d'un fichier par bandes (graves, médiums, aigus), dans un Worker, chargée à la demande                                                                                                      |
+| `@nodefony/media/web/mixer`              | **navigateur seul** (WebGL, WebCodecs)     | `createMixer` : le compositeur d'images (D16), WebGL dans un Worker, une sortie d'antenne                                                                                                                                         |
+| `@nodefony/media/web/clock`              | **navigateur seul** (Web Audio)            | `createRegie` : le temps de la régie (D18), battu par la carte son ; `timecodeOf`                                                                                                                                                 |
+| `@nodefony/media/web/screens`            | **navigateur seul** (DOM, WebCodecs)       | `openScreens` : l'image et le son vers un écran (antenne, PRÊT, une tranche, multiview), calage son/image ; `mountGrid` : une grille de vignettes dans une page ; à charger à la demande                                          |
+| `@nodefony/media/web/sources`            | **navigateur seul** (Web Audio)            | `createSources` : radio, HLS, micro, caméra, partage, fichier, signaux de réglage, un pilote par type, chargé à la demande ; `openStrip` : une tranche dont on change la source en direct                                         |
+| `@nodefony/media/switcher`               | **isomorphe** — ECMAScript seul            | le mélangeur d'images, son état : `Switcher`, `Director` (régie auto), `Watchdog` (secours)                                                                                                                                       |
+| `@nodefony/media/generate`               | **isomorphe** — ECMAScript seul            | les sources générées (D19) : mire, PLUGE, signaux d'alignement, bruit d'étalonnage                                                                                                                                                |
+| `@nodefony/media/testing`                | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                                                                                                                |
 
-Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,
-niveaux à l'échelle de l'élément `level` de GStreamer), `nodefony/media/format` pour écrire ses
-manifestes et préparer ses segments, `nodefony/media/server` pour servir un enregistrement au
+Le serveur importe `@nodefony/media/model` pour **parler le même vocabulaire** que le navigateur (pistes,
+niveaux à l'échelle de l'élément `level` de GStreamer), `@nodefony/media/format` pour écrire ses
+manifestes et préparer ses segments, `@nodefony/media/server` pour servir un enregistrement au
 lecteur. Il n'importe jamais `media/web`, `media/web/video` ni `media/web/player` ;
 `media/web/spatial` se charge sans DOM, pour vérifier une scène (dispositions, positions) avec les
 mêmes codes que le navigateur.
-`nodefony/media/server` n'ouvre aucun fichier et ne lance aucun processus : les octets et un
+`@nodefony/media/server` n'ouvre aucun fichier et ne lance aucun processus : les octets et un
 éventuel ré-encodage viennent de l'application.
 
 Des entrées **séparées** : chacune ne pèse que ce qu'elle contient. Un lecteur audio n'importe
@@ -105,7 +105,7 @@ ni les formats ni le désentrelaceur ; qui lit un MP4 ne paie pas son écriture,
 ni le désentrelaceur — l'application les branche (`attach`, `canvasRenderer`) ; hls.js n'est
 chargé qu'au premier lecteur qui en a besoin. Ne les réexporte pas d'un module commun.
 
-`nodefony/media/format` travaille sur des `Uint8Array` — jamais un `Buffer`, jamais un fichier :
+`@nodefony/media/format` travaille sur des `Uint8Array` — jamais un `Buffer`, jamais un fichier :
 c'est à l'appelant de lire les octets (côté serveur, `new Uint8Array(buffer.buffer,
 buffer.byteOffset, buffer.byteLength)` donne une vue sans copie). Plusieurs fonctions **réécrivent
 leur tampon en place** (`prepareEntry`, `entrySegment`, `alignAdts`, `nullPacket`) : leur donner
@@ -146,7 +146,7 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | un routage à toi                                                                | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                                                                                                                                         |
 | une console spatialisée (casque, 5.1, 7.1)                                      | `createConsole(graph, { spatial: consolePlacement })` → `listen({ mode: "speakers", layout: "5.1" })`                                                                                                                                                     |
 | une source au-dessus, ou sur toutes les enceintes (5.1/7.1)                     | `channel.place({ elevation: 90 })` ; `channel.place({ width: 360, height: 360 })` — ITU-R BS.2127 (D23, `references/bs2127.md`)                                                                                                                           |
-| le casque en binaural (voix autour de la tête)                                  | `const { KU100 } = await import("nodefony/media/web/spatial/ku100")` ; `console.listen({ mode: "binaural" }, { decoder: KU100 })`                                                                                                                         |
+| le casque en binaural (voix autour de la tête)                                  | `const { KU100 } = await import("@nodefony/media/web/spatial/ku100")` ; `console.listen({ mode: "binaural" }, { decoder: KU100 })`                                                                                                                        |
 | placer une tranche autour de l'auditeur                                         | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                                                                                                                                           |
 | la fenêtre où l'on glisse les sources                                           | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                                                                                                                                                   |
 | une stéréo sur toutes les enceintes                                             | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                                                                                                                                      |
@@ -155,16 +155,16 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | régler un écran (noir, blanc)                                                   | `mixer.add(id, plugeSource())`                                                                                                                                                                                                                            |
 | un bruit rose ou blanc de réglage                                               | `calibrationNoise({ sampleRate, color })` en boucle, tranche `music` coupée à l'arrivée                                                                                                                                                                   |
 | une amorce 10 → 0 vers un instant (flash + blip)                                | `countdownSource({ zero, ident })`, `blip(…)`, deux `mixer.arm` — `references/api.md` « L'amorce »                                                                                                                                                        |
-| brancher une radio, un direct HLS, un micro, une caméra, un partage, un fichier | `createSources(host, { radio: httpStreamDriver(), … })` → `sources.types.radio.open(ask)` ; `openStrip(desk, id, { source })` — `references/api.md` « `nodefony/media/web/sources` »                                                                      |
+| brancher une radio, un direct HLS, un micro, une caméra, un partage, un fichier | `createSources(host, { radio: httpStreamDriver(), … })` → `sources.types.radio.open(ask)` ; `openStrip(desk, id, { source })` — `references/api.md` « `@nodefony/media/web/sources` »                                                                     |
 | changer la source d'une tranche sans perdre ses réglages                        | `strip.setInput({ source })` ; la même source, autre adresse : `source.load(ask)`                                                                                                                                                                         |
-| l'antenne ou le PRÊT en plein écran sur un écran (HDMI, USB-C), avec son son    | `(await import("nodefony/media/web/screens")).openScreens()` → `screens.output({ id, screen, image: { kind: "feed", feed: mixer.output }, sound })` ; `followPreview(out, mixer, imageOf)` — `references/api.md` « `nodefony/media/web/screens` »         |
+| l'antenne ou le PRÊT en plein écran sur un écran (HDMI, USB-C), avec son son    | `(await import("@nodefony/media/web/screens")).openScreens()` → `screens.output({ id, screen, image: { kind: "feed", feed: mixer.output }, sound })` ; `followPreview(out, mixer, imageOf)` — `references/api.md` « `@nodefony/media/web/screens` »       |
 | une tranche seule sur un écran (caméra, direct, fichier, mire)                  | `screens.output({ id, image })` : `{ kind: "track", track }`, `{ kind: "video", element }`, `{ kind: "feed", feed: source.video.feed }`, `{ kind: "feed", feed: await generatedFeed(colorBarsSource()) }` — `references/api.md` « Toute tranche à image » |
 | un multiview de régie (une fenêtre, des cases, témoins rouge et vert)           | `screens.multiview({ id, screen, tiles })` → `setTile` · `removeTile` · `tally(id, "program" \| "preview" \| null)`                                                                                                                                       |
 | une grille de vignettes DANS une page (galerie de participants)                 | `mountGrid(élément, { tiles })` → `setTile({ id, label, image })` · `removeTile` · `tally(id, nom)` · `unmount()` — `references/api.md` « La grille »                                                                                                     |
 | caler le son d'un écran sur son image                                           | `out.calibrate(écartMesuréMs)` → `out.sync` (`in`, `audio-early`, `audio-late`) — `references/api.md` « Le son et le calage »                                                                                                                             |
 
-Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
-`nodefony/media/web/video` (navigateur) :
+Et pour l'image et les flux — `@nodefony/media/format` (serveur ou navigateur) et
+`@nodefony/media/web/video` (navigateur) :
 
 | Tu veux…                                                      | La façade                                                                                       |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -179,7 +179,7 @@ Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) 
 | réparer la saccade des segments fMP4 de ffmpeg (HLS)          | `repairFirstDate(segment)` → copie, ou `null` ; `createHlsLiveRelay` le fait déjà               |
 | désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, { onFailure, …options })` → `stop()`, `status()`, `setFieldOrder()` |
 
-Et pour les conteneurs — `nodefony/media/format/core`, `…/mp4/demux`, `…/mp4/mux` (serveur ou
+Et pour les conteneurs — `@nodefony/media/format/core`, `…/mp4/demux`, `…/mp4/mux` (serveur ou
 navigateur). Un **conteneur** range des pistes (MP4, Matroska, WAV…), un **codec** les compresse
 (PCM, Opus, H.264…) ; ces entrées ouvrent et fabriquent des conteneurs, **jamais un codec** :
 décoder revient à WebCodecs (`AudioDecoder`, `VideoDecoder`) ou à ffmpeg.
@@ -189,13 +189,13 @@ décoder revient à WebCodecs (`AudioDecoder`, `VideoDecoder`) ou à ffmpeg.
 | savoir ce que contient un MP4 (pistes, codecs, durée, langues) | `await new Mp4Demuxer(source).open()` → `tracks`, `durationS`, `tags`, `notes`                 |
 | les échantillons d'une piste, à donner à WebCodecs             | `demuxer.samples({ tracks: [id] })` ; `track.config` se passe tel quel à `decoder.configure()` |
 | se placer à un instant                                         | `await demuxer.seek(s)` → l'instant réel de l'image clé ; `samples()` repart de là             |
-| un fichier du serveur comme source ou cible                    | `await fileByteSource(handle)`, `fileByteSink(handle)` (`nodefony/media/server`)               |
+| un fichier du serveur comme source ou cible                    | `await fileByteSource(handle)`, `fileByteSink(handle)` (`@nodefony/media/server`)              |
 | un tampon en mémoire comme source                              | `bytesSource(uint8array)`                                                                      |
 | écrire un MP4 fragmenté (prise, export, scène)                 | `new Mp4Muxer(sink)` → `addTrack(piste)`, `start()`, `write(échantillon)`…, `finish()`         |
 | changer de codec à l'écriture                                  | changer `config.codec` (et sa `description`) ; rien d'autre                                    |
 
-Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (navigateur) et
-`nodefony/media/server` (serveur) :
+Et pour lire et servir — `@nodefony/media/web/player`, `…/player/element` (navigateur) et
+`@nodefony/media/server` (serveur) :
 
 | Tu veux…                                                    | La façade                                                                                                     |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -255,7 +255,7 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 ## 4. Le geste — tout commence là
 
 ```ts
-import { MediaRouteError, composeMedia } from "nodefony/media/web";
+import { MediaRouteError, composeMedia } from "@nodefony/media/web";
 
 const media = composeMedia(kernel); // le kernel client de l'app, ou null : un service par kernel
 const sound = media.audio;
@@ -402,8 +402,8 @@ Sans lui, un empaqueteur refuse l'import au build ; sinon la lecture hors Safari
 `options.loadHls` charge une autre version ou un autre découpage.
 
 ```ts
-import { defineNodefonyPlayer } from "nodefony/media/web/player/element";
-import type { INodefonyPlayerElement } from "nodefony/media/web/player/element";
+import { defineNodefonyPlayer } from "@nodefony/media/web/player/element";
+import type { INodefonyPlayerElement } from "@nodefony/media/web/player/element";
 
 defineNodefonyPlayer(); // déclare <nodefony-player> ; idempotent, rien ne se passe à l'import
 
@@ -551,13 +551,13 @@ qui n'est que **constaté** sur un flux réel : ne présente jamais le second co
 - **Le décodage vidéo** : celui du navigateur (hls.js ou HLS natif) ; pas de DASH, de DRM, ni de
   décodeur de secours. En brancher un (WebAssembly) : `references/video.md` « Un décodeur à soi ».
 - **Décoder, encoder** : aucune entrée ne sort une image ni un échantillon audio DÉCODÉ.
-  `nodefony/media/format` lit des en-têtes et réécrit des octets en place ; `…/format/mp4/demux`
+  `@nodefony/media/format` lit des en-têtes et réécrit des octets en place ; `…/format/mp4/demux`
   rend les échantillons COMPRESSÉS d'un MP4 et la configuration de leur décodeur, `…/mp4/mux` les
   range dans un MP4 fragmenté. Décoder et encoder : WebCodecs au navigateur, ffmpeg au serveur
   (`references/ffmpeg.md`), lancé par l'application — l'assistant serveur n'appelle que son
   crochet `reencode`. Autres conteneurs (Matroska/WebM, WAV, Ogg, MPEG-TS hors HLS) : pas encore.
 - **Ouvrir un fichier, indexer ses images clés** : à l'application. L'assistant
-  (`nodefony/media/server`) sert une VOD tirée d'un TS à partir des octets et de l'index qu'elle
+  (`@nodefony/media/server`) sert une VOD tirée d'un TS à partir des octets et de l'index qu'elle
   lui donne (`references/lecteur.md`).
 - **Le direct** : recevoir le signal (SRT, RTMP, WHIP, diffusion), le mettre en HLS, compter
   les spectateurs : à l'application. La lib relaie ce que l'encodeur écrit

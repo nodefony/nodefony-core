@@ -1123,9 +1123,7 @@ describe("écrans — une entrée à part, chargée à la demande", () => {
     async () => {
       const media = join(
         dirname(fileURLToPath(import.meta.url)),
-        "..",
-        "client",
-        "media",
+        "../src",
       );
       const bundled = async (entry: string): Promise<string> => {
         const bundle = await rolldown({

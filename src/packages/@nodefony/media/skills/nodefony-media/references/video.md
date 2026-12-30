@@ -130,7 +130,7 @@ lecteur hls.js, chacune de ces lignes a coûté une panne sans message :
 ## Désentrelacer au client (GPU)
 
 Quand le serveur copie la vidéo, c'est le navigateur qui désentrelace : `deinterlace(video, canvas,
-options)` de `nodefony/media/web/video` (le geste : § 6 du `SKILL.md` ; les options et
+options)` de `@nodefony/media/web/video` (le geste : § 6 du `SKILL.md` ; les options et
 l'état : `api.md`). Ce qu'elle fait (**C** : mesurer sur ta cible avant de l'activer) :
 
 - **algorithme** : `bwdif` d'ffmpeg (la structure de yadif, le filtre à trois trames `w3fdif`),
@@ -169,7 +169,7 @@ des images clés (temps → octet) — `planSegments` puis `vodPlaylist` —, et
 comme une **plage d'octets** du fichier TS, PAT/PMT recopiés devant (`psiOf` ; RFC 8216 §3.2). Le
 segment d'entrée d'un déplacement passe par les réparations ci-dessus (`entryKeys`, `prepareEntry`,
 `entrySegment` : le code de `lecteur.md` « Servir un enregistrement ») ; les suivants partent tels quels (et se mettent en
-cache). **L'assistant `createHlsAssistant` fait tout cela** (`nodefony/media/server`, `lecteur.md`
+cache). **L'assistant `createHlsAssistant` fait tout cela** (`@nodefony/media/server`, `lecteur.md`
 « Servir un enregistrement ») : n'écris les routes à la main que pour une forme qu'il ne sert pas.
 Vérifier le manifeste produit par `hls-check.mjs`, et le segment d'entrée par
 `decode-check.mjs --strict`.
@@ -184,7 +184,7 @@ Vérifier le manifeste produit par `hls-check.mjs`, et le segment d'entrée par
 
 ## Un décodeur à soi
 
-Le lecteur (`nodefony/media/web/player`, `<nodefony-player>`) pilote
+Le lecteur (`@nodefony/media/web/player`, `<nodefony-player>`) pilote
 hls.js ou le HLS natif ; le décodeur reste celui du navigateur. Pas de DASH, de DRM, ni de
 décodeur de secours. Une application qui en branche un (WebAssembly, pour une vidéo que le
 navigateur refuse) garde le lecteur pour le SON et l'horloge, et passe par trois portes :
