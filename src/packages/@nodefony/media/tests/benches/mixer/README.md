@@ -142,6 +142,10 @@ changent rien (mesurés machine chargée : aucun sous 26 ms). Cela tient dans le
 dans le Worker ; dans la page (`worker=0`), qui prend aussi les images des vidéos, un passage sur
 deux reste sous 25 (19,8 et 25,0 i/s).
 
+**Rejoué après la fusion** (un lancement par passage, Worker) : au calme (charge 3), 25 i/s sans et
+24,7 avec, vert. Quatre autres passages sous une charge de 42 à 61 : 2 verts, 2 rouges, non
+concluants — les vidéos elles-mêmes n'y montrent parfois que 21,6 images/s.
+
 **Deux pièges du banc lui-même** : machine chargée, `incrust --safari` dépasse son délai de 75 s
 sans rien dire du mélangeur (2 passages sur 4 ; avec `--q "worker=1&s=120"`, 3 sur 3 verts) ; et
 une série `--fois` dans Firefox finit recouverte par une autre fenêtre (`montrees` à 0 dès le
