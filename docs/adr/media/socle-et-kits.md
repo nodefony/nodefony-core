@@ -1,7 +1,10 @@
 # Le socle et les kits — proposition
 
-**Statut : PROPOSÉ le 2026-12-30, rien n'est codé.** Validé à ce jour : le statut expérimental ; le
-reste, point par point (§ 8).
+**Statut : À RÉÉCRIRE (2026-12-30), rien n'est codé.** L'auteur a REFUSÉ les kits en paquets npm
+séparés et le second dépôt (§ 2, § 4, une partie du § 7) : la lib entière va dans `@nodefony/media`,
+et c'est une **application générée** qui y ajoute ses sources, dans son propre code. Validé : le module
+à part, le statut expérimental. Restent utiles, non validés : les contrats du § 3 (ouverts à
+l'application au lieu d'un kit), l'épreuve de la visio (§ 5).
 
 **Demandé par l'auteur le 2026-12-30** : la lib média sort du client `nodefony` et devient un module,
 `@nodefony/media` ; la 10.1 l'attend ; le travail média ne doit jamais attendre une version de
