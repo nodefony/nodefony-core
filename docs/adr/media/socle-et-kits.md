@@ -1,0 +1,213 @@
+# Le socle et les kits — proposition
+
+**Statut : PROPOSÉ le 2026-12-30, rien n'est codé.** À valider point par point (§ 8).
+
+**Demandé par l'auteur le 2026-12-30** : la lib média sort du client `nodefony` et devient un module,
+`@nodefony/media` ; la 10.1 l'attend ; le travail média ne doit jamais attendre une version de
+Nodefony ; la cible est une régie complète, et la visio est un vrai objectif.
+
+## 1. Le problème
+
+- Les paquets du framework partagent **une seule version, publiée d'un seul lot** (guide de
+  compatibilité du core, « Les paquets partagent une seule version »). Un correctif média dans le
+  core attend donc le lot suivant.
+- Un paquet **stable** ne casse son API qu'à une version majeure, et la majeure de l'un est celle de
+  tous. Un paquet déclaré **expérimental** (`nodefony.stability`) peut, lui, changer dans une
+  version mineure ; il passe stable en mineure, et n'en revient pas dans la série.
+- La lib fait 52 600 lignes, le client du core 22 100. **Un seul fichier** de la lib importe
+  `nodefony/client` (`web/nodefony/MediaService.ts`, 106 lignes).
+
+## 2. La décision proposée
+
+1. **Un socle, `@nodefony/media`, dans le core** : les contrats, et l'endroit où un kit se déclare.
+   Livré en 10.1, **expérimental**.
+2. **Des kits, hors du core**, dans un seul dépôt média : chacun sa version, publié quand il est prêt.
+3. **La règle de tri** : entre dans le socle ce que DEUX kits doivent partager pour se comprendre.
+   Tout le reste est dans un kit. Dans le doute, dans un kit : ajouter au socle est facile, en
+   retirer ne l'est pas.
+
+| Où                          | Contenu                                                                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Socle** `@nodefony/media` | types des contrats (§ 3), politique `broadcast` / `music` / `voice`, codes de refus, `defineKit` et `composeKits`, le service client `media` |
+| Kit **régie**               | console, mélangeur d'images, sorties, écrans, horloge, mires, enregistreur                                                                   |
+| Kit **lecteur**             | lecteur vidéo, HLS, fichiers, sous-titres                                                                                                    |
+| Kit **spatial**             | binaural, enceintes, hauteur                                                                                                                 |
+| Kit **formats**             | MP4, MPEG-TS, H.264, HLS : calcul pur, utilisé par les autres et par le serveur                                                              |
+| Kit **flux serveur**        | l'assistant et le relais HLS ; ffmpeg ensuite (§ 6)                                                                                          |
+| Kit **visio**               | participants, retours N-1, côté navigateur (§ 5)                                                                                             |
+
+Un kit peut dépendre d'un autre (la régie, des formats). Un kit d'un tiers — un boîtier, un filtre —
+ne dépend que du socle.
+
+## 3. Ce qu'un kit peut apporter
+
+```ts
+/** Un kit est un OBJET, donné à la main : rien ne se déclare à l'import. */
+export interface IMediaKit {
+  readonly name: string;
+  /** La version du contrat qu'il suit : `composeKits` refuse un kit d'un autre contrat. */
+  readonly contract: 1;
+  readonly sources?: SourceDrivers;
+  readonly inserts?: Readonly<Record<string, IAnyInsertDriver>>;
+  readonly transitions?: Readonly<Record<string, ITransitionSpec>>;
+  readonly outputs?: Readonly<Record<string, IAnyOutputDriver>>;
+}
+```
+
+L'application choisit : `composeKits(regie, visio, monBoitier)`. Deux kits qui portent le même nom de
+type sont **refusés**, jamais départagés en silence.
+
+**Pourquoi pas un enregistrement global à l'import** : l'ordre des imports déciderait, le code inutilisé
+ne pourrait plus être retiré du bundle, et TypeScript perdrait les types de chaque source.
+
+### 3.1 Une source — existe déjà
+
+`ISourceDriver<Ask, Live>` (D26), éprouvé par sept types. À reprendre tel quel, avec **un trou à
+combler** : `offers()` rend une liste une fois. En visio, des participants arrivent et partent seuls :
+il faut `onOffers(run)`, facultatif.
+
+### 3.2 Un insert audio — à créer
+
+```ts
+export interface IInsert<Settings extends object> extends ITunable<Settings> {
+  readonly input: AudioNode;
+  readonly output: AudioNode;
+  /** Le retard qu'il ajoute, en secondes. */
+  readonly latencyS: number;
+  /** Prévenu si le traitement tombe : la tranche le contourne. */
+  readonly onFail: (run: () => void) => () => void;
+  readonly close: () => void;
+}
+export interface IInsertDriver<Settings extends object> {
+  readonly label: string;
+  readonly defaults: Readonly<Settings>;
+  /** Charge son code (un AudioWorklet), hors du geste. */
+  readonly prepare: (context: BaseAudioContext) => Promise<void>;
+  readonly open: (
+    context: BaseAudioContext,
+    settings: Readonly<Settings>,
+  ) => IInsert<Settings>;
+}
+```
+
+- **La place** : après l'égaliseur, avant la balance. Donc avant le fader, l'écoute PFL et les envois
+  pré-fader, qui entendent le son traité. Plusieurs inserts, dans un ordre choisi.
+- **Sur une tranche, un bus, le master** : le même contrat. Le limiteur du master est un insert.
+- **Sans clic** : mise en place, contournement et retrait en fondu (D5).
+- **Refusé sur `broadcast`** (D3), comme tout traitement.
+- **À trancher par une mesure** : le retard. Une tranche retardée ne tombe plus avec les autres ; soit la
+  console retarde les autres d'autant, soit elle affiche le retard et laisse choisir.
+
+### 3.3 Des calques d'image — à la place de l'incrustation
+
+```ts
+export interface ILayer {
+  readonly id: string;
+  readonly source: string;
+  /** En part de l'image de sortie, 0 … 1. */
+  readonly rect: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
+  /** Ce qu'on garde de la source ; absent : tout. */
+  readonly crop?: ILayer["rect"];
+  readonly opacity: number;
+}
+```
+
+- `state.inset` (une source, quatre coins) devient `state.layers` (une liste ordonnée). Le bouton
+  INCRUSTER, le côte à côte et le 2 × 2 deviennent des **préréglages** qui produisent des calques.
+- Une même source peut être sur deux calques.
+- **Combien de calques vivants** n'est pas une promesse du contrat : c'est une limite mesurée, rendue
+  par un refus codé.
+- **Le mur d'images** n'est pas un calque : c'est un `crop` sur une SORTIE. À prévoir dans le contrat
+  des sorties, à coder plus tard.
+
+### 3.4 Une transition — à ouvrir
+
+Les trois transitions sont écrites en dur à deux endroits qui doivent dire la même chose : le dessin
+(`gl.ts`) et la part de chaque image, dont dépend le son qui suit l'image (`view.ts`, `shareOf`).
+
+**Contrainte découverte** : le mélangeur tourne dans un Worker, où une fonction ne se transmet pas. Une
+transition de kit est donc une **donnée** :
+
+```ts
+export interface ITransitionSpec {
+  readonly label: string;
+  /** Corps GLSL ES 1.00 : `vec3 blend(vec3 a, vec3 b, vec2 uv, float p)`. */
+  readonly glsl: string;
+  /** La part de l'entrante selon l'avancement, points à relier : le son la suit. */
+  readonly share: readonly (readonly [position: number, share: number])[];
+}
+```
+
+Un GLSL refusé par la carte graphique est un refus codé à l'ajout, jamais une antenne noire.
+
+### 3.5 Une sortie — à ouvrir
+
+Le contrat D25 connaît deux destinations, la carte son et le flux. Il doit accepter un pilote de kit
+(diffusion réseau, enregistreur distant) : il reçoit une piste son et une piste image, et rend son état.
+
+## 4. Les versions
+
+- Un kit déclare `@nodefony/media` en `peerDependency`. Tant que le socle est expérimental : `~10.1.0`,
+  puisqu'une mineure peut casser. Une fois stable : `^10.x`.
+- `contract` est le filet à l'exécution : un kit construit pour un autre contrat est refusé avec un
+  message clair, pas une panne plus loin.
+- Une seule copie du socle par page. Les erreurs se reconnaissent par leur nom, pas par
+  `instanceof` : c'est déjà la règle (`isSourceError`).
+- **Le socle passe stable** quand au moins deux kits écrits pour lui, dont la régie et la visio,
+  tiennent sans l'avoir modifié pendant une version mineure.
+
+## 5. L'épreuve : la visio rentre-t-elle ?
+
+| Besoin                                                  | Dans le contrat                                                      | État                                              |
+| ------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------- |
+| un participant = son + image                            | une source, par une piste (`ISourceHost.input`)                      | existe                                            |
+| il arrive et part seul                                  | `onOffers`                                                           | **à ajouter** (§ 3.1)                             |
+| il n'entend pas sa propre voix (N-1)                    | `mixMinus` de la console                                             | existe                                            |
+| ce qu'on lui envoie                                     | une sortie `stream`                                                  | existe                                            |
+| demander une image plus petite quand il est en vignette | la source sait à quelle taille on la montre                          | **à ajouter** : `image.want(largeur)`, facultatif |
+| signalisation                                           | `@nodefony/realtime`                                                 | existe dans le core                               |
+| relais des flux                                         | mediasoup : programme natif et ports réseau, dans SON module serveur | à écrire                                          |
+
+mediasoup reste hors du socle et hors de la régie : qui veut une régie locale n'a pas à l'installer.
+
+## 6. Côté serveur
+
+Un kit serveur est un module Nodefony ordinaire : service, configuration, routes. Rien à inventer.
+
+ffmpeg vient en deuxième étape, comme un service qui lance et surveille des tâches : nombre à la fois,
+arrêt propre, relance, journal. Le programme est cherché sur la machine, jamais livré ; absent,
+l'application démarre et la fonction se dit indisponible. GStreamer : pas maintenant.
+
+## 7. L'ordre
+
+1. **Valider cette proposition** (§ 8).
+2. **Refaire ici ce qui touche au contrat** : calques, inserts, transitions, `onOffers`, sorties.
+   C'est gratuit tant que rien n'est publié.
+3. **Séparer le socle dans ce dépôt**, sans rien déplacer ailleurs : la régie n'atteint le socle que
+   par son entrée publique, un test le garde.
+4. **L'épreuve** : la régie, plus un petit kit de visio simulé (deux pages, une connexion WebRTC
+   locale, sans serveur). Ce qui force à changer le socle est corrigé maintenant.
+5. **Le core** : l'agent du core pose le paquet `@nodefony/media` et vérifie un point nouveau — aucun
+   paquet `@nodefony/*` ne publie aujourd'hui de code navigateur. Puis la 10.1 sort.
+6. **Le dépôt des kits**, avec l'historique (`scripts/media-history.mjs`, à adapter) ; premières
+   versions des kits.
+
+**Ce qui bloque la 10.1** : les points 1 à 5. **Ce qui ne la bloque pas** : ffmpeg, mediasoup, mur
+d'images, dépôt des kits.
+
+**À réécrire** si c'est validé : `MIGRATION.md` (il décrit vingt-cinq entrées dans le paquet
+`nodefony`) et le ticket #1258 du core.
+
+## 8. À valider
+
+1. **Le socle est petit** ; la régie, le lecteur et le son 3D sont des kits, hors du core.
+2. **Le socle sort expérimental** en 10.1.
+3. **Un seul dépôt** pour tous les kits.
+4. **Les calques remplacent l'incrustation** avant la sortie.
+5. **L'insert** se place après l'égaliseur, sur une tranche, un bus ou le master.
+6. **mediasoup** et ffmpeg viennent après la 10.1.
