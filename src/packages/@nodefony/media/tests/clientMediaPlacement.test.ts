@@ -412,7 +412,7 @@ describe("placement — clavier", () => {
     try {
       placementSteps({ distance: 0 });
     } catch (e) {
-      expect(e instanceof SpatialError && e.fault).toBe("option");
+      expect(e instanceof SpatialError && e.reason).toBe("option");
     }
     expect(placementSteps({ azimuth: 15 }).azimuth).toBe(15);
   });
@@ -2783,7 +2783,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(t.controller.step("azimuth", 1)).toBe(false);
     for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY])
       expect(() => setup(BINAURAL, { stepPauseMs: bad })).toThrow(
-        expect.objectContaining({ name: "SpatialError", fault: "option" }),
+        expect.objectContaining({ name: "SpatialError", reason: "option" }),
       );
   });
 

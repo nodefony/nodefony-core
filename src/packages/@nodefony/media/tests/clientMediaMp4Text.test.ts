@@ -64,7 +64,7 @@ function faultOf(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof FormatError) return error.fault;
+    if (error instanceof FormatError) return error.reason;
     throw error;
   }
   return "aucun refus";

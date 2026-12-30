@@ -113,7 +113,7 @@ describe("un flux de son par adresse", () => {
   it("une adresse morte : refus codé, l'ancienne joue toujours", async () => {
     const { sources, radio } = await open();
     dead.add("b");
-    await expect(radio.load(B)).rejects.toMatchObject({ fault: "network" });
+    await expect(radio.load(B)).rejects.toMatchObject({ reason: "network" });
     expect([radio.label, radio.state.phase, only().src]).toEqual([
       "A",
       "ready",
@@ -121,7 +121,7 @@ describe("un flux de son par adresse", () => {
     ]);
     expect(sources.types.radio.holder(B)).toBeNull();
     await expect(sources.types.radio.open(B)).rejects.toMatchObject({
-      fault: "network",
+      reason: "network",
     });
     await sources.close();
   });
@@ -176,7 +176,7 @@ describe("un flux de son par adresse", () => {
     mute.add("b");
     const old = only();
     const asked = radio.load(B);
-    const refused = expect(asked).rejects.toMatchObject({ fault: "network" });
+    const refused = expect(asked).rejects.toMatchObject({ reason: "network" });
     old.dispatchEvent(new Event("ended"));
     await vi.advanceTimersByTimeAsync(15_000);
     await refused;
@@ -245,7 +245,7 @@ describe("un flux de son par adresse", () => {
         return Promise.resolve();
       });
     const refused = expect(radio.load(B)).rejects.toMatchObject({
-      fault: "network",
+      reason: "network",
     });
     await vi.advanceTimersByTimeAsync(15_100);
     await refused;

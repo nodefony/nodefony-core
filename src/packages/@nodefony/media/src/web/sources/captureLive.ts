@@ -551,7 +551,7 @@ export async function openCameraSource(
     }
     ear?.free();
     ear = next;
-    soundRefusal = refused ? heard.fault : null;
+    soundRefusal = refused ? heard.reason : null;
     followEar(out.track ?? null);
     life.tell("sound");
   };

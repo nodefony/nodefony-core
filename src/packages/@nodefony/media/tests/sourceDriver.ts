@@ -58,7 +58,7 @@ export async function driverFaults<Ask, Live extends IConsoleSource>(
       (s) => s.close(),
       (e: unknown) => {
         must(
-          e instanceof SourceError && e.fault === "aborted",
+          e instanceof SourceError && e.reason === "aborted",
           "annulée : le refus n'est pas `aborted`",
         );
       },

@@ -10,7 +10,7 @@
 import { FormatError } from "../../format/core/error";
 import type {
   ContainerFormat,
-  FormatFault,
+  FormatReason,
   IByteSink,
   INewTrack,
   IRecordedSegment,
@@ -35,17 +35,17 @@ import { Mp4Muxer, textSamples } from "../../format/mp4/mux";
  * Les refus du conteneur et de la cible restent des `FormatError`
  * (`limit` : mémoire pleine, phrase de plus de 2 048 octets).
  */
-export type CaptureFault =
+export type CaptureReason =
   "unsupported" | "video" | "origin" | "state" | "encoder" | "empty";
 
 export class CaptureError extends Error {
   override readonly name = "CaptureError";
   /** Le message n'est pas du contrat (comme `FormatError`) : le code seul ; l'erreur d'origine en `cause`. */
   constructor(
-    readonly fault: CaptureFault,
+    readonly reason: CaptureReason,
     options?: ErrorOptions,
   ) {
-    super(`capture : ${fault}`, options);
+    super(`capture : ${reason}`, options);
   }
 }
 
@@ -854,7 +854,7 @@ export function createEncoderCore(
 export interface ISentError {
   readonly name: string;
   readonly message: string;
-  readonly fault?: string;
+  readonly reason?: string;
   readonly format?: string;
   readonly offset?: number;
 }
@@ -867,17 +867,17 @@ const FAULTS: ReadonlySet<string> = new Set([
   "encoder",
   "empty",
 ]);
-const isCaptureFault = (v: string | undefined): v is CaptureFault =>
+const isCaptureReason = (v: string | undefined): v is CaptureReason =>
   v !== undefined && FAULTS.has(v);
 
 export const sendError = (e: unknown): ISentError => {
   if (e instanceof CaptureError)
-    return { name: e.name, message: e.message, fault: e.fault };
+    return { name: e.name, message: e.message, reason: e.reason };
   if (e instanceof FormatError)
     return {
       name: e.name,
       message: e.message,
-      fault: e.fault,
+      reason: e.reason,
       format: e.format,
       offset: e.offset,
     };
@@ -889,11 +889,11 @@ export const sendError = (e: unknown): ISentError => {
 
 /** L'erreur refaite de l'autre côté : `CaptureError` et `FormatError` gardent leur code. */
 export const readError = (e: ISentError): Error => {
-  if (e.name === "CaptureError" && isCaptureFault(e.fault))
-    return new CaptureError(e.fault);
-  if (e.name === "FormatError" && e.fault !== undefined)
+  if (e.name === "CaptureError" && isCaptureReason(e.reason))
+    return new CaptureError(e.reason);
+  if (e.name === "FormatError" && e.reason !== undefined)
     return new FormatError(
-      e.fault as FormatFault,
+      e.reason as FormatReason,
       (e.format ?? "mp4") as ContainerFormat,
       e.offset ?? 0,
     );

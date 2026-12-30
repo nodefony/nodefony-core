@@ -150,8 +150,8 @@ export abstract class ChunkedMuxer implements IMuxer {
   protected abstract chunk(samples: readonly IMuxSample[]): Promise<void>;
   protected abstract trailer(): Promise<void>;
 
-  protected fail(fault: FormatError["fault"]): FormatError {
-    return new FormatError(fault, this.format, this.position);
+  protected fail(reason: FormatError["reason"]): FormatError {
+    return new FormatError(reason, this.format, this.position);
   }
 
   /** Écrit à la suite, et tient l'adresse ; en segments, les octets attendent leur segment. */

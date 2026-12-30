@@ -28,7 +28,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { FormatError, bytesSource } from "../src/format/core/index";
 import type {
-  FormatFault,
+  FormatReason,
   ISample,
   ITextCue,
 } from "../src/format/core/index";
@@ -54,7 +54,7 @@ const present = [...CONFORMANCE_FILES.keys()].filter((f) =>
 );
 
 /** Les refus attendus : le défaut, et pourquoi c'est le bon. */
-const REFUSED: Readonly<Record<string, readonly [FormatFault, string]>> = {
+const REFUSED: Readonly<Record<string, readonly [FormatReason, string]>> = {
   "isobmff/02_dref_edts_img.mp4": [
     "unsupported",
     "`dref` : échantillons dans un autre fichier (`url ` sans `same-file-media`)",
@@ -214,7 +214,7 @@ describe.skipIf(!HERE)(
         (e: unknown) => e,
       );
       expect(error).toBeInstanceOf(FormatError);
-      expect(error instanceof FormatError && error.fault).toBe(fault);
+      expect(error instanceof FormatError && error.reason).toBe(fault);
     });
 
     it.each(Object.entries(UNPROBED))(

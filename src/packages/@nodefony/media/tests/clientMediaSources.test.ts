@@ -35,7 +35,7 @@ const host: SourcesHost = {
 const code = (p: Promise<unknown>): Promise<unknown> =>
   p.then(
     () => "ouverte",
-    (e: unknown) => (e instanceof SourceError ? e.fault : e),
+    (e: unknown) => (e instanceof SourceError ? e.reason : e),
   );
 
 interface IAsk {
@@ -234,7 +234,7 @@ describe("registre des sources", () => {
     const why = new Error("câble arraché");
     const p = essai.open({ n: 1 });
     b.asked[0]?.no(why);
-    await expect(p).rejects.toMatchObject({ fault: "failed", cause: why });
+    await expect(p).rejects.toMatchObject({ reason: "failed", cause: why });
     const q = code(essai.open({ n: 1 }));
     b.asked[1]?.no(new SourceError("denied", "refusé"));
     expect(await q).toBe("denied");
@@ -298,7 +298,7 @@ describe("registre des sources", () => {
     expect(essai.holder({ n: 2 })).toBeNull();
     expect(seen).toHaveBeenCalledTimes(2);
     expect(() => rekey("9")).toThrow(
-      expect.objectContaining({ fault: "busy" }),
+      expect.objectContaining({ reason: "busy" }),
     );
   });
 

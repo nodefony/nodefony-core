@@ -14,7 +14,7 @@ import { EventPlaylist } from "../format/hls";
 import type { IRecordedSegment, ISegmentSink } from "../format/core/types";
 
 /** Les refus codés de l'enregistreur (D11) : seuls ces codes font partie du contrat. */
-export type RecordFault =
+export type RecordReason =
   /** La file d'attente est pleine : le support ne suit plus. */
   | "queue-full"
   /** Le support refuse pour de bon (nom, taille, droits) : réessayer n'y changerait rien. */
@@ -25,11 +25,11 @@ export type RecordFault =
 export class RecordError extends Error {
   override readonly name = "RecordError";
   constructor(
-    readonly fault: RecordFault,
+    readonly reason: RecordReason,
     /** Le statut HTTP d'un refus du support, s'il y en a un. */
     readonly status: number | null = null,
   ) {
-    super(`enregistrement : ${fault}${status === null ? "" : ` (${status})`}`);
+    super(`enregistrement : ${reason}${status === null ? "" : ` (${status})`}`);
   }
 }
 
@@ -246,7 +246,7 @@ export function segmentRecorder(
         await target.put(job.key, bytes, job.type);
       } catch (e) {
         if (failed() !== null) return;
-        if (e instanceof RecordError && e.fault === "refused") {
+        if (e instanceof RecordError && e.reason === "refused") {
           failure = e;
           report();
           return;

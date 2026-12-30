@@ -37,11 +37,11 @@ const STALE_MS = 3000;
 /** Les refus du lecteur et du décodeur, par leur code (D11). */
 const refusalOf = (e: unknown): SourceError => {
   if (e instanceof SourceError) return e;
-  const fault =
-    typeof e === "object" && e !== null && "fault" in e ? e.fault : null;
-  return fault === "truncated"
+  const reason =
+    typeof e === "object" && e !== null && "reason" in e ? e.reason : null;
+  return reason === "truncated"
     ? new SourceError("network", "le flux s'arrête aussitôt", { cause: e })
-    : fault === "signature" || fault === "unsupported"
+    : reason === "signature" || reason === "unsupported"
       ? new SourceError("unsupported", "flux ni AAC (ADTS) ni MP3", {
           cause: e,
         })

@@ -193,7 +193,7 @@ describe.skipIf(!runnable)(
         const r = await page<{ second: string; outputs: number }>(`(() => {
         const one = screens.output({ id: "un", image: null });
         let second = "ouverte";
-        try { screens.output({ id: "deux", image: null }).close(); } catch (e) { second = e.fault ?? String(e); }
+        try { screens.output({ id: "deux", image: null }).close(); } catch (e) { second = e.reason ?? String(e); }
         const outputs = screens.outputs.length;
         one.close();
         return { second, outputs };

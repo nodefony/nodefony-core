@@ -150,7 +150,9 @@ describe("la mire", () => {
       { look: { gray1: 400 }, sound: "blits" },
       { crest: 2, sound: "blits" },
     ] as const)
-      await expect(bars.tune(wrong)).rejects.toMatchObject({ fault: "option" });
+      await expect(bars.tune(wrong)).rejects.toMatchObject({
+        reason: "option",
+      });
     expect([bars.image, bars.sound, bars.settings]).toEqual([
       image,
       sound,

@@ -220,7 +220,7 @@ describe.skipIf(!runnable)("HLS au banc Chrome", () => {
       const phase = tv.state.phase;
       const race = await Promise.all([
         h.load({ url: "/vod/two.m3u8", label: "A" }, "a"),
-        h.load({ url: "/vod/absente.m3u8", label: "B" }, "b").catch((e) => e.fault),
+        h.load({ url: "/vod/absente.m3u8", label: "B" }, "b").catch((e) => e.reason),
         h.load({ url: "/vod/master.m3u8", label: "C" }, "c"),
       ]);
       const last = tv.label;

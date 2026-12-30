@@ -133,8 +133,8 @@ const signature = (t: ITrack): string =>
       ])
     : JSON.stringify([t.id, t.kind, t.timescale]);
 
-const fail = (fault: "state" | "aborted"): FormatError =>
-  new FormatError(fault, "mp4", 0);
+const fail = (reason: "state" | "aborted"): FormatError =>
+  new FormatError(reason, "mp4", 0);
 
 export class LiveMp4Demuxer implements IDemuxer {
   readonly #retainS: number;

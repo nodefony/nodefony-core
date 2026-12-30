@@ -155,7 +155,9 @@ describe.skipIf(!FFMPEG)("flux de son, contre ffprobe", () => {
       ...readFileSync(path(0)),
       ...readFileSync(path(1)),
     ]);
-    await expect(readAll(both)).rejects.toMatchObject({ fault: "unsupported" });
+    await expect(readAll(both)).rejects.toMatchObject({
+      reason: "unsupported",
+    });
   });
 });
 
@@ -166,12 +168,12 @@ describe("flux de son, ce qui n'en est pas un", () => {
       seed = (seed * 48_271) % 2_147_483_647;
       return seed & 255;
     });
-    await expect(readAll(noise)).rejects.toMatchObject({ fault: "signature" });
+    await expect(readAll(noise)).rejects.toMatchObject({ reason: "signature" });
     await expect(readAll(noise.slice(0, 5000))).rejects.toMatchObject({
-      fault: "truncated",
+      reason: "truncated",
     });
     await expect(readAll(new Uint8Array(0))).rejects.toMatchObject({
-      fault: "truncated",
+      reason: "truncated",
     });
   });
   it("aucun en-tête quelconque ne donne une trame vide ou sans fréquence", () => {
@@ -196,11 +198,11 @@ describe("flux de son, ce qui n'en est pas un", () => {
         }),
     );
     const opening = expect(demuxer.open()).rejects.toMatchObject({
-      fault: "state",
+      reason: "state",
     });
     await demuxer.close();
     give(null);
     await opening;
-    await expect(demuxer.seek()).rejects.toMatchObject({ fault: "seek" });
+    await expect(demuxer.seek()).rejects.toMatchObject({ reason: "seek" });
   });
 });

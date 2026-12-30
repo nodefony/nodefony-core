@@ -86,11 +86,11 @@ const open = (name = "essai.son.mp4"): Promise<IFileSource> =>
     },
     { file: fileDriver() },
   ).types.file.open({ media: new File(["x"], name) });
-const named = (name: string, fault?: string): Error =>
+const named = (name: string, reason?: string): Error =>
   Object.assign(
     new Error("dit"),
     { name },
-    fault === undefined ? {} : { fault },
+    reason === undefined ? {} : { reason },
   );
 
 beforeEach(() => {
@@ -151,9 +151,9 @@ describe("un fichier comme source", () => {
     [named("ContainerSourceError", "limit"), "unsupported"],
     [named("ContainerSourceError", "state"), "failed"],
     [new DOMException("parti", "NotFoundError"), "missing"],
-  ])("refusée (%s) : %s", async (cause, fault) => {
+  ])("refusée (%s) : %s", async (cause, reason) => {
     opening = () => Promise.reject(cause);
-    await expect(open()).rejects.toMatchObject({ fault });
+    await expect(open()).rejects.toMatchObject({ reason });
   });
 
   it("fermée en pleine lecture : un fondu que rien ne défait, puis tout est rendu", async () => {
@@ -162,7 +162,7 @@ describe("un fichier comme source", () => {
     const done = f.close();
     f.transport.play();
     await expect(f.transport.seek(1)).rejects.toMatchObject({
-      fault: "aborted",
+      reason: "aborted",
     });
     await done;
     expect(current.asked).toEqual(["play", "pause", "close:paused"]);

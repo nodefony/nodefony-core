@@ -302,7 +302,7 @@ export interface IFormatLimits {
 }
 
 /** Les refus codés (D11) : seuls ces codes font partie du contrat. */
-export type FormatFault =
+export type FormatReason =
   | "signature"
   | "truncated"
   | "corrupt"

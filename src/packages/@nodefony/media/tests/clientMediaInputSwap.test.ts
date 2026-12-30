@@ -110,7 +110,7 @@ describe("changer l'entrée d'une source en direct (replaceInput)", () => {
         f();
         return null;
       } catch (e) {
-        return e instanceof MediaGraphError ? e.fault : "autre";
+        return e instanceof MediaGraphError ? e.reason : "autre";
       }
     };
     expect(

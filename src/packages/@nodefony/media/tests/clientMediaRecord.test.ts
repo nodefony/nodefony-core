@@ -147,7 +147,7 @@ describe("record — l'enregistreur de segments (D17)", () => {
     await rec.segment(media(2));
     const refused = await rec.segment(media(3)).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(RecordError);
-    expect((refused as RecordError).fault).toBe("queue-full");
+    expect((refused as RecordError).reason).toBe("queue-full");
     store.hold = null;
     release();
     await rec.close();
@@ -171,11 +171,11 @@ describe("record — l'enregistreur de segments (D17)", () => {
     );
     await rec.segment(init());
     await expect(rec.close()).rejects.toMatchObject({
-      fault: "refused",
+      reason: "refused",
       status: 413,
     });
     await expect(rec.segment(media(1))).rejects.toMatchObject({
-      fault: "refused",
+      reason: "refused",
     });
     expect(calls).toBe(1);
   });
@@ -189,7 +189,7 @@ describe("record — l'enregistreur de segments (D17)", () => {
     });
     await rec.segment(init());
     rec.abort();
-    await expect(rec.close()).rejects.toMatchObject({ fault: "aborted" });
+    await expect(rec.close()).rejects.toMatchObject({ reason: "aborted" });
     expect(rec.state.queuedBytes).toBe(0);
   });
 
@@ -253,7 +253,7 @@ describe("record — le dépôt HTTP (`PUT`, RFC 9110 §9.3.4)", () => {
       await expect(
         httpTarget("/b", { fetch: fake }).put("k", new Uint8Array(1), "t"),
       ).rejects.toMatchObject({
-        fault: "refused",
+        reason: "refused",
         status,
       });
     }

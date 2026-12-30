@@ -50,7 +50,7 @@ export const benchSources = (origin: string, drivers: string): string => `
       }
       return { step, low, peak, seconds: all.length / ctx.sampleRate };
     },
-    fault: (p) => p.then(() => "ouverte", (e) => e.fault ?? String(e)),
+    fault: (p) => p.then(() => "ouverte", (e) => e.reason ?? String(e)),
   };
   return ctx.sampleRate;
 })()

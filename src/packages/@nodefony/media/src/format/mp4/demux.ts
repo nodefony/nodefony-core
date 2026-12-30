@@ -17,7 +17,7 @@ import { inWebCodecs } from "../core/codecs";
 import { DEFAULT_LIMITS, FormatError } from "../core/error";
 import { ByteWindow } from "../core/window";
 import type {
-  FormatFault,
+  FormatReason,
   FormatNote,
   IByteSource,
   IDemuxer,
@@ -31,8 +31,8 @@ import { boxAt, boxes } from "./boxes";
 import { cString, readEntry } from "./entry";
 import type { Entry } from "./entry";
 
-const fail = (fault: FormatFault, offset: number): FormatError =>
-  new FormatError(fault, "mp4", offset);
+const fail = (reason: FormatReason, offset: number): FormatError =>
+  new FormatError(reason, "mp4", offset);
 
 const EMPTY = new Uint8Array(0);
 
@@ -372,7 +372,7 @@ export class Mp4Demuxer implements IDemuxer {
         // avant ce fragment s'ouvre quand même : sa durée reste inconnue.
         const runs = await this.#moof(last.offset, signal).catch(
           (error: unknown) => {
-            if (error instanceof FormatError && error.fault !== "aborted")
+            if (error instanceof FormatError && error.reason !== "aborted")
               return [];
             throw error;
           },
@@ -1003,7 +1003,7 @@ export class Mp4Demuxer implements IDemuxer {
       // Un index abîmé n'empêche pas de lire : il manque, et c'est dit.
       if (!(error instanceof RangeError) && !(error instanceof FormatError))
         throw error;
-      if (error instanceof FormatError && error.fault === "aborted")
+      if (error instanceof FormatError && error.reason === "aborted")
         throw error;
       out.length = 0;
     }

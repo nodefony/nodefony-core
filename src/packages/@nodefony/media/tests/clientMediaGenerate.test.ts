@@ -368,7 +368,7 @@ describe("media/generate — mire SMPTE RP 219-1 (D19)", () => {
       try {
         f();
       } catch (e) {
-        return e instanceof GenerateError ? e.fault : "autre";
+        return e instanceof GenerateError ? e.reason : "autre";
       }
       return undefined;
     };

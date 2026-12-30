@@ -400,7 +400,7 @@ describe.skipIf(lookup.path === null || !hasFfmpeg())(
         element: (e) => bench.ctx.createMediaElementSource(e), input: () => null, rekey: () => () => undefined });
       const all = [];
       for (let i = 1; i <= 40; i++) {
-        all.push(h.load({ url: (i % 5 ? "/hd.m3u8?r=" : "/absente.m3u8?r=") + i, label: String(i) }, String(i)).catch((e) => e.fault));
+        all.push(h.load({ url: (i % 5 ? "/hd.m3u8?r=" : "/absente.m3u8?r=") + i, label: String(i) }, String(i)).catch((e) => e.reason));
         if (i % 3 === 0) void h.source.tune({ variant: "auto" });
         if (i % 7 === 0) await bench.wait(i * 4);
       }

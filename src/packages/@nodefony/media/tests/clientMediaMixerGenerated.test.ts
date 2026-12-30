@@ -554,7 +554,7 @@ describe("mélangeur — colorBarsSource (D19)", () => {
     try {
       colorBarsSource({ gray4: -1 });
     } catch (e) {
-      fault = e instanceof GenerateError ? e.fault : "autre";
+      fault = e instanceof GenerateError ? e.reason : "autre";
     }
     expect(fault).toBe("option");
   });

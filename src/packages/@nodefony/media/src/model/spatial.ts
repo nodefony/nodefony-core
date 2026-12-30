@@ -163,7 +163,7 @@ export const SPEAKER_LAYOUTS: Readonly<
  *  - `front` : pas de paire avant (diffusion d'une stéréo) ;
  *  - `option` : réglage non fini ou hors de ses bornes.
  */
-export type SpatialFault =
+export type SpatialReason =
   | "empty"
   | "channel"
   | "duplicate"
@@ -173,13 +173,13 @@ export type SpatialFault =
   | "front"
   | "option";
 
-/** Une disposition ou une sortie inutilisable. Code stable : {@link SpatialError.fault} (D11). */
+/** Une disposition ou une sortie inutilisable. Code stable : {@link SpatialError.reason} (D11). */
 export class SpatialError extends Error {
-  readonly fault: SpatialFault;
-  constructor(fault: SpatialFault, message: string) {
+  readonly reason: SpatialReason;
+  constructor(reason: SpatialReason, message: string) {
     super(message);
     this.name = "SpatialError";
-    this.fault = fault;
+    this.reason = reason;
   }
 }
 
@@ -860,7 +860,7 @@ export function carriesDiffusion(
     frontPair(layout);
     return true;
   } catch (e) {
-    if (e instanceof SpatialError && e.fault === "front") return false;
+    if (e instanceof SpatialError && e.reason === "front") return false;
     throw e;
   }
 }
@@ -883,7 +883,7 @@ export function stereoPair(
     const [left, right] = frontPair(layout);
     return [left.channel, right.channel];
   } catch (e) {
-    if (!(e instanceof SpatialError) || e.fault !== "front") throw e;
+    if (!(e instanceof SpatialError) || e.reason !== "front") throw e;
   }
   const plane = resolveLayout(layout).filter(isPlaneSpeaker);
   const nearest = (target: number): number => {

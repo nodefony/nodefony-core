@@ -608,17 +608,17 @@ describe("écrans — une sortie : la fenêtre", () => {
     const { host, screens } = await twoScreens();
     host.blocked = true;
     expect(() => screens.output({ id: "a", image: null })).toThrow(
-      expect.objectContaining({ fault: "blocked" }) as ScreenError,
+      expect.objectContaining({ reason: "blocked" }) as ScreenError,
     );
     expect(screens.outputs).toEqual([]);
     host.blocked = false;
     screens.output({ id: "a", image: null });
     expect(() => screens.multiview({ id: "a", tiles: [] })).toThrow(
-      expect.objectContaining({ fault: "duplicate" }) as ScreenError,
+      expect.objectContaining({ reason: "duplicate" }) as ScreenError,
     );
     screens.close();
     expect(() => screens.output({ id: "b", image: null })).toThrow(
-      expect.objectContaining({ fault: "closed" }) as ScreenError,
+      expect.objectContaining({ reason: "closed" }) as ScreenError,
     );
   });
 
@@ -712,7 +712,7 @@ describe("écrans — le départ de la régie, et son plein écran", () => {
     expect(mosaic.tiles).toEqual([]);
     expect(() => {
       mosaic.setTile({ id: "cam", label: "Caméra", image: null });
-    }).toThrow(expect.objectContaining({ fault: "closed" }));
+    }).toThrow(expect.objectContaining({ reason: "closed" }));
     expect([host.windows.length, out.state]).toEqual([1, "fullscreen"]);
     out.close();
     expect(solo.subscribers.size).toBe(0);
@@ -908,7 +908,7 @@ describe("écrans — une sortie : l'image", () => {
     expect(() => {
       out.setImage(feedImage(new FakeFeed()));
     }).toThrow(
-      expect.objectContaining({ fault: "unsupported" }) as ScreenError,
+      expect.objectContaining({ reason: "unsupported" }) as ScreenError,
     );
     expect(out.via).toBe("stream");
     out.close();
@@ -1021,7 +1021,7 @@ describe("écrans — une sortie : le son et le calage", () => {
     expect(() => {
       out.setSound({ output: new FakeSound("aux", false), sinkId: "x" });
     }).toThrow(
-      expect.objectContaining({ fault: "unsupported" }) as ScreenError,
+      expect.objectContaining({ reason: "unsupported" }) as ScreenError,
     );
     expect(() => {
       out.setSound({
@@ -1029,7 +1029,7 @@ describe("écrans — une sortie : le son et le calage", () => {
         sinkId: "x",
       });
     }).toThrow(
-      expect.objectContaining({ fault: "unsupported" }) as ScreenError,
+      expect.objectContaining({ reason: "unsupported" }) as ScreenError,
     );
     expect(out.sound?.output).toBe(card);
     // À l'ouverture : la fenêtre est refermée.
@@ -1107,7 +1107,7 @@ describe("écrans — une sortie : le son et le calage", () => {
     const { screens } = await twoScreens();
     const out = screens.output({ id: "a", image: null });
     expect(() => out.calibrate(10)).toThrow(
-      expect.objectContaining({ fault: "unsupported" }) as ScreenError,
+      expect.objectContaining({ reason: "unsupported" }) as ScreenError,
     );
     screens.close();
   });
@@ -1374,7 +1374,7 @@ describe("écrans — la grille, posable dans n'importe quel élément (la futur
     // Retirée : refus codé, rien de posé.
     expect(() => {
       grid.setTile({ id: "z", image: null });
-    }).toThrow(expect.objectContaining({ fault: "closed" }));
+    }).toThrow(expect.objectContaining({ reason: "closed" }));
     expect(grid.tiles).toEqual([]);
   });
 
@@ -1429,7 +1429,7 @@ describe("écrans — la grille, posable dans n'importe quel élément (la futur
   it("refus codés : un conteneur hors de toute fenêtre ; une image refusée au montage ne laisse rien, à la pose elle laisse la case comme elle était", () => {
     const orphan = new FakeDoc().createElement("div");
     expect(() => mountGrid(el(orphan))).toThrow(
-      expect.objectContaining({ fault: "unsupported" }),
+      expect.objectContaining({ reason: "unsupported" }),
     );
     const { win, container } = pageOf();
     const feed = new FakeFeed();
@@ -1441,7 +1441,7 @@ describe("écrans — la grille, posable dans n'importe quel élément (la futur
           { id: "antenne", image: feedImage(feed) },
         ],
       }),
-    ).toThrow(expect.objectContaining({ fault: "unsupported" }));
+    ).toThrow(expect.objectContaining({ reason: "unsupported" }));
     expect(container.all()).toHaveLength(0);
     expect(win.document.adoptedStyleSheets).toEqual([]);
     expect(feed.subscribers.size).toBe(0);
@@ -1450,10 +1450,10 @@ describe("écrans — la grille, posable dans n'importe quel élément (la futur
     });
     expect(() => {
       grid.setTile({ id: "a", label: "AUTRE", image: feedImage(feed) });
-    }).toThrow(expect.objectContaining({ fault: "unsupported" }));
+    }).toThrow(expect.objectContaining({ reason: "unsupported" }));
     expect(() => {
       grid.setTile({ id: "neuve", image: feedImage(feed) });
-    }).toThrow(expect.objectContaining({ fault: "unsupported" }));
+    }).toThrow(expect.objectContaining({ reason: "unsupported" }));
     expect(grid.tiles).toEqual(["a"]);
     expect(
       (container.children[0] as FakeEl).all().map((e) => e.textContent),

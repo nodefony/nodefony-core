@@ -61,8 +61,8 @@ const refused = (e: unknown): SourceError =>
     ? new SourceError(FAULT[e.reason], e.message, { cause: e })
     : refusalOf(e);
 const lossOf = (e: PlayerError): SourceLoss => {
-  const fault = FAULT[e.reason];
-  return fault === "unsupported" ? "format" : fault;
+  const reason = FAULT[e.reason];
+  return reason === "unsupported" ? "format" : reason;
 };
 
 /** Deux listes, ou deux de leurs lignes, disent-elles la même chose ? */
@@ -407,7 +407,7 @@ async function openHls(
   const allowed = new Promise<never>((_, reject) => {
     player.play().catch((e: unknown) => {
       const no = refused(e);
-      if (no.fault === "denied") reject(no);
+      if (no.reason === "denied") reject(no);
     });
   });
   /** L'élément tient son adresse : son son entre dans le moteur avant la première image. */

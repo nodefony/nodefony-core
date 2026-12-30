@@ -16,16 +16,16 @@ import type { IGeneratedImage } from "./generated";
 import type { IGeneratedFeed, IGeneratedFeedOptions } from "./solo";
 
 /** Pourquoi une source ne donnera pas d'image. */
-export type MixerFault = "unsupported" | "origin" | "webgl" | "state";
+export type MixerReason = "unsupported" | "origin" | "webgl" | "state";
 
 export class MixerError extends Error {
   override readonly name = "MixerError";
   /** Le code seul est du contrat ; l'erreur d'origine en `cause`. */
   constructor(
-    readonly fault: MixerFault,
+    readonly reason: MixerReason,
     options?: ErrorOptions,
   ) {
-    super(`mixer : ${fault}`, options);
+    super(`mixer : ${reason}`, options);
   }
 }
 

@@ -239,14 +239,14 @@ export interface IGraphDump {
   edges: IGraphEdge[];
 }
 
-export type GraphFault = "duplicate" | "unknown" | "cycle" | "unsupported";
+export type GraphReason = "duplicate" | "unknown" | "cycle" | "unsupported";
 
 export class MediaGraphError extends Error {
-  readonly fault: GraphFault;
-  constructor(fault: GraphFault, message: string) {
+  readonly reason: GraphReason;
+  constructor(reason: GraphReason, message: string) {
     super(message);
     this.name = "MediaGraphError";
-    this.fault = fault;
+    this.reason = reason;
   }
 }
 

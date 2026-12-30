@@ -263,7 +263,7 @@ function faultOf(fn: () => unknown): string | undefined {
     fn();
     return undefined;
   } catch (e) {
-    return e instanceof SpatialError ? e.fault : `autre : ${String(e)}`;
+    return e instanceof SpatialError ? e.reason : `autre : ${String(e)}`;
   }
 }
 
@@ -613,7 +613,7 @@ describe("console spatialisée — mode stéréo (le défaut)", () => {
             fn();
             return "accepté";
           } catch (e) {
-            return e instanceof MediaGraphError ? e.fault : String(e);
+            return e instanceof MediaGraphError ? e.reason : String(e);
           }
         };
         expect(code(() => a.place({ azimuth: 30 }))).toBe("unsupported");

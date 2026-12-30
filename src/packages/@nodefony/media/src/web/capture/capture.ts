@@ -41,7 +41,7 @@ import type {
 } from "./encoder";
 
 export { CaptureError, HOLD_S } from "./encoder";
-export type { CaptureFault } from "./encoder";
+export type { CaptureReason } from "./encoder";
 
 /**
  * La source d'image : la SORTIE à enregistrer (ADR D16), jamais une source
@@ -446,9 +446,9 @@ const workerEngine = async (
             name: e instanceof Error ? e.name : "Error",
             message: e instanceof Error ? e.message : String(e),
             ...(e instanceof Object &&
-            "fault" in e &&
-            typeof e.fault === "string"
-              ? { fault: e.fault }
+            "reason" in e &&
+            typeof e.reason === "string"
+              ? { reason: e.reason }
               : {}),
             ...(e instanceof Object &&
             "format" in e &&
@@ -1180,7 +1180,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         result = await done;
       } catch (e) {
         const error = e instanceof Error ? e : new CaptureError("encoder");
-        if (error instanceof CaptureError && error.fault === "empty") {
+        if (error instanceof CaptureError && error.reason === "empty") {
           teardown();
           setState("stopped");
           throw error;

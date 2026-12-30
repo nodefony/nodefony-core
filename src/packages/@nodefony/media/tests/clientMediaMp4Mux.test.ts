@@ -57,7 +57,7 @@ async function faultOf(run: () => unknown): Promise<string> {
   try {
     await run();
   } catch (error) {
-    if (error instanceof FormatError) return error.fault;
+    if (error instanceof FormatError) return error.reason;
     throw error;
   }
   return "aucun refus";

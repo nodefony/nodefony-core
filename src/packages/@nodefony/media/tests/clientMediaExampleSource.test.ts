@@ -58,7 +58,7 @@ describe("une source à soi, dans l'application", () => {
     ]);
     expect(tone.holder({ hz: 440 })).toBe(source);
     await expect(tone.open({ hz: 440 })).rejects.toMatchObject({
-      fault: "busy",
+      reason: "busy",
     });
 
     source.sound?.[0].node.connect(context.destination);

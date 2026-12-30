@@ -12,14 +12,14 @@ import type { IFrameFeed } from "../engine/frames";
  * - `duplicate` / `unknown` : un identifiant déjà pris, ou absent ;
  * - `closed` : la sortie, ou le gestionnaire, est fermé.
  */
-export type ScreenFault =
+export type ScreenReason =
   "unsupported" | "blocked" | "duplicate" | "unknown" | "closed";
 
 export class ScreenError extends Error {
   override readonly name = "ScreenError";
   /** Le code seul est du contrat. */
   constructor(
-    readonly fault: ScreenFault,
+    readonly reason: ScreenReason,
     message: string,
     options?: ErrorOptions,
   ) {

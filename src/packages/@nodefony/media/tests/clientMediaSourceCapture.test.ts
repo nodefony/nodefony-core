@@ -225,12 +225,12 @@ describe("le micro", () => {
       echoCancellation: true,
     });
     await expect(mic.tune({ device: "absent" })).rejects.toMatchObject({
-      fault: "missing",
+      reason: "missing",
     });
     expect([mic.settings.device, mic.state.phase]).toEqual(["m2", "ready"]);
     const other = await s.types.mic.open({ settings: { device: "m1" } });
     await expect(mic.tune({ device: "m1" })).rejects.toMatchObject({
-      fault: "busy",
+      reason: "busy",
     });
     expect(await mic.tune({ noiseSuppression: true })).toBe("applied");
     expect(mic.settings.device).toBe("m2");
@@ -259,7 +259,7 @@ describe("le micro", () => {
     expect(s.types.mic.room()).toBe(0);
     await expect(
       s.types.mic.open({ settings: { device: "m2" } }),
-    ).rejects.toMatchObject({ fault: "limit" });
+    ).rejects.toMatchObject({ reason: "limit" });
     const cam = await s.types.camera.open({});
     expect([cam.sound, cam.soundRefusal]).toEqual([null, "limit"]);
     expect(await mic.tune({ device: "m2" })).toBe("applied");
@@ -445,7 +445,7 @@ describe("ce qui arrive au milieu d'un réglage", () => {
     await beat();
     the("c1").unplug();
     stop.abort();
-    await expect(opened).rejects.toMatchObject({ fault: "aborted" });
+    await expect(opened).rejects.toMatchObject({ reason: "aborted" });
     go();
     await replug(ALL);
     expect(kinds()).toEqual([]);
@@ -480,7 +480,7 @@ describe("ce qui arrive au milieu d'un réglage", () => {
     const cam = await s.types.camera.open({});
     deny = "audioinput";
     await expect(cam.tune({ sound: { device: "m2" } })).rejects.toMatchObject({
-      fault: "denied",
+      reason: "denied",
     });
     expect([cam.sound?.length, cam.soundRefusal, cam.settings.sound]).toEqual([
       1,
@@ -581,12 +581,12 @@ describe("le partage", () => {
     expect(share.sound).toBeNull();
     deny = "share";
     await expect(s.types.share.open({})).rejects.toMatchObject({
-      fault: "denied",
+      reason: "denied",
     });
     // Choisi, mais jamais démarré : dit autrement qu'une annulation.
     deny = "slow";
     await expect(s.types.share.open({})).rejects.toMatchObject({
-      fault: "failed",
+      reason: "failed",
       message: expect.stringContaining("autorisation"),
     });
     await s.close();

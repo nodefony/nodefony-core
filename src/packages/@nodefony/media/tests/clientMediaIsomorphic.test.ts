@@ -975,3 +975,61 @@ describe(
     });
   },
 );
+
+/**
+ * Les classes d'erreur d'un source qui portent un membre `fault` : la cause
+ * d'une erreur se lit dans `reason`, partout, comme dans `@nodefony/security`
+ * (décidé par l'auteur le 2026-12-30, nodefony-core#1258). Le `fault` d'une
+ * source figée (le mélangeur) est un état, pas une erreur : il reste.
+ */
+function errorsWithFault(file: string, text: string): string[] {
+  const found: string[] = [];
+  const named = (n: ts.PropertyName | ts.BindingName | undefined): boolean =>
+    n !== undefined &&
+    (ts.isIdentifier(n) || ts.isStringLiteral(n)) &&
+    n.text === "fault";
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isClassLike(node) &&
+      node.heritageClauses?.some((h) =>
+        h.types.some((t) => t.expression.getText(source).endsWith("Error")),
+      ) === true &&
+      node.members.some(
+        (m) =>
+          named(m.name) ||
+          (ts.isConstructorDeclaration(m) &&
+            m.parameters.some(
+              (p) => ts.isParameterPropertyDeclaration(p, m) && named(p.name),
+            )),
+      )
+    )
+      found.push(`${file} : ${node.name?.text ?? "classe anonyme"}`);
+    ts.forEachChild(node, visit);
+  };
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  visit(source);
+  return found;
+}
+
+describe("lib média — la cause d'une erreur se lit dans `reason`", () => {
+  it("aucune classe d'erreur ne porte `fault`", () => {
+    expect(
+      filesOf(".").flatMap((f) =>
+        errorsWithFault(show(f), readFileSync(f, "utf8")),
+      ),
+    ).toEqual([]);
+  });
+
+  it("témoin : champ, paramètre du constructeur et accesseur sont vus ; un état ne l'est pas", () => {
+    expect(
+      errorsWithFault(
+        "t.ts",
+        `class A extends Error { readonly fault = "x"; }
+         class B extends TypeError { constructor(readonly fault: string) { super(); } }
+         class C extends A.MyError { get fault() { return "x"; } }
+         class D extends Error { constructor(fault: string) { super(fault); } }
+         class Watchdog { fault() { return "stalled"; } }`,
+      ),
+    ).toEqual(["t.ts : A", "t.ts : B", "t.ts : C"]);
+  });
+});

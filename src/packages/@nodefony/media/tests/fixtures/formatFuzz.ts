@@ -183,7 +183,7 @@ export const FUZZ_LIMITS: IFormatLimits = {
 export const readBudget = (size: number): number => 64 + size / 4;
 
 export interface IVerdict {
-  readonly fault: FormatError["fault"] | null;
+  readonly fault: FormatError["reason"] | null;
   readonly samples: number;
 }
 
@@ -208,7 +208,7 @@ export async function verdict(
     }
   } catch (error) {
     if (!(error instanceof FormatError)) throw error;
-    fault = error.fault;
+    fault = error.reason;
   }
   await demuxer.close();
   expect(performance.now() - started).toBeLessThan(2000);

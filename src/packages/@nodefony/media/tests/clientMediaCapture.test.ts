@@ -923,7 +923,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       FakeVideoEncoder.hold = false;
       encoder(1).release();
       expect(capture.state).toBe("error");
-      await expect(capture.stop()).rejects.toMatchObject({ fault: "encoder" });
+      await expect(capture.stop()).rejects.toMatchObject({ reason: "encoder" });
     });
 
     it("une erreur de l'encodeur : relancé, la prise continue ; une nouvelle erreur moins de 10 s après la relance : la prise s'arrête (`encoder`)", async () => {
@@ -935,7 +935,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       expect(encoder(1).frames[0]?.keyFrame).toBe(true);
       encoder(1).fail();
       expect(capture.state).toBe("error");
-      await expect(capture.stop()).rejects.toMatchObject({ fault: "encoder" });
+      await expect(capture.stop()).rejects.toMatchObject({ reason: "encoder" });
     });
   });
 
@@ -1098,7 +1098,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     );
     await expect(refused.start()).rejects.toMatchObject({
       name: "CaptureError",
-      fault: "origin",
+      reason: "origin",
       cause: expect.objectContaining({ name: "SecurityError" }),
     });
     expect(refused.state).toBe("idle");
@@ -1110,7 +1110,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     await capture.start();
     node().port.deliver(packet(ORIGIN_FRAME));
     expect(() => capture.setVideo(as<OffscreenCanvas>(tainted))).toThrow(
-      expect.objectContaining({ name: "CaptureError", fault: "origin" }),
+      expect.objectContaining({ name: "CaptureError", reason: "origin" }),
     );
     expect(capture.state).toBe("recording");
     // La source d'avant reste lue.
@@ -1393,10 +1393,10 @@ describe("prise MP4 — les phrases", () => {
     await capture.start();
     capture.addCue("Deux", { at: 2 });
     expect(() => capture.addCue("Un", { at: 1 })).toThrow(
-      expect.objectContaining({ name: "CaptureError", fault: "state" }),
+      expect.objectContaining({ name: "CaptureError", reason: "state" }),
     );
     expect(() => capture.addCue("é".repeat(1025), { at: 2.5 })).toThrow(
-      expect.objectContaining({ name: "FormatError", fault: "limit" }),
+      expect.objectContaining({ name: "FormatError", reason: "limit" }),
     );
     // Datée par défaut à l'instant calculé : maintenant.
     advance(3);
@@ -1415,7 +1415,7 @@ describe("prise MP4 — les phrases", () => {
     const bare = createMp4Capture(rig().options);
     await bare.start();
     expect(() => bare.addCue("x")).toThrow(
-      expect.objectContaining({ fault: "state" }),
+      expect.objectContaining({ reason: "state" }),
     );
   });
 });
@@ -1445,29 +1445,29 @@ describe("prise MP4 — codecs et refus codés", () => {
       name: "ni AAC ni Opus",
       breakIt: (): void => void (accepts.audio = new Set()),
       video: false,
-      fault: "unsupported",
+      reason: "unsupported",
     },
     {
       name: "aucun H.264",
       breakIt: (): void => void (accepts.video = false),
       video: true,
-      fault: "unsupported",
+      reason: "unsupported",
     },
     {
       name: "sans WebCodecs",
       breakIt: (): void => void vi.stubGlobal("AudioEncoder", undefined),
       video: false,
-      fault: "unsupported",
+      reason: "unsupported",
     },
     {
       name: "une `<video>` sans image",
       breakIt: (): void => undefined,
       video: true,
       empty: true,
-      fault: "video",
+      reason: "video",
     },
-  ])("$name : `CaptureError` `$fault`", async (setup) => {
-    const { breakIt, fault } = setup;
+  ])("$name : `CaptureError` `$reason`", async (setup) => {
+    const { breakIt, reason } = setup;
     breakIt();
     const video = fakeVideo();
     if ("empty" in setup) video.readyState = 1;
@@ -1475,7 +1475,7 @@ describe("prise MP4 — codecs et refus codés", () => {
     const capture = createMp4Capture(r.options);
     await expect(capture.start()).rejects.toMatchObject({
       name: "CaptureError",
-      fault,
+      reason,
     });
     // Rien n'est resté branché.
     expect(r.source.to).toEqual([]);
@@ -1493,7 +1493,7 @@ describe("prise MP4 — codecs et refus codés", () => {
     expect(capture.state).toBe("error");
     expect(errors).toHaveLength(1);
     expect(errors[0]).toBeInstanceOf(CaptureError);
-    await expect(capture.stop()).rejects.toMatchObject({ fault: "encoder" });
+    await expect(capture.stop()).rejects.toMatchObject({ reason: "encoder" });
     expect(closed).toHaveBeenCalled();
     expect(r.source.to).toEqual([]);
   });
@@ -1503,16 +1503,16 @@ describe("prise MP4 — codecs et refus codés", () => {
     r.ctx.state = "suspended";
     const capture = createMp4Capture(r.options);
     expect(() => capture.setVideo(null)).toThrow(CaptureError);
-    await expect(capture.stop()).rejects.toMatchObject({ fault: "state" });
+    await expect(capture.stop()).rejects.toMatchObject({ reason: "state" });
     await capture.start();
-    await expect(capture.start()).rejects.toMatchObject({ fault: "state" });
+    await expect(capture.start()).rejects.toMatchObject({ reason: "state" });
     // Une prise partie sans image n'en prend pas en route.
     expect(() => capture.setVideo(as<HTMLVideoElement>(fakeVideo()))).toThrow(
-      expect.objectContaining({ fault: "state" }),
+      expect.objectContaining({ reason: "state" }),
     );
     // Contexte suspendu : `stop()` n'attend pas un processeur qui ne tourne pas.
     node().port.answers = false;
-    await expect(capture.stop()).rejects.toMatchObject({ fault: "empty" });
+    await expect(capture.stop()).rejects.toMatchObject({ reason: "empty" });
   });
 });
 
@@ -1548,7 +1548,7 @@ describe("prise MP4 — arrêt propre", () => {
     expect(result.bytes).toBe(r.sink.size);
     expect(capture.bytes).toBe(r.sink.size);
     expect(capture.state).toBe("stopped");
-    await expect(capture.stop()).rejects.toMatchObject({ fault: "state" });
+    await expect(capture.stop()).rejects.toMatchObject({ reason: "state" });
     // Le processeur se charge une fois par contexte.
     const again = createMp4Capture(r.options);
     await again.start();
@@ -1570,7 +1570,7 @@ describe("prise MP4 — les cibles", () => {
       sink.writeAt?.(5, new Uint8Array([0, 0])),
     ).rejects.toBeInstanceOf(FormatError);
     await expect(sink.write(new Uint8Array(3))).rejects.toMatchObject({
-      fault: "limit",
+      reason: "limit",
       offset: 6,
     });
     expect(sink.size).toBe(6);
@@ -1585,7 +1585,7 @@ describe("prise MP4 — les cibles", () => {
     advance(0.1);
     await expect(capture.stop()).rejects.toMatchObject({
       name: "FormatError",
-      fault: "limit",
+      reason: "limit",
     });
     expect(capture.state).toBe("error");
   });

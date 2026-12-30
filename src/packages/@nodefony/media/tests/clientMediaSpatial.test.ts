@@ -108,7 +108,7 @@ function faultOf(fn: () => unknown): string | undefined {
     fn();
     return undefined;
   } catch (e) {
-    return e instanceof SpatialError ? e.fault : `autre : ${String(e)}`;
+    return e instanceof SpatialError ? e.reason : `autre : ${String(e)}`;
   }
 }
 
@@ -221,7 +221,7 @@ describe("spatialisation — modèle (pur)", () => {
         resolveLayout(l);
         return undefined;
       } catch (e) {
-        return e instanceof SpatialError ? e.fault : "autre";
+        return e instanceof SpatialError ? e.reason : "autre";
       }
     };
     expect(
@@ -1494,7 +1494,7 @@ describe("spatialisation — le rendu binaural (D22)", () => {
       try {
         createSpatializer(ctx, "voice", { mode: "binaural" }, { decoder: f });
       } catch (e) {
-        if (e instanceof SpatialError) fault = e.fault;
+        if (e instanceof SpatialError) fault = e.reason;
       }
       expect(fault).toBe("option");
     }

@@ -17,7 +17,7 @@
  */
 import { FormatError } from "./core/error";
 import type {
-  FormatFault,
+  FormatReason,
   IAudioConfig,
   IDemuxer,
   IMediaInfo,
@@ -145,9 +145,9 @@ export class AudioStreamDemuxer implements IDemuxer {
     this.#read = read;
   }
 
-  #fail(fault: FormatFault): FormatError {
+  #fail(reason: FormatReason): FormatError {
     return new FormatError(
-      fault,
+      reason,
       this.#first?.format ?? "adts",
       this.#before + this.#at,
     );

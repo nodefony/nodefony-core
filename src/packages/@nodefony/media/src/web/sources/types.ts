@@ -81,7 +81,7 @@ export class SourceError extends Error {
   override readonly name = "SourceError";
   /** Le code seul est du contrat. */
   constructor(
-    readonly fault: SourceRefusal,
+    readonly reason: SourceRefusal,
     message: string,
     options?: ErrorOptions,
   ) {
@@ -94,7 +94,7 @@ export class SourceError extends Error {
  * à part ont chacune leur classe : `instanceof` n'en verrait qu'une).
  */
 export const isSourceError = (e: unknown): e is SourceError =>
-  e instanceof Error && e.name === "SourceError" && "fault" in e;
+  e instanceof Error && e.name === "SourceError" && "reason" in e;
 
 /** Pourquoi une source OUVERTE s'est perdue. `origin` : l'autre site n'autorise pas la lecture (CORS). */
 export type SourceLoss = "gone" | "network" | "format" | "origin";

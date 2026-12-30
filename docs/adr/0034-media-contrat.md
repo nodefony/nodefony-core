@@ -532,9 +532,9 @@ suivantes :
 Trois classes d'erreur, chacune avec un code stable :
 
 - `MediaRouteError.reason` (`RefusalCode`) ;
-- `MediaGraphError.fault` (`duplicate`, `unknown`, `cycle`, `unsupported`) ;
+- `MediaGraphError.reason` (`duplicate`, `unknown`, `cycle`, `unsupported`) ;
 - `MediaPolicyError.kind` et `MediaPolicyError.treatment` ;
-- `SpatialError.fault` (`empty`, `channel`, `duplicate`, `azimuth`,
+- `SpatialError.reason` (`empty`, `channel`, `duplicate`, `azimuth`,
   `coincident`, `channels`, `front`, `option` ; D14).
 
 Seuls les codes font partie du contrat ; les messages (aujourd'hui en
@@ -1635,10 +1635,10 @@ sont rendus : seul le serveur saura les décoder (`webCodecs: false`).
 
 #### Les refus codés (D11)
 
-`FormatError.fault` — seuls les codes font partie du contrat ; chaque erreur
+`FormatError.reason` — seuls les codes font partie du contrat ; chaque erreur
 porte aussi `format` et l'adresse (`offset`) où elle a été constatée.
 
-| `fault`       | Quand                                                                                             |
+| `reason`      | Quand                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------- |
 | `signature`   | ce n'est pas ce format (octets magiques absents)                                                  |
 | `truncated`   | la source finit au milieu d'une structure annoncée                                                |
@@ -6806,7 +6806,7 @@ export class SourceError extends Error {
   override readonly name = "SourceError";
   /** Le code seul est du contrat. */
   constructor(
-    readonly fault: SourceRefusal,
+    readonly reason: SourceRefusal,
     message: string,
     options?: ErrorOptions,
   ) {
@@ -6819,7 +6819,7 @@ export class SourceError extends Error {
  * à part ont chacune leur classe : `instanceof` n'en verrait qu'une).
  */
 export const isSourceError = (e: unknown): e is SourceError =>
-  e instanceof Error && e.name === "SourceError" && "fault" in e;
+  e instanceof Error && e.name === "SourceError" && "reason" in e;
 
 /** Pourquoi une source OUVERTE s'est perdue. `origin` : l'autre site n'autorise pas la lecture (CORS). */
 export type SourceLoss = "gone" | "network" | "format" | "origin";

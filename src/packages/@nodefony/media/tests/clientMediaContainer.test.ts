@@ -592,7 +592,7 @@ describe("source de console — adaptateur `Blob`, refus", () => {
       context: as<BaseAudioContext>({ sampleRate: RATE }),
     }).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(ContainerSourceError);
-    expect((failure as ContainerSourceError).fault).toBe("unsupported");
+    expect((failure as ContainerSourceError).reason).toBe("unsupported");
     expect(reads).toBe(0);
   });
 

@@ -1636,12 +1636,12 @@ describe.skipIf(!runnable)(
         const refusals = [];
         for (const video of [foreign, dirty]) {
           const capture = Capture.createMp4Capture({ sink: Capture.memorySink(), audio: { node: fader, context: ctx }, video });
-          await capture.start().then(() => refusals.push("acceptée"), (e) => refusals.push(e.name + " " + e.fault + " " + capture.state));
+          await capture.start().then(() => refusals.push("acceptée"), (e) => refusals.push(e.name + " " + e.reason + " " + capture.state));
         }
         // En cours de prise : refusée, la prise continue.
         const capture = Capture.createMp4Capture({ sink: Capture.memorySink(), audio: { node: fader, context: ctx }, video: canvas });
         await capture.start();
-        try { capture.setVideo(dirty); refusals.push("acceptée"); } catch (e) { refusals.push(e.name + " " + e.fault + " " + capture.state); }
+        try { capture.setVideo(dirty); refusals.push("acceptée"); } catch (e) { refusals.push(e.name + " " + e.reason + " " + capture.state); }
         await sleep(300);
         const after = (await capture.stop()).frames;
         foreign.pause();

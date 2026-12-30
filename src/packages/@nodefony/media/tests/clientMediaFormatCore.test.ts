@@ -49,7 +49,7 @@ async function faultOf(run: () => unknown): Promise<string> {
   try {
     await run();
   } catch (error) {
-    if (error instanceof FormatError) return error.fault;
+    if (error instanceof FormatError) return error.reason;
     throw error;
   }
   return "aucun refus";
@@ -104,7 +104,7 @@ describe("format/core — lire par fenêtre (`ByteWindow`)", () => {
     const error = await window.bytes(990, 100).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(FormatError);
     expect(error).toMatchObject({
-      fault: "truncated",
+      reason: "truncated",
       format: "wav",
       offset: 1000,
       name: "FormatError",
@@ -222,7 +222,7 @@ describe("format/core — lire des structures sans en sortir", () => {
       }
     })();
     expect(error).toMatchObject({
-      fault: "corrupt",
+      reason: "corrupt",
       format: "matroska",
       offset: 1234,
     });

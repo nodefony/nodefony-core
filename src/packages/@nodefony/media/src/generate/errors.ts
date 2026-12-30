@@ -9,14 +9,14 @@
  * - `option` : un réglage hors de ses bornes, ou une combinaison que la
  *   norme ne définit pas (BLITS hors 5.1).
  */
-export type GenerateFault = "size" | "option";
+export type GenerateReason = "size" | "option";
 
-/** Une source générée impossible à calculer. Code stable : {@link GenerateError.fault}. */
+/** Une source générée impossible à calculer. Code stable : {@link GenerateError.reason}. */
 export class GenerateError extends Error {
-  readonly fault: GenerateFault;
-  constructor(fault: GenerateFault, message: string) {
+  readonly reason: GenerateReason;
+  constructor(reason: GenerateReason, message: string) {
     super(message);
     this.name = "GenerateError";
-    this.fault = fault;
+    this.reason = reason;
   }
 }

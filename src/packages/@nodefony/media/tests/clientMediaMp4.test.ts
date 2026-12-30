@@ -72,7 +72,7 @@ async function faultOf(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof FormatError) return error.fault;
+    if (error instanceof FormatError) return error.reason;
     throw error;
   }
   return "aucun refus";

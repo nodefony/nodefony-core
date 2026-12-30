@@ -525,7 +525,7 @@ describe("ce qui arrive à la source", () => {
     expect(s.input).toBeNull();
     expect(facts).toEqual(["input", "input"]);
     await expect(s.setInput({ source: src })).rejects.toMatchObject({
-      fault: "missing",
+      reason: "missing",
     });
   });
 
@@ -602,7 +602,7 @@ describe("ce qui arrive à la source", () => {
       const s = openStrip(desk, "s", { source: a }, slow);
       const done = s.setInput({ source: b });
       await b.close();
-      await expect(done).rejects.toMatchObject({ fault: "missing" });
+      await expect(done).rejects.toMatchObject({ reason: "missing" });
       expect(s.input?.source).toBe(a);
     });
 

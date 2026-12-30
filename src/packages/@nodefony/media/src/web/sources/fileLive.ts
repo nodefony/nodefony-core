@@ -20,8 +20,8 @@ import type {
 const faultOf = (e: Error): string | null =>
   e.name === "FormatError"
     ? "format"
-    : e.name === "ContainerSourceError" && "fault" in e
-      ? String(e.fault)
+    : e.name === "ContainerSourceError" && "reason" in e
+      ? String(e.reason)
       : null;
 const REFUSED: ReadonlyMap<string, readonly [SourceRefusal, string]> = new Map([
   ["format", ["format", "fichier illisible"]],

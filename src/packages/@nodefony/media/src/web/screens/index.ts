@@ -18,7 +18,7 @@ export type {
   IScreenSound,
   IScreenStats,
   IScreensHost,
-  ScreenFault,
+  ScreenReason,
   ScreenImage,
 } from "./types";
 export { SCREEN_TEXTS } from "./window";

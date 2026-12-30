@@ -54,17 +54,17 @@ import {
  * Les refus du conteneur restent des `FormatError` (`seek` sur une source
  * qui ne se relit pas, `truncated`…).
  */
-export type ContainerSourceFault =
+export type ContainerSourceReason =
   "unsupported" | "decoder" | "state" | "limit";
 
 export class ContainerSourceError extends Error {
   override readonly name = "ContainerSourceError";
   /** Le message n'est pas du contrat : le code seul ; l'erreur d'origine en `cause`. */
   constructor(
-    readonly fault: ContainerSourceFault,
+    readonly reason: ContainerSourceReason,
     options?: ErrorOptions,
   ) {
-    super(fault, options);
+    super(reason, options);
   }
 }
 

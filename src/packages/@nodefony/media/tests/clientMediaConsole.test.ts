@@ -346,7 +346,7 @@ describe("graphe — sources typées, bus, connexions", () => {
       try {
         f();
       } catch (e) {
-        return e instanceof MediaGraphError ? e.fault : "autre";
+        return e instanceof MediaGraphError ? e.reason : "autre";
       }
       return "accepté";
     };

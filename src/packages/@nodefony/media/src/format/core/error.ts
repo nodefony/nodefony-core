@@ -1,7 +1,7 @@
-import type { ContainerFormat, FormatFault, IFormatLimits } from "./types";
+import type { ContainerFormat, FormatReason, IFormatLimits } from "./types";
 
 /**
- * Le refus d'un lecteur ou d'un écrivain de conteneur (D11, D15). Seul `fault`
+ * Le refus d'un lecteur ou d'un écrivain de conteneur (D11, D15). Seul `reason`
  * fait partie du contrat ; `format` et `offset` (l'adresse, dans la source ou
  * la cible, où le refus a été constaté) servent au diagnostic. Le message
  * n'est pas du contrat : une application traduit à partir du code.
@@ -9,11 +9,11 @@ import type { ContainerFormat, FormatFault, IFormatLimits } from "./types";
 export class FormatError extends Error {
   override readonly name = "FormatError";
   constructor(
-    readonly fault: FormatFault,
+    readonly reason: FormatReason,
     readonly format: ContainerFormat,
     readonly offset: number,
   ) {
-    super(`${format} : ${fault} @${offset}`);
+    super(`${format} : ${reason} @${offset}`);
   }
 }
 

@@ -781,11 +781,11 @@ describe.skipIf(!runnable)(
     it("refus : un codec que Chrome ne décode pas (AC-3) ; une source sans taille ne saute pas (`FormatError` `seek`)", async () => {
       const r = await run<{ ac3: string; seek: string; plays: string }>(`
         const ctx = offline(1);
-        const ac3 = await open("ac3.mp4", ctx).then((s) => "ouverte, écartées : " + s.skipped.join(","), (e) => e.name + ":" + e.fault);
+        const ac3 = await open("ac3.mp4", ctx).then((s) => "ouverte, écartées : " + s.skipped.join(","), (e) => e.name + ":" + e.reason);
         const bytes = new Uint8Array(await (await fetch("/live.mp4")).arrayBuffer());
         const live = { size: null, read: async (o, l) => bytes.subarray(o, o + l) };
         const src = await Container.openContainerSource(live, { context: ctx });
-        const seek = await src.seek(1).then(() => "sauté", (e) => e.name + ":" + e.fault);
+        const seek = await src.seek(1).then(() => "sauté", (e) => e.name + ":" + e.reason);
         return { ac3, seek, plays: src.state };
       `);
       // Chrome (macOS) n'a pas de décodeur AC-3 : la seule piste est écartée.

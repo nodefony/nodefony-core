@@ -132,7 +132,7 @@ function faultOf(act: () => unknown): string {
     act();
     return "accepté";
   } catch (e) {
-    return e instanceof MediaGraphError ? e.fault : `autre : ${String(e)}`;
+    return e instanceof MediaGraphError ? e.reason : `autre : ${String(e)}`;
   }
 }
 
@@ -142,7 +142,7 @@ async function rejection(p: Promise<unknown>): Promise<string> {
     await p;
     return "accepté";
   } catch (e) {
-    return e instanceof MediaGraphError ? e.fault : `autre : ${String(e)}`;
+    return e instanceof MediaGraphError ? e.reason : `autre : ${String(e)}`;
   }
 }
 

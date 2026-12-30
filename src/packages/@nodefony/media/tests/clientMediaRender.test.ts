@@ -2092,7 +2092,7 @@ describe(VAD_SUITE, HEAVY, () => {
         act();
         return "accepté";
       } catch (e) {
-        return e instanceof MediaGraphError ? e.fault : "autre";
+        return e instanceof MediaGraphError ? e.reason : "autre";
       }
     };
     expect(fault(() => music.duck({ by: ["personne"], depthDb: 12 }))).toBe(
