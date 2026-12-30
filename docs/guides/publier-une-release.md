@@ -324,7 +324,10 @@ un mauvais changelog. La réécriture est le geste humain de la release, et le s
    suivante. Un seul publieur par paquet. La déclaration **expire si la forge ne publie pas ce
    paquet sous 2 jours** : la poser juste avant le tag, et la constater par
    `npm trust list <paquet>` (code à deux facteurs).
-2. **Settings → Publishing access → Require two-factor authentication and disallow tokens.**
+2. **Settings → Publishing access → Require two-factor authentication and disallow bypass 2fa
+   tokens**, ou depuis le poste `npm access set mfa=publish <paquet>` (une validation à deux facteurs
+   PAR paquet). npm ne le fait pas à la création du paquet : le poser dès la première publication, et
+   le constater sur la page. La publication par OIDC n'en dépend pas.
 3. **Déprécier les paquets historiques** — `npm deprecate <paquet> "<message>"`, réversible et sans
    effet sur les installations existantes. **Dans cet ordre** : déprécier avant d'avoir publié
    renverrait les gens vers des paquets qui n'existent pas encore. La table de correspondance vit
