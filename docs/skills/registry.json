@@ -785,6 +785,23 @@
         "npm run size:check",
         "scripts/release/release.mjs"
       ],
+      "testedBy": [
+        "scripts/gates/size-check.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/gates/size-check.test.mjs",
+      "test": true,
+      "purpose": "Le budget d'une entrée porte sur ce que la page télécharge en l'important : elle et ses imports statiques. Le code à la demande se lit à côté.",
+      "usage": [
+        "npm run test:tooling"
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
       "testedBy": []
     },
     {
