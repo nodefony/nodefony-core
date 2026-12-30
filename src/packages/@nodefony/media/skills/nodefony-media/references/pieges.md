@@ -434,3 +434,32 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   - **Non vérifié** : aucun second écran au banc (placement réel, plein écran sur un écran
     externe), Safari, N écrans à la fois sur une petite machine. À constater sur le matériel
     visé avant un direct.
+- **Entrer dans un direct diffusé** (GOP ouvert, image I non IDR ; `references/lecteur.md`, ADR
+  `0035-media-lecteur-generique.md`, amendement du 2026-12-30) :
+  - **Une image clé peut être lue DEUX fois, mémoire non vide.** Chrome 159 sur un Mac Intel :
+    VideoToolbox refuse le 1080i MBAFF au premier essai, à chaque fois (« video decoder fallback
+    after initial decode error »), et FFmpeg prend la suite ; le saut de départ lui fait relire
+    l'image clé. Une réparation juste pour une mémoire vide ne suffit pas. Contrôle :
+    `entryKeys.mjs` avec `TWICE=1` ; le journal du décodeur, `LOG=1`.
+  - **Une MMCO sans effet n'est pas neutre** : elle remplace la fenêtre glissante (§8.2.5.3), donc
+    plus rien ne sort de la mémoire. « number of reference frames (0+5) exceeds max (4) » dit cela.
+  - **« illegal short term buffer state » sous `TWICE=1`** vient de l'essai (la même image deux
+    fois), pas de la réparation : 27 clés, 0 refus sur 648 dans Chrome.
+  - **Un segment porte plusieurs images clés et une seule est réparée** : tout départ ailleurs
+    (position visée, son en retard sur l'image, rattrapage du direct, saut dans le tampon) finit en
+    refus de décodage. Vider AVANT de se déplacer, puis redemander ; après, Chrome décode déjà.
+  - **Un tirage au sort ment sur un défaut rare** : 0 refus sur 40 ouvertures, puis 1 sur 150.
+    Passer TOUTES les clés d'un long enregistrement, répéter les suspectes (un refus à 1 sur 20 ne
+    vient pas au premier essai), et toujours avec un témoin : des clés saines et l'ancienne version
+    (`MEDIA=`). Fixer le critère avant l'essai.
+  - **Un refus peut venir de la réception** : comparer à `ffmpeg -v warning` sur le même endroit et
+    à `RAW=1`. Une clé abîmée fait échouer toutes les entrées dont le segment la contient.
+  - **Un banc qui rend `{}` ou aucune image n'a rien prouvé** : page pas prête, ou lecture partie
+    au-delà d'une 2e image clé. Compter les images, pas seulement les erreurs.
+  - **`BUFFER_FLUSHED` n'est pas toujours LE vidage demandé** : hls.js vide aussi le son (langue) et
+    des images (qualité). Comparer `type`, `start` et `end` avant de se déplacer. Forcé au banc : 2
+    refus sur 48 sans ce contrôle, 0 avec.
+- **`IByteSource.read(offset, length)`** : le second nombre est une LONGUEUR, pas une fin. Un appel
+  écrit `(from, to)` compile, et les premières plages passent (au début du fichier, les deux se
+  valent presque) ; plus loin, la source refuse (HTTP 416) ou rend trop peu. Tester une plage au
+  MILIEU du fichier.

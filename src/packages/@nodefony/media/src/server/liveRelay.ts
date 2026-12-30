@@ -282,12 +282,8 @@ export function liveEntrySegment(
     }
     if (pidOf(bytes, i) !== pid) continue;
     starts.push(i);
-    const afc = ((bytes[i + 3] ?? 0) >> 4) & 3;
-    if (
-      (afc & 2) !== 0 &&
-      (bytes[i + 4] ?? 0) > 0 &&
-      ((bytes[i + 5] ?? 0) & 0x40) !== 0
-    )
+    // `random_access_indicator`, si le champ d'adaptation a des drapeaux.
+    if (payloadAt(bytes, i) > i + 5 && ((bytes[i + 5] ?? 0) & 0x40) !== 0)
       signalled.push(i);
   }
   const first = starts.at(0);

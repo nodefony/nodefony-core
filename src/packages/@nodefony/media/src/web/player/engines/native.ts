@@ -59,6 +59,9 @@ export function createNativeEngine(
       video.src = request.url;
     },
     unload,
+    seek(t) {
+      video.currentTime = t;
+    },
     // 3 s en deçà du bord, comme le lecteur du direct : au bord exact, Safari attend.
     liveEdge() {
       const s = video.seekable;

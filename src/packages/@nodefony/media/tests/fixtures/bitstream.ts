@@ -165,6 +165,8 @@ export interface IPpsSpec {
   weightedPred?: boolean;
   weightedBipred?: number;
   redundant?: boolean;
+  /** `entropy_coding_mode_flag` à 0 (CAVLC). Défaut : CABAC. */
+  cavlc?: boolean;
 }
 
 /** Le NAL d'un PPS (type 8), jusqu'à `redundant_pic_cnt_present_flag`. */
@@ -172,7 +174,7 @@ export function ppsNal(spec: IPpsSpec = {}): Uint8Array {
   const w = new BitWriter();
   w.ue(spec.id ?? 0)
     .ue(spec.spsId ?? 0)
-    .u(1, 1);
+    .u(1, spec.cavlc === true ? 0 : 1);
   w.u(1, spec.bottomFieldPoc === true ? 1 : 0);
   w.ue(spec.groups ?? 0);
   w.ue((spec.l0 ?? 1) - 1).ue((spec.l1 ?? 1) - 1);
@@ -497,4 +499,19 @@ export function prng(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Un NAL après réécriture (`patchedBytes`), relu comme un décodeur le lit : si
+ * l'octet −1 change, le code de début a avancé dans le NAL.
+ */
+export function rewritten(
+  nal: Uint8Array,
+  bytes: readonly (readonly [number, number])[],
+): Uint8Array<ArrayBuffer> {
+  const stream = concat([Uint8Array.of(0, 0, 1), nal]);
+  for (const [i, value] of bytes) stream[i + 3] = value;
+  let at = 0;
+  while (stream[at] === 0) at++;
+  return stream.slice(at + 1);
 }

@@ -99,6 +99,9 @@ class FakeVideo extends EventTarget {
 }
 const asVideo = (fake: FakeVideo) => fake as unknown as HTMLVideoElement;
 
+/** Fin du vidage demandé par un déplacement : les images, depuis le segment visé (10 s). */
+const OURS = { type: "video", start: 10, end: Number.POSITIVE_INFINITY };
+
 /** Une horloge qu'on avance à la main. */
 class FakeClock implements IPlayerClock {
   t = 0;
@@ -138,6 +141,7 @@ interface ILoaderContextLike {
     type: string;
     start?: number;
     duration?: number;
+    tagList?: string[][];
     level?: number;
     cc?: number;
   };
@@ -167,6 +171,10 @@ class FakeHls {
     ERROR: "hlsError",
     MANIFEST_PARSED: "hlsManifestParsed",
     LEVEL_LOADED: "hlsLevelLoaded",
+    LEVEL_UPDATED: "hlsLevelUpdated",
+    BUFFER_APPENDED: "hlsBufferAppended",
+    BUFFER_FLUSHING: "hlsBufferFlushing",
+    BUFFER_FLUSHED: "hlsBufferFlushed",
     MEDIA_DETACHING: "hlsMediaDetaching",
     FRAG_LOADED: "hlsFragLoaded",
     FRAG_BUFFERED: "hlsFragBuffered",
@@ -231,6 +239,10 @@ class FakeHls {
     this.recovered++;
   }
   stopped = 0;
+  readonly startLoads: number[] = [];
+  startLoad(t: number): void {
+    this.startLoads.push(t);
+  }
   stopLoad(): void {
     this.stopped++;
   }
@@ -782,7 +794,7 @@ describe("player — déplacements", () => {
     h.loader().load(
       {
         url: "/seg/3.ts",
-        frag: { sn: 3, type: "main", start: 18, duration: 6 },
+        frag: { sn: 3, type: "main", start: 18, duration: 6, tagList: [] },
       },
       {},
       {},
@@ -845,6 +857,7 @@ describe("player — déplacements", () => {
           duration: 2,
           level: 0,
           cc: 0,
+          tagList: [],
           ...more,
         };
         loader.load({ url: `/${sn}.ts`, frag }, {}, {});
@@ -895,6 +908,155 @@ describe("player — déplacements", () => {
       expect(load(8, { level: 1, cc: 1 })).toBe("/8.ts?entry=1");
     });
 
+    it("segment redemandé, recalé par hls.js sur sa première image : l'instant se compte depuis sa fin", async () => {
+      const { h, load } = await arrival();
+      h.startPosition = 11.5;
+      // La liste l'écrit de 2 s (10–12 s) ; reçu, il commence à 11 s.
+      const again = { start: 11, duration: 1, tagList: [["INF", "2.0"]] };
+      expect(load(5, again)).toBe("/5.ts?entry=1&at=1500");
+    });
+
+    describe("déplacement dans le tampon : vidé d'abord, puis redemandé réparé", () => {
+      const buffered = async () => {
+        const a = await arrival();
+        const { r, h } = a;
+        h.hasEnoughToStart = true;
+        h.liveSyncPosition = 17;
+        h.config["liveMaxLatencyDuration"] = 6;
+        const pictures = (list: [number, number][]) => {
+          r.video.buffered = ranges(list);
+          h.emit(FakeHls.Events.BUFFER_APPENDED, {
+            timeRanges: { video: ranges(list) },
+          });
+        };
+        pictures([[10, 20]]);
+        r.video.currentTime = 12;
+        const details = {
+          targetduration: 2,
+          startSN: 5,
+          edge: 20,
+          fragments: Array.from({ length: 5 }, (_, i) => ({
+            sn: 5 + i,
+            start: 10 + 2 * i,
+            duration: 2,
+          })),
+        };
+        const list = (edge: number) => {
+          h.emit(FakeHls.Events.LEVEL_UPDATED, {
+            details: { ...details, edge },
+          });
+          const limit = h.config["liveMaxLatencyDuration"];
+          h.emit(FakeHls.Events.LEVEL_LOADED, { details });
+          return limit;
+        };
+        const flushed = () => {
+          r.video.buffered = ranges([[10, 14]]);
+          h.emit(FakeHls.Events.BUFFER_FLUSHED, OURS);
+        };
+        return { ...a, list, flushed, pictures };
+      };
+
+      it("télécommande : la lecture ne bouge qu'une fois la suite vidée", async () => {
+        const { r, h, list, flushed } = await buffered();
+        list(18);
+        r.player.seek(15);
+        expect(h.triggered).toEqual([FakeHls.Events.BUFFER_FLUSHING]);
+        expect(h.stopped).toBe(1);
+        expect(r.video.currentTime).toBe(12);
+        // Un second déplacement pendant le vidage : le dernier compte.
+        r.player.seek(15.5);
+        expect(h.triggered).toHaveLength(1);
+        flushed();
+        expect(r.video.currentTime).toBe(15.5);
+        expect(h.startLoads).toEqual([15.5]);
+        // Un second avis n'y change rien.
+        h.emit(FakeHls.Events.BUFFER_FLUSHED, OURS);
+        expect(h.startLoads).toEqual([15.5]);
+      });
+
+      it("un vidage du SON fini pendant le nôtre ne déplace pas la lecture", async () => {
+        const { r, h, list } = await buffered();
+        list(18);
+        r.player.seek(15);
+        h.emit(FakeHls.Events.BUFFER_FLUSHED, {
+          type: "audio",
+          start: 0,
+          end: Number.POSITIVE_INFINITY,
+        });
+        expect(r.video.currentTime).toBe(12);
+        expect(h.startLoads).toEqual([]);
+      });
+      it("un vidage d'images de hls.js (autre plage), fini avant le nôtre, ne déplace pas la lecture", async () => {
+        const { r, h, list } = await buffered();
+        list(18);
+        r.player.seek(15);
+        h.emit(FakeHls.Events.BUFFER_FLUSHED, {
+          type: "video",
+          start: 16.004,
+          end: Number.POSITIVE_INFINITY,
+        });
+        expect(r.video.currentTime).toBe(12);
+        h.emit(FakeHls.Events.BUFFER_FLUSHED, OURS);
+        expect(r.video.currentTime).toBe(15);
+      });
+
+      it("au tout début du tampon : un déplacement simple", async () => {
+        const { r, h, list } = await buffered();
+        list(18);
+        r.player.seek(10.05);
+        expect(r.video.currentTime).toBe(10.05);
+        expect(h.triggered).toEqual([]);
+        expect(h.startLoads).toEqual([]);
+      });
+
+      it.each([11, 30])(
+        "hors du tampon (%d s) : l'ancien est vidé, la lecture ne le rejoint jamais",
+        async (t) => {
+          const { r, h, list, flushed, pictures } = await buffered();
+          list(18);
+          pictures([[14, 20]]);
+          r.player.seek(t);
+          expect(h.triggered).toEqual([FakeHls.Events.BUFFER_FLUSHING]);
+          flushed();
+          expect(r.video.currentTime).toBe(t);
+        },
+      );
+
+      it("ouverture, son en retard sur l'image : le segment est redemandé pour l'instant où la lecture part", async () => {
+        const { r, h, list } = await buffered();
+        list(18);
+        h.hasEnoughToStart = false;
+        // Images dès 10 s, son à 11,2 s : la lecture partirait de 11,2 s.
+        r.video.buffered = ranges([[11.2, 13]]);
+        h.emit(FakeHls.Events.BUFFER_APPENDED, {
+          timeRanges: { video: ranges([[10, 14]]) },
+        });
+        expect(h.triggered).toEqual([FakeHls.Events.BUFFER_FLUSHING]);
+        h.emit(FakeHls.Events.BUFFER_FLUSHED, OURS);
+        expect(h.startLoads).toEqual([11.2]);
+      });
+
+      it("différé, segment sorti de la liste : le tampon est gardé", async () => {
+        const { r, h, list, pictures } = await buffered();
+        list(18);
+        pictures([[2, 20]]);
+        r.player.seek(5);
+        expect(r.video.currentTime).toBe(5);
+        expect(h.triggered).toEqual([]);
+      });
+
+      it("trop de retard : le rattrapage de hls.js est fait ici, sa limite rendue aussitôt", async () => {
+        const { r, h, list, flushed } = await buffered();
+        expect(list(18)).toBe(6); // 12 s, 6 s de retard : rien à faire
+        expect(h.triggered).toEqual([]);
+        expect(list(20)).toBe(Number.POSITIVE_INFINITY);
+        expect(h.config["liveMaxLatencyDuration"]).toBe(6);
+        r.video.buffered = ranges([[10, 16]]);
+        flushed();
+        expect(r.video.currentTime).toBe(17);
+      });
+    });
+
     it("déplacement dans le segment qui suit : une arrivée ; tampon à sec sans déplacement : une suite", async () => {
       const { r, h, load } = await arrival();
       h.startPosition = 10;
@@ -904,7 +1066,8 @@ describe("player — déplacements", () => {
       expect(load(6)).toBe("/6.ts");
       r.video.currentTime = 15;
       r.video.seeking = true;
-      expect(load(7)).toBe("/7.ts?entry=1&at=1000");
+      // 0,2 s de marge : une image clé au ras de la cible est la bonne.
+      expect(load(7)).toBe("/7.ts?entry=1&at=1200");
     });
   });
 

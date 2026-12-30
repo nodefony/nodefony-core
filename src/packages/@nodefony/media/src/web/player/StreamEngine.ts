@@ -53,6 +53,8 @@ export interface IStreamEngine {
   unload(): void;
   /** Le bord du direct (point de synchronisation) ; `null` s'il n'est pas connu. */
   liveEdge(): number | null;
+  /** Se déplace à `t` secondes, dans le flux en cours. */
+  seek(t: number): void;
   /** Retard sur le bord du direct, en secondes ; `null` s'il n'est pas connu. */
   latency(): number | null;
   /** Débit mesuré du flux vidéo (bits par seconde de média) ; `null` s'il n'est pas connu. */

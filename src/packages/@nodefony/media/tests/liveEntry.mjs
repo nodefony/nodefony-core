@@ -10,13 +10,14 @@
 // tampon, que le serveur n'a pas réparée, et mesure la reprise.
 // Rendu : une ligne par ouverture en défaut, puis le bilan (refus de décodage,
 // relances du lecteur, première image, retard sur le direct).
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { rolldown } from "rolldown";
 
 const [corpus, count = "36", joined = "3"] = process.argv.slice(2);
@@ -50,6 +51,26 @@ const JOIN = Number(joined);
 const files = readdirSync(corpus)
   .filter((f) => f.endsWith(".ts"))
   .toSorted();
+/** Le premier instant (s) de chaque fichier : la liste écrit des durées vraies. */
+const starts = await Promise.all(
+  files.map(async (f) => {
+    const { stdout } = await promisify(execFile)("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=start_time",
+      "-of",
+      "csv=p=0",
+      join(corpus, f),
+    ]);
+    return Number.parseFloat(stdout);
+  }),
+);
+const lasts = (i, offset) => {
+  const from = starts[i * JOIN + offset];
+  const to = starts[(i + 1) * JOIN + offset];
+  return to > from ? to - from : JOIN;
+};
 const WINDOW = 6;
 const lives = new Map();
 const source = ({ first, offset, t0 }) => ({
@@ -60,11 +81,14 @@ const source = ({ first, offset, t0 }) => ({
       const lines = [
         "#EXTM3U",
         "#EXT-X-VERSION:3",
-        "#EXT-X-TARGETDURATION:" + JOIN,
+        "#EXT-X-TARGETDURATION:" + (JOIN + 1),
         "#EXT-X-MEDIA-SEQUENCE:" + at,
       ];
       for (let i = at; i < at + WINDOW; i++)
-        lines.push("#EXTINF:" + JOIN.toFixed(3) + ",", "s" + i + ".ts");
+        lines.push(
+          "#EXTINF:" + lasts(i, offset).toFixed(3) + ",",
+          "s" + i + ".ts",
+        );
       return Promise.resolve(new TextEncoder().encode(lines.join("\n") + "\n"));
     }
     const i = Number(/^s(\d+)\.ts$/.exec(name)?.[1] ?? Number.NaN);

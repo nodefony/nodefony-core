@@ -894,25 +894,67 @@ doit sortir. Deux règles, ensemble :
   Prix : un retard de 0,2 à 0,4 s de plus sur le direct (médiane mesurée).
 
 Une arrivée est aussi un changement de qualité ou de discontinuité, un tampon
-vidé par une reprise, et un déplacement dans le segment qui suit. Reste un
-déplacement DANS le tampon vers une image clé non réparée (13 sur 96 au banc) :
-la reprise sur place passe désormais par une arrivée réparée, et l'image
-revient en 129 ms (1 045 ms avant, par une relance du lecteur) — recharger à
-chaque déplacement coûterait aux 83 autres. Banc `liveEntry.mjs`, 111 segments
-réels, Chrome 159, mêmes instants visés : 4 ouvertures sur 36 sans image avant,
-0 après ; première image 76 → 51 ms (médiane).
+vidé par une reprise, et un déplacement dans le segment qui suit. Banc
+`liveEntry.mjs`, 111 segments réels, Chrome 159, mêmes instants visés : 4
+ouvertures sur 36 sans image avant, 0 après.
 
-Budgets relevés par l'auteur le 2026-12-30 : `media/format` 8 → 8,5 Ko (8,10
-mesuré), `media/server` 11 → 11,5 Ko (11,12 mesuré).
-
-Reste connu : au raccord de deux tampons (recul hors tampon, puis lecture
-jusqu'à l'ancien), le segment suivant passe pour une arrivée alors que le
-décodeur est en lecture continue (lu dans le code, pas reproduit).
+**Déplacement DANS le tampon** (retour au direct, télécommande, et surtout le
+rattrapage de hls.js quand le retard dépasse sa limite) : Chrome repartait d'une
+image clé non réparée — 13 refus sur 96 au banc. Même chose à l'OUVERTURE quand
+le son commence après l'image : la lecture part où les deux existent, donc après
+la clé réparée ; le segment est alors redemandé pour cet instant. Décidé : **vider d'abord, se déplacer ensuite** (`IStreamEngine.seek`).
+La suite du tampon est vidée depuis le segment visé, la lecture se déplace, le
+segment est redemandé en arrivée. Vider après le déplacement ne suffit pas :
+Chrome a déjà commencé à décoder (9 refus sur 96). Le rattrapage de hls.js est
+fait ici, à l'annonce de la liste (`LEVEL_UPDATED`, émise juste avant lui).
+La règle est stricte : hors du début exact du tampon d'IMAGES, on vide (se
+fier à l'instant demandé laissait 5 refus sur 384). Après : 0 refus sur 384,
+reprise en 41 ms (médiane), jusqu'à 3 s près du direct (la suite n'existe pas). Un segment sorti de la
+liste (différé) n'est plus au serveur : son tampon est gardé, la reprise du
+décodeur reste le filet. hls.js recale le début d'un segment déjà reçu sur sa
+première image : `at` se compte depuis la fin, avec la durée de la liste.
 
 `planEntry` s'arrête quand les images reçues remplissent la mémoire du décodeur
 (`max_num_ref_frames`), plus à l'image clé suivante : une image I non IDR ne
-vide pas cette mémoire. Les MMCO 4 de comblement restent dans la plage de
-`max_long_term_frame_idx_plus1` (§7.4.3.3, non vérifié).
+vide pas cette mémoire.
+
+Une MMCO qui vise une image absente retire à la place une image de
+**remplacement**, celle par laquelle le décodeur a comblé le trou de
+`frame_num` : sa mémoire garde le même nombre d'images que celle de l'encodeur.
+Les données de la tranche ne bougent pas : l'en-tête raccourci avance dans le NAL,
+et les octets libérés devant le code de début deviennent des
+`trailing_zero_8bits` du NAL précédent (UIT-T H.264 (08/2021) §B.1.1). En CABAC,
+les données commencent à un octet aligné (§7.3.4) : toute longueur convient. En
+CAVLC, elles suivent l'en-tête au bit près : il ne rétrécit que d'octets
+entiers, une MMCO 4 (une au plus, §7.4.3.3) complète, et 4 bits de reste sont
+un refus.
+
+**Aucune image à retirer : la fenêtre glissante** (§8.2.5.3,
+`adaptive_ref_pic_marking_mode_flag` à 0), et non des MMCO sans effet. Cause des
+derniers refus, prouvée : quand le décodeur matériel refuse le flux, Chrome en
+prend un autre au départ, qui peut relire l'image clé SANS vider sa mémoire. Les
+MMCO sans retrait y faisaient tenir 5 images pour 4 ; la fenêtre glissante fait
+la place dans les deux cas. Deux directs HD de 9 min, 1213 clés : relues
+mémoire non vide (`entryKeys.mjs`, `TWICE=1`), 58 débordaient, plus aucune ;
+dans Chrome 159, 12 refus sur 240 avant, 0 sur 648 après.
+
+**Toutes les tranches de l'image** : le plan n'est clos qu'à l'image SUIVANTE.
+Sinon, un extrait coupé dans une image à plusieurs tranches n'en réparait
+qu'une partie, contre §7.4.3.3 (même marquage dans toutes).
+
+**B de tête qui sert de RÉFÉRENCE** (8 clés sur 1231, deux directs HD de 9 min) :
+sa liste vise le groupe d'avant, elle n'est pas décodable. Elle est retirée avec
+les B qui la suivent, jusqu'à la première P ; le décodeur comble son
+`frame_num`. Images rendues : toutes identiques à la lecture continue. Banc
+`entryKeys.mjs` : Chrome entre par chacune des clés — 0 refus dû à l'entrée (un
+seul endroit refusé, abîmé à la réception, que ffmpeg signale aussi). 80 110
+images décodées comparées à la lecture continue : 7 diffèrent, à deux endroits ;
+les 3 du second diffèrent aussi sans réparation.
+
+Budgets fixés par l'auteur le 2026-12-30, en chiffres ronds : `media/format`
+9 Ko (8,49 mesuré), `media/server` 12 Ko (11,45 mesuré). Coût d'une arrivée,
+405 segments réels : 1,3 → 0,6 ms (médiane), 550 → 240 Ko de mémoire ; un
+segment conforme : 0,05 ms, inchangé.
 
 Banc (`clientMediaServerLiveChrome.test.ts`, ffmpeg en temps réel, hls.js
 réel ; mesures du 2026-12-07, Chrome de bureau) :
@@ -1241,11 +1283,11 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 
 ## Les entrées [décidé]
 
-| Entrée publique                     | Contenu                                                                             | Budget (b)                  |
-| ----------------------------------- | ----------------------------------------------------------------------------------- | --------------------------- |
-| `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                     |
-| `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur    |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 11,5 Ko (11,12 Ko mesuré) |
+| Entrée publique                     | Contenu                                                                             | Budget (b)                |
+| ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------- |
+| `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                   |
+| `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur  |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 12 Ko (11,45 Ko mesuré) |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait

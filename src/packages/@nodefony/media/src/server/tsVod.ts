@@ -19,7 +19,6 @@ import {
   entrySegment,
   prepareEntry,
   psiOf,
-  stripM2ts,
   videoPidOf,
 } from "../format/mpegts";
 import type { IByteSource } from "../format/core/types";
@@ -77,7 +76,6 @@ function asTs(
   reserve = 0,
 ): Uint8Array<ArrayBuffer> {
   if (packet === M2TS_PACKET) {
-    if (reserve === 0) return stripM2ts(bytes);
     const n = Math.floor(bytes.length / M2TS_PACKET);
     const out = new Uint8Array(reserve + n * TS_PACKET);
     for (let i = 0; i < n; i++)

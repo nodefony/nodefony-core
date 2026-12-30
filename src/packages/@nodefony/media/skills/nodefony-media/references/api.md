@@ -95,11 +95,12 @@ Signatures qui se devinent mal :
   intact). `entrySegment(ts, videoPid, key)` ⚠ ne déplace aucun octet : ce qui précède l'entrée
   devient des paquets nuls, le premier PES audio est aligné sur une trame ADTS.
 - `isCleanEntry(nals)` → `true` · `false` · `null` (les NAL s'arrêtent avant l'image clé
-  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches, drops }` (`drops` : les
-  tranches des images B de tête non référence à retirer, cf `prepareEntry` qui les passe au type
-  de NAL 30, ignoré) ;
+  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches, drops, closed }` :
+  `drops`, les tranches des images B de tête à retirer (type de NAL 30, ignoré) ; `closed`, le
+  plan est complet (`false` : l'extrait finit trop tôt, donner plus d'octets).
   `patchedBytes(patch)` → `[rang dans le NAL, octet][]`, ou `null` si la réécriture toucherait un
-  octet d'échappement. Pour une ENTRÉE seulement, jamais en lecture continue.
+  octet d'échappement. **Le rang peut valoir −1** : l'en-tête raccourci avance dans le NAL, le
+  `01` du code de début avec lui. Pour une ENTRÉE seulement, jamais en lecture continue.
 - `readSps`, `readPps`, `readSliceMarking` **lèvent `RangeError`** sur un NAL tronqué ou une
   syntaxe hors périmètre (FMO) ; `readSliceMarking` rend `null` tant que le SPS ou le PPS manque.
 - `hasFieldPictures(flux)` (flux élémentaire H.264, `elementaryStream`) → `true` si une tranche

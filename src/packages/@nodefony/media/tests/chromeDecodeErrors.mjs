@@ -112,7 +112,7 @@ const OPEN = {
       "Page.addScriptToEvaluateOnNewDocument",
       {
         source:
-          '(() => { const L = window.__cap = { buf: [], errs: [], n: 0 };\n const ap = SourceBuffer.prototype.appendBuffer; const add = MediaSource.prototype.addSourceBuffer; let id = 0;\n MediaSource.prototype.addSourceBuffer = function (t) { const s = add.call(this, t); s.__id = ++id + " " + t; return s; };\n SourceBuffer.prototype.appendBuffer = function (d) { const u = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice(); L.buf.push({ k: this.__id, t: performance.now(), off: this.timestampOffset, u }); if (L.buf.length > 60) { const i = L.buf.findIndex((b) => b.u.length > 3000); L.buf.splice(i < 0 ? 0 : i, 1); } return ap.call(this, d); };\n const seen = new WeakSet(); setInterval(() => { const v = document.querySelector("nodefony-player")?.video; if (v && !seen.has(v)) { seen.add(v); v.muted = true; v.addEventListener("error", () => { if (L.errs.length === 0) L.kept = L.buf.slice(); L.errs.push(Math.round(performance.now()) + " t" + v.currentTime.toFixed(3) + " " + (v.error?.message ?? "?")); }); } }, 20); })();',
+          '(() => { const L = window.__cap = { buf: [], errs: [], n: 0, moves: 0 };\n const ap = SourceBuffer.prototype.appendBuffer; const add = MediaSource.prototype.addSourceBuffer; let id = 0;\n MediaSource.prototype.addSourceBuffer = function (t) { const s = add.call(this, t); s.__id = ++id + " " + t; return s; };\n SourceBuffer.prototype.appendBuffer = function (d) { const u = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice(); L.buf.push({ k: this.__id, t: performance.now(), off: this.timestampOffset, u }); if (L.buf.length > 60) { const i = L.buf.findIndex((b) => b.u.length > 3000); L.buf.splice(i < 0 ? 0 : i, 1); } return ap.call(this, d); };\n const seen = new WeakSet(); setInterval(() => { const v = document.querySelector("nodefony-player")?.video; if (v && !seen.has(v)) { seen.add(v); v.muted = true; v.addEventListener("seeking", () => { if (v.played.length > 0) L.moves++; }); v.addEventListener("error", () => { if (L.errs.length === 0) L.kept = L.buf.slice(); L.errs.push(Math.round(performance.now()) + " t" + v.currentTime.toFixed(3) + " " + (v.error?.message ?? "?")); }); } }, 20); })();',
       },
       sessionId,
     );
@@ -162,6 +162,7 @@ try {
   const { writeFileSync: wf, mkdirSync: mk } = await import("node:fs");
   const end = Date.now() + Number(process.env.FOR ?? "440") * 1000;
   let opens = 0,
+    moves = 0,
     bad = 0;
   while (Date.now() < end && bad < 4) {
     const n = opens % 2 ? service : other;
@@ -175,6 +176,7 @@ try {
     });
     await page.ev("document.querySelector(" + c + ").click()");
     await wait(opens % 3 ? 7000 : 14000);
+    moves += await page.ev("return window.__cap.moves");
     const e = await page.ev("return window.__cap.errs");
     if (e.length > 0) {
       bad++;
@@ -206,7 +208,9 @@ try {
       }
     }
   }
-  console.log("ouvertures " + opens + ", erreurs " + bad);
+  console.log(
+    "ouvertures " + opens + ", déplacements " + moves + ", erreurs " + bad,
+  );
 } catch (e) {
   console.log(browser + " · " + service + " ÉCHEC : " + e.message);
 } finally {

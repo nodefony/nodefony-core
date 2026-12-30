@@ -670,14 +670,14 @@ export function createPlayer(
         restart(target);
         return;
       }
-      video.currentTime = target;
+      engine.seek(target);
     },
     suspend() {
       engine?.suspend();
     },
     seekToLive() {
       const edge = engine?.liveEdge() ?? null;
-      if (edge !== null) video.currentTime = edge;
+      if (edge !== null) engine?.seek(edge);
     },
     setAudioTrack(idOrLang) {
       if (idOrLang === null) {

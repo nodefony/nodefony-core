@@ -60,12 +60,19 @@ export async function loadHls(): Promise<HlsClass> {
   return (await import("hls.js")).default;
 }
 
-/** Le dernier segment vidéo chargé, et l'arrivée en cours ; relu à chaque segment. */
+/** Les segments vidéo chargés, et l'arrivée en cours ; relu à chaque segment. */
 interface IEntryPlan {
   hls: Hls | null;
+  /** Un direct : ouvert sans instant demandé. */
+  readonly live: boolean;
+  /** Le numéro du dernier segment chargé. */
   lastSn: number;
-  lastLevel: number;
-  lastCc: number;
+  /** Sa qualité et sa discontinuité. */
+  lastCoding: string;
+  /** Ce qui est en tampon d'images, son mis à part ; `null` : rien. */
+  picture: TimeRanges | null;
+  /** L'instant (s) que visait la dernière arrivée ; −1 : aucun. */
+  aim: number;
   /** Une arrivée est demandée, la lecture n'y est pas encore. */
   arriving: boolean;
 }
@@ -73,10 +80,19 @@ interface IEntryPlan {
 /** Avant tout segment, ou tampon vidé : le prochain est une arrivée. */
 const NO_SEGMENT = -2;
 
+/** Ce qui fait que deux segments voisins se décodent d'une traite. */
+const codingOf = (frag: Fragment): string => `${frag.level}/${frag.cc}`;
+
 /** Un segment de la vidéo (`main`), pas d'une piste son ou de sous-titres. */
 function isVideo(frag: Fragment): boolean {
   const type: string = frag.type;
   return type === "main";
+}
+
+/** La durée (s) qu'écrit la liste (`EXTINF`, RFC 8216 §4.3.2.1) : hls.js recale `duration`. */
+function listed({ tagList, duration }: Fragment): number {
+  const inf = tagList.find(([name]) => name === "INF")?.at(1);
+  return inf === undefined ? duration : Number(inf);
 }
 
 /** Les attributs client (`X-…`) d'un rendu `EXT-X-MEDIA` ; `null` s'il n'y en a pas. */
@@ -88,6 +104,14 @@ function clientAttributes(
     if (key.startsWith("X-") && typeof value === "string") out[key] = value;
   return Object.keys(out).length > 0 ? out : null;
 }
+
+/**
+ * Marge (s) ajoutée à l'instant visé par un déplacement en direct : la liste et
+ * les images ne sont pas datées au même instant près. Une image clé au ras de la
+ * cible est alors celle qu'on répare, et la lecture part d'elle ; sans marge, ce
+ * serait la précédente, et Chrome repartirait de celle-ci.
+ */
+const ENTRY_MARGIN_S = 0.2;
 
 /** Plus loin que ce trou (s), ce n'est plus un segment d'arrivée décalé : hls.js s'en charge. */
 const MAX_ENTRY_GAP_S = 12;
@@ -130,16 +154,24 @@ function entryLoader(
           hls === null || hls.hasEnoughToStart
             ? video.currentTime
             : hls.startPosition;
-        const at = target - frag.start;
-        const inside = at >= 0 && at < frag.duration;
+        const { start, duration } = frag;
+        const inside = target >= start && target < start + duration;
         if (
           frag.sn !== plan.lastSn + 1 ||
-          frag.level !== plan.lastLevel ||
-          frag.cc !== plan.lastCc ||
+          codingOf(frag) !== plan.lastCoding ||
           (inside && video.seeking)
         ) {
           plan.arriving = true;
-          context.url = entryUrl(context.url, inside ? at * 1000 : null);
+          plan.aim = -1;
+          // Déjà chargé une fois, son début a été recalé par hls.js sur la
+          // première image reçue, l'image clé réparée. Sa fin n'a pas bougé :
+          // l'instant se compte depuis elle, avec la durée de la liste.
+          const margin = plan.live && video.seeking ? ENTRY_MARGIN_S : 0;
+          if (inside) plan.aim = target + margin;
+          const at = inside
+            ? target + margin - start - duration + listed(frag)
+            : null;
+          context.url = entryUrl(context.url, at === null ? null : at * 1000);
         }
       }
       const relay: LoaderCallbacks<LoaderContext> = {
@@ -192,6 +224,23 @@ function skipEntryGap(video: HTMLVideoElement): boolean {
   }
   if (next - now < MAX_ENTRY_GAP_S) video.currentTime = next + 0.05;
   return false;
+}
+
+/** Si près (s) du début d'un tampon, le décodeur part de son image clé de tête, réparée. */
+const ENTRY_NEAR_S = 0.1;
+
+/**
+ * Le décodeur, posé à `t`, partirait-il d'une image clé que rien n'a réparée ?
+ * Non au début du tampon vidéo. Oui s'il reste ailleurs un tampon, que la
+ * lecture rejoindrait.
+ */
+function isUnsafe(picture: TimeRanges | null, t: number): boolean {
+  if (picture === null) return false;
+  for (let i = 0; i < picture.length; i++) {
+    const start = picture.start(i);
+    if (start <= t && t < picture.end(i)) return t - start > ENTRY_NEAR_S;
+  }
+  return picture.length > 0;
 }
 
 /** Écart (s) à la dernière reprise au-delà duquel une erreur est une autre erreur. */
@@ -275,6 +324,106 @@ function timeshift(
   };
 }
 
+/**
+ * Les départs de lecture d'un direct réparé : ouverture, retour au direct,
+ * télécommande, rattrapage de hls.js. Chrome part de l'image clé qui précède la
+ * position ; il ne doit donc y avoir, avant elle, que celle que le serveur a
+ * réparée ({@link isUnsafe}). Sinon les images sont d'abord vidées, puis le
+ * segment redemandé en arrivée. Vider APRÈS le déplacement ne suffit pas :
+ * Chrome a déjà commencé à décoder (mesuré le 2026-12-30). Un segment sorti de
+ * la liste (différé) n'est plus au serveur : le tampon est gardé.
+ *
+ * @returns de quoi se déplacer
+ */
+function repairedMoves(
+  hls: Hls,
+  { Events }: HlsClass,
+  video: HTMLVideoElement,
+  plan: IEntryPlan,
+): (t: number) => void {
+  let details: LevelDetails | null = null;
+  /** Où aller, une fois les images vidées ; `null` : rien en cours. */
+  let target: number | null = null;
+  /** D'où part le vidage demandé (s). */
+  let from = 0;
+  const moveTo = (t: number): void => {
+    // Vidage en cours : le dernier déplacement demandé compte.
+    if (target !== null) {
+      target = t;
+      return;
+    }
+    const first = details?.fragments.at(0)?.start ?? Number.POSITIVE_INFINITY;
+    if (t < first || !isUnsafe(plan.picture, t)) {
+      video.currentTime = t;
+      return;
+    }
+    target = t;
+    from = first;
+    plan.lastSn = NO_SEGMENT;
+    hls.stopLoad();
+    hls.trigger(Events.BUFFER_FLUSHING, {
+      startOffset: first,
+      endOffset: Number.POSITIVE_INFINITY,
+      type: "video",
+    });
+  };
+  hls.on(Events.BUFFER_FLUSHED, (_e, { type, start, end, error }) => {
+    // Le nôtre seul : hls.js vide aussi le son (langue) et des images (qualité).
+    if (target === null || type !== "video") return;
+    if (
+      error === undefined &&
+      (start !== from || end !== Number.POSITIVE_INFINITY)
+    )
+      return;
+    const t = target;
+    target = null;
+    plan.picture = null;
+    video.currentTime = t;
+    hls.startLoad(t);
+  });
+  hls.on(Events.MEDIA_DETACHING, () => {
+    target = null;
+    plan.picture = null;
+  });
+  hls.on(Events.BUFFER_APPENDED, (_e, { timeRanges }) => {
+    plan.picture = timeRanges.video ?? null;
+    // Ouverture : la lecture part où image ET son existent. Un son en retard la
+    // ferait partir plus loin que l'image clé réparée.
+    if (hls.hasEnoughToStart || target !== null) return;
+    const { buffered } = video;
+    const start = buffered.length > 0 ? buffered.start(0) : -1;
+    if (start > plan.aim && isUnsafe(plan.picture, start)) moveTo(start);
+  });
+  // Trop de retard : hls.js va se déplacer, juste après cet événement. La
+  // limite est levée le temps qu'il passe son tour, le déplacement fait ici.
+  const { config } = hls;
+  let restore: (() => void) | null = null;
+  hls.on(Events.LEVEL_UPDATED, (_e, data) => {
+    ({ details } = data);
+    const sync = hls.liveSyncPosition;
+    const own = config.liveMaxLatencyDuration;
+    const limit =
+      own ?? config.liveMaxLatencyDurationCount * details.targetduration;
+    if (
+      sync === null ||
+      !hls.hasEnoughToStart ||
+      video.currentTime >= Math.min(sync, details.edge - limit)
+    )
+      return;
+    config.liveMaxLatencyDuration = Number.POSITIVE_INFINITY;
+    restore = () => {
+      if (own === undefined) delete config.liveMaxLatencyDuration;
+      else config.liveMaxLatencyDuration = own;
+    };
+    moveTo(sync);
+  });
+  hls.on(Events.LEVEL_LOADED, () => {
+    restore?.();
+    restore = null;
+  });
+  return moveTo;
+}
+
 export function createHlsEngine(
   video: HTMLVideoElement,
   host: IEngineHost,
@@ -288,6 +437,8 @@ export function createHlsEngine(
   let onMediaError: (() => void) | null = null;
   /** Retire les écouteurs du différé posés sur la `<video>`. */
   let detachTimeshift: (() => void) | null = null;
+  /** Se déplacer dans un direct réparé ; `null` : `currentTime` suffit. */
+  let moveTo: ((t: number) => void) | null = null;
   /** La liste de la qualité en cours, celle de hls.js : jamais recopiée. */
   let details: LevelDetails | null = null;
   let tracks: readonly IPlayerAudioTrack[] = [];
@@ -304,6 +455,7 @@ export function createHlsEngine(
     onMediaError = null;
     detachTimeshift?.();
     detachTimeshift = null;
+    moveTo = null;
     detachHls?.();
     detachHls = null;
     hls?.destroy();
@@ -319,9 +471,11 @@ export function createHlsEngine(
       ({ level } = request);
       const plan: IEntryPlan = {
         hls: null,
+        live: request.startAt < 0,
         lastSn: NO_SEGMENT,
-        lastLevel: NO_SEGMENT,
-        lastCc: NO_SEGMENT,
+        lastCoding: "",
+        picture: null,
+        aim: -1,
         arriving: false,
       };
       const own: HlsSettings = { startPosition: request.startAt };
@@ -333,7 +487,7 @@ export function createHlsEngine(
         // réparée : posée plus loin, Chrome pourrait repartir d'une suivante,
         // que rien n'a réparée. Une VOD ouverte à un instant le garde : l'index
         // des images clés du serveur suffit à le servir.
-        if (request.startAt < 0)
+        if (plan.live)
           own.startOnSegmentBoundary = config.startOnSegmentBoundary ?? true;
       }
       const p = new HlsCtor({ ...config, ...own });
@@ -393,13 +547,14 @@ export function createHlsEngine(
       p.on(Events.MEDIA_DETACHING, () => {
         plan.lastSn = NO_SEGMENT;
       });
+      if (request.entry && plan.live)
+        moveTo = repairedMoves(p, HlsCtor, video, plan);
       p.on(Events.FRAG_LOADED, (_e, data) => {
         if (!isVideo(data.frag)) return;
         host.stage("segment");
         if (typeof data.frag.sn === "number") {
           plan.lastSn = data.frag.sn;
-          plan.lastLevel = data.frag.level;
-          plan.lastCc = data.frag.cc;
+          plan.lastCoding = codingOf(data.frag);
         }
         const { duration } = data.frag;
         if (duration > 0) {
@@ -437,6 +592,10 @@ export function createHlsEngine(
     },
     unload,
     liveEdge: () => hls?.liveSyncPosition ?? null,
+    seek(t) {
+      if (moveTo === null) video.currentTime = t;
+      else moveTo(t);
+    },
     bitrate: () => (bps > 0 ? bps : null),
     suspend: () => hls?.stopLoad(),
     // hls.js vide son tampon son puis charge la piste : aucun fondu. Une piste

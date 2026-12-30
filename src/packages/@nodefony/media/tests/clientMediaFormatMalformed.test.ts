@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import {
   NalBitReader,
   isCleanEntry,
-  neutralMmco,
   patchedBytes,
   planEntry,
   readPps,
@@ -24,7 +23,13 @@ import {
   readSps,
   splitNals,
 } from "../src/format/h264";
-import type { IEntryPlan, INal, IPps, ISps } from "../src/format/h264";
+import type {
+  IEntryPlan,
+  INal,
+  IPps,
+  ISliceMarking,
+  ISps,
+} from "../src/format/h264";
 import {
   NULL_PID,
   alignAdts,
@@ -73,6 +78,7 @@ import {
   packetize,
   pesHeader,
   ppsNal,
+  rewritten,
   sample,
   sliceBits,
   sliceNal,
@@ -109,7 +115,7 @@ function repaired(nals: readonly INal[], plan: IEntryPlan): INal[] {
   const fixed = nals.map((n) => ({ ...n, data: Uint8Array.from(n.data) }));
   for (const patch of plan.patches) {
     const target = must(fixed.at(nals.findIndex((n) => n.data === patch.nal)));
-    for (const [i, value] of must(patchedBytes(patch))) target.data[i] = value;
+    target.data = rewritten(patch.nal, must(patchedBytes(patch)));
   }
   for (const drop of plan.drops) {
     const target = must(fixed.at(nals.findIndex((n) => n.data === drop)));
@@ -319,6 +325,8 @@ describe("H.264 — SPS et PPS", () => {
       weightedPred: true,
       weightedBipred: 2,
       redundantPicCnt: true,
+      cabac: true,
+      deblocking: true,
     };
     expect(
       readPps(
@@ -343,6 +351,8 @@ describe("H.264 — SPS et PPS", () => {
       weightedPred: false,
       weightedBipred: 0,
       redundantPicCnt: false,
+      cabac: true,
+      deblocking: true,
     });
   });
 
@@ -694,7 +704,11 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     const open = group(wide, {}, [I(3), P(4), P(5), I(6)]);
     expect(isCleanEntry(open)).toBe(true);
     expect(isCleanEntry(open.slice(0, -1))).toBeNull();
-    expect(planEntry(nals)).toEqual({ verdict: true, patches: [], drops: [] });
+    expect(planEntry(nals)).toMatchObject({
+      verdict: true,
+      patches: [],
+      drops: [],
+    });
   });
 
   it("rien à lire : indécis ; tranches avant l'image I, NAL étrangers, PPS inconnu : ignorés", () => {
@@ -769,10 +783,30 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
       must(sliced.at(4)).data,
     ]);
     expect(isCleanEntry(repaired(sliced, two))).toBe(true);
-    // Une image de RÉFÉRENCE à la liste trop longue ne se retire pas : les
-    // suivantes s'appuieraient sur elle.
-    const ref = group(sps, {}, [I(3), { ...lead, refIdc: 1 }, P(4), I(5)]);
-    expect(planEntry(ref)).toEqual({ verdict: false, patches: [], drops: [] });
+    // Une P à la liste trop longue ne se retire pas, ni une B de référence
+    // ailleurs qu'en tête : tout le groupe s'appuie sur elles.
+    for (const late of [
+      [P(4, { override: [5, 1] })],
+      [
+        P(4),
+        {
+          ...lead,
+          frameNum: 5,
+          refIdc: 1,
+          override: [5, 1] as [number, number],
+        },
+      ],
+    ])
+      expect(
+        planEntry(
+          group({ maxRef: 4, frameNumBits: 4 }, {}, [
+            I(3),
+            ...late,
+            P(6),
+            I(7),
+          ]),
+        ),
+      ).toMatchObject({ verdict: false, patches: [], drops: [] });
   });
 
   it("image I de frame_num 0 : aucune image à combler, la 1re P n'a qu'une référence", () => {
@@ -814,38 +848,66 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
   // Les groupes à réparer entrent sur frame_num 0 : la mémoire du décodeur
   // n'est pas pleine, et une MMCO qui ne retire rien ne la fait pas déborder.
 
-  it("MMCO 1 vers une image absente : refusée telle quelle, réparée à longueur égale", () => {
+  /** Le marquage de la 1re tranche P d'un groupe (après SPS, PPS, I). */
+  const markingOf = (nals: readonly INal[], s: ISpsSpec, p: IPpsSpec = {}) =>
+    must(
+      readSliceMarking(
+        must(nals.at(3)).data,
+        new Map([[0, readPps(ppsNal(p))]]),
+        new Map([[0, readSps(spsNal(s))]]),
+      ),
+    );
+  const opsOf = (m: ISliceMarking) => m.mmco.map((o) => [o.op, o.value]);
+
+  it("toutes les MMCO sans cible : fenêtre glissante, l'en-tête avance, les données ne bougent pas", () => {
     // curr 1, valeur 5 → frame_num −5 : d'avant l'entrée. ue(1) + ue(5) = 8 bits.
-    const nals = group(wide, {}, [I(0), P(1, { mmco: [[1, 5]] }), I(2)]);
+    const tail = [0xb5, 0x6d, 0x5a, 0xa5, 0x77];
+    const nals = group(wide, {}, [I(0), P(1, { mmco: [[1, 5]], tail }), I(2)]);
     expect(isCleanEntry(nals)).toBe(false);
     const plan = planEntry(nals);
     expect(plan.verdict).toBe(true);
-    expect(plan.patches.length).toBe(1);
-    // 8 bits rendus à une MMCO 4 : ue(4) (5 bits) + ue(1) (3 bits).
-    expect(plan.patches.at(0)?.bits).toEqual(
-      new BitWriter().ue(4).ue(1).bits(),
-    );
+    const patch = must(plan.patches.at(0));
+    expect(plan.patches).toHaveLength(1);
+    // Le drapeau et l'opération de fin partent aussi : un seul bit reste.
+    expect(patch.bits).toEqual([0]);
+    const bytes = must(patchedBytes(patch));
+    // Le NAL garde sa fin, au même endroit ; le code de début a avancé.
+    expect(bytes.at(0)).toEqual([-1, 0]);
     const fixed = repaired(nals, plan);
-    expect(fixed.map((n) => n.data.length)).toEqual(
-      nals.map((n) => n.data.length),
-    );
+    const p = must(fixed.at(3)).data;
+    expect(p.length).toBeLessThan(patch.nal.length);
+    expect(p.slice(-3)).toEqual(patch.nal.slice(-3));
     expect(isCleanEntry(fixed)).toBe(true);
-    // La tranche réparée porte une MMCO 4, et la suite de son en-tête est intacte.
-    const s = readSps(spsNal(wide));
-    const p = readPps(ppsNal());
-    const marking = readSliceMarking(
-      must(fixed.at(3)).data,
-      new Map([[0, p]]),
-      new Map([[0, s]]),
-    );
-    expect(marking?.mmco.map((o) => [o.op, o.value])).toEqual([[4, 1]]);
-    // Seule la tranche P a changé, et d'un seul octet.
-    const changed = fixed.flatMap((n, k) =>
-      [...n.data.keys()]
-        .filter((i) => n.data[i] !== nals.at(k)?.data[i])
-        .map(() => k),
-    );
-    expect(changed).toEqual([3]);
+    expect(opsOf(markingOf(fixed, wide))).toEqual([]);
+    // Rien d'autre n'a changé.
+    for (const k of [0, 1, 2, 4])
+      expect(must(fixed.at(k)).data).toEqual(must(nals.at(k)).data);
+  });
+
+  it("image clé lue DEUX fois sans vider la mémoire (Chrome change de décodeur) : la réparation tient", () => {
+    // Mesuré le 2026-12-30 : clé de frame_num 0, mémoire de 4. Relue après une
+    // P, le décodeur comble 13, 14, 15 : pleine. Une MMCO sans retrait sur la P
+    // en ferait une 5e, refusée ; la fenêtre glissante fait la place.
+    const four: ISpsSpec = { maxRef: 4, frameNumBits: 4 };
+    const gone = {
+      mmco: [
+        [1, 3],
+        [1, 2],
+        [1, 1],
+      ],
+    };
+    const nals = group(four, {}, [I(0), P(1, gone), P(2), P(3), P(4), I(5)]);
+    const plan = planEntry(nals);
+    expect(plan.verdict).toBe(true);
+    const fixed = repaired(nals, plan);
+    expect(opsOf(markingOf(fixed, four))).toEqual([]);
+    // Dans une mémoire déjà pleine (12 à 15), la même suite reste lisible.
+    const full = group(four, {}, [I(14), P(15)]);
+    expect(isCleanEntry([...full, ...fixed.slice(2)])).toBe(true);
+    // Témoin : une MMCO qui ne retire rien y déborde.
+    const over = group(four, {}, [I(0), P(1, { mmco: [[4, 0]] }), P(2)]);
+    expect(isCleanEntry(over)).not.toBe(false);
+    expect(isCleanEntry([...full, ...over.slice(2)])).toBe(false);
   });
 
   it("réparation : les MMCO valides sont gardées, à l'identique et dans l'ordre", () => {
@@ -858,38 +920,64 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     const nals = group(wide, {}, [I(0), P(1, { mmco }), I(2)]);
     const plan = planEntry(nals);
     expect(plan.verdict).toBe(true);
-    // Place libérée : ue(1) + ue(9) = 3 + 7, ue(1) + ue(11) = 3 + 7 → 20 bits,
-    // comblés par trois MMCO 4 (8 + 6 + 6 bits), valeurs dans la plage.
-    const kept = new BitWriter().ue(1).ue(0).bits();
-    const bits = must(plan.patches.at(0)).bits;
-    expect(bits.slice(0, kept.length)).toEqual(kept);
-    expect(bits.length).toBe(kept.length + 20);
-    const s = readSps(spsNal(wide));
-    const p = readPps(ppsNal());
-    const marking = must(
-      readSliceMarking(
-        must(repaired(nals, plan).at(3)).data,
-        new Map([[0, p]]),
-        new Map([[0, s]]),
-      ),
+    expect(must(plan.patches.at(0)).bits).toEqual(
+      new BitWriter().ue(1).ue(0).bits(),
     );
-    expect(marking.mmco.map((o) => [o.op, o.value])).toEqual([
-      [1, 0],
-      [4, 1],
-      [4, 0],
-      [4, 0],
-    ]);
-    expect(isCleanEntry(repaired(nals, plan))).toBe(true);
+    const fixed = repaired(nals, plan);
+    expect(opsOf(markingOf(fixed, wide))).toEqual([[1, 0]]);
+    expect(isCleanEntry(fixed)).toBe(true);
   });
 
-  it("réparation impossible : place trop courte (4 bits), impaire, ou opérations à long terme", () => {
-    // I(0) puis P(2) : frame_num 1 manque. ue(1) + ue(0) = 4 bits < 6.
-    const short = group(wide, {}, [I(0), P(2, { mmco: [[1, 0]] }), I(3)]);
-    expect(planEntry(short)).toEqual({
-      verdict: false,
-      patches: [],
-      drops: [],
+  it("CAVLC : les données suivent l'en-tête au bit près — il ne rétrécit que d'octets entiers", () => {
+    const cavlc: IPpsSpec = { cavlc: true };
+    const fix = (value: number, maxRef = 4) => {
+      const s: ISpsSpec = { maxRef, frameNumBits: 4 };
+      const nals = group(s, cavlc, [I(0), P(1, { mmco: [[1, value]] }), I(2)]);
+      const plan = planEntry(nals);
+      if (plan.verdict !== true) return plan.verdict;
+      const fixed = repaired(nals, plan);
+      expect(isCleanEntry(fixed)).toBe(true);
+      // Les 2 octets de données et le bit d'arrêt : mêmes octets, même place.
+      expect(must(fixed.at(3)).data.slice(-2)).toEqual(
+        must(nals.at(3)).data.slice(-2),
+      );
+      return opsOf(markingOf(fixed, s, cavlc));
+    };
+    expect(fix(1)).toEqual([[4, 0]]); // 6 bits : une MMCO 4, valeur 0
+    expect(fix(5)).toEqual([]); // 8 bits : un octet
+    expect(fix(9)).toEqual([[4, 3]]); // 10 bits : valeur 3…
+    expect(fix(9, 2)).toBe(false); // … que max_num_ref_frames 2 interdit
+    // 12 bits (deux MMCO de 6) : 4 de reste, rien de conforme ne tient.
+    const s: ISpsSpec = { maxRef: 4, frameNumBits: 4 };
+    const four = (pps: IPpsSpec) =>
+      planEntry(
+        group(s, pps, [
+          I(0),
+          P(1, {
+            mmco: [
+              [1, 1],
+              [1, 2],
+            ],
+          }),
+          I(2),
+        ]),
+      ).verdict;
+    expect(four(cavlc)).toBe(false);
+    expect(four({})).toBe(true); // Témoin : en CABAC, si.
+  });
+
+  it("mémoire refermée sur la dernière image lue : pas encore close, ses autres tranches manquent peut-être", () => {
+    const four: ISpsSpec = { maxRef: 4, frameNumBits: 4 };
+    const slices = [I(0), P(1, { mmco: [[1, 5]] }), P(2), P(3)];
+    // Toutes les images sont là, mais l'extrait peut couper la dernière.
+    expect(planEntry(group(four, {}, slices))).toMatchObject({
+      verdict: true,
+      closed: false,
     });
+    expect(planEntry(group(four, {}, [...slices, P(4)])).closed).toBe(true);
+  });
+
+  it("réparation impossible : opérations à long terme", () => {
     for (const longTerm of [
       [2, 0],
       [3, 0, 0],
@@ -901,7 +989,7 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
         P(1, { mmco: [[1, 5], longTerm] }),
         I(2),
       ]);
-      expect(planEntry(nals)).toEqual({
+      expect(planEntry(nals)).toMatchObject({
         verdict: false,
         patches: [],
         drops: [],
@@ -954,38 +1042,122 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     // Mémoire remplie avant elle : la même MMCO viserait une image que
     // l'encodeur n'a plus non plus — rien à réparer, l'analyse s'est arrêtée.
     const full = group(sps, {}, [I(3), P(4), I(5), late, P(7)]);
-    expect(planEntry(full)).toEqual({ verdict: true, patches: [], drops: [] });
+    expect(planEntry(full)).toMatchObject({
+      verdict: true,
+      patches: [],
+      drops: [],
+    });
   });
 
-  it("neutralMmco : la place exacte, des valeurs entre 0 et max_num_ref_frames, 0 en dernier", () => {
-    for (let maxRef = 0; maxRef <= 16; maxRef++)
-      for (let size = 0; size <= 64; size++) {
-        const bits = neutralMmco(size, maxRef);
-        const fits =
-          size === 0 ||
-          (size % 2 === 0 &&
-            size >= 6 &&
-            (size % 6 === 0 ||
-              (maxRef >= 1 && size !== 10) ||
-              (size === 10 && maxRef >= 3)));
-        expect([maxRef, size, bits !== null]).toEqual([maxRef, size, fits]);
-        if (bits === null) continue;
-        expect(bits).toHaveLength(size);
-        let at = 0;
-        const ue = (): number => {
-          let zeros = 0;
-          while (bits[at] === 0) (at++, zeros++);
-          let x = 0;
-          for (let i = 0; i <= zeros; i++) x = x * 2 + must(bits[at++]);
-          return x - 1;
-        };
-        const values: number[] = [];
-        for (; at < bits.length; values.push(ue())) expect(ue()).toBe(4);
-        expect(Math.max(...values, 0)).toBeLessThanOrEqual(maxRef);
-        expect(at).toBe(size);
-        // 16 bits : deux opérations de 8, aucune place pour une de 6.
-        if (size > 10 && size !== 16) expect(values.at(-1)).toBe(0);
-      }
+  it("MMCO vers des images absentes : autant d'images de remplacement sortent", () => {
+    const four: ISpsSpec = { maxRef: 4, frameNumBits: 8 };
+    // À l'entrée, le décodeur comble par 7, 8 et 9 ; 3 et 4 n'existent pas.
+    const mmco = [
+      [1, 7],
+      [1, 6],
+    ];
+    const nals = group(four, {}, [I(10), P(11, { mmco }), P(12), I(13)]);
+    const plan = planEntry(nals);
+    expect(plan.verdict).toBe(true);
+    const fixed = repaired(nals, plan);
+    // 7 et 8, les plus anciennes : curr 11, valeurs 3 et 2.
+    expect(opsOf(markingOf(fixed, four))).toEqual([
+      [1, 3],
+      [1, 2],
+    ]);
+    expect(isCleanEntry(fixed)).toBe(true);
+  });
+
+  // Clé 0 : aucune image de remplacement ; 1 et 2 : une, deux (cas réels).
+  it.each([0, 1, 2])(
+    "B de tête qui sert de référence, après une clé de frame_num %d : retirée avec celles qui la suivent",
+    (k) => {
+      const B = (
+        frameNum: number,
+        more: Partial<ISliceSpec> = {},
+      ): ISliceSpec => ({
+        type: SLICE_B,
+        frameNum: k + frameNum,
+        ...more,
+      });
+      const lists: [number, number] = [3 + (k >> 1), 1];
+      const lead = (mmco: number[][]): ISliceSpec =>
+        B(1, { override: lists, mmco });
+      const rest = [
+        B(2, { refIdc: 0 }),
+        P(k + 2, {
+          mmco: [
+            [1, 3 + k],
+            [1, 0],
+          ],
+        }),
+        B(3, { refIdc: 0 }),
+        P(k + 3),
+        P(k + 4),
+        P(k + 5),
+        I(k + 6),
+      ];
+      const nals = group(wide, {}, [
+        I(k),
+        lead([
+          [1, 4],
+          [1, 1],
+        ]),
+        ...rest,
+      ]);
+      const plan = planEntry(nals);
+      expect(plan.verdict).toBe(true);
+      // Les deux B avant la P ; celle d'après s'appuie sur l'image clé.
+      expect(plan.drops).toEqual([
+        must(nals.at(3)).data,
+        must(nals.at(4)).data,
+      ]);
+      // Une MMCO vers l'image clé elle-même ne peut pas être perdue.
+      expect(
+        planEntry(group(wide, {}, [I(k), lead([[1, 0]]), ...rest])).verdict,
+      ).toBe(false);
+    },
+  );
+
+  it("PAFF : une image retirée trame par trame, par deux MMCO, est présente", () => {
+    const five: ISpsSpec = { maxRef: 5, frameNumBits: 8, frameMbsOnly: false };
+    const pair = (spec: ISliceSpec, second: Partial<ISliceSpec> = {}) => [
+      { ...spec, field: "top" as const },
+      { ...spec, type: SLICE_P, ...second, field: "bottom" as const },
+    ];
+    // P 12, trame haute : numéro 25 ; les trames de l'image 10 sont 21 et 20.
+    const gone = {
+      mmco: [
+        [1, 3],
+        [1, 4],
+      ],
+    };
+    const start = [...pair(I(10)), ...pair(P(11))];
+    const end = [...pair(P(13)), { ...I(14), field: "top" as const }];
+    const both = group(five, {}, [
+      ...start,
+      ...pair(P(12, gone), { mmco: [] }),
+      ...end,
+    ]);
+    expect(planEntry(both)).toMatchObject({ verdict: true, patches: [] });
+    const each = { mmco: [[1, 3]] };
+    const split = group(five, {}, [...start, ...pair(P(12, each)), ...end]);
+    expect(planEntry(split)).toMatchObject({ verdict: true, patches: [] });
+    // Une image vraiment absente reste refusée.
+    const absent = { mmco: [[1, 23]] };
+    const bad = group(five, {}, [
+      ...start,
+      ...pair(P(12, absent), { mmco: [] }),
+      ...end,
+    ]);
+    expect(isCleanEntry(bad)).toBe(false);
+  });
+
+  it("une réécriture qui ferait d'un octet d'échappement une donnée : refusée", () => {
+    const nal = Uint8Array.from([0x61, 0x88, 0, 0, 3, 1, 0x80]);
+    const bits = [0, 1, 0, 0, 0, 0, 0, 0];
+    expect(patchedBytes({ nal, from: 16, bits })).toBeNull();
+    expect(patchedBytes({ nal, from: 40, bits })).toEqual([[5, 0x40]]);
   });
 
   it("max_num_ref_frames = 0 : traité comme une fenêtre d'une image", () => {
@@ -1017,7 +1189,7 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     expect(planEntry(slices({ mmco: [[1, 5], [5]] })).verdict).toBe(false);
   });
 
-  it("2e tranche dont les MMCO occupent une autre longueur (octet d'échappement) : refus", () => {
+  it("2e tranche dont les MMCO portent un octet d'échappement : elle ne se réécrit pas", () => {
     // Même opération dans les deux tranches, mais un `00 00 03` tombe au
     // milieu des MMCO de l'une et pas de l'autre : 8 bits d'écart dans le NAL,
     // la réécriture ne s'y reporte pas. ue(2²⁴ − 1) : 24 zéros, un 1, 24 zéros.
@@ -1042,7 +1214,9 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
       asNal(must(second)),
       asNal(tail),
     ];
-    expect(planEntry(nals).verdict).toBe(false);
+    const spans = planEntry(nals).patches.map((x) => patchedBytes(x));
+    expect(spans).toHaveLength(2);
+    expect(spans).toContain(null);
     // Témoin : avec une 2e tranche de même longueur de MMCO, le plan tient.
     const same = Array.from({ length: 300 }, (_, i) =>
       sliceNal(wide, {}, P(1, { mmco, firstMb: i + 1 })),
@@ -1125,7 +1299,7 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
       false,
     );
     const mmco7 = sliceNal(sps, {}, P(4, { mmco: [[7]] }));
-    expect(planEntry(withNal(3, mmco7))).toEqual({
+    expect(planEntry(withNal(3, mmco7))).toMatchObject({
       verdict: false,
       patches: [],
       drops: [],
@@ -1635,9 +1809,20 @@ describe("MPEG-TS — paquets malformés", () => {
       annexB(group(sps, {}, slices).map((n) => n.data));
     const verdict = (ts: Uint8Array, from: number) =>
       isCleanEntry(splitNals(elementaryStream(ts.subarray(from), 0xdc, 1e6)));
-    /** Groupe irréparable : la MMCO fautive n'occupe que 4 bits. */
+    /** Groupe irréparable : une opération à long terme à côté de la fautive. */
     const hopeless = () =>
-      packetize(0xdc, gop([I(0), P(2, [[1, 0]]), I(3)]), 150);
+      packetize(
+        0xdc,
+        gop([
+          I(0),
+          P(1, [
+            [1, 5],
+            [2, 0],
+          ]),
+          I(3),
+        ]),
+        150,
+      );
 
     it("entrée à réparer : MMCO réécrites EN PLACE dans le TS, par-dessus les frontières de paquets", () => {
       // Paquets de 5 octets de charge : les MMCO sont à cheval sur des paquets.
@@ -1648,20 +1833,34 @@ describe("MPEG-TS — paquets malformés", () => {
       expect(prepareEntry(ts, 0xdc, [0])).toBe(0);
       expect(ts.length).toBe(before.length);
       expect(verdict(ts, 0)).toBe(true);
-      // Seuls quelques octets ont changé, aucun en-tête de paquet, et le flux
-      // élémentaire garde sa longueur.
+      // Seuls les en-têtes des deux tranches ont changé, aucun en-tête de
+      // paquet, et le flux élémentaire garde sa longueur.
       const changed = [...ts.keys()].filter((i) => ts[i] !== before[i]);
       expect(changed.length).toBeGreaterThan(0);
-      expect(changed.length).toBeLessThanOrEqual(4);
+      expect(changed.length).toBeLessThanOrEqual(24);
       expect(changed.every((i) => i % 188 >= 4)).toBe(true);
       expect(elementaryStream(ts, 0xdc, 1e6).length).toBe(es.length);
       // Les octets changés sont ceux des deux tranches P, pas d'ailleurs.
       const fixed = splitNals(elementaryStream(ts, 0xdc, 1e6));
       const orig = splitNals(es);
       const touched = fixed.flatMap((n, k) =>
-        n.data.some((b, i) => b !== orig.at(k)?.data[i]) ? [k] : [],
+        n.data.length !== orig.at(k)?.data.length ||
+        n.data.some((b, i) => b !== orig.at(k)?.data[i])
+          ? [k]
+          : [],
       );
       expect(touched).toEqual([3, 4]);
+    });
+
+    it("code de début en fin de paquet, NAL au suivant : l'en-tête qui avance efface le bon octet", () => {
+      const es = gop([I(0), P(1, [[1, 5]]), I(2)]);
+      // Toutes les coupes : le `01` finit un paquet dans l'une d'elles.
+      for (let size = 1; size <= 60; size++) {
+        const ts = packetize(0xdc, es, size);
+        expect(prepareEntry(ts, 0xdc, [0])).toBe(0);
+        expect(verdict(ts, 0)).toBe(true);
+        expect(splitNals(elementaryStream(ts, 0xdc, 1e6))).toHaveLength(5);
+      }
     });
 
     it("B de tête à retirer : ses tranches passent au type 30 (ignoré), un octet chacune, en place", () => {
@@ -1731,7 +1930,7 @@ describe("MPEG-TS — paquets malformés", () => {
       const ts = packetize(0xdc, gop([I(0), P(1, [[1, 5]])]), 150);
       expect(prepareEntry(ts, 0xdc, [0])).toBe(0);
       expect(verdict(ts, 0)).toBeNull();
-      // La MMCO 1 fautive a disparu : la tranche porte une MMCO 4.
+      // La MMCO 1 fautive a disparu : la tranche suit la fenêtre glissante.
       const nals = splitNals(elementaryStream(ts, 0xdc, 1e6));
       const s = readSps(must(nals.at(0)).data);
       const p = readPps(must(nals.at(1)).data);
@@ -1740,7 +1939,7 @@ describe("MPEG-TS — paquets malformés", () => {
         new Map([[0, p]]),
         new Map([[0, s]]),
       );
-      expect(marking?.mmco.map((o) => o.op)).toEqual([4]);
+      expect(marking?.mmco).toEqual([]);
     });
 
     it("réécriture qui toucherait un octet d'échappement : candidate écartée, TS intact", () => {

@@ -56,6 +56,7 @@ import {
   packetize,
   pesHeader,
   ppsNal,
+  rewritten,
   prng,
   sliceNal,
   spsNal,
@@ -242,7 +243,7 @@ function checkNals(nals: readonly INal[]): void {
   expect([true, false, null]).toContain(plan.verdict);
   // Réparer ne peut qu'aider : ce qui était propre le reste, sans réécriture.
   if (verdict === true)
-    expect(plan).toEqual({ verdict: true, patches: [], drops: [] });
+    expect(plan).toMatchObject({ verdict: true, patches: [], drops: [] });
   if (plan.verdict === false) {
     expect(plan.patches).toEqual([]);
     expect(plan.drops).toEqual([]);
@@ -267,10 +268,11 @@ function checkNals(nals: readonly INal[]): void {
       continue;
     }
     for (const [i, value] of bytes) {
-      expect(i).toBeGreaterThanOrEqual(1);
+      expect(i).toBeGreaterThanOrEqual(-1);
       expect(i).toBeLessThan(patch.nal.length);
-      must(fixed.at(k)).data[i] = value;
+      expect(value).toBe(value & 0xff);
     }
+    must(fixed.at(k)).data = rewritten(patch.nal, bytes);
   }
   // Un plan appliqué tient sa promesse : le groupe réparé est propre.
   if (plan.verdict === true && applicable)

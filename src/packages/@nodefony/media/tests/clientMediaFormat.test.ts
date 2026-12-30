@@ -27,6 +27,7 @@ import {
   ueBits,
 } from "../src/format/h264";
 import type { INal } from "../src/format/h264";
+import { rewritten } from "./fixtures/bitstream";
 
 const concat = (parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
@@ -333,8 +334,10 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
       const fixed = nals.map((n) => ({ ...n, data: Uint8Array.from(n.data) }));
       for (const patch of plan.patches) {
         const target = fixed.at(nals.findIndex((n) => n.data === patch.nal));
-        for (const [i, value] of patchedBytes(patch) ?? [])
-          if (target) target.data[i] = value;
+        if (target)
+          target.data = Uint8Array.from(
+            rewritten(patch.nal, patchedBytes(patch) ?? []),
+          );
       }
       for (const drop of plan.drops) {
         const target = fixed.at(nals.findIndex((n) => n.data === drop));
@@ -344,9 +347,10 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
     },
   );
 
-  it("groupe coupé avant l'image clé suivante : indécis", () => {
-    // SPS, PPS, I, P, B, P : 3 références reçues sur 4.
-    expect(isCleanEntry(nalsOf("propre").slice(0, 6))).toBeNull();
+  it("groupe coupé avant l'image clé suivante : indécis tant qu'une image d'avant peut être visée", () => {
+    expect(isCleanEntry(nalsOf("propre").slice(0, 3))).toBeNull();
+    // SPS, PPS, I, P, B, P : l'encodeur n'a plus rien d'avant l'entrée.
+    expect(isCleanEntry(nalsOf("propre").slice(0, 6))).toBe(true);
   });
 
   it("ue(v) : codes de Golomb exponentiels", () => {
@@ -355,7 +359,7 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
     expect(ueBits(4)).toEqual([0, 0, 1, 0, 1]);
   });
 
-  it("entrée réparée : les MMCO vers des images absentes réécrites à longueur égale", () => {
+  it("entrée réparée : les MMCO vers des images absentes réécrites, les données à leur place", () => {
     const nals = nalsOf("mmco");
     const plan = planEntry(nals);
     expect(plan.verdict).toBe(true);
@@ -366,16 +370,17 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
       const target = fixed.at(k);
       const bytes = patchedBytes(patch);
       expect(bytes).not.toBeNull();
-      for (const [i, value] of bytes ?? []) if (target) target.data[i] = value;
+      if (target)
+        target.data = Uint8Array.from(rewritten(patch.nal, bytes ?? []));
     }
-    expect(fixed.map((n) => n.data.length)).toEqual(
-      nals.map((n) => n.data.length),
-    );
+    // Les données gardent leur place : seul l'en-tête avance dans le NAL.
+    for (const [k, n] of fixed.entries())
+      expect(n.data.slice(-20)).toEqual(nals.at(k)?.data.slice(-20));
     expect(isCleanEntry(fixed)).toBe(true);
   });
 
   it("entrée déjà propre : rien à réécrire", () => {
-    expect(planEntry(nalsOf("propre"))).toEqual({
+    expect(planEntry(nalsOf("propre"))).toMatchObject({
       verdict: true,
       patches: [],
       drops: [],

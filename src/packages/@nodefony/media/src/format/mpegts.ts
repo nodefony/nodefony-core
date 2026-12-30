@@ -16,9 +16,13 @@ export const TS_PACKET = 188;
 /** Taille d'un paquet M2TS (Blu-ray, AVCHD — hors ISO/IEC 13818-1) : 4 octets d'horodatage, puis un paquet TS. */
 export const M2TS_PACKET = 192;
 
+/** Deux octets, poids fort d'abord. */
+const u16 = (b: Uint8Array, i: number): number =>
+  ((b[i] ?? 0) << 8) | (b[i + 1] ?? 0);
+
 /** PID (13 bits) du paquet TS qui commence à `i`. */
 export const pidOf = (p: Uint8Array, i: number): number =>
-  ((p[i + 1] ?? 0) & 0x1f) * 256 + (p[i + 2] ?? 0);
+  u16(p, i + 1) & 0x1fff;
 
 /**
  * La PAT et la PMT d'un début de flux TS (paquets de 188 octets), à remettre
@@ -41,13 +45,12 @@ export function psiOf(ts: Uint8Array): Uint8Array<ArrayBuffer> | null {
       pat = ts.subarray(i, i + TS_PACKET);
       // Section PAT : pointer_field, puis 8 octets d'en-tête ; 1er programme non nul.
       const sec = i + 5 + (ts[i + 4] ?? 0);
-      const len = (((ts[sec + 1] ?? 0) & 0x0f) << 8) | (ts[sec + 2] ?? 0);
+      const len = u16(ts, sec + 1) & 0xfff;
       // Une longueur de section qui ment ne fait rien lire hors du paquet.
       const end = Math.min(sec + 3 + len - 4, i + TS_PACKET);
       for (let p = sec + 8; p + 4 <= end; p += 4) {
-        const program = ((ts[p] ?? 0) << 8) | (ts[p + 1] ?? 0);
-        if (program !== 0) {
-          pmtPid = (((ts[p + 2] ?? 0) & 0x1f) << 8) | (ts[p + 3] ?? 0);
+        if (u16(ts, p) !== 0) {
+          pmtPid = u16(ts, p + 2) & 0x1fff;
           break;
         }
       }
@@ -73,15 +76,12 @@ export function videoPidOf(psi: Uint8Array): number | null {
   const i = TS_PACKET; // 2e paquet : la PMT
   if (psi[i] !== 0x47) return null;
   const sec = i + 5 + (psi[i + 4] ?? 0);
-  const len = (((psi[sec + 1] ?? 0) & 0x0f) << 8) | (psi[sec + 2] ?? 0);
+  const len = u16(psi, sec + 1) & 0xfff;
   const end = Math.min(sec + 3 + len - 4, i + TS_PACKET);
-  const infoLen = (((psi[sec + 10] ?? 0) & 0x0f) << 8) | (psi[sec + 11] ?? 0);
+  const infoLen = u16(psi, sec + 10) & 0xfff;
   for (let p = sec + 12 + infoLen; p + 5 <= end;) {
-    const type = psi[p] ?? 0;
-    const pid = (((psi[p + 1] ?? 0) & 0x1f) << 8) | (psi[p + 2] ?? 0);
-    const es = (((psi[p + 3] ?? 0) & 0x0f) << 8) | (psi[p + 4] ?? 0);
-    if (type === STREAM_H264) return pid;
-    p += 5 + es;
+    if (psi[p] === STREAM_H264) return u16(psi, p + 1) & 0x1fff;
+    p += 5 + (u16(psi, p + 3) & 0xfff);
   }
   return null;
 }
@@ -144,6 +144,8 @@ export function stripM2ts(b: Uint8Array): Uint8Array<ArrayBuffer> {
 
 /** Octets de TS examinés à l'entrée : de quoi couvrir un groupe d'images en HD. */
 const ENTRY_SCAN = 3_000_000;
+/** Octets examinés d'abord : des paquets entiers. */
+const ENTRY_FIRST = 188 * 1400;
 
 /**
  * Octets gardés de chaque NAL : l'en-tête de tranche, table de poids comprise
@@ -157,7 +159,8 @@ const PLANNED = (1 << 1) | (1 << 5) | (1 << 7) | (1 << 8);
 /**
  * Le flux élémentaire d'un PID réduit au DÉBUT de chaque NAL : tout ce que lit
  * `planEntry`, sans extraire les images. Codes de début (`00 00 01`) reconnus
- * à cheval sur deux paquets compris ; `tsOffset` vaut pour les octets d'un NAL.
+ * à cheval sur deux paquets compris ; `tsOffset` vaut pour les octets d'un NAL
+ * et pour le `01` qui le précède.
  * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export const mapNalHeads = (
@@ -228,9 +231,11 @@ function extract(
             ? 0
             : keep - 1;
       } else if (code) {
-        es[size + 2] = 1; // le code de début, sauté : `es` est à zéro
-        size += 3;
-        run(at);
+        // Le code de début, sauté : `es` est à zéro. Son `01` a sa place dans
+        // la table : il peut finir un paquet, le NAL commence au suivant.
+        size += 2;
+        run(at - 1);
+        es[size++] = 1;
       }
       if (code) keep = NAL_HEAD;
     }
@@ -305,8 +310,14 @@ export function findEntry(
   keys: readonly number[],
 ): IEntryFix | null {
   for (const k of keys) {
-    const v = mapNalHeads(ts.subarray(k, k + ENTRY_SCAN), videoPid);
-    const plan = planEntry(splitNals(v.es));
+    // D'abord le début : la mémoire du décodeur rejoint celle de l'encodeur en
+    // quelques images. Tout le reste seulement si elle ne l'a pas fait.
+    let v = mapNalHeads(ts.subarray(k, k + ENTRY_FIRST), videoPid);
+    let plan = planEntry(splitNals(v.es));
+    if (plan.verdict !== false && !plan.closed && k + ENTRY_FIRST < ts.length) {
+      v = mapNalHeads(ts.subarray(k, k + ENTRY_SCAN), videoPid);
+      plan = planEntry(splitNals(v.es));
+    }
     if (plan.verdict === false) continue;
     const writes: [number, number][] = [];
     const change = (nal: Uint8Array, i: number, value: number): void => {
@@ -380,7 +391,7 @@ export function alignAdts(ts: Uint8Array, at: number): void {
   }
   const pesAt = 4 + afSize + n;
   out.set(ts.subarray(pes, data), pesAt);
-  const length = ((ts[pes + 4] ?? 0) << 8) | (ts[pes + 5] ?? 0);
+  const length = u16(ts, pes + 4);
   if (length > n) {
     out[pesAt + 4] = (length - n) >> 8;
     out[pesAt + 5] = (length - n) & 0xff;
