@@ -51,10 +51,13 @@ export interface IHttpStreamDriverOptions extends IHttpStreamOptions {
   readonly label?: string;
   /** Les adresses que l'application propose (ses stations). */
   readonly offers?: ISourceDriver<IHttpStreamAsk, IHttpStreamSource>["offers"];
+  /** Prévient quand cette liste change (`ISourceDriver.onOffers`). */
+  readonly onOffers?: ((run: () => void) => () => void) | undefined;
 }
 export const httpStreamDriver = ({
   label = "Radio",
   offers = null,
+  onOffers,
   ...options
 }: IHttpStreamDriverOptions = {}): ISourceDriver<
   IHttpStreamAsk,
@@ -64,5 +67,6 @@ export const httpStreamDriver = ({
     label,
     keyOf: (ask) => ask.url,
     offers,
+    onOffers,
     load: async () => (await import("./httpLive")).httpStreamOpener(options),
   });

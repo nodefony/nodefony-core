@@ -283,6 +283,23 @@ describe("le micro", () => {
       ["m2", "m2"],
     ]);
   });
+
+  it("un appareil branché ou débranché : la liste est dite changée, jusqu'à ce qu'on cesse d'écouter", async () => {
+    const s = sourcesOf();
+    let told = 0;
+    const off = s.types.mic.onOffers(() => told++);
+    await replug(ALL.filter((d) => d.deviceId !== "m2"));
+    expect(told).toBe(1);
+    const offers = await s.types.mic.offers?.(new AbortController().signal);
+    expect(offers?.map((o) => o.label)).toEqual(["Micro du système", "m1"]);
+    off();
+    await replug(ALL);
+    expect(told).toBe(1);
+    // Un type dont la liste ne bouge pas : écouter ne coûte rien.
+    s.types.share.onOffers(() => told++)();
+    vi.stubGlobal("navigator", { vendor: "" });
+    s.types.camera.onOffers(() => told++)();
+  });
 });
 
 describe("la caméra", () => {

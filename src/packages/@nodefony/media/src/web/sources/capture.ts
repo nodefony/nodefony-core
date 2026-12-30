@@ -9,6 +9,7 @@
  */
 import type { SourceKind } from "../../model/types";
 import { DEFAULT_DEVICE, exclusiveCapture } from "../engine/deviceEntry";
+import { watchDevices } from "../engine/Devices";
 import { captures } from "./captureCount";
 import { lazyDriver } from "./lazyDriver";
 import type {
@@ -98,6 +99,10 @@ export interface IShareSource extends IConsoleSource {
 const roomFor = (what: keyof typeof captures) => (): number | null =>
   exclusiveCapture() ? (captures[what] === 0 ? 1 : 0) : null;
 
+/** Un appareil branché ou débranché change la liste ; sans `mediaDevices` (page non sûre), elle est vide et le reste. */
+const onDevices = (run: () => void): (() => void) =>
+  "mediaDevices" in navigator ? watchDevices(run) : () => undefined;
+
 /** Les listes d'appareils ne se chargent qu'avec le code du type. */
 const code = () => import("./captureLive");
 
@@ -110,6 +115,7 @@ export const micDriver = (
     keyOf: (ask) => ask.settings?.device ?? DEFAULT_DEVICE,
     room: roomFor("mic"),
     offers: async () => (await code()).micOffers(),
+    onOffers: onDevices,
     load: async () => (await code()).openMic,
   });
 
@@ -121,6 +127,7 @@ export const cameraDriver = (
     keyOf: (ask) => ask.settings?.device ?? DEFAULT_DEVICE,
     room: roomFor("camera"),
     offers: async () => (await code()).cameraOffers(),
+    onOffers: onDevices,
     load: async () => (await code()).openCameraSource,
   });
 

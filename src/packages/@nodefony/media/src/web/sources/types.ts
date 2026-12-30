@@ -203,6 +203,12 @@ export interface ISourceDriver<Ask, Live extends IConsoleSource> {
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<Ask>[]>) | null;
   /**
+   * Prévient quand la liste d'`offers` a changé — un appareil branché, un
+   * participant arrivé — et rend de quoi cesser. Rien n'est donné : la liste se
+   * redemande. Absent : la liste ne change pas d'elle-même.
+   */
+  readonly onOffers?: ((run: () => void) => () => void) | undefined;
+  /**
    * Charge le code du type, à l'ouverture du choix, jamais pendant le geste.
    * L'écran n'offre le choix qu'une fois la promesse tenue : `open` avant
    * elle devrait attendre, et perdrait le geste.
@@ -226,6 +232,7 @@ export interface IAnySourceDriver {
   readonly room: () => number | null;
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<unknown>[]>) | null;
+  readonly onOffers?: ((run: () => void) => () => void) | undefined;
   readonly prepare: () => Promise<void>;
   readonly open: (ask: never, host: ISourceHost) => Promise<IConsoleSource>;
 }
@@ -253,6 +260,12 @@ export interface ISourceShelf<Ask, Live extends IConsoleSource> {
   readonly room: () => number | null;
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<Ask>[]>) | null;
+  /**
+   * Prévient quand la liste d'`offers` a changé — un appareil branché, un
+   * participant arrivé — et rend de quoi cesser. Rien n'est donné : la liste se
+   * redemande. Un type dont la liste ne bouge pas ne prévient jamais.
+   */
+  readonly onOffers: (run: () => void) => () => void;
   readonly prepare: () => Promise<void>;
   /** La source déjà ouverte pour cette demande : `open` la refuserait (`busy`). */
   readonly holder: (ask: Ask) => Live | null;

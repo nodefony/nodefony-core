@@ -422,7 +422,10 @@ const ZONES: {
       "../../format/audioStream": "web/sources/httpDecode.ts",
       "../engine/AudioGraph": "web/sources/types.ts",
       "../engine/AudioOutputs": "web/sources/captureLive.ts",
-      "../engine/Devices": "web/sources/captureLive.ts",
+      "../engine/Devices": [
+        "web/sources/capture.ts",
+        "web/sources/captureLive.ts",
+      ],
       "../engine/deviceEntry": [
         "web/sources/capture.ts",
         "web/sources/captureLive.ts",

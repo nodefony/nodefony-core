@@ -103,16 +103,20 @@ export const hlsParts = async (options?: IHlsOptions) => {
 export interface IHlsDriverOptions extends IHlsOptions {
   readonly label?: string;
   readonly offers?: ISourceDriver<IHlsAsk, IHlsSource>["offers"];
+  /** Prévient quand cette liste change (`ISourceDriver.onOffers`). */
+  readonly onOffers?: ((run: () => void) => () => void) | undefined;
 }
 export const hlsDriver = ({
   label = "Flux HLS",
   offers = null,
+  onOffers,
   ...options
 }: IHlsDriverOptions = {}): ISourceDriver<IHlsAsk, IHlsSource> =>
   lazyDriver({
     label,
     keyOf: (ask) => ask.url,
     offers,
+    onOffers,
     load: async () => {
       const { openHls } = await hlsParts(options);
       return async (ask, host) => (await openHls(ask, host)).source;

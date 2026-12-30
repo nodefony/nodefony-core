@@ -66,6 +66,9 @@ ne pourrait plus être retiré du bundle, et TypeScript perdrait les types de ch
 
 ### 3.1 Une source — existe déjà
 
+**`onOffers` : FAIT le 2026-12-30.** Il dit seulement que la liste a changé ; on la redemande. Le micro
+et la caméra s'en servent (`devicechange`), et l'écran de choix se met à jour seul.
+
 `ISourceDriver<Ask, Live>` (D26), éprouvé par sept types. À reprendre tel quel, avec **un trou à
 combler** : `offers()` rend une liste une fois. En visio, des participants arrivent et partent seuls :
 il faut `onOffers(run)`, facultatif.

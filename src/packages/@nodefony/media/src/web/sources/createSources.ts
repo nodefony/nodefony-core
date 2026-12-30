@@ -28,6 +28,7 @@ interface IAnyShelf {
   readonly room: () => number | null;
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<unknown>[]>) | null;
+  readonly onOffers: (run: () => void) => () => void;
   readonly prepare: () => Promise<void>;
   readonly holder: (ask: never) => IConsoleSource | null;
   readonly open: (ask: never, signal?: AbortSignal) => Promise<IConsoleSource>;
@@ -96,6 +97,7 @@ export function createSources(
       label: driver.label,
       room: driver.room,
       offers: driver.offers,
+      onOffers: driver.onOffers ?? (() => () => undefined),
       prepare: driver.prepare,
       holder(ask) {
         const key = driver.keyOf(ask);

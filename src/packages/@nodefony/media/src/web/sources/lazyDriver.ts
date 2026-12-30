@@ -13,6 +13,8 @@ export interface ILazyDriver<Ask, Live extends IConsoleSource> extends Pick<
   /** Absent : sans limite connue. */
   readonly room?: ISourceDriver<Ask, Live>["room"];
   readonly offers?: ISourceDriver<Ask, Live>["offers"];
+  /** Absent : la liste d'`offers` ne change pas d'elle-même. */
+  readonly onOffers?: ((run: () => void) => () => void) | undefined;
   /** Charge le code du type (`import()`) et rend de quoi ouvrir. */
   readonly load: () => Promise<Open<Ask, Live>>;
 }
@@ -43,6 +45,7 @@ export function lazyDriver<Ask, Live extends IConsoleSource>(
     keyOf: spec.keyOf ?? (() => null),
     room: spec.room ?? (() => null),
     offers: spec.offers ?? null,
+    onOffers: spec.onOffers,
     async prepare() {
       await (loading ??= load());
     },
