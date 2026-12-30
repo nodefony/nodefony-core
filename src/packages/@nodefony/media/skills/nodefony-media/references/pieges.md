@@ -189,7 +189,15 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     du son non muet joue et rappelle page cachée ; une `<video>` MUETTE (celle d'une webcam, un
     fichier) est mise en PAUSE par Safari dès que la page est cachée (onglet derrière, fenêtre
     recouverte) et relancée par lui au retour (`pause` puis `play`, sans geste : aucun `play()`
-    à faire). Le mélangeur la dit figée à 2 s, cause `hidden` (`IMixer.cause`).
+    à faire). Le mélangeur la dit figée à 2 s, cause `hidden` (`IMixer.cause`). Au banc, une
+    fenêtre en plein écran devant celle de Safari suffit : 0 image/s, 6 passages sur 6 le
+    2026-12-30 — lire `cachee`, `videos[].arretee` et `faults` du banc `incrust` avant de
+    soupçonner le mélangeur.
+  - **En passage direct, l'antenne quittée garde sa dernière image** (jamais envoyée au GPU : un
+    AUTO de retour part d'elle, pas du noir) — jusqu'à l'image suivante de cette source (une par
+    seconde hors de l'image), qui rafraîchit sa texture et la libère. Avant le 2026-12-30 elle
+    restait ouverte tant que la source ne revenait pas à l'antenne : une `VideoFrame`, donc un
+    tampon de décodeur, par source quittée (essai `clientMediaMixer`, « l'antenne quittée »).
   - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
     une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
 timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de

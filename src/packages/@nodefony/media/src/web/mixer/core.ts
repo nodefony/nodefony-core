@@ -45,7 +45,8 @@
  * GPU, ni copie). Le cas courant ne coûte rien ; le GPU ne sert qu'aux
  * transitions, au noir, aux sources d'une autre taille, et au canvas de la
  * page qui MONTRE l'antenne (`shown`). L'image reste gardée (sa texture
- * n'est pas envoyée) : une transition qui part d'elle l'enverra au GPU.
+ * n'est pas envoyée) : une transition qui part d'elle l'enverra au GPU. Sortie
+ * de l'antenne, elle tient jusqu'à l'image suivante de sa source.
  *
  * Une coupe attend l'image FRAÎCHE de la nouvelle source (au plus
  * {@link STALL_PERIODS} périodes) : sa texture peut dater d'une seconde, et
@@ -688,6 +689,13 @@ export function createMixerCore<F extends ICoreImage>(
       host.renderer.upload(id, image, image.displayWidth, image.displayHeight);
       image.close();
       warmed++;
+      // Sortie de l'antenne en passage direct, sa dernière image y était
+      // restée gardée (jamais dessinée) : la texture est plus fraîche qu'elle.
+      if (slot.pending !== null) {
+        slot.pending.close();
+        slot.pending = null;
+        slot.out = false;
+      }
       return;
     }
     if (slot.pending !== null) {

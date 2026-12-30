@@ -45,6 +45,9 @@ d'images ».
   vidéos (`videos[].montrees` à 0) : le passage ne dit alors rien du mélangeur.
 - **Une cadence se mesure sur de vraies vidéos** : un canvas repeint par un minuteur de la page
   ne tient pas 25 images/s, sans que le mélangeur y soit pour rien.
+- **Safari** : sa fenêtre doit rester visible, elle aussi — recouverte en entier (une fenêtre en
+  plein écran devant), la page est cachée et ses vidéos muettes s'arrêtent. `safaridriver`
+  n'amène pas la fenêtre devant.
 - **Safari** : une fois, `safaridriver --enable`, puis « Autoriser l'automatisation à distance »
   (menu Développement). Safari exige un clic pour lire une vidéo : `run.mjs` clique le bouton
   `go` de la page.
@@ -71,8 +74,25 @@ d'images ».
 
 Les pixels sont justes dans les trois. Dans Firefox, deux images 1080p vivantes à l'antenne ne
 tiennent pas 25 images/s ; que ce soit l'envoi de l'image à la carte graphique (`texImage2D`) est
-une hypothèse, pas mesurée. Un passage de Safari a rendu 0 image, une fois, avant que le banc ne
-compte ce que montrent les vidéos : pas revu en 4 variantes, cause inconnue.
+une hypothèse, pas mesurée.
+
+**Le passage de Safari à 0 image/s : la page était cachée** (rejoué le 2026-12-30, 6 passages
+sur 6, les deux variantes). Un terminal en plein écran couvrait la fenêtre de Safari :
+`document.visibilityState` passe à `hidden`, Safari met les deux `<video>` muettes en pause
+(`arretee` vrai, `currentTime` arrêté entre 0,8 et 3,6 s, `montrees` 0), le mélangeur n'en reçoit
+plus (`recues` 0) et les dit figées, cause `hidden`. Ni la lib ni la cadence : le banc. Il le dit
+maintenant (`cachee`), et le bilan marque le passage « non concluant ». Ce que le résultat porte
+pour trancher :
+
+- `videos[].montrees` contre `recues` : montrées sans être reçues, c'est la lib ; ni l'un ni
+  l'autre, c'est la vidéo (ou la page cachée) ;
+- `faults` : chaque défaut dit par le mélangeur, avec sa cause ;
+- `images` : les `VideoFrame` ouvertes dans la page pendant l'incrustation, puis mélangeur fermé
+  (0 attendu, sinon rouge). Chrome 159 : 0 à 1 pendant, 0 à la fin, les deux variantes. Les images
+  faites dans le Worker ne sont pas comptées.
+
+Non mesuré : Safari fenêtre visible avec ces compteurs (l'écran était pris) ; le dessin à 15 à
+18 ms relevé page cachée (`worker=0`), contre 1 ms visible.
 
 ## Comment c'est fait
 

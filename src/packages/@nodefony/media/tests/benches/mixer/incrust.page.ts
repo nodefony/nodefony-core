@@ -6,12 +6,25 @@
 // Requête : worker=0 (rendu dans la page).
 import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
 import type { InsetCorner } from "#media/switcher";
-import { playVideos, query, stageCanvas, start, wait } from "./page";
+import {
+  countFrames,
+  playVideos,
+  query,
+  stageCanvas,
+  start,
+  wait,
+} from "./page";
 
 const W = 1920;
 const H = 1080;
 
 start(async () => {
+  const open = countFrames();
+  // La page cachée pendant la mesure : le navigateur peut arrêter les vidéos.
+  let hidden = document.visibilityState === "hidden" ? 1 : 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hidden++;
+  });
   // La cadence se mesure sur de vraies vidéos : un canvas repeint par un
   // minuteur de la page ne tient pas 25 images/s, même sans incrustation.
   const [film, petit] = await playVideos("a.mp4", "b.mp4");
@@ -47,6 +60,10 @@ start(async () => {
     canvas: stageCanvas(640, 360),
     worker: query.get("worker") !== "0",
   });
+  const faults: string[] = [];
+  mixer.on("fault", (f) =>
+    faults.push(`${f.id}:${String(f.fault)}:${String(f.cause)}`),
+  );
   let sorties = 0;
   let ask: ((px: string[]) => void) | null = null;
   let points: readonly (readonly [number, number])[] = [];
@@ -153,21 +170,42 @@ start(async () => {
     v.requestVideoFrameCallback(count);
   });
   const played = performance.now();
+  const first = await mixer.stats();
   fps.sans = await rate(6000);
   const alone = await mixer.stats();
   mixer.setInset({ id: "petit", corner: "br", size: 0.3 });
   await wait(1000);
   const before = await mixer.stats();
+  let held = 0;
+  const holding = setInterval(() => {
+    held = Math.max(held, open());
+  }, 100);
   fps.avec = await rate(6000);
+  clearInterval(holding);
   const after = await mixer.stats();
   const span = (performance.now() - played) / 1000;
+  const ids = ["film", "petit"];
+  // Montrées par le navigateur, puis REÇUES par le mélangeur (par seconde) :
+  // montrées sans être reçues, c'est la lib ; ni l'un ni l'autre, la vidéo.
   const videos = [film, petit].map((v, i) => ({
     montrees: Math.round((shown[i] / span) * 10) / 10,
+    recues:
+      Math.round(
+        (((after?.received[ids[i] ?? ""] ?? 0) -
+          (first?.received[ids[i] ?? ""] ?? 0)) /
+          span) *
+          10,
+      ) / 10,
     arretee: v.paused,
     a: Math.round(v.currentTime * 10) / 10,
   }));
+  const visible = document.visibilityState;
   const inWorker = mixer.inWorker;
   mixer.close();
+  await wait(300);
+  // Les images encore ouvertes dans la page : pendant (l'antenne et
+  // l'incrustée gardées, la sortie en route), puis mélangeur fermé — aucune.
+  const images = { pendant: held, fin: open() };
 
   const expected: Readonly<Record<string, string>> = {
     sans: "tv tv tv tv",
@@ -188,12 +226,19 @@ start(async () => {
       !repos &&
       // Ce qu'elle coûte : la cadence avec elle contre la cadence sans.
       fps.avec > fps.sans - 1.5 &&
-      fps.sans > 20,
+      fps.sans > 20 &&
+      images.fin === 0,
+    // Cachée, le navigateur arrête les vidéos : le passage ne dit rien du mélangeur.
+    ...(hidden > 0 || visible === "hidden"
+      ? { cachee: `page cachée ${String(hidden)} fois (${visible} à la fin)` }
+      : {}),
     inWorker,
     wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
     fps,
     drawMs: { sans: alone?.drawMs ?? null, avec: after?.drawMs ?? null },
     videos,
+    images,
+    faults,
     direct: (after?.direct ?? 0) - (before?.direct ?? 0),
   };
 });
