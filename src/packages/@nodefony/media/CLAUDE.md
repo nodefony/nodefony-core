@@ -21,6 +21,8 @@ Le média du navigateur (console audio, sources, lecteur, enregistrement) et sa 
 - **Natif en Rust, contrat neutre** (`native/README.md`) : aucune API publique ne nomme le langage. Le
   `.wasm` est versionné et se rebâtit par `npm run native:build`, jamais à la main.
 - **`exports` déclarés un par un**, jamais `./client/*` : chaque chemin publié est un engagement.
+- **La cause d'une erreur se lit dans `reason`** (liste fermée, stable), jamais `fault` ni `code` : même mot
+  que `SsrfError` et `FetchPublicError` de `@nodefony/security`.
 - **Config Zod** : `config/config.ts` est la source unique des défauts.
 
 ## Interdits sans accord
