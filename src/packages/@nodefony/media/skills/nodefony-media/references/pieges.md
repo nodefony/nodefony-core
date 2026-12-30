@@ -202,6 +202,22 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     seconde hors de l'image), qui rafraîchit sa texture et la libère. Avant le 2026-12-30 elle
     restait ouverte tant que la source ne revenait pas à l'antenne : une `VideoFrame`, donc un
     tampon de décodeur, par source quittée (essai `clientMediaMixer`, « l'antenne quittée »).
+  - **Firefox remet à l'échelle sur le processeur une image à pixels non carrés** : une
+    `VideoFrame` dont la taille affichée n'est pas celle de ses points (1440 × 1080 affichée en
+    1920 — toute la HD anamorphosée, et toute image prise avec `displayWidth`) coûte 25 à 27 ms
+    par `texImage2D`, contre 0,1 ms à pixels carrés (Firefox 162, Mac Intel, 2026-12-30, banc
+    `run.mjs envoi`). Deux images à l'antenne dont une anamorphosée : 15 images/s, un AUTO à 11.
+    Remède (`web/mixer/gl.ts`) : l'envoyer sous une enveloppe à la taille de ses POINTS
+    (`new VideoFrame(f, { displayWidth: visibleRect.width, displayHeight: visibleRect.height })`,
+    fermée aussitôt — la même ressource, aucune copie), le dessin l'étire déjà : 0,1 ms, 24,8
+    images/s. Chrome 159 et Safari 27.2 : aucun écart aux pixels, aucun coût. Une image TOURNÉE
+    (`rotation`, Chrome 159 : `displayWidth` et `displayHeight` échangés ; Firefox 162 ne l'a
+    pas) n'est pas ré-enveloppée. Ne PAS chercher du côté de `ImageBitmap` (16 + 17 ms) ni de
+    `copyTo` (63 ms en RGBA ; pas de plans : l'image d'une `<video>` y est `BGRX`).
+  - **Firefox relit le canvas WebGL en 26 à 28 ms** (1080p, `new VideoFrame(canvas)` ; `readPixels`
+    25 ms, `createImageBitmap` 29 ms ; 0,1 ms dans Chrome, 13 ms dans Safari) : c'est la sortie du
+    mélangeur dès qu'il dessine, quoi qu'il dessine. Ni `alpha`, ni `preserveDrawingBuffer`, ni
+    `transferToImageBitmap` n'y changent rien. Le passage direct n'en paie rien.
   - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
     une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
 timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de

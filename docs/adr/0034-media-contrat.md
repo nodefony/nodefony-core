@@ -7417,6 +7417,11 @@ MBAFF à 25 images/s, `tests/tvImage.mjs`) :
 Dates à la milliseconde de l'élément dans Chrome, ± 10 ms dans Firefox. À
 travers le mélangeur, Firefox plafonne à ~20 images/s dans les DEUX modes, page
 visible comprise : la relecture du canvas (22 ms par image), pas le décodage.
+[Précisé le 2026-12-30, banc `envoi` : la relecture (26 à 28 ms) tient dans une image ; ce qui
+faisait tomber la cadence était l'envoi au GPU d'une image à pixels non carrés (1440 × 1080
+affichée en 1920 : 25 ms dans Firefox 162), corrigé dans `gl.ts` — sur des vidéos de synthèse,
+15,7 → 24,8 images/s avec deux images à l'antenne. La ligne du tableau n'a pas été remesurée
+sur une chaîne.]
 Coût : l'élément décode aussi — une dizaine de points de processeur (% d'un
 cœur) en plus page visible dans Chrome, et l'image encodée d'avance gardée une fois de plus.
 Une chaîne en trames séparées (PAFF) à 50 images/s passe dans Firefox ; Chrome
