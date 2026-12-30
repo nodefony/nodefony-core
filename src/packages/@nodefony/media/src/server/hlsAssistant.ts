@@ -261,13 +261,15 @@ export function createHlsAssistant(
     async handle(request) {
       const url = new URL(request.url);
       const tail = TAIL.exec(url.pathname);
-      if (tail === null) return null;
-      const id = decoded(tail[1]);
+      const name = tail?.at(1);
+      const file = tail?.at(2);
+      if (name === undefined || file === undefined) return null;
+      const id = decoded(name);
       if (id === null) return toResponse(json(400, "adresse invalide"));
       return toResponse(
         await respond(
           id,
-          tail[2],
+          file,
           queryOf(url),
           request.headers.get("range") ?? undefined,
         ),

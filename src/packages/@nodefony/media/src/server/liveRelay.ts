@@ -164,7 +164,7 @@ function entryLists(
   const video = lines.slice(at + 1).find((l) => l !== "" && !l.startsWith("#"));
   const audio = [
     ...text.matchAll(/^#EXT-X-MEDIA:(?=[^\n]*TYPE=AUDIO)[^\n]*URI="([^"]+)"/gm),
-  ].map((m) => basename(m[1]));
+  ].map((m) => basename(m.at(1) ?? ""));
   return { video: video === undefined ? null : basename(video), audio };
 }
 
@@ -620,13 +620,16 @@ export function createHlsLiveRelay(
     async handle(request) {
       const url = new URL(request.url);
       const tail = TAIL.exec(url.pathname);
-      if (tail === null || !NAME.test(tail[2])) return null;
-      const id = decoded(tail[1]);
+      const name = tail?.at(1);
+      const file = tail?.at(2);
+      if (name === undefined || file === undefined || !NAME.test(file))
+        return null;
+      const id = decoded(name);
       if (id === null) return toResponse(json(400, "adresse invalide"));
       return toResponse(
         await respond(
           id,
-          tail[2],
+          file,
           queryOf(url),
           request.headers.get("range") ?? undefined,
         ),

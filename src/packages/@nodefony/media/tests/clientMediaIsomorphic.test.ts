@@ -863,12 +863,8 @@ describe(
   "lib média — compile sous les options du paquet de destination",
   COMPILE,
   () => {
-    const all = [
-      path.join(MEDIA, "index.ts"),
-      ...filesOf("model"),
-      ...filesOf("format"),
-      ...filesOf("web"),
-    ];
+    // TOUTE la lib : une liste de dossiers avait laissé `server/` de côté.
+    const all = filesOf(".");
 
     it("aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir", () => {
       expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
