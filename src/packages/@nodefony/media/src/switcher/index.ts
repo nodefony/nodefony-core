@@ -7,5 +7,7 @@
 export * from "./switcher";
 export { LAYERS_MAX, cornerLayer, gridLayers, layersRefusal } from "./layers";
 export type { ILayer, IRect, LayerCorner, LayersRefusal } from "./layers";
+export { TRANSITIONS } from "./transitions";
+export type { ITransitionSpec, TransitionShares } from "./transitions";
 export * from "./director";
 export * from "./watchdog";

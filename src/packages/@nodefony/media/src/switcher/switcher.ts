@@ -14,6 +14,8 @@
  */
 import { layersRefusal } from "./layers";
 import type { ILayer, LayersRefusal } from "./layers";
+import { TRANSITIONS, validShares } from "./transitions";
+import type { TransitionShares } from "./transitions";
 import { afvGainIn, clamp01, shareIn, tallyIn } from "./view";
 
 export {
@@ -29,8 +31,9 @@ export {
 } from "./view";
 export type { ISwitcherMotion, ISwitcherView } from "./view";
 
-/** La transition : fondu enchaîné, passage par le noir, volet. */
-export type TransitionKind = "mix" | "dip" | "wipe";
+/** Une transition, par son nom : fondu enchaîné, passage par le noir, volet, ou l'une des siennes ({@link Switcher.define}). */
+export type TransitionKind =
+  "mix" | "dip" | "wipe" | (string & Record<never, never>);
 
 /** Le témoin d'une source : à l'antenne, prête, ou rien. */
 export type Tally = "program" | "preview" | null;
@@ -123,6 +126,8 @@ export interface ISwitcherState {
   /** Le sens où le levier se tire : 1 vers le bas, −1 vers le haut. */
   readonly direction: 1 | -1;
   readonly transition: TransitionKind;
+  /** Les parts de cette transition : de quoi calculer la part d'une source sans la connaître. */
+  readonly shares: TransitionShares;
   readonly durationS: number;
   /** Un AUTO est en cours. */
   readonly auto: boolean;
@@ -167,6 +172,8 @@ export class Switcher {
   #blackFrom = 0;
   #since = 0;
   #transition: TransitionKind;
+  #shares: TransitionShares;
+  readonly #known = new Map(TRANSITIONS);
   #durationS: number;
   /** Les gestes armés, par départ : remplacée (jamais modifiée) à chaque changement. */
   #armed: readonly IArmed[] = [];
@@ -177,6 +184,7 @@ export class Switcher {
 
   constructor(options: ISwitcherOptions = {}) {
     this.#transition = options.transition ?? "mix";
+    this.#shares = this.#sharesOf(this.#transition);
     this.#durationS = Switcher.#duration(options.durationS ?? 1);
   }
 
@@ -317,13 +325,38 @@ export class Switcher {
     this.#emit();
   }
 
+  /**
+   * Ajoute une transition à soi. `RangeError` : un nom vide ou déjà pris, des
+   * parts qui ne vont pas de `[0, 1, 0]` à `[1, 0, 1]`.
+   */
+  define(kind: string, shares: TransitionShares): void {
+    if (kind === "" || kind === "cut" || this.#known.has(kind))
+      throw new RangeError(`nom de transition pris : « ${kind} »`);
+    if (!validShares(shares))
+      throw new RangeError(`parts de transition invalides : « ${kind} »`);
+    this.#known.set(kind, shares);
+  }
+
+  #sharesOf(kind: TransitionKind): TransitionShares {
+    const shares = this.#known.get(kind);
+    if (shares === undefined)
+      throw new RangeError(`transition inconnue : « ${kind} »`);
+    return shares;
+  }
+
+  /** La transition d'AUTO et du levier ; `RangeError` si elle est inconnue. */
   set transition(kind: TransitionKind) {
     if (kind === this.#transition) return;
+    this.#shares = this.#sharesOf(kind);
     this.#transition = kind;
     this.#emit();
   }
   get transition(): TransitionKind {
     return this.#transition;
+  }
+  /** Les parts de la transition choisie. */
+  get shares(): TransitionShares {
+    return this.#shares;
   }
 
   /** Une autre durée : un geste calé sur sa fin part plus tôt ou plus tard, sa fin ne bouge pas. */
@@ -495,6 +528,7 @@ export class Switcher {
       lever: this.#direction === 1 ? this.#position : 1 - this.#position,
       direction: this.#direction,
       transition: this.#transition,
+      shares: this.#shares,
       durationS: this.#durationS,
       auto: this.#autoOn(),
       autoFrom: this.#autoFrom,

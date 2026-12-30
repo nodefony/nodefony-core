@@ -20,6 +20,11 @@
  */
 import { layered, layersRefusal } from "../../switcher/layers";
 import type { ILayer, LayersRefusal } from "../../switcher/layers";
+import { TRANSITIONS } from "../../switcher/transitions";
+import type {
+  ITransitionSpec,
+  TransitionShares,
+} from "../../switcher/transitions";
 import { afvGainAt, shareAt, tallyIn } from "../../switcher/view";
 import type {
   DatedGesture,
@@ -111,7 +116,15 @@ export interface IMixer {
    * rendue. Acceptée : `null`, l'effet revient par `state`.
    */
   setLayers(layers: readonly ILayer[]): LayersRefusal | null;
+  /** La transition d'AUTO et du levier ; `MixerError` `transition` : inconnue. */
   setTransition(kind: TransitionKind): void;
+  /**
+   * Ajoute une transition à soi, à choisir ensuite par son nom. Son GLSL est
+   * compilé ici, sur la vraie carte graphique : à faire avant le direct.
+   * Refusée (nom déjà pris, parts invalides, GLSL refusé), `MixerError`
+   * `transition`, le détail en `cause` — jamais une antenne noire plus tard.
+   */
+  addTransition(name: string, spec: ITransitionSpec): Promise<void>;
   setDuration(s: number): void;
   /**
    * Arme un geste daté (ADR D18) : `gesture` part seul sur la première image
@@ -223,6 +236,13 @@ const WARM_MS = 1000;
 /** Le Worker qui ne s'est pas dit prêt dans ce délai (ms) : sur place. */
 const WORKER_READY_MS = 5000;
 
+/** Les parts d'une transition livrée. */
+const sharesOf = (kind: TransitionKind): TransitionShares => {
+  const shares = TRANSITIONS.get(kind);
+  if (shares === undefined) throw new MixerError("transition");
+  return shares;
+};
+
 const initialState = (options: IMixerOptions): ISwitcherState => ({
   program: null,
   preview: null,
@@ -231,6 +251,7 @@ const initialState = (options: IMixerOptions): ISwitcherState => ({
   lever: 0,
   direction: 1,
   transition: options.transition ?? "mix",
+  shares: sharesOf(options.transition ?? "mix"),
   durationS: options.durationS ?? 1,
   auto: false,
   autoFrom: 0,
@@ -269,6 +290,8 @@ const workerLink = async (
   };
   let n = 0;
   const asked = new Map<number, (s: IMixerStats | null) => void>();
+  /** Les transitions ajoutées en attente de réponse, dans l'ordre. */
+  const defining: ((refusal: string | null) => void)[] = [];
   /** Les branchements de l'écran PRÊT en attente de réponse, dans l'ordre. */
   const previewing: ((ok: boolean) => void)[] = [];
   const inFlight = new Map<string, number>();
@@ -302,6 +325,9 @@ const workerLink = async (
           return;
         case "fault":
           io.fault(m.id, m.fault);
+          return;
+        case "defined":
+          defining.shift()?.(m.refusal);
           return;
         case "previewed":
           previewing.shift()?.(m.ok);
@@ -372,6 +398,11 @@ const workerLink = async (
       tell({ t: "pipe", n: k, port, repeats }, [port]),
     unpipe: (k) => tell({ t: "unpipe", n: k }),
     gesture: (gesture) => tell({ t: "gesture", n: ++n, gesture }),
+    define: (kind, spec) =>
+      new Promise((resolve) => {
+        defining.push(resolve);
+        tell({ t: "define", kind, spec });
+      }),
     clock: (perfMs, regieS, rate) =>
       tell({ t: "clock", at: epoch(perfMs), regieS, rate }),
     stats: () =>
@@ -387,6 +418,7 @@ const workerLink = async (
       for (const resolve of asked.values()) resolve(null);
       asked.clear();
       for (const resolve of previewing.splice(0)) resolve(false);
+      for (const resolve of defining.splice(0)) resolve("arrêté");
       tell({ t: "stop" });
       // Le Worker se ferme lui-même après avoir rendu ses images ; filet.
       setTimeout(() => worker.terminate(), 1000);
@@ -419,6 +451,8 @@ export async function createMixer(
   /** Les défauts dits par le cœur ; l'écran PRÊT branché (la PRÊTE vient alors à pleine cadence). */
   const faults = new Map<string, Fault>();
   const sources = new Map<string, IImageSource>();
+  /** Les transitions qu'on peut choisir : livrées, puis ajoutées. */
+  const transitions = new Set(TRANSITIONS.keys());
   /** Les sources qui disent elles-mêmes leur santé : de quoi les débrancher. */
   const health = new Map<string, () => void>();
   /** La cause d'un défaut : la source est-elle suspendue par le navigateur (`IImageSource.suspended`) ? */
@@ -691,7 +725,17 @@ export async function createMixer(
       if (refusal === null) engine.gesture({ g: "layers", layers });
       return refusal;
     },
-    setTransition: (kind) => engine.gesture({ g: "transition", kind }),
+    setTransition(kind) {
+      if (!transitions.has(kind)) throw new MixerError("transition");
+      engine.gesture({ g: "transition", kind });
+    },
+    async addTransition(name, spec) {
+      if (closed) throw new MixerError("state");
+      const refusal = await engine.define(name, spec);
+      if (refusal !== null)
+        throw new MixerError("transition", { cause: new Error(refusal) });
+      transitions.add(name);
+    },
     arm: (name, gesture, at, opts = {}) =>
       engine.gesture({ g: "arm", name, gesture, at, options: opts }),
     disarm: (name) => engine.gesture({ g: "disarm", name: name ?? null }),

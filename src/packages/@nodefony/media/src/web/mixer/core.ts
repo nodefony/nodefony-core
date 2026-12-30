@@ -65,6 +65,8 @@
  */
 import { layered } from "../../switcher/layers";
 import type { ILayer } from "../../switcher/layers";
+import { validShares } from "../../switcher/transitions";
+import type { ITransitionSpec } from "../../switcher/transitions";
 import { INSTANT_EPS, Switcher } from "../../switcher/switcher";
 import type {
   DatedGesture,
@@ -97,6 +99,8 @@ export interface ICoreRenderer<F extends ICoreImage> {
   readonly shown: boolean;
   upload(id: string, image: F, width: number, height: number): void;
   forget(id: string): void;
+  /** Voir `IRenderer.define`. */
+  define(kind: string, blend: string): string | null;
   draw(d: IDraw): void;
 }
 
@@ -227,6 +231,8 @@ export interface IMixerCore<F extends ICoreImage> {
    */
   frame(id: string, image: F, at: number, when?: number, seen?: number): void;
   gesture(g: MixerGesture): boolean;
+  /** Ajoute une transition ; `null`, ou la raison du refus (rien n'est ajouté). */
+  define(kind: string, spec: ITransitionSpec): string | null;
   /** L'écran PRÊT branché, ou débranché (`null`). */
   preview(screen: ICorePreview<F> | null): void;
   /** Le défaut d'une source (`null` : aucun, ou non surveillée). */
@@ -957,6 +963,15 @@ export function createMixerCore<F extends ICoreImage>(
         default:
           return false;
       }
+    },
+    define(kind, spec) {
+      if (stopped) return "arrêté";
+      // Les parts d'abord : un programme ajouté ne se retire pas.
+      if (kind === "" || kind === "cut" || !validShares(spec.shares))
+        return "nom ou parts invalides";
+      const refusal = host.renderer.define(kind, spec.glsl);
+      if (refusal === null) sw.define(kind, spec.shares);
+      return refusal;
     },
     preview(target) {
       if (stopped) return;

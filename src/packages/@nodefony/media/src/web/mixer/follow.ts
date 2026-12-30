@@ -145,7 +145,7 @@ export function followImage(
     // Le son n'en dépend pas : il suit l'image principale.
     layers: [],
     position: 0,
-    transition: "mix" as ISwitcherState["transition"],
+    shares: mixer.state.shares,
     black: 0,
     durationS: 1,
     autoFrom: 0,
@@ -249,7 +249,7 @@ export function followImage(
       p.program = s.program;
       p.preview = head.to;
       p.position = 0;
-      p.transition = s.transition;
+      p.shares = s.shares;
       p.black = s.black;
       p.durationS = dur;
       p.autoFrom = 0;

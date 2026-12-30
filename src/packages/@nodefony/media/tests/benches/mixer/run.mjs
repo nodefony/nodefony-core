@@ -109,6 +109,8 @@ const BENCHES = {
   },
   // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
   incrust: { q: "worker=1,worker=0", timeoutS: 75 },
+  // Les transitions livrées, une à soi et un GLSL refusé, aux pixels.
+  transition: { q: "worker=1,worker=0,worker=1&webgl1=1", timeoutS: 30 },
   // Le mélangeur page CACHÉE (Safari : la fenêtre réduite par le lanceur).
   cachee: { q: "worker=1,worker=0", timeoutS: 60 },
   // D'où vient le coût d'un dessin à deux images : chaque voie d'envoi au GPU.

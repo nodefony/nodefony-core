@@ -16,7 +16,13 @@ import type { IGeneratedImage } from "./generated";
 import type { IGeneratedFeed, IGeneratedFeedOptions } from "./solo";
 
 /** Pourquoi une source ne donnera pas d'image. */
-export type MixerReason = "unsupported" | "origin" | "webgl" | "state";
+export type MixerReason =
+  | "unsupported"
+  | "origin"
+  | "webgl"
+  | "state"
+  /** Une transition refusée (son nom, ses parts, ou son GLSL : voir `cause`), ou inconnue. */
+  | "transition";
 
 export class MixerError extends Error {
   override readonly name = "MixerError";

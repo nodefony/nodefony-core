@@ -9,7 +9,7 @@
  */
 import { OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { afvGainAt } from "../src/switcher";
+import { TRANSITIONS, afvGainAt } from "../src/switcher";
 import type { ISwitcherState } from "../src/switcher";
 import {
   AFV_POINTS,
@@ -52,6 +52,7 @@ const autoState = (at: number, d: number): ISwitcherState => ({
   lever: 0,
   direction: 1,
   transition: "mix",
+  shares: TRANSITIONS.get("mix") ?? [],
   durationS: d,
   auto: true,
   autoFrom: 0,

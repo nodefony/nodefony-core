@@ -43,14 +43,17 @@ export interface IRenderer {
   has(id: string): boolean;
   /** Oublie la texture d'une source. */
   forget(id: string): void;
+  /**
+   * Ajoute une transition : sa fonction `blend` ({@link ITransitionSpec}).
+   * Rend `null`, ou ce que la carte graphique lui reproche — rien n'est alors
+   * ajouté. Contexte perdu : gardée, compilée à son retour.
+   */
+  define(kind: string, blend: string): string | null;
   draw(d: IDraw): void;
   /** Le contexte est perdu (GPU réinitialisé) : rien ne se dessine jusqu'au retour. */
   readonly lost: boolean;
   destroy(): void;
 }
-
-/** Bord adouci du volet, en part de la largeur. */
-const WIPE_SOFT = 0.02;
 
 const VERTEX = `attribute vec2 p;
 varying vec2 uv;
@@ -61,10 +64,10 @@ void main() {
 
 /*
  * `ra`, `rb` : le rectangle de chaque image dans la sortie (x0, y0, x1, y1,
- * en part de la sortie) ; hors de lui, noir. `kind` : 0 fondu, 1 passage par
- * le noir, 2 volet (l'entrante gagne de gauche à droite).
+ * en part de la sortie) ; hors de lui, noir. La transition est la fonction
+ * `blend` : un programme par transition, le reste commun.
  */
-const FRAGMENT = `precision mediump float;
+const fragment = (blend: string): string => `precision mediump float;
 varying vec2 uv;
 uniform sampler2D ta;
 uniform sampler2D tb;
@@ -73,35 +76,36 @@ uniform vec4 rb;
 uniform float ha;
 uniform float hb;
 uniform float p;
-uniform float kind;
 uniform float black;
-uniform float soft;
 uniform float opacity;
-vec4 take(sampler2D t, vec4 r, float has) {
+uniform vec2 size;
+${blend}
+vec3 nfTake(sampler2D t, vec4 r, float has) {
   vec2 q = (uv - r.xy) / (r.zw - r.xy);
   float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
-  return vec4(texture2D(t, clamp(q, 0.0, 1.0)).rgb * inside * has, 1.0);
+  return texture2D(t, clamp(q, 0.0, 1.0)).rgb * inside * has;
 }
 void main() {
-  vec4 a = take(ta, ra, ha);
-  vec4 b = take(tb, rb, hb);
-  vec3 c;
-  if (kind > 1.5) {
-    float e = smoothstep(p * (1.0 + soft) - soft, p * (1.0 + soft), uv.x);
-    c = mix(b.rgb, a.rgb, e);
-  } else if (kind > 0.5) {
-    c = p < 0.5 ? a.rgb * (1.0 - 2.0 * p) : b.rgb * (2.0 * p - 1.0);
-  } else {
-    c = mix(a.rgb, b.rgb, p);
-  }
+  vec3 c = blend(nfTake(ta, ra, ha), nfTake(tb, rb, hb), uv, p);
   gl_FragColor = vec4(c * (1.0 - black), opacity);
 }`;
 
-const KIND: Readonly<Record<TransitionKind, number>> = {
-  mix: 0,
-  dip: 1,
-  wipe: 2,
-};
+const blendOf = (body: string): string =>
+  `vec3 blend(vec3 a, vec3 b, vec2 uv, float p) {${body}}`;
+
+/** Les transitions livrées ; leurs parts : `TRANSITIONS` (`media/switcher`). */
+const BLENDS: readonly (readonly [string, string])[] = [
+  ["mix", blendOf("return mix(a, b, p);")],
+  [
+    "dip",
+    blendOf("return p < 0.5 ? a * (1.0 - 2.0 * p) : b * (2.0 * p - 1.0);"),
+  ],
+  // L'entrante gagne de gauche à droite, son bord adouci sur 2 % de la largeur.
+  [
+    "wipe",
+    blendOf("return mix(b, a, smoothstep(p * 1.02 - 0.02, p * 1.02, uv.x));"),
+  ],
+];
 
 /**
  * Le rectangle d'une image de `w` × `h` (taille AFFICHÉE) posée entière dans
@@ -196,14 +200,14 @@ const fitInto = (
 };
 const FULL = new Float32Array([0, 0, 1, 1]);
 
-/** Les lieux des uniformes, relus à chaque (re)création du contexte. */
-interface IUniforms {
+/** Le programme d'une transition et les lieux de ses uniformes, refaits à chaque (re)création du contexte. */
+interface IProgram {
+  readonly program: WebGLProgram;
   readonly ra: WebGLUniformLocation | null;
   readonly rb: WebGLUniformLocation | null;
   readonly ha: WebGLUniformLocation | null;
   readonly hb: WebGLUniformLocation | null;
   readonly p: WebGLUniformLocation | null;
-  readonly kind: WebGLUniformLocation | null;
   readonly black: WebGLUniformLocation | null;
   readonly opacity: WebGLUniformLocation | null;
 }
@@ -243,8 +247,8 @@ export function createRenderer(
   if (gl === null) return null;
   const api = gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl1";
   let lost = false;
-  let program: WebGLProgram | null = null;
-  let uniforms: IUniforms | null = null;
+  const blends = new Map(BLENDS);
+  const programs = new Map<string, IProgram>();
   let black: WebGLTexture | null = null;
   let quad: WebGLBuffer | null = null;
   const textures = new Map<string, ITexture>();
@@ -272,23 +276,54 @@ export function createRenderer(
     return t;
   };
 
-  /** Programme, géométrie et texture noire : à la création et au retour du contexte. */
-  const init = (): void => {
+  const link = (blend: string): IProgram => {
     const p = gl.createProgram();
-    const vs = compile(gl.VERTEX_SHADER, VERTEX);
-    const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    // Liés, les shaders ne servent plus : le programme les garde (WebGL §5.14.9).
-    gl.detachShader(p, vs);
-    gl.detachShader(p, fs);
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-    if (gl.getProgramParameter(p, gl.LINK_STATUS) !== true)
-      throw new Error(`programme : ${gl.getProgramInfoLog(p) ?? ""}`);
+    const shaders: WebGLShader[] = [];
+    try {
+      shaders.push(compile(gl.VERTEX_SHADER, VERTEX));
+      shaders.push(compile(gl.FRAGMENT_SHADER, fragment(blend)));
+      for (const s of shaders) gl.attachShader(p, s);
+      // Le même rang partout : la géométrie se déclare une fois pour tous.
+      gl.bindAttribLocation(p, 0, "p");
+      gl.linkProgram(p);
+      if (gl.getProgramParameter(p, gl.LINK_STATUS) !== true)
+        throw new Error(`programme : ${gl.getProgramInfoLog(p) ?? ""}`);
+    } catch (e) {
+      gl.deleteProgram(p);
+      throw e;
+    } finally {
+      // Liés ou refusés, les shaders ne servent plus (WebGL §5.14.9).
+      for (const s of shaders) gl.deleteShader(s);
+    }
     gl.useProgram(p);
-    program = p;
+    const at = (name: string): WebGLUniformLocation | null =>
+      gl.getUniformLocation(p, name);
+    gl.uniform1i(at("ta"), 0);
+    gl.uniform1i(at("tb"), 1);
+    gl.uniform1f(at("opacity"), 1);
+    gl.uniform2f(at("size"), canvas.width, canvas.height);
+    return {
+      program: p,
+      ra: at("ra"),
+      rb: at("rb"),
+      ha: at("ha"),
+      hb: at("hb"),
+      p: at("p"),
+      black: at("black"),
+      opacity: at("opacity"),
+    };
+  };
+
+  /** Programmes, géométrie et texture noire : à la création et au retour du contexte. */
+  const init = (): void => {
+    programs.clear();
+    for (const [kind, blend] of blends)
+      try {
+        programs.set(kind, link(blend));
+      } catch (e) {
+        // Une transition à soi refusée au retour du contexte : le fondu la remplace.
+        if (kind === "mix") throw e;
+      }
     const buf = gl.createBuffer();
     quad = buf;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -297,23 +332,8 @@ export function createRenderer(
       new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
       gl.STATIC_DRAW,
     );
-    const loc = gl.getAttribLocation(p, "p");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform1i(gl.getUniformLocation(p, "ta"), 0);
-    gl.uniform1i(gl.getUniformLocation(p, "tb"), 1);
-    gl.uniform1f(gl.getUniformLocation(p, "soft"), WIPE_SOFT);
-    uniforms = {
-      ra: gl.getUniformLocation(p, "ra"),
-      rb: gl.getUniformLocation(p, "rb"),
-      ha: gl.getUniformLocation(p, "ha"),
-      hb: gl.getUniformLocation(p, "hb"),
-      p: gl.getUniformLocation(p, "p"),
-      kind: gl.getUniformLocation(p, "kind"),
-      black: gl.getUniformLocation(p, "black"),
-      opacity: gl.getUniformLocation(p, "opacity"),
-    };
-    gl.uniform1f(uniforms.opacity, 1);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     // Un calque translucide sur ce qui est déjà dessiné.
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     black = newTexture();
@@ -423,19 +443,33 @@ export function createRenderer(
       textures.delete(id);
       if (!lost) gl.deleteTexture(t.tex);
     },
+    define(kind, blend) {
+      if (blends.has(kind)) return `nom pris : « ${kind} »`;
+      if (!lost)
+        try {
+          programs.set(kind, link(blend));
+        } catch (e) {
+          return e instanceof Error ? e.message : String(e);
+        }
+      blends.set(kind, blend);
+      return null;
+    },
     draw(d) {
-      if (lost || uniforms === null || program === null) return;
+      const mix = programs.get("mix");
+      if (lost || mix === undefined) return;
+      const u = d.b === null ? mix : (programs.get(d.kind) ?? mix);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      bind(0, d.a, uniforms.ra, uniforms.ha);
-      bind(1, d.b, uniforms.rb, uniforms.hb);
-      gl.uniform1f(uniforms.p, d.b === null ? 0 : d.position);
-      gl.uniform1f(uniforms.kind, KIND[d.kind]);
-      gl.uniform1f(uniforms.black, d.black);
+      gl.useProgram(u.program);
+      bind(0, d.a, u.ra, u.ha);
+      bind(1, d.b, u.rb, u.hb);
+      gl.uniform1f(u.p, d.b === null ? 0 : d.position);
+      gl.uniform1f(u.black, d.black);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (d.layers.length === 0) return;
       // Le même programme, une image seule, dans la place de chaque calque.
-      gl.uniform1f(uniforms.p, 0);
-      gl.uniform1f(uniforms.kind, KIND.mix);
+      gl.useProgram(mix.program);
+      gl.uniform1f(mix.p, 0);
+      gl.uniform1f(mix.black, d.black);
       for (const l of d.layers) {
         const t = l.source === null ? undefined : textures.get(l.source);
         // Rien reçu de cette source : on voit ce qu'il y a dessous.
@@ -451,16 +485,16 @@ export function createRenderer(
           whole,
         );
         gl.viewport(place[0], place[1], place[2], place[3]);
-        bind(0, l.source, uniforms.ra, uniforms.ha);
-        gl.uniform4fv(uniforms.ra, whole);
+        bind(0, l.source, mix.ra, mix.ha);
+        gl.uniform4fv(mix.ra, whole);
         if (l.opacity < 1) {
           gl.enable(gl.BLEND);
-          gl.uniform1f(uniforms.opacity, l.opacity);
+          gl.uniform1f(mix.opacity, l.opacity);
         }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         if (l.opacity < 1) {
           gl.disable(gl.BLEND);
-          gl.uniform1f(uniforms.opacity, 1);
+          gl.uniform1f(mix.opacity, 1);
         }
       }
     },
@@ -471,13 +505,12 @@ export function createRenderer(
         for (const t of textures.values()) gl.deleteTexture(t.tex);
         if (black !== null) gl.deleteTexture(black);
         if (quad !== null) gl.deleteBuffer(quad);
-        if (program !== null) gl.deleteProgram(program);
+        for (const u of programs.values()) gl.deleteProgram(u.program);
       }
       textures.clear();
       black = null;
       quad = null;
-      program = null;
-      uniforms = null;
+      programs.clear();
     },
   };
 }

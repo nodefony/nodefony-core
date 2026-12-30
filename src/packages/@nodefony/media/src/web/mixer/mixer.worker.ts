@@ -99,6 +99,12 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       post({ t: "done", n: m.n, ok });
       return;
     }
+    case "define":
+      post({
+        t: "defined",
+        refusal: mixer?.core.define(m.kind, m.spec) ?? null,
+      });
+      return;
     case "stats":
       if (mixer !== null)
         post({

@@ -11,6 +11,7 @@ export * from "./sources";
 export * from "./follow";
 export { fitRect } from "./gl";
 export type { IDraw } from "./gl";
+export type { ITransitionSpec } from "../../switcher/transitions";
 export type { IFrameFeed } from "../engine/frames";
 export type { IGeneratedFeed, IGeneratedFeedOptions } from "./solo";
 export type { IMixerCoreStats, IMixerSourceStats, MixerGesture } from "./core";

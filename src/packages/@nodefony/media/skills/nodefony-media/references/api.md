@@ -717,6 +717,14 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
   pures à passer à `setLayers`. `layersRefusal(calques, connue, antenne)` rend la raison d'un refus
   (`LayersRefusal`) : `count` (plus de `LAYERS_MAX`, 17), `id`, `source`, `on-air`, `rect`, `crop`,
   `align`, `opacity` ; une liste refusée ne change rien.
+- **Une transition à soi** : `mixer.addTransition(nom, { glsl, shares })`, puis
+  `setTransition(nom)`. `glsl` (GLSL ES 1.00) :
+  `vec3 blend(vec3 a, vec3 b, vec2 uv, float p)` — `a` la sortante, `b` l'entrante, `uv` l'origine en
+  HAUT à gauche, `p` l'avancement, `size` la taille de la sortie en pixels. `shares` : des points
+  `[avancement, part de la sortante, part de l'entrante]`, de `[0, 1, 0]` à `[1, 0, 1]` — le son qui
+  suit l'image les suit. Compilée à l'ajout, sur la vraie carte : refusée, `MixerError`
+  `transition`, le détail en `cause`, l'antenne intacte. Sans image (`Switcher` seul) :
+  `define(nom, shares)`. L'état porte `transition` (le nom) et `shares`.
 - **Les parts** : fondu et volet linéaires (1 − p, p) ; passage par le noir en deux moitiés.
   `afvGain` : sin / cos de la part (−3 dB chacune à mi-fondu, niveau perçu constant pour deux
   sources sans rapport), puis le fondu au noir.

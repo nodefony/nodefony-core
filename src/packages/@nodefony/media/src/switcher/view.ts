@@ -9,6 +9,7 @@ import type { SourceKind } from "../model/types";
 
 export { AFV_POINTS, afvLead } from "../model/units";
 import { layered } from "./layers";
+import { shareAlong } from "./transitions";
 import type { ISwitcherState, Tally } from "./switcher";
 
 /**
@@ -36,17 +37,17 @@ export type ISwitcherView = Pick<
   | "preview"
   | "layers"
   | "position"
-  | "transition"
+  | "shares"
   | "black"
   | "autoSince"
 >;
 
 /**
  * La part d'une source dans l'image de l'antenne, 0 … 1, avant le fondu au
- * noir, lue dans un état. Fondu enchaîné et volet : 1 − p pour la sortante,
- * p pour l'entrante (le volet en surface) ; passage par le noir : la
- * sortante s'éteint sur la première moitié, l'entrante s'allume sur la
- * seconde. Une fonction de l'état seul : l'état qu'un compositeur renvoie
+ * noir, lue dans un état : celle que la transition en cours annonce
+ * (`shares`). Fondu enchaîné et volet : 1 − p pour la sortante, p pour
+ * l'entrante (le volet en surface) ; passage par le noir : la sortante
+ * s'éteint sur la première moitié, l'entrante s'allume sur la seconde. Une fonction de l'état seul : l'état qu'un compositeur renvoie
  * d'un autre fil se lit comme celui du `Switcher`.
  */
 export function shareIn(s: ISwitcherView, id: string): number {
@@ -68,9 +69,7 @@ function shareOf(s: ISwitcherView, id: string, p: number): number {
   const inc = id === s.preview && p > 0;
   if (!out && !inc) return 0;
   if (p === 0) return out ? 1 : 0;
-  if (s.transition === "dip")
-    return out ? clamp01(1 - 2 * p) : clamp01(2 * p - 1);
-  return out ? 1 - p : p;
+  return shareAlong(s.shares, !out, p);
 }
 
 /**

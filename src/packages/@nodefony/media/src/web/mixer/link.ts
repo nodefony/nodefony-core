@@ -4,6 +4,7 @@
  * part, seulement si le Worker ne démarre pas.
  */
 import type { IArmedEnd, ISwitcherState, ITake } from "../../switcher/switcher";
+import type { ITransitionSpec } from "../../switcher/transitions";
 import type { Fault } from "../../switcher/watchdog";
 import type { MixerGesture } from "./core";
 import type { IGeneratedImage } from "./generated";
@@ -26,6 +27,8 @@ export interface IEngineLink {
     when: number | undefined,
   ): void;
   gesture(g: MixerGesture): void;
+  /** Ajoute une transition ; `null`, ou la raison du refus. */
+  define(kind: string, spec: ITransitionSpec): Promise<string | null>;
   /** La droite du temps de régie, `perfMs` sur l'horloge de la page. */
   clock(perfMs: number, regieS: number, rate: number): void;
   /** La page lit-elle les sorties, et les répétitions ? */

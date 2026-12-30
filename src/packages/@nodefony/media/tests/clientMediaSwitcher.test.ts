@@ -18,10 +18,12 @@ import {
   gridLayers,
   layersRefusal,
   positionAt,
+  shareIn,
   type ILayer,
   type ISwitcherState,
   type ITake,
   type LayersRefusal,
+  type TransitionShares,
 } from "../src/switcher";
 
 /** Un mélangeur à trois sources : `tv` à l'antenne, `cam` en PRÊT, `guest`. */
@@ -111,6 +113,62 @@ describe("media/switcher — Switcher : PRÊT, ANTENNE, levier", () => {
     s.setLever(0.2, 1);
     expect(s.share("tv")).toBeCloseTo(0.8);
     expect(s.share("guest")).toBe(0);
+  });
+
+  it("une transition à soi : ses parts mènent l'image, le son qui suit et la vue d'un autre fil", () => {
+    const s = rig();
+    s.define("iris", [
+      [0, 1, 0],
+      [0.5, 1, 0.25],
+      [1, 0, 1],
+    ]);
+    s.transition = "iris";
+    const at = (p: number) => {
+      s.setLever(p, 1);
+      return [s.share("tv"), s.share("cam")];
+    };
+    expect(at(0.25)).toEqual([1, 0.125]);
+    expect(at(0.5)).toEqual([1, 0.25]);
+    expect(at(0.75)).toEqual([0.5, 0.625]);
+    expect(s.afvGain("cam")).toBeCloseTo(Math.sin((0.625 * Math.PI) / 2));
+    // L'état seul suffit : il est passé d'un fil à l'autre, sans la transition.
+    expect(shareIn(structuredClone(s.state), "cam")).toBe(0.625);
+  });
+
+  it("transition refusée : inconnue, nom pris, parts qui sautent au bout ou reculent", () => {
+    const s = rig();
+    expect(() => {
+      s.transition = "iris";
+    }).toThrow(RangeError);
+    expect(() => new Switcher({ transition: "iris" })).toThrow(RangeError);
+    const good: TransitionShares = [
+      [0, 1, 0],
+      [1, 0, 1],
+    ];
+    for (const name of ["", "cut", "mix"])
+      expect(() => s.define(name, good)).toThrow(RangeError);
+    const bad: readonly TransitionShares[] = [
+      [],
+      [[0, 1, 0]],
+      [
+        [0, 1, 0],
+        [1, 0, 0.9],
+      ],
+      [
+        [0, 1, 0],
+        [0.6, 1, 1],
+        [0.6, 0, 1],
+        [1, 0, 1],
+      ],
+      [
+        [0, 1, 0],
+        [0.5, Number.NaN, 0],
+        [1, 0, 1],
+      ],
+    ];
+    for (const shares of bad)
+      expect(() => s.define("iris", shares)).toThrow(RangeError);
+    expect(s.state.transition).toBe("mix");
   });
 
   it("le son qui suit l'image : à puissance constante (−3 dB chacune à mi-fondu), éteint par le fondu au noir", () => {

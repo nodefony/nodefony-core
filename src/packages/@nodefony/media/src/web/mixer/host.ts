@@ -104,6 +104,7 @@ export function browserCore(
           spent += performance.now() - t0;
         },
         forget: (id) => renderer.forget(id),
+        define: (kind, blend) => renderer.define(kind, blend),
         draw(d) {
           const t0 = performance.now();
           renderer.draw(d);

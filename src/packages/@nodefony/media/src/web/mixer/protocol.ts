@@ -5,6 +5,7 @@
  * horloge que la page et le Worker partagent.
  */
 import type { IArmedEnd, ISwitcherState, ITake } from "../../switcher/switcher";
+import type { ITransitionSpec } from "../../switcher/transitions";
 import type { Fault } from "../../switcher/watchdog";
 import type { IMixerCoreOptions, IMixerCoreStats, MixerGesture } from "./core";
 import type { IGeneratedImage } from "./generated";
@@ -64,6 +65,11 @@ export type ToMixer =
       readonly n: number;
       readonly gesture: MixerGesture;
     }
+  | {
+      readonly t: "define";
+      readonly kind: string;
+      readonly spec: ITransitionSpec;
+    }
   | { readonly t: "stats"; readonly n: number }
   /** La droite du temps de régie (`IMixerCore.clock`), `at` en ms d'époque. */
   | {
@@ -115,6 +121,8 @@ export type FromMixer =
     }
   /** Une source surveillée entre en défaut, ou en sort. */
   | { readonly t: "fault"; readonly id: string; readonly fault: Fault }
+  /** Une transition ajoutée (`null`), ou la raison de son refus — dans l'ordre des demandes. */
+  | { readonly t: "defined"; readonly refusal: string | null }
   /** L'écran PRÊT a-t-il pu être branché ? */
   | { readonly t: "previewed"; readonly ok: boolean };
 

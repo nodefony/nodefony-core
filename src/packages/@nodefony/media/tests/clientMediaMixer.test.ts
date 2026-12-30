@@ -76,6 +76,8 @@ function bench(
       shown,
       upload: (id, image) => uploads.push(`${id}:${image.name}`),
       forget: (id) => forgotten.push(id),
+      define: (kind, blend) =>
+        blend.includes("blend") ? null : `refusé : ${kind}`,
       // Le cœur réutilise l'objet du dessin : on en garde une copie.
       draw: (d) => draws.push({ ...d }),
     },
@@ -474,6 +476,46 @@ describe("mélangeur — le cœur", () => {
 
   it("une cadence invalide est refusée", () => {
     expect(() => bench({ rate: 0 })).toThrow(RangeError);
+  });
+});
+
+describe("mélangeur — une transition à soi", () => {
+  const spec = {
+    glsl: "vec3 blend(vec3 a, vec3 b, vec2 uv, float p) { return mix(a, b, p); }",
+    shares: [
+      [0, 1, 0],
+      [0.5, 1, 0.25],
+      [1, 0, 1],
+    ],
+  } as const;
+
+  it("ajoutée : choisie par son nom, dessinée, et la prise la nomme", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("cam");
+    expect(b.core.define("iris", spec)).toBeNull();
+    b.core.gesture({ g: "transition", kind: "iris" });
+    b.core.gesture({ g: "lever", lever: 0.5 });
+    b.advance(40);
+    expect(b.draws.at(-1)).toMatchObject({ a: "tv", b: "cam", kind: "iris" });
+    b.core.gesture({ g: "lever", lever: 1 });
+    expect(b.takes.at(-1)?.by).toBe("iris");
+    b.core.stop();
+  });
+
+  it("refusée (GLSL, nom, parts) : la raison est rendue, rien n'est ajouté", () => {
+    const b = bench();
+    expect(b.core.define("iris", { ...spec, glsl: "" })).toBe("refusé : iris");
+    expect(b.core.define("cut", spec)).not.toBeNull();
+    expect(b.core.define("", spec)).not.toBeNull();
+    expect(
+      b.core.define("iris", { ...spec, shares: [[0, 1, 0]] }),
+    ).not.toBeNull();
+    expect(() => b.core.gesture({ g: "transition", kind: "iris" })).toThrow(
+      RangeError,
+    );
+    expect(b.core.state.transition).toBe("mix");
+    b.core.stop();
   });
 });
 

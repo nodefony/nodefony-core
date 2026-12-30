@@ -134,6 +134,11 @@ export interface ILayer {
 
 ### 3.4 Une transition — à ouvrir
 
+**FAIT le 2026-12-30** (`media/switcher/transitions.ts`, `IMixer.addTransition`). Deux écarts avec
+l'ébauche : les parts disent la sortante ET l'entrante (un passage par le noir ne tombe pas sur
+« 1 moins l'autre »), et pas de `label` — le nom affiché est l'affaire de l'écran. Les trois
+transitions livrées passent par le même chemin que celle d'une application.
+
 Les trois transitions sont écrites en dur à deux endroits qui doivent dire la même chose : le dessin
 (`gl.ts`) et la part de chaque image, dont dépend le son qui suit l'image (`view.ts`, `shareOf`).
 

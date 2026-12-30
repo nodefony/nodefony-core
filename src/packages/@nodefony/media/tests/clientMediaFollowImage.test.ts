@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AFV_HORIZON_S, followImage } from "../src/web/mixer/follow";
-import { afvGainAt } from "../src/switcher";
+import { TRANSITIONS, afvGainAt } from "../src/switcher";
 import type { ISwitcherState } from "../src/switcher";
 
 const base: ISwitcherState = {
@@ -15,6 +15,7 @@ const base: ISwitcherState = {
   lever: 0,
   direction: 1,
   transition: "mix",
+  shares: TRANSITIONS.get("mix") ?? [],
   durationS: 1,
   auto: false,
   autoFrom: 0,

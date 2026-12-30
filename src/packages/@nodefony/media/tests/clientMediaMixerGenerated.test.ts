@@ -104,6 +104,7 @@ function bench(options: { shown?: boolean; fail?: boolean } = {}) {
       shown: options.shown === true,
       upload: (id, image) => uploads.push(`${id}:${image.name}`),
       forget: () => undefined,
+      define: () => null,
       draw: () => draws.push(now),
     },
     now: () => now,

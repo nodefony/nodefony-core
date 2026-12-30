@@ -5,7 +5,7 @@
  * `window.__afvBench()` rend les mesures.
  */
 import { afvLead } from "#media";
-import { afvGainAt } from "#media/switcher";
+import { TRANSITIONS, afvGainAt } from "#media/switcher";
 import type { ISwitcherState } from "#media/switcher";
 import { AFV_POINTS, afvBetween } from "#media/web";
 import type { IAfv } from "#media/web";
@@ -42,6 +42,7 @@ const autoState = (at: number, d: number): ISwitcherState => ({
   lever: 0,
   direction: 1,
   transition: "mix",
+  shares: TRANSITIONS.get("mix") ?? [],
   durationS: d,
   auto: true,
   autoFrom: 0,

@@ -60,6 +60,7 @@ export const localLink = (
     gesture: (g) => {
       core.core.gesture(g);
     },
+    define: (kind, spec) => Promise.resolve(core.core.define(kind, spec)),
     clock: (perfMs, regieS, rate) => core.core.clock(perfMs, regieS, rate),
     stats: () =>
       Promise.resolve({
