@@ -965,6 +965,7 @@ describe("player — déplacements", () => {
           targetduration: 2,
           startSN: 5,
           edge: 20,
+          fragmentStart: 10,
           fragments: Array.from({ length: 5 }, (_, i) => ({
             sn: 5 + i,
             start: 10 + 2 * i,
@@ -1084,6 +1085,40 @@ describe("player — déplacements", () => {
         r.video.buffered = ranges([[10, 16]]);
         flushed();
         expect(r.video.currentTime).toBe(17);
+      });
+
+      it("appareil lent à repartir : pas de nouveau saut avant qu'il joue, puis une limite à sa mesure", async () => {
+        const { r, h, list, flushed } = await buffered();
+        const time = vi.spyOn(performance, "now").mockReturnValue(1000);
+        const jumps = () =>
+          h.triggered.filter((e) => e === FakeHls.Events.BUFFER_FLUSHING)
+            .length;
+        r.video.paused = false;
+        list(20);
+        flushed();
+        r.video.fire("seeking");
+        expect(jumps()).toBe(1);
+        // 3,5 s plus tard, une image à peine : en retard, mais pas reparti.
+        time.mockReturnValue(4500);
+        h.liveSyncPosition = 20.5;
+        r.video.currentTime = 17.1;
+        r.video.fire("timeupdate");
+        list(23.5);
+        expect(jumps()).toBe(1);
+        expect(r.video.currentTime).toBe(17.1);
+        expect(h.config["liveMaxLatencyDuration"]).toBe(6);
+        // Reparti en 4 s : 3 s de synchronisation + 4 s + 1 s de marge.
+        time.mockReturnValue(5000);
+        r.video.currentTime = 17.6;
+        r.video.fire("timeupdate");
+        h.liveSyncPosition = 22;
+        list(25);
+        expect(jumps()).toBe(1);
+        // Plus en retard que cela : le saut est fait.
+        h.liveSyncPosition = 23;
+        list(26);
+        expect(r.video.currentTime).toBe(23);
+        time.mockRestore();
       });
     });
 

@@ -394,34 +394,101 @@ function repairedMoves(
     const start = buffered.length > 0 ? buffered.start(0) : -1;
     if (start > plan.aim && isUnsafe(plan.picture, start)) moveTo(start);
   });
-  // Trop de retard : hls.js va se déplacer, juste après cet événement. La
-  // limite est levée le temps qu'il passe son tour, le déplacement fait ici.
-  const { config } = hls;
-  let restore: (() => void) | null = null;
   hls.on(Events.LEVEL_UPDATED, (_e, data) => {
     ({ details } = data);
+  });
+  return moveTo;
+}
+
+/** Avancée (s) à partir de laquelle la lecture est repartie : une image isolée n'en est pas une. */
+const RESTARTED_S = 0.5;
+
+/** Marge (s) laissée à un appareil au-delà du temps qu'il met à repartir. */
+const RESTART_MARGIN_S = 1;
+
+/**
+ * Le rattrapage d'un direct en retard, au rythme de l'appareil.
+ *
+ * hls.js saute au direct dès que le retard passe la limite, sans regarder si la
+ * lecture est repartie du saut d'avant (`synchronizeToLiveEdge`). Un appareil
+ * qui met plus longtemps à repartir que l'écart entre la position de
+ * synchronisation et la limite est de nouveau en retard avant d'avoir joué : il
+ * saute sans fin, une image par saut et aucun son (reproduit le 2026-12-30).
+ *
+ * Donc : pas de nouveau saut tant que la lecture n'est pas repartie, puis une
+ * limite qui laisse à l'appareil le temps qu'il vient de mettre. Jamais plus que
+ * la longueur de la liste : au-delà, le serveur n'a plus la suite.
+ *
+ * @param moveTo le déplacement d'un direct réparé ; `null` : hls.js saute lui-même
+ * @returns de quoi retirer les écouteurs posés sur la vidéo
+ */
+function catchUp(
+  hls: Hls,
+  { Events }: HlsClass,
+  video: HTMLVideoElement,
+  moveTo: ((t: number) => void) | null,
+): () => void {
+  /** Depuis quand (ms) la lecture doit repartir ; `null` : elle est repartie. */
+  let since: number | null = null;
+  /** D'où elle doit repartir (s). */
+  let from = 0;
+  /** Le temps (s) du dernier départ ; `null` : aucun mesuré. */
+  let restartS: number | null = null;
+  const onSeeking = (): void => {
+    if (!video.paused) since ??= performance.now();
+    from = video.currentTime;
+  };
+  const onTime = (): void => {
+    if (since === null || video.seeking) return;
+    if (video.currentTime < from + RESTARTED_S) return;
+    restartS = (performance.now() - since) / 1000;
+    since = null;
+  };
+  const onPause = (): void => {
+    since = null;
+  };
+  video.addEventListener("seeking", onSeeking);
+  video.addEventListener("timeupdate", onTime);
+  video.addEventListener("pause", onPause);
+
+  // hls.js juge le retard juste après LEVEL_UPDATED, et LEVEL_LOADED suit : la
+  // limite n'est changée que le temps de ce jugement.
+  const { config } = hls;
+  let restore: (() => void) | null = null;
+  hls.on(Events.LEVEL_UPDATED, (_e, { details }) => {
     const sync = hls.liveSyncPosition;
+    if (sync === null || !hls.hasEnoughToStart) return;
     const own = config.liveMaxLatencyDuration;
-    const limit =
+    const asked =
       own ?? config.liveMaxLatencyDurationCount * details.targetduration;
-    if (
-      sync === null ||
-      !hls.hasEnoughToStart ||
-      video.currentTime >= Math.min(sync, details.edge - limit)
-    )
-      return;
-    config.liveMaxLatencyDuration = Number.POSITIVE_INFINITY;
+    const { edge } = details;
+    let needed = 0;
+    if (since !== null) needed = Number.POSITIVE_INFINITY;
+    else if (restartS !== null)
+      needed = edge - sync + restartS + RESTART_MARGIN_S;
+    const limit = Math.max(
+      asked,
+      Math.min(needed, edge - details.fragmentStart),
+    );
+    const late = video.currentTime < Math.min(sync, edge - limit);
+    const mine = late && moveTo !== null;
+    if (!mine && limit === asked) return;
+    config.liveMaxLatencyDuration = mine ? Number.POSITIVE_INFINITY : limit;
     restore = () => {
       if (own === undefined) delete config.liveMaxLatencyDuration;
       else config.liveMaxLatencyDuration = own;
     };
-    moveTo(sync);
+    if (mine) moveTo(sync);
   });
   hls.on(Events.LEVEL_LOADED, () => {
     restore?.();
     restore = null;
   });
-  return moveTo;
+  return () => {
+    video.removeEventListener("seeking", onSeeking);
+    video.removeEventListener("timeupdate", onTime);
+    video.removeEventListener("pause", onPause);
+  };
 }
 
 export function createHlsEngine(
@@ -437,6 +504,8 @@ export function createHlsEngine(
   let onMediaError: (() => void) | null = null;
   /** Retire les écouteurs du différé posés sur la `<video>`. */
   let detachTimeshift: (() => void) | null = null;
+  /** Retire ceux du rattrapage du direct. */
+  let detachCatchUp: (() => void) | null = null;
   /** Se déplacer dans un direct réparé ; `null` : `currentTime` suffit. */
   let moveTo: ((t: number) => void) | null = null;
   /** La liste de la qualité en cours, celle de hls.js : jamais recopiée. */
@@ -455,6 +524,8 @@ export function createHlsEngine(
     onMediaError = null;
     detachTimeshift?.();
     detachTimeshift = null;
+    detachCatchUp?.();
+    detachCatchUp = null;
     moveTo = null;
     detachHls?.();
     detachHls = null;
@@ -549,6 +620,7 @@ export function createHlsEngine(
       });
       if (request.entry && plan.live)
         moveTo = repairedMoves(p, HlsCtor, video, plan);
+      if (plan.live) detachCatchUp = catchUp(p, HlsCtor, video, moveTo);
       p.on(Events.FRAG_LOADED, (_e, data) => {
         if (!isVideo(data.frag)) return;
         host.stage("segment");
