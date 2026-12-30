@@ -13,6 +13,7 @@
  * c'est ce que reçoit le code de l'élément. L'activation d'un bouton par OK
  * reste celle du navigateur, et n'est pas rejouée ici.
  */
+import { createRequire } from "node:module";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,9 +59,8 @@ const ELEMENT_ENTRY = fileURLToPath(
 const VIDEO_ENTRY = fileURLToPath(
   new URL("../src/web/video/index.ts", import.meta.url),
 );
-const AXE = fileURLToPath(
-  new URL("../../../node_modules/axe-core/axe.min.js", import.meta.url),
-);
+// Trouvé comme Node le trouve : d'ici comme du module où la lib déménage.
+const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 
 /**
  * Le module de la page : l'élément et React 19. Il est « posé » dans le dossier

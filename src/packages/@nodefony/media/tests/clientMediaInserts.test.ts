@@ -277,7 +277,9 @@ describe("inserts — les réglages et les refus", () => {
     const { ctx, desk, node } = deskOf({
       strips: (c, kind, o) => {
         const strip = createChannelStrip(c, kind, o);
-        return kind === "voice" ? { ...strip, insertAt: undefined } : strip;
+        if (kind !== "voice") return strip;
+        const { insertAt: _absent, ...bare } = strip;
+        return bare;
       },
     });
     desk.addChannel("tv", { kind: "broadcast", node });

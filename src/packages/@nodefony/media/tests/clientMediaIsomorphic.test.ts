@@ -309,6 +309,30 @@ const ZONES: {
     inside: ["server", "format"],
   },
   {
+    // Les services Nodefony (MIGRATION § 2 bis) : la SEULE zone qui tire le
+    // framework (`nodefony`, jamais `nodefony/client`) et zod (le schéma de
+    // configuration). De la lib, deux entrées publiques, par leur `index` :
+    // au départ, ces chemins deviennent le nom public du paquet.
+    name: "media/nodefony",
+    files: () => filesOf("nodefony"),
+    inside: ["nodefony"],
+    packages: {
+      nodefony: [
+        "nodefony/MediaLiveService.ts",
+        "nodefony/MediaRecordingsService.ts",
+      ],
+      zod: "nodefony/config.ts",
+      "../server/index": [
+        "nodefony/IMediaLive.ts",
+        "nodefony/IMediaRecordings.ts",
+        "nodefony/MediaLiveService.ts",
+        "nodefony/MediaRecordingsService.ts",
+        "nodefony/refusal.ts",
+      ],
+      "../format/index": "nodefony/MediaLiveService.ts",
+    },
+  },
+  {
     // L'enregistreur de segments et ses supports (D17) : le manifeste des
     // formats, rien du navigateur (ECMAScript + Fetch, comme `server`).
     name: "media/record",
@@ -594,6 +618,49 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
     ]);
   });
 
+  it("le contrôle mord : le framework n'entre que par les services, et jamais par `nodefony/client`", () => {
+    const services = ZONES.find((z) => z.name === "media/nodefony");
+    const server = ZONES.find((z) => z.name === "media/server");
+    if (!services || !server) throw new Error("zones introuvables");
+    const only = (zone: (typeof ZONES)[number], file: string, text: string) =>
+      trespasses(
+        { ...zone, files: () => [] },
+        new Map([[path.join(MEDIA, file), text]]),
+      );
+    expect(
+      only(
+        services,
+        "nodefony/MediaLiveService.ts",
+        'import "nodefony";\nimport "nodefony/client";\nimport "zod";\n' +
+          'import "../web/index";\nimport "../server/reply";\n',
+      ),
+    ).toEqual([
+      "nodefony/MediaLiveService.ts → nodefony/client",
+      "nodefony/MediaLiveService.ts → zod",
+      "nodefony/MediaLiveService.ts → ../web/index",
+      "nodefony/MediaLiveService.ts → ../server/reply",
+    ]);
+    expect(
+      only(
+        server,
+        "server/__probe__.ts",
+        'import "nodefony";\nimport "../nodefony/index";\n',
+      ),
+    ).toEqual([
+      "server/__probe__.ts → nodefony",
+      "server/__probe__.ts → ../nodefony/index",
+    ]);
+  });
+
+  it("`nodefony/` n'exporte que des noms, un par un (ni `export *`, ni défaut)", () => {
+    const loose = /^export (?:\*|default\b)|\bas default\b/mu;
+    expect(
+      filesOf("nodefony").filter((f) => loose.test(readFileSync(f, "utf8"))),
+    ).toEqual([]);
+    expect(loose.test('export * from "./config";')).toBe(true);
+    expect(loose.test("export default class A {}")).toBe(true);
+  });
+
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
       zone.packages
@@ -844,15 +911,28 @@ const PACKAGE_OPTIONS: ts.CompilerOptions = {
  */
 const PACKAGE_DEBT: readonly string[] = [];
 
+/**
+ * Celles de la moitié SERVEUR du module d'accueil (`tsconfig.json` de
+ * `@nodefony/media`, relevées le 2026-12-30) : Node en plus, même rigueur.
+ */
+const SERVICE_OPTIONS: ts.CompilerOptions = {
+  ...PACKAGE_OPTIONS,
+  target: ts.ScriptTarget.ES2024,
+  lib: ["lib.esnext.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+  types: ["node"],
+  noUnusedParameters: true,
+};
+
 /** Les fichiers de la lib en erreur sous les options du paquet, triés. */
 function packageFailures(
   files: readonly string[],
   virtual: ReadonlyMap<string, string> = new Map(),
+  options: ts.CompilerOptions = PACKAGE_OPTIONS,
 ): string[] {
   const program = ts.createProgram(
     [...files],
-    PACKAGE_OPTIONS,
-    hostWith(PACKAGE_OPTIONS, virtual),
+    options,
+    hostWith(options, virtual),
   );
   const failing = new Set(
     ts
@@ -867,7 +947,15 @@ describe(
   COMPILE,
   () => {
     // TOUTE la lib : une liste de dossiers avait laissé `server/` de côté.
-    const all = filesOf(".");
+    // Les services à part, sous les options du serveur : leurs types Node,
+    // chargés avec le reste, y cacheraient un oubli.
+    const services = filesOf("nodefony");
+    const all = filesOf(".").filter((f) => !services.includes(f));
+
+    it("les services compilent sous les options serveur du module d'accueil", () => {
+      expect(services.length).toBeGreaterThan(0);
+      expect(packageFailures(services, new Map(), SERVICE_OPTIONS)).toEqual([]);
+    });
 
     it("aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir", () => {
       expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
