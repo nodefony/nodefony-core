@@ -49,7 +49,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // seul le décor e2e l'importe, pour vider sa base avant la suite — Mongoose
   // n'a pas de `orm:reset`. Même version que celle de `@nodefony/mongoose`,
   // sinon npm en installe deux et la suite parle à un autre client que l'app.
-  mongodb: "7.9.1",
+  mongodb: "7.10.1",
   // L'outil qui ÉCRIT les migrations, piloté par `nodefony orm:generate`. Aucun
   // code ne l'importe : c'est une dépendance de DÉVELOPPEMENT, et elle n'a rien
   // à faire dans une image de production, qui APPLIQUE des migrations déjà
@@ -81,7 +81,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@node-rs/argon2": "^2.2.2",
   "@types/node": "^26.6.12",
   "@typescript/native-preview": "^7.0.0-dev.20260707.2",
-  oxlint: "^1.99.0",
+  oxlint: "^1.100.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
   // Plage TILDE, pas caret : la 7.1.2000 prête à un membre REDÉCLARÉ la
@@ -92,7 +92,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Repasser en caret quand une 7.1 corrigée est publiée.
   "oxlint-tsgolint": "~7.1.2000",
   prettier: "^3.10.3",
-  rolldown: "^1.5.1",
+  rolldown: "^1.6.0",
   typescript: "^6.0.3",
   vitest: "^5.1.2",
   // Mesure de couverture. DÉCLARÉE, et non installée à la demande par un script
@@ -113,7 +113,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@connectrpc/connect-node": "2.4.2",
   "@bufbuild/protobuf": "2.17.0",
   // ── Frontend (consommées par FRONTEND_PARAMS) ──
-  vite: "^8.4.5",
+  vite: "^8.4.6",
   react: "^19.3.1",
   "react-dom": "^19.3.1",
   "@vitejs/plugin-react": "^6.4.0",
@@ -126,16 +126,16 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Le chat de la démo : coloration du code (BSD-3) et formules (MIT), chargées
   // par `import()` au premier bloc qui en a besoin.
   "highlight.js": "^11.13.0",
-  katex: "^0.19.1",
+  katex: "^0.19.5",
   vue: "^3.5.48",
   "@vitejs/plugin-vue": "^6.1.2",
-  svelte: "^5.63.0",
+  svelte: "^5.63.1",
   "@sveltejs/vite-plugin-svelte": "^7.4.0",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
   // `.svelte`. Tous deux chargent le paquet `typescript`, que l'application
   // déclare déjà — pairs `typescript >=5` et `^5 || ^6`.
-  "vue-tsc": "^3.4.4",
+  "vue-tsc": "^3.4.5",
   "svelte-check": "^4.8.2",
   // Prettier 3 ne lit un `.svelte` qu'avec ce greffon, DÉCLARÉ dans la config
   // (`plugins`) : sans lui, `format:check` passait sans regarder les composants.

@@ -112,20 +112,20 @@
     "echarts": "6.1.0",
     "highlight.js": "11.13.0",
     "jsdom": "31.3.0",
-    "katex": "0.19.1",
+    "katex": "0.19.5",
     "lighthouse": "13.9.1",
     "lint-staged": "17.7.1",
-    "markdown-it": "15.2.0",
-    "oxlint": "1.99.0",
+    "markdown-it": "15.2.2",
+    "oxlint": "1.100.0",
     "oxlint-tsgolint": "7.1.2000",
     "picomatch": "4.0.7",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
-    "rolldown": "1.5.1",
-    "shiki": "4.8.2",
+    "rolldown": "1.6.0",
+    "shiki": "4.8.3",
     "three": "0.188.0",
-    "tsx": "4.23.16",
-    "turbo": "2.11.17",
+    "tsx": "4.23.18",
+    "turbo": "2.11.18",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
@@ -241,7 +241,7 @@
     "@angular/platform-browser": "22.3.4",
     "@vitejs/plugin-react": "6.4.0",
     "@vitejs/plugin-vue": "6.1.2",
-    "vite": "8.4.5"
+    "vite": "8.4.6"
   },
   "overrides": {
     "@esbuild-kit/core-utils": {
