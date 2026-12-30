@@ -14,16 +14,16 @@
  *   déclaré) reçoit la variante de l'application (`reencode`), si elle en
  *   fournit une ; `merged` reçoit la copie fMP4 réassemblée
  *   ({@link mergePaffSegment}).
- * - **L'arrivée** (`entry=1`) : un segment qui commence par une image IDR est
- *   servi intact ; sinon, il est réparé à partir de l'image clé que le flux
- *   signale (`random_access_indicator`).
+ * - **L'arrivée** (`entry=1&at=<ms>`) : un segment où l'on entre par l'image
+ *   IDR de tête est servi intact ; sinon, il est réparé à partir de l'image clé
+ *   que le flux signale (`random_access_indicator`) juste avant `at`.
  *
  * **Un rattrapage ne coûte rien quand la source n'en a pas besoin** : un flux
  * conforme (progressif, GOP fermé, une IDR en tête de chaque segment) est
  * servi octet pour octet.
  */
-import { hasFieldPictures, planEntry, splitNals } from "../format/h264";
-import { countSegments } from "../format/hls";
+import { hasFieldPictures, splitNals } from "../format/h264";
+import { countSegments, entryKeys } from "../format/hls";
 import { repairFirstDate } from "../format/fragmentDates";
 import { mergePaffSegment, readPaffTrack } from "../format/paff";
 import type { IPaffTrack } from "../format/paff";
@@ -31,8 +31,9 @@ import {
   TS_PACKET,
   elementaryStream,
   entrySegment,
+  findEntry,
+  payloadAt,
   pidOf,
-  prepareEntry,
   psiOf,
   videoPidOf,
 } from "../format/mpegts";
@@ -88,7 +89,7 @@ export interface IHlsLiveRelay {
    * Répond à `{id}/{file}` : `index.m3u8` (le manifeste d'entrée), une autre
    * liste, ou un segment, par son nom.
    *
-   * @param query - les paramètres de la requête (`paff`, `entry`)
+   * @param query - les paramètres de la requête (`paff`, `entry`, `at`)
    * @param range - l'en-tête `Range` de la requête : un segment part en `206`
    *   ou `416` (la pile média d'Apple lit par plages)
    */
@@ -221,53 +222,108 @@ const owned = (b: Uint8Array): Uint8Array<ArrayBuffer> =>
 /** Flux vidéo lu pour juger qu'une image est une IDR (sa première tranche). */
 const ENTRY_HEAD = 32 * 1024;
 
+/** Le PTS est un compteur de 33 bits à 90 kHz (ISO/IEC 13818-1 §2.4.3.7). */
+const PTS_WRAP = 2 ** 33;
+const PTS_PER_MS = 90;
+
+/** `a − b`, tour de compteur compris : au plus un demi-tour. */
+const ptsGap = (a: number, b: number): number => {
+  const turns = (a - b) / PTS_WRAP;
+  return (turns - Math.round(turns)) * PTS_WRAP;
+};
+
+/** Le PTS du PES qui s'ouvre dans le paquet `i` ; `NaN` s'il n'en porte pas. */
+function ptsAt(ts: Uint8Array, i: number): number {
+  const p = payloadAt(ts, i);
+  if (p + 14 > i + TS_PACKET) return Number.NaN;
+  if (ts[p] !== 0 || ts[p + 1] !== 0 || ts[p + 2] !== 1) return Number.NaN;
+  if (((ts[p + 7] ?? 0) & 0x80) === 0) return Number.NaN; // PTS_DTS_flags
+  return (
+    (((ts[p + 9] ?? 0) >> 1) & 7) * 2 ** 30 +
+    (((ts[p + 10] ?? 0) << 22) |
+      (((ts[p + 11] ?? 0) >> 1) << 15) |
+      ((ts[p + 12] ?? 0) << 7) |
+      ((ts[p + 13] ?? 0) >> 1))
+  );
+}
+
 /**
- * Le segment d'ARRIVÉE d'un direct (`entry=1`) : intact s'il commence par
- * une image IDR que rien ne gêne ; sinon, la vidéo commence à l'image clé
- * lisible que le flux signale ({@link prepareEntry}, {@link entrySegment}).
- * Sans image clé repérable, intact.
+ * Le segment d'ARRIVÉE d'un direct (`entry=1`) : la vidéo commence à l'image
+ * clé lisible que le flux signale ({@link findEntry}, {@link entrySegment}) —
+ * la dernière avant `atMs`, sinon la première. Intact, sans copie, s'il
+ * commence par une image IDR où l'on entre, ou sans image clé repérable.
+ *
+ * Une seule image clé est réparée, et ne peut l'être que comme entrée : le
+ * lecteur doit commencer LÀ. Placé après une image clé suivante, Chrome
+ * repartirait d'elle, que rien n'a réparée (mesuré le 2026-12-30).
+ *
+ * @param bytes - le segment ; seulement lu
+ * @param atMs - l'instant visé, en ms depuis le début du segment ; `null` :
+ *   aucun
  */
-export function liveEntrySegment(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const ts = packets(bytes);
-  const psi = psiOf(ts);
+export function liveEntrySegment(
+  bytes: Uint8Array,
+  atMs: number | null = null,
+): Uint8Array<ArrayBuffer> {
+  const intact = owned(bytes);
+  const psi = psiOf(bytes);
   const pid = psi === null ? null : videoPidOf(psi);
-  if (pid === null) return ts;
+  if (pid === null) return intact;
   /** Débuts d'images (PES vidéo), et ceux que le flux signale comme points d'accès. */
   const starts: number[] = [];
   const signalled: number[] = [];
-  for (let i = 0; i + TS_PACKET <= ts.length; i += TS_PACKET) {
-    if (ts[i] !== 0x47 || pidOf(ts, i) !== pid) continue;
-    if (((ts[i + 1] ?? 0) & 0x40) === 0) continue;
+  /** Le plus petit PTS du segment, toutes pistes : son début, pour le lecteur. */
+  let origin = Number.NaN;
+  for (let i = 0; i + TS_PACKET <= bytes.length; i += TS_PACKET) {
+    if (bytes[i] !== 0x47 || ((bytes[i + 1] ?? 0) & 0x40) === 0) continue;
+    if (atMs !== null) {
+      const pts = ptsAt(bytes, i);
+      if (Number.isNaN(origin) || ptsGap(pts, origin) < 0) origin = pts;
+    }
+    if (pidOf(bytes, i) !== pid) continue;
     starts.push(i);
-    const afc = ((ts[i + 3] ?? 0) >> 4) & 3;
+    const afc = ((bytes[i + 3] ?? 0) >> 4) & 3;
     if (
       (afc & 2) !== 0 &&
-      (ts[i + 4] ?? 0) > 0 &&
-      ((ts[i + 5] ?? 0) & 0x40) !== 0
+      (bytes[i + 4] ?? 0) > 0 &&
+      ((bytes[i + 5] ?? 0) & 0x40) !== 0
     )
       signalled.push(i);
   }
-  const nalsAt = (k: number, limit: number) =>
-    splitNals(elementaryStream(ts.subarray(k), pid, limit));
+  const first = starts.at(0);
+  if (first === undefined) return intact;
   // La première tranche suit AUD/SPS/PPS/SEI : quelques Ko suffisent pour
   // savoir si l'image est une IDR, sans extraire tout le segment à chaque image.
   const idrAt = (k: number): boolean =>
-    nalsAt(k, ENTRY_HEAD).find((n) => n.type === 1 || n.type === 5)?.type === 5;
-  const first = starts.at(0);
-  if (first === undefined) return ts;
-  if (idrAt(first)) {
-    const plan = planEntry(nalsAt(first, ts.length));
-    if (
-      plan.verdict !== false &&
-      plan.patches.length === 0 &&
-      plan.drops.length === 0
-    )
-      return ts;
-  }
-  const keys = signalled.length > 0 ? signalled : starts.filter(idrAt);
-  if (keys.length === 0) return ts;
-  const k = prepareEntry(ts, pid, keys);
-  if (k !== null) entrySegment(ts, pid, k);
+    splitNals(elementaryStream(bytes.subarray(k), pid, ENTRY_HEAD)).find(
+      (n) => n.type === 1 || n.type === 5,
+    )?.type === 5;
+  // Une IDR vide la mémoire du décodeur (ISO/IEC 14496-10 §8.2.5.1) : rien
+  // d'avant elle n'est visé, il n'y a rien à analyser.
+  const headIdr = idrAt(first);
+  if (headIdr && atMs === null) return intact;
+  const found = signalled.length > 0 ? signalled : starts.filter(idrAt);
+  // Une image clé sans date compte comme le début du segment.
+  const keys =
+    atMs === null
+      ? found
+      : entryKeys(
+          found.map((offset) => ({
+            offset,
+            ms: ptsGap(ptsAt(bytes, offset), origin) / PTS_PER_MS || 0,
+          })),
+          { start: 0, end: bytes.length, ms: 0 },
+          atMs,
+        );
+  const wanted = keys.at(0) ?? first;
+  if (headIdr && wanted === first) return intact;
+  const fix = findEntry(bytes, pid, keys);
+  if (fix === null) return intact;
+  // Entré par une autre clé que la visée, il faut commencer là : couper.
+  if (headIdr && fix.key === wanted && fix.writes.length === 0) return intact;
+  const ts = new Uint8Array(bytes);
+  for (const [at, value] of fix.writes) ts[at] = value;
+  entrySegment(ts, pid, fix.key);
   return ts;
 }
 
@@ -327,7 +383,14 @@ export function createHlsLiveRelay(
       opened.set(key, known);
       return known;
     }
-    const source = load();
+    // Un objet neuf par ouverture : ce que le relais sait d'une source (prête,
+    // trames séparées, segments réassemblés) finit avec `forget`, même si
+    // l'application rend toujours le même objet.
+    const source = load().then((s) =>
+      s === null
+        ? null
+        : { playlist: s.playlist, read: (name: string) => s.read(name) },
+    );
     opened.set(key, source);
     for (const old of opened.keys()) {
       if (opened.size <= keep) break;
@@ -368,10 +431,20 @@ export function createHlsLiveRelay(
     );
   };
 
+  /**
+   * Les sources déjà prêtes : une liste rechargée à chaque segment, par chaque
+   * spectateur, ne fait pas relire toutes les autres. Un encodeur qui repart
+   * de zéro passe par `forget`, donc par une ouverture neuve.
+   */
+  const started = new WeakSet<ILiveSource>();
   const ready = async (source: ILiveSource): Promise<boolean> => {
+    if (started.has(source)) return true;
     const end = Date.now() + readyMs;
     for (;;) {
-      if (await isReady(source)) return true;
+      if (await isReady(source)) {
+        started.add(source);
+        return true;
+      }
       if (Date.now() >= end) return false;
       await sleep(pollMs);
     }
@@ -469,6 +542,10 @@ export function createHlsLiveRelay(
     return variant ?? original;
   };
 
+  /** `at` de la requête : des millisecondes entières, sinon `null`. */
+  const instantOf = (at = ""): number | null =>
+    /^\d+$/.test(at) ? Number(at) : null;
+
   const answer = async (
     id: string,
     file: string,
@@ -524,7 +601,7 @@ export function createHlsLiveRelay(
         },
         body:
           ext === "ts" && query["entry"] === "1"
-            ? liveEntrySegment(bytes)
+            ? liveEntrySegment(bytes, instantOf(query["at"]))
             : (repaired ?? owned(whole)),
       };
     } catch (error) {

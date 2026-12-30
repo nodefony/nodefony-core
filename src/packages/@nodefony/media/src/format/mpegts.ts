@@ -86,6 +86,17 @@ export function videoPidOf(psi: Uint8Array): number | null {
   return null;
 }
 
+/**
+ * Où commence la charge utile du paquet `i`, champ d'adaptation passé ; la fin
+ * du paquet s'il n'en a pas (§2.4.3.3).
+ * @internal
+ */
+export function payloadAt(ts: Uint8Array, i: number): number {
+  const afc = ((ts[i + 3] ?? 0) >> 4) & 3;
+  if ((afc & 1) === 0) return i + TS_PACKET;
+  return i + 4 + ((afc & 2) !== 0 ? 1 + (ts[i + 4] ?? 0) : 0);
+}
+
 /** Un flux élémentaire, et où chacun de ses octets se trouve dans le TS. */
 export interface IElementaryStreamMap {
   /** Le flux élémentaire : les charges utiles bout à bout (une copie). */
@@ -106,51 +117,11 @@ export interface IElementaryStreamMap {
  * @param pid - le PID à recoller (la vidéo : {@link videoPidOf})
  * @param limit - octets de flux au plus (le paquet qui franchit la borne est gardé entier)
  */
-export function mapElementaryStream(
+export const mapElementaryStream = (
   ts: Uint8Array,
   pid: number,
   limit: number,
-): IElementaryStreamMap {
-  const parts: Uint8Array[] = [];
-  /** Début de chaque morceau : dans le flux, puis dans le TS. */
-  const esAt: number[] = [];
-  const tsAt: number[] = [];
-  let size = 0;
-  let started = false;
-  for (let i = 0; i + TS_PACKET <= ts.length && size < limit; i += TS_PACKET) {
-    if (ts[i] !== 0x47 || pidOf(ts, i) !== pid) continue;
-    const afc = ((ts[i + 3] ?? 0) >> 4) & 3;
-    if ((afc & 1) === 0) continue; // sans charge utile
-    let off = i + 4 + ((afc & 2) !== 0 ? 1 + (ts[i + 4] ?? 0) : 0);
-    if (((ts[i + 1] ?? 0) & 0x40) !== 0) {
-      started = true;
-      off += 9 + (ts[off + 8] ?? 0); // en-tête PES
-    }
-    if (!started || off >= i + TS_PACKET) continue;
-    const chunk = ts.subarray(off, i + TS_PACKET);
-    parts.push(chunk);
-    esAt.push(size);
-    tsAt.push(off);
-    size += chunk.length;
-  }
-  const es = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    es.set(p, at);
-    at += p.length;
-  }
-  const tsOffset = (i: number): number => {
-    let lo = 0;
-    let hi = esAt.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if ((esAt.at(mid) ?? 0) <= i) lo = mid;
-      else hi = mid - 1;
-    }
-    return (tsAt.at(lo) ?? 0) + i - (esAt.at(lo) ?? 0);
-  };
-  return { es, tsOffset };
-}
+): IElementaryStreamMap => extract(ts, pid, limit, false);
 
 /** Le flux élémentaire d'un PID, seul (cf {@link mapElementaryStream}). */
 export const elementaryStream = (
@@ -171,8 +142,112 @@ export function stripM2ts(b: Uint8Array): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/** Octets de flux vidéo examinés à l'entrée : de quoi couvrir un groupe d'images en HD. */
+/** Octets de TS examinés à l'entrée : de quoi couvrir un groupe d'images en HD. */
 const ENTRY_SCAN = 3_000_000;
+
+/**
+ * Octets gardés de chaque NAL : l'en-tête de tranche, table de poids comprise
+ * (ISO/IEC 14496-10 §7.3.3), ou un SPS avec ses matrices.
+ */
+const NAL_HEAD = 512;
+
+/** Un bit par type de NAL que `planEntry` lit : tranche (1), IDR (5), SPS (7), PPS (8). */
+const PLANNED = (1 << 1) | (1 << 5) | (1 << 7) | (1 << 8);
+
+/**
+ * Le flux élémentaire d'un PID réduit au DÉBUT de chaque NAL : tout ce que lit
+ * `planEntry`, sans extraire les images. Codes de début (`00 00 01`) reconnus
+ * à cheval sur deux paquets compris ; `tsOffset` vaut pour les octets d'un NAL.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
+ */
+export const mapNalHeads = (
+  ts: Uint8Array,
+  pid: number,
+): IElementaryStreamMap => extract(ts, pid, ts.length, true);
+
+/** {@link mapElementaryStream}, ou {@link mapNalHeads} (`heads`). */
+function extract(
+  ts: Uint8Array,
+  pid: number,
+  limit: number,
+  heads: boolean,
+): IElementaryStreamMap {
+  // Jamais plus que la source : un code de début écrit en remplace un sauté.
+  const es = new Uint8Array(Math.min(ts.length, limit + TS_PACKET));
+  /** Début de chaque morceau contigu : dans `es`, puis dans le TS. */
+  const esAt: number[] = [];
+  const tsAt: number[] = [];
+  let size = 0;
+  let started = false;
+  /** Zéros qui précèdent l'octet courant. */
+  let zeros = 0;
+  /** Octets du NAL en cours encore à garder. */
+  let keep = 0;
+  const run = (at: number): void => {
+    esAt.push(size);
+    tsAt.push(at);
+  };
+  for (let i = 0; i + TS_PACKET <= ts.length && size < limit; i += TS_PACKET) {
+    if (ts[i] !== 0x47 || pidOf(ts, i) !== pid) continue;
+    let at = payloadAt(ts, i);
+    if (((ts[i + 1] ?? 0) & 0x40) !== 0) {
+      started = true;
+      at += 9 + (ts[at + 8] ?? 0); // en-tête PES
+    }
+    const end = i + TS_PACKET;
+    if (!started || at >= end) continue;
+    run(at);
+    if (!heads) {
+      es.set(ts.subarray(at, end), size);
+      size += end - at;
+      continue;
+    }
+    while (at < end) {
+      if (keep === 0 && zeros === 0) {
+        // Hors de tout début de NAL : le saut de `splitNals`, jusqu'au
+        // prochain code de début ou aux deux derniers octets du paquet.
+        let j = at + 2;
+        while (j < end) {
+          const c = ts[j] ?? 0;
+          if (c > 1) j += 3;
+          else if (c === 0) j++;
+          else if (ts[j - 1] === 0 && ts[j - 2] === 0) break;
+          else j += 3;
+        }
+        at = j - 2;
+        if (at >= end) break;
+      }
+      const b = ts[at++] ?? 0;
+      const code = b === 1 && zeros >= 2;
+      zeros = b === 0 ? zeros + 1 : 0;
+      if (keep > 0) {
+        es[size++] = b;
+        // Ni tranche, ni SPS, ni PPS : l'octet d'en-tête suffit.
+        keep =
+          keep === NAL_HEAD && ((PLANNED >> (b & 0x1f)) & 1) === 0
+            ? 0
+            : keep - 1;
+      } else if (code) {
+        es[size + 2] = 1; // le code de début, sauté : `es` est à zéro
+        size += 3;
+        run(at);
+      }
+      if (code) keep = NAL_HEAD;
+    }
+  }
+  /** Le rang dans le TS de l'octet `i` : celui de son morceau, plus l'écart. */
+  const tsOffset = (i: number): number => {
+    let lo = 0;
+    let hi = esAt.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((esAt[mid] ?? 0) <= i) lo = mid;
+      else hi = mid - 1;
+    }
+    return (tsAt[lo] ?? 0) + i - (esAt[lo] ?? 0);
+  };
+  return { es: es.subarray(0, size), tsOffset };
+}
 
 /**
  * `nal_unit_type` 30 (`nal_ref_idc` 0) : un type « non spécifié », qui
@@ -201,30 +276,51 @@ export function prepareEntry(
   videoPid: number,
   keys: readonly number[],
 ): number | null {
+  const fix = findEntry(ts, videoPid, keys);
+  if (fix === null) return null;
+  for (const [at, value] of fix.writes) ts[at] = value;
+  return fix.key;
+}
+
+/**
+ * Une image clé où entrer, et les octets à y changer.
+ * @internal
+ */
+export interface IEntryFix {
+  /** Son rang dans le TS. */
+  readonly key: number;
+  /** `[rang dans le TS, nouvel octet][]` ; vide : lisible telle quelle. */
+  readonly writes: readonly (readonly [number, number])[];
+}
+
+/**
+ * La première des images clés `keys` qui peut être rendue lisible, et les
+ * octets à changer pour cela (cf {@link prepareEntry}). `ts` n'est que lu :
+ * l'appelant ne copie le segment que s'il y a à écrire.
+ * @internal Le relais du direct s'en sert ; hors de l'API publiée.
+ */
+export function findEntry(
+  ts: Uint8Array,
+  videoPid: number,
+  keys: readonly number[],
+): IEntryFix | null {
   for (const k of keys) {
-    const v = mapElementaryStream(ts.subarray(k), videoPid, ENTRY_SCAN);
+    const v = mapNalHeads(ts.subarray(k, k + ENTRY_SCAN), videoPid);
     const plan = planEntry(splitNals(v.es));
     if (plan.verdict === false) continue;
     const writes: [number, number][] = [];
-    let ok = true;
-    for (const patch of plan.patches) {
+    const change = (nal: Uint8Array, i: number, value: number): void => {
+      const at = nal.byteOffset - v.es.byteOffset + i;
+      writes.push([k + v.tsOffset(at), value]);
+    };
+    const patched = plan.patches.every((patch) => {
       const bytes = patchedBytes(patch);
-      if (bytes === null) {
-        ok = false;
-        break;
-      }
-      const base = patch.nal.byteOffset - v.es.byteOffset;
-      for (const [i, value] of bytes)
-        writes.push([k + v.tsOffset(base + i), value]);
-    }
-    if (!ok) continue;
-    for (const nal of plan.drops)
-      writes.push([
-        k + v.tsOffset(nal.byteOffset - v.es.byteOffset),
-        IGNORED_NAL_HEADER,
-      ]);
-    for (const [at, value] of writes) ts[at] = value;
-    return k;
+      for (const [i, value] of bytes ?? []) change(patch.nal, i, value);
+      return bytes !== null;
+    });
+    if (!patched) continue;
+    for (const nal of plan.drops) change(nal, 0, IGNORED_NAL_HEADER);
+    return { key: k, writes };
   }
   return null;
 }
@@ -254,10 +350,8 @@ export function nullPacket(ts: Uint8Array, at: number): void {
  */
 export function alignAdts(ts: Uint8Array, at: number): void {
   if (at < 0 || at + TS_PACKET > ts.length) return;
-  const afc = ((ts[at + 3] ?? 0) >> 4) & 3;
-  if ((afc & 1) === 0) return;
-  const afSize = (afc & 2) !== 0 ? 1 + (ts[at + 4] ?? 0) : 0;
-  const pes = at + 4 + afSize;
+  const pes = payloadAt(ts, at);
+  const afSize = pes - at - 4;
   const streamId = ts[pes + 3] ?? 0;
   if (ts[pes] !== 0 || ts[pes + 1] !== 0 || ts[pes + 2] !== 1) return;
   if (streamId < 0xc0 || streamId > 0xdf) return; // pas de l'audio MPEG

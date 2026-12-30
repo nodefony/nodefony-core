@@ -617,6 +617,125 @@ describe("media/server — relais du direct", () => {
     expect(text(v.body)).toContain("v1.ts?paff=software");
   });
 
+  describe("arrivée à un instant (`entry=1&at=<ms>`)", () => {
+    const sps: ISpsSpec = { profile: HIGH, frameMbsOnly: true };
+    /** En-tête PES daté (PTS seul, 90 kHz sur 33 bits). */
+    const dated = (pts: number): number[] => {
+      const t = pts % 2 ** 33;
+      const at = (shift: number, bits: number): number =>
+        Math.floor(t / 2 ** shift) % 2 ** bits;
+      return [
+        0,
+        0,
+        1,
+        0xe0,
+        0,
+        0,
+        0x80,
+        0x80,
+        5,
+        0x21 | (at(30, 3) << 1),
+        at(22, 8),
+        (at(15, 7) << 1) | 1,
+        at(7, 8),
+        (at(0, 7) << 1) | 1,
+      ];
+    };
+    const picture = (ms: number, base: number, key: boolean, idr = false) =>
+      tsPacket(
+        VIDEO_PID,
+        [
+          ...dated(base + ms * 90),
+          ...annexB(
+            key
+              ? [
+                  spsNal(sps),
+                  ppsNal(),
+                  sliceNal(sps, {}, { type: SLICE_I, frameNum: 0, idr }),
+                ]
+              : [sliceNal(sps, {}, { type: SLICE_P, frameNum: 1 })],
+          ),
+        ],
+        key ? { adaptation: [0x40] } : {},
+      );
+    /** P (ou IDR) à 0 ms, clés à 200, 600 et 900 ms : paquets 2, 3, 5 et 7. */
+    const segment = (base: number, idr = false) =>
+      concat([
+        PAT,
+        PMT,
+        picture(0, base, idr, idr),
+        picture(200, base, true),
+        picture(400, base, false),
+        picture(600, base, true),
+        picture(800, base, false),
+        picture(900, base, true),
+      ]);
+    /** Le premier paquet vidéo servi. */
+    const starts = (b: Uint8Array): number => {
+      for (let n = 0; n * TS < b.length; n++)
+        if (pidAt(b, n) === VIDEO_PID) return n;
+      return -1;
+    };
+
+    // Le compteur de 33 bits repasse par 0 au milieu du segment dans le 2e cas.
+    it.each([
+      ["PTS quelconque", 900_000],
+      ["retour à zéro du PTS", 2 ** 33 - 45_000],
+    ])("%s : la dernière image clé avant `at`", (_label, base) => {
+      const seg = segment(base);
+      const before = Uint8Array.from(seg);
+      const at = (ms: number | null) => starts(liveEntrySegment(seg, ms));
+      expect(at(null)).toBe(3);
+      expect(at(0)).toBe(3); // aucune clé avant : la première
+      expect(at(200)).toBe(3);
+      expect(at(599)).toBe(3);
+      expect(at(600)).toBe(5);
+      expect(at(899)).toBe(5);
+      expect(at(5000)).toBe(7); // au-delà du segment : la dernière
+      expect(seg).toEqual(before); // la source n'est jamais réécrite
+    });
+
+    it("une IDR en tête, visée : les octets mêmes de la source, sans copie", () => {
+      const seg = segment(900_000, true);
+      for (const ms of [null, 0, 199]) {
+        const out = liveEntrySegment(seg, ms);
+        expect(out.buffer).toBe(seg.buffer);
+        expect(out).toHaveLength(seg.length);
+      }
+    });
+
+    it("le relais lit `at` dans la requête ; une valeur illisible compte pour absente", async () => {
+      const relay = createHlsLiveRelay({
+        open: () => Promise.resolve(running(segment(900_000))),
+        ...FAST,
+      });
+      const served = async (at?: string) => {
+        const r = await relay.respond("7", "v0.ts", { entry: "1", at });
+        return starts(r.body as Uint8Array);
+      };
+      expect(await served("650")).toBe(5);
+      for (const bad of [undefined, "", "-5", "1e3", "abc", "6.5"])
+        expect(await served(bad)).toBe(3);
+    });
+  });
+
+  it("prêt une fois, prêt : une liste rechargée ne fait pas relire les autres", async () => {
+    const f = running(conform());
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(f),
+      ...FAST,
+    });
+    await relay.respond("7", "index.m3u8");
+    f.reads.length = 0;
+    await relay.respond("7", "index.m3u8");
+    expect(f.reads).toEqual(["master.m3u8"]);
+    // Source relancée (`forget`) : elle prouve de nouveau qu'elle est prête.
+    relay.forget("7");
+    f.reads.length = 0;
+    await relay.respond("7", "index.m3u8");
+    expect(f.reads.length).toBeGreaterThan(1);
+  });
+
   it("jamais prêt : 504 au bout de `readyMs`", async () => {
     const f = folder();
     f.write("master.m3u8", MASTER);

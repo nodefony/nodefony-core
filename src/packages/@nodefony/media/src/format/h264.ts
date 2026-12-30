@@ -477,25 +477,28 @@ const MMCO_LONG_TERM_MAX = 4;
 
 /**
  * Des MMCO 4 qui tiennent `size` bits exactement : sans image à long terme,
- * elles ne changent rien à la mémoire du décodeur. Toute MMCO 1 tient en un
- * nombre pair de bits (ue + ue), une MMCO 4 aussi (6 à 14 bits, sa valeur
- * restant sous 16, plafond de ffmpeg) : la place libérée se comble toujours,
- * dès 6 bits.
+ * elles ne changent rien à la mémoire du décodeur. Leur valeur
+ * (`max_long_term_frame_idx_plus1`) reste entre 0 et `max_num_ref_frames`
+ * (ISO/IEC 14496-10 §7.4.3.3, non vérifié ; ffmpeg `trace_headers` refuse
+ * au-delà). Une seule opération quand elle suffit, sinon plusieurs, la dernière
+ * à 0 (« aucune image à long terme », l'état d'un décodeur qui démarre) dès
+ * qu'une opération de 6 bits entre dans la place.
+ *
+ * Une MMCO 1 tient en un nombre pair de bits (ue + ue), une MMCO 4 aussi :
+ * 6 bits (valeur 0), 8 (valeur 1), 10 (valeur 3). 4 bits, ou 10 bits sous
+ * `maxRef` 3, ne se comblent pas.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
-function neutralMmco(size: number): number[] | null {
-  const out: number[] = [];
-  let rest = size;
-  while (rest > 0) {
-    if (rest < 6 || rest % 2 === 1) return null;
-    const take = rest <= 14 ? rest : Math.min(14, rest - 6);
-    // ue(4) : 5 bits ; reste un ue(w) de longueur impaire `take − 5`.
-    out.push(
-      ...ueBits(MMCO_LONG_TERM_MAX),
-      ...ueBits(2 ** ((take - 6) / 2) - 1),
-    );
-    rest -= take;
-  }
-  return out;
+export function neutralMmco(size: number, maxRef: number): number[] | null {
+  const over = size % 6;
+  const values =
+    over === 0 ? [] : over === 2 ? [1] : size === 10 ? [3] : [1, 1];
+  if (values.some((v) => v > maxRef)) return null;
+  const out = values.flatMap((v) =>
+    ueBits(MMCO_LONG_TERM_MAX).concat(ueBits(v)),
+  );
+  while (out.length + 6 <= size) out.push(...ueBits(MMCO_LONG_TERM_MAX), 1);
+  return out.length === size ? out : null;
 }
 
 /**
@@ -506,6 +509,7 @@ function neutralMmco(size: number): number[] | null {
 function rewriteMmco(
   mmco: readonly IMmco[],
   drop: ReadonlySet<number>,
+  maxRef: number,
 ): number[] | null {
   if (mmco.some((o) => o.op !== 1 && o.op !== 5)) return null;
   const kept: number[] = [];
@@ -515,7 +519,7 @@ function rewriteMmco(
     if (o.op !== 5) kept.push(...ueBits(o.value));
   }
   const size = (mmco.at(-1)?.to ?? 0) - (mmco.at(0)?.from ?? 0);
-  const filler = neutralMmco(size - kept.length);
+  const filler = neutralMmco(size - kept.length, maxRef);
   return filler === null ? null : [...kept, ...filler];
 }
 
@@ -538,14 +542,17 @@ const sameMmco = (a: readonly IMmco[], b: readonly IMmco[]) =>
  * `prev_frame_num` vaut −1 après une remise à zéro, il comble le « trou »
  * jusqu'à l'image I par des images de remplacement (`frame_num` 0 à I−1),
  * dont la fenêtre glissante ne garde que les `max_num_ref_frames − 1`
- * dernières. Puis on suit les références jusqu'à l'image clé suivante :
- * chaque MMCO doit viser une image présente. Vérifié sur un enregistrement
+ * dernières. Puis on suit les références, chaque MMCO devant viser une image
+ * présente, jusqu'à ce que les images reçues remplissent la mémoire : plus rien
+ * d'avant l'entrée ne peut alors être visé, ni dans ce groupe ni dans les
+ * suivants. Vérifié sur un enregistrement
  * HD réel (194 points d'entrée) contre le verdict de ffmpeg, et sur 7 d'entre
  * eux contre celui de Chrome.
  *
  * @param nals - les NAL à partir de l'image clé (SPS et PPS compris)
  * @returns `true` si toutes les MMCO du groupe visent des images présentes ;
  *   `false` sinon ; `null` si les NAL s'arrêtent avant l'image clé suivante
+ *   et avant que la mémoire soit remplie
  */
 export function isCleanEntry(nals: readonly INal[]): boolean | null {
   return playEntry(nals, false).verdict;
@@ -576,6 +583,20 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
   const no = (): IEntryPlan => ({ verdict: false, patches: [], drops: [] });
   /** `frame_num` des images de référence à court terme, de la plus ancienne à la plus récente. */
   let refs: number[] = [];
+  /**
+   * Parmi `refs`, les images reçues depuis l'entrée : les dernières. Les
+   * images de remplacement, plus anciennes, sont toutes devant.
+   */
+  let real = 0;
+  /**
+   * La mémoire est celle de l'encodeur : plus aucune image d'avant l'entrée ne
+   * peut être visée. Vrai quand les images reçues la remplissent (l'encodeur
+   * n'en garde pas plus de `max_num_ref_frames`), ou qu'une IDR ou une MMCO 5
+   * l'a vidée.
+   */
+  let closed = false;
+  /** Une image clé a suivi celle d'entrée : le groupe d'entrée est lu en entier. */
+  let whole = false;
   let entered = false;
   /** Image en cours : ses MMCO et leur réécriture, à reporter dans ses autres tranches. */
   let fix: { mmco: IMmco[]; bits: number[] } | null = null;
@@ -607,6 +628,8 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
         patches.push({ nal: n.data, from, bits: fix.bits });
         continue;
       }
+      // Une image de plus : la précédente est finie, toutes tranches comprises.
+      if (closed) return { verdict: true, patches, drops };
       fix = null;
       dropping = false;
       const s = sps.get(pps.get(readPpsId(n.data))?.spsId ?? -1);
@@ -625,7 +648,11 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
         // pas l'image clé suivante.
         !(m.field && refs.at(-1) === m.frameNum)
       ) {
-        return { verdict: true, patches, drops }; // image clé suivante : tout le groupe est lisible
+        // Une IDR vide la mémoire (§8.2.5.1) : rien d'avant elle n'est visé.
+        if (n.type === 5) return { verdict: true, patches, drops };
+        // Une image I non IDR ne la vide pas : tant que des images d'avant
+        // l'entrée ont pu y rester chez l'encodeur, les suivantes les visent.
+        whole = true;
       }
       // Listes de références plus longues que les images présentes : ffmpeg
       // complète (« Missing reference picture »), Chrome refuse — même en
@@ -651,17 +678,27 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
       const curr = m.field ? 2 * m.frameNum + 1 : m.frameNum;
       const missing = new Set<number>();
       for (const [index, op] of m.mmco.entries()) {
-        if (op.op === 5) refs = [];
+        if (op.op === 5) {
+          refs = [];
+          real = 0;
+          closed = true;
+        }
         if (op.op !== 1 && op.op !== 3) continue;
         const target = curr - (op.value + 1);
         const frame = m.field ? Math.floor(target / 2) : target;
-        const hit = refs.find((f) => wrap(f) === frame);
-        if (hit === undefined) missing.add(index);
-        else refs = refs.filter((f) => f !== hit);
+        const hit = refs.findIndex((f) => wrap(f) === frame);
+        if (hit < 0) {
+          missing.add(index);
+          continue;
+        }
+        if (hit >= refs.length - real) real--;
+        refs.splice(hit, 1);
       }
       if (missing.size > 0) {
         // Images absentes : on les retire de la liste des MMCO (cf `rewriteMmco`).
-        const bits = patch ? rewriteMmco(m.mmco, missing) : null;
+        const bits = patch
+          ? rewriteMmco(m.mmco, missing, s.maxRefFrames)
+          : null;
         if (bits === null) return no();
         fix = { mmco: m.mmco, bits };
         patches.push({ nal: n.data, from: m.mmco.at(0)?.from ?? 0, bits });
@@ -669,14 +706,19 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
       if (((n.data.at(0) ?? 0) & 0x60) === 0 || refs.at(-1) === m.frameNum)
         continue; // pas une référence, ou 2e trame d'une même image
       // Fenêtre glissante (sans MMCO) : la plus ancienne sort.
-      if (m.mmco.length === 0 && refs.length >= refWindow) refs.shift();
+      if (m.mmco.length === 0 && refs.length >= refWindow) {
+        if (real === refs.length) real--;
+        refs.shift();
+      }
       refs.push(m.frameNum);
+      real++;
       if (refs.length > refWindow) return no(); // mémoire du décodeur débordée
+      if (real === refWindow) closed = true;
     } catch {
       return no();
     }
   }
-  return { verdict: null, patches, drops };
+  return { verdict: closed || whole ? true : null, patches, drops };
 }
 
 /**

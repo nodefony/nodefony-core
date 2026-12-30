@@ -319,7 +319,33 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
     expect(isCleanEntry(nalsOf("mmco"))).toBe(false);
   });
 
+  // Les deux refus de Chrome captés le 2026-12-23 sur un direct diffusé
+  // (1080i, MBAFF, GOP ouvert), à partir de la 2e image clé du segment
+  // d'arrivée : celle d'où Chrome est reparti, que rien n'avait réparée.
+  it.each(["direct-1", "direct-2"])(
+    "%s : une image clé en cours de segment se répare, comme une première",
+    (label) => {
+      const nals = nalsOf(label);
+      expect(isCleanEntry(nals)).toBe(false);
+      const plan = planEntry(nals);
+      expect(plan.verdict).toBe(true);
+      expect(plan.patches.length).toBeGreaterThan(0);
+      const fixed = nals.map((n) => ({ ...n, data: Uint8Array.from(n.data) }));
+      for (const patch of plan.patches) {
+        const target = fixed.at(nals.findIndex((n) => n.data === patch.nal));
+        for (const [i, value] of patchedBytes(patch) ?? [])
+          if (target) target.data[i] = value;
+      }
+      for (const drop of plan.drops) {
+        const target = fixed.at(nals.findIndex((n) => n.data === drop));
+        if (target) target.type = 30;
+      }
+      expect(isCleanEntry(fixed)).toBe(true);
+    },
+  );
+
   it("groupe coupé avant l'image clé suivante : indécis", () => {
+    // SPS, PPS, I, P, B, P : 3 références reçues sur 4.
     expect(isCleanEntry(nalsOf("propre").slice(0, 6))).toBeNull();
   });
 

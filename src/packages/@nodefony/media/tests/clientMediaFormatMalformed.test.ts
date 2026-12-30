@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import {
   NalBitReader,
   isCleanEntry,
+  neutralMmco,
   patchedBytes,
   planEntry,
   readPps,
@@ -30,6 +31,7 @@ import {
   elementaryStream,
   entrySegment,
   mapElementaryStream,
+  mapNalHeads,
   nullPacket,
   pidOf,
   prepareEntry,
@@ -624,8 +626,61 @@ describe("H.264 — réécriture de bits", () => {
   });
 });
 
+describe("mapNalHeads — le début de chaque NAL, sans extraire le flux", () => {
+  it("les mêmes NAL, aux mêmes places du TS, que le flux entier découpé", () => {
+    // Suite pseudo-aléatoire fixe, riche en `00` et `01` : des codes de début
+    // partout, à cheval sur les paquets, collés, et de faux codes.
+    let seed = 7;
+    const next = (n: number): number =>
+      (seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) % n;
+    for (let round = 0; round < 300; round++) {
+      const dense = 2 + next(40);
+      const packets: Uint8Array[] = [];
+      for (let k = 0; k < 12; k++) {
+        const body = Array.from({ length: 200 }, () => {
+          const r = next(dense);
+          if (r === 0) return 0;
+          return r === 1 ? next(2) : [0, 1, 3, 0x65, 0x67, 0x41, 0xff][next(7)];
+        }).map((b) => b ?? 0);
+        const start = k === 0 || next(5) === 0;
+        const af: { adaptation?: number[] } =
+          next(3) === 0 ? { adaptation: [0, ...body.slice(0, next(60))] } : {};
+        const room =
+          184 - (af.adaptation === undefined ? 0 : 1 + af.adaptation.length);
+        const payload = [...(start ? pesHeader(0xe0) : []), ...body];
+        packets.push(
+          tsPacket(next(6) === 0 ? 0x44 : 0xdc, payload.slice(0, room), {
+            start,
+            ...af,
+          }),
+        );
+      }
+      const ts = concat(packets);
+      const full = mapElementaryStream(ts, 0xdc, ts.length);
+      const heads = mapNalHeads(ts, 0xdc);
+      // 480 octets sur 512 : des zéros en fin de coupe se perdent au découpage.
+      const place = (m: typeof full, planned: boolean) =>
+        splitNals(m.es)
+          .filter((n) => [1, 5, 7, 8].includes(n.type) === planned)
+          // Un NAL de type 0 réduit à son octet nul se perd au découpage.
+          .filter((n) => (n.data.at(0) ?? 0) !== 0)
+          .map((n) => {
+            const at = n.data.byteOffset - m.es.byteOffset;
+            const kept = planned
+              ? n.data.subarray(0, 480)
+              : n.data.subarray(0, 1);
+            const last = m.tsOffset(at + kept.length - 1);
+            return { at: m.tsOffset(at), last, kept };
+          });
+      expect(place(heads, true)).toEqual(place(full, true));
+      expect(place(heads, false)).toEqual(place(full, false));
+    }
+  });
+});
+
 describe("H.264 — point d'entrée, groupes fabriqués", () => {
   const sps: ISpsSpec = { maxRef: 2, frameNumBits: 4 };
+  const wide: ISpsSpec = { maxRef: 4, frameNumBits: 4 };
   const I = (frameNum: number): ISliceSpec => ({ type: SLICE_I, frameNum });
   const P = (frameNum: number, more: Partial<ISliceSpec> = {}): ISliceSpec => ({
     type: SLICE_P,
@@ -636,7 +691,9 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
   it("I, P, I : propre ; sans l'image clé suivante : indécis", () => {
     const nals = group(sps, {}, [I(3), P(4), P(5), I(6)]);
     expect(isCleanEntry(nals)).toBe(true);
-    expect(isCleanEntry(nals.slice(0, -1))).toBeNull();
+    const open = group(wide, {}, [I(3), P(4), P(5), I(6)]);
+    expect(isCleanEntry(open)).toBe(true);
+    expect(isCleanEntry(open.slice(0, -1))).toBeNull();
     expect(planEntry(nals)).toEqual({ verdict: true, patches: [], drops: [] });
   });
 
@@ -756,7 +813,6 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
 
   // Les groupes à réparer entrent sur frame_num 0 : la mémoire du décodeur
   // n'est pas pleine, et une MMCO qui ne retire rien ne la fait pas déborder.
-  const wide: ISpsSpec = { maxRef: 4, frameNumBits: 4 };
 
   it("MMCO 1 vers une image absente : refusée telle quelle, réparée à longueur égale", () => {
     // curr 1, valeur 5 → frame_num −5 : d'avant l'entrée. ue(1) + ue(5) = 8 bits.
@@ -803,7 +859,7 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     const plan = planEntry(nals);
     expect(plan.verdict).toBe(true);
     // Place libérée : ue(1) + ue(9) = 3 + 7, ue(1) + ue(11) = 3 + 7 → 20 bits,
-    // comblés par deux MMCO 4 (14 bits au plus chacune).
+    // comblés par trois MMCO 4 (8 + 6 + 6 bits), valeurs dans la plage.
     const kept = new BitWriter().ue(1).ue(0).bits();
     const bits = must(plan.patches.at(0)).bits;
     expect(bits.slice(0, kept.length)).toEqual(kept);
@@ -817,8 +873,12 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
         new Map([[0, s]]),
       ),
     );
-    expect(marking.mmco.map((o) => o.op)).toEqual([1, 4, 4]);
-    expect(marking.mmco.at(0)?.value).toBe(0);
+    expect(marking.mmco.map((o) => [o.op, o.value])).toEqual([
+      [1, 0],
+      [4, 1],
+      [4, 0],
+      [4, 0],
+    ]);
     expect(isCleanEntry(repaired(nals, plan))).toBe(true);
   });
 
@@ -860,19 +920,72 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     expect(isCleanEntry(ok)).toBe(true);
   });
 
-  it("MMCO 5 : la mémoire est vidée — la tranche suivante n'a plus qu'une référence", () => {
+  it("MMCO 5 : la mémoire est vidée, chez l'encodeur comme ici — plus rien d'avant l'entrée", () => {
     const after = (mmco: number[][] | undefined): INal[] =>
       group(wide, {}, [I(3), P(4, { mmco }), P(5, { override: [2, 1] }), I(6)]);
     expect(isCleanEntry(after(undefined))).toBe(true);
-    expect(isCleanEntry(after([[5]]))).toBe(false);
+    // Il manque une référence, mais à l'encodeur aussi : ce n'est pas l'entrée.
+    expect(isCleanEntry(after([[5]]))).toBe(true);
   });
 
   it("mémoire du décodeur débordée (MMCO sans retrait, donc sans fenêtre glissante) : refusée", () => {
     const one: ISpsSpec = { maxRef: 1, frameNumBits: 4 };
-    const nals = group(one, {}, [I(0), P(1, { mmco: [[4, 1]] }), I(2)]);
+    // Fenêtre de 2 : l'image de remplacement 2, l'image 3, puis la 4 en trop.
+    const nals = group(sps, {}, [I(3), P(4, { mmco: [[4, 1]] }), I(5)]);
     expect(isCleanEntry(nals)).toBe(false);
     // Témoin : sans MMCO, la fenêtre glisse.
     expect(isCleanEntry(group(one, {}, [I(0), P(1), I(2)]))).toBe(true);
+  });
+
+  it("la preuve va au-delà de l'image clé suivante tant que la mémoire n'est pas remplie", () => {
+    // I(3), P(4), I(5) : 3 images reçues sur 4 ; la P(6) vise l'image 1,
+    // d'avant l'entrée et sortie de la fenêtre.
+    const late = P(6, {
+      mmco: [
+        [1, 3],
+        [1, 4],
+      ],
+    });
+    const nals = group(wide, {}, [I(3), P(4), I(5), late, P(7)]);
+    expect(isCleanEntry(nals)).toBe(false);
+    const plan = planEntry(nals);
+    expect(plan.patches).toHaveLength(1);
+    expect(isCleanEntry(repaired(nals, plan))).toBe(true);
+    // Mémoire remplie avant elle : la même MMCO viserait une image que
+    // l'encodeur n'a plus non plus — rien à réparer, l'analyse s'est arrêtée.
+    const full = group(sps, {}, [I(3), P(4), I(5), late, P(7)]);
+    expect(planEntry(full)).toEqual({ verdict: true, patches: [], drops: [] });
+  });
+
+  it("neutralMmco : la place exacte, des valeurs entre 0 et max_num_ref_frames, 0 en dernier", () => {
+    for (let maxRef = 0; maxRef <= 16; maxRef++)
+      for (let size = 0; size <= 64; size++) {
+        const bits = neutralMmco(size, maxRef);
+        const fits =
+          size === 0 ||
+          (size % 2 === 0 &&
+            size >= 6 &&
+            (size % 6 === 0 ||
+              (maxRef >= 1 && size !== 10) ||
+              (size === 10 && maxRef >= 3)));
+        expect([maxRef, size, bits !== null]).toEqual([maxRef, size, fits]);
+        if (bits === null) continue;
+        expect(bits).toHaveLength(size);
+        let at = 0;
+        const ue = (): number => {
+          let zeros = 0;
+          while (bits[at] === 0) (at++, zeros++);
+          let x = 0;
+          for (let i = 0; i <= zeros; i++) x = x * 2 + must(bits[at++]);
+          return x - 1;
+        };
+        const values: number[] = [];
+        for (; at < bits.length; values.push(ue())) expect(ue()).toBe(4);
+        expect(Math.max(...values, 0)).toBeLessThanOrEqual(maxRef);
+        expect(at).toBe(size);
+        // 16 bits : deux opérations de 8, aucune place pour une de 6.
+        if (size > 10 && size !== 16) expect(values.at(-1)).toBe(0);
+      }
   });
 
   it("max_num_ref_frames = 0 : traité comme une fenêtre d'une image", () => {
@@ -960,12 +1073,14 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     ]);
     expect(isCleanEntry(nals)).toBe(true);
     // Si chaque trame comptait, l'image 3 aurait glissé hors de la fenêtre.
-    const gone = group(paff, {}, [
+    // Fenêtre de 3 : {1, 2, 3}, puis {2, 3, 4} — pas encore que des images reçues.
+    const three: ISpsSpec = { ...paff, maxRef: 3 };
+    const gone = group(three, {}, [
       top(I(3)),
       bottom(P(3)),
       top(P(4)),
       bottom(P(4)),
-      top(P(5, { mmco: [[1, 8]] })), // 11 − 9 = 2 → image 1 : jamais là
+      top(P(5, { mmco: [[1, 8]] })), // 11 − 9 = 2 → image 1 : sortie
       top(I(6)),
     ]);
     expect(isCleanEntry(gone)).toBe(false);

@@ -43,6 +43,7 @@ class FakeVideo extends EventTarget {
   paused = true;
   ended = false;
   readyState = 0;
+  seeking = false;
   error: { code: number; message: string } | null = null;
   frames = 0;
   plays = 0;
@@ -132,7 +133,14 @@ class FakeClock implements IPlayerClock {
 type Handler = (event: string, data: unknown) => void;
 interface ILoaderContextLike {
   url: string;
-  frag: { sn: number | "initSegment"; type: string };
+  frag: {
+    sn: number | "initSegment";
+    type: string;
+    start?: number;
+    duration?: number;
+    level?: number;
+    cc?: number;
+  };
 }
 interface IFakeLoader {
   load(context: ILoaderContextLike, config: object, callbacks: object): void;
@@ -159,6 +167,7 @@ class FakeHls {
     ERROR: "hlsError",
     MANIFEST_PARSED: "hlsManifestParsed",
     LEVEL_LOADED: "hlsLevelLoaded",
+    MEDIA_DETACHING: "hlsMediaDetaching",
     FRAG_LOADED: "hlsFragLoaded",
     FRAG_BUFFERED: "hlsFragBuffered",
     AUDIO_TRACKS_UPDATED: "hlsAudioTracksUpdated",
@@ -199,7 +208,11 @@ class FakeHls {
     this.triggered.push(event);
     this.emit(event, data);
   }
+  /** Où hls.js vise tant qu'aucun tampon n'est là, puis `currentTime`. */
+  startPosition: number;
+  hasEnoughToStart = false;
   constructor(readonly config: Record<string, unknown>) {
+    this.startPosition = Number(config["startPosition"] ?? -1);
     FakeHls.instances.push(this);
   }
   on(event: string, run: Handler): void {
@@ -767,7 +780,10 @@ describe("player — déplacements", () => {
     expect(r.player.state.phase).toBe("loading");
     // Le segment 3 (18–24 s) est l'arrivée, à 2 s de son début.
     h.loader().load(
-      { url: "/seg/3.ts", frag: { sn: 3, type: "main" } },
+      {
+        url: "/seg/3.ts",
+        frag: { sn: 3, type: "main", start: 18, duration: 6 },
+      },
       {},
       {},
     );
@@ -811,6 +827,113 @@ describe("player — déplacements", () => {
       "/fr/9.ts",
       "/seg/4.ts",
     ]);
+  });
+
+  describe("arrivée : l'instant visé se lit dans hls.js au moment de charger", () => {
+    const arrival = async (hlsConfig: object = {}) => {
+      const r = await rig({
+        source: { url: "/live.m3u8", live: true, entry: true },
+        hlsConfig,
+      });
+      const h = lastHls();
+      const loader = h.loader();
+      const load = (sn: number, more: object = {}): string | undefined => {
+        const frag = {
+          sn,
+          type: "main",
+          start: sn * 2,
+          duration: 2,
+          level: 0,
+          cc: 0,
+          ...more,
+        };
+        loader.load({ url: `/${sn}.ts`, frag }, {}, {});
+        h.emit(FakeHls.Events.FRAG_LOADED, {
+          frag: { ...frag, stats: { loaded: 0 } },
+        });
+        return FakeLoader.urls.at(-1);
+      };
+      return { r, h, load };
+    };
+
+    it("direct : `at` depuis la position que hls.js vise, et la lecture part du début du tampon", async () => {
+      const { h, load } = await arrival();
+      expect(h.config["startPosition"]).toBe(-1);
+      expect(h.config["startOnSegmentBoundary"]).toBe(true);
+      h.startPosition = 11.25;
+      expect(load(5)).toBe("/5.ts?entry=1&at=1250");
+      expect(load(6)).toBe("/6.ts");
+    });
+
+    it("un réglage de l'application passe devant", async () => {
+      const { h } = await arrival({ startOnSegmentBoundary: false });
+      expect(h.config["startOnSegmentBoundary"]).toBe(false);
+    });
+
+    it("cible hors du segment : arrivée sans instant", async () => {
+      const { h, load } = await arrival();
+      h.startPosition = 30;
+      expect(load(5)).toBe("/5.ts?entry=1");
+    });
+
+    it("tampon vidé (reprise après une erreur) : le segment suivant est une arrivée", async () => {
+      const { h, load } = await arrival();
+      h.startPosition = 10;
+      load(5);
+      h.emit(FakeHls.Events.MEDIA_DETACHING, {});
+      h.startPosition = 12.5;
+      expect(load(6)).toBe("/6.ts?entry=1&at=500");
+    });
+
+    it("même suite de numéros, autre qualité ou discontinuité : une arrivée", async () => {
+      const { h, load } = await arrival();
+      h.startPosition = 10;
+      load(5);
+      h.hasEnoughToStart = true;
+      expect(load(6, { level: 1 })).toBe("/6.ts?entry=1");
+      expect(load(7, { level: 1 })).toBe("/7.ts");
+      expect(load(8, { level: 1, cc: 1 })).toBe("/8.ts?entry=1");
+    });
+
+    it("déplacement dans le segment qui suit : une arrivée ; tampon à sec sans déplacement : une suite", async () => {
+      const { r, h, load } = await arrival();
+      h.startPosition = 10;
+      load(5);
+      h.hasEnoughToStart = true;
+      r.video.currentTime = 12.4;
+      expect(load(6)).toBe("/6.ts");
+      r.video.currentTime = 15;
+      r.video.seeking = true;
+      expect(load(7)).toBe("/7.ts?entry=1&at=1000");
+    });
+  });
+
+  it("une reprise que la lecture a dépassée est finie : l'erreur suivante a la sienne", async () => {
+    const r = await rig({
+      source: { url: "/live.m3u8", live: true, entry: true },
+    });
+    const h = lastHls();
+    r.video.currentTime = 5;
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    r.video.currentTime = 9;
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    expect(h.recovered).toBe(2);
+    // Au même endroit : elle n'a rien réparé, le lecteur décide.
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    expect(h.recovered).toBe(2);
+    expect(r.player.state.phase).toBe("retrying");
+  });
+
+  it("un déplacement en arrière après une reprise : l'erreur suivante a la sienne", async () => {
+    const r = await rig({
+      source: { url: "/live.m3u8", live: true, entry: true },
+    });
+    const h = lastHls();
+    r.video.currentTime = 50;
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    r.video.currentTime = 20;
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    expect(h.recovered).toBe(2);
   });
 
   it("la position affichée reste sur la cible tant que la lecture n'y est pas", async () => {
@@ -900,8 +1023,16 @@ describe("player — déplacements", () => {
     const r = await rig({
       source: { url: "/vod.m3u8", live: false, entry: true },
     });
+    // L'arrivée est demandée : sans elle, un trou est l'affaire de hls.js.
     r.video.currentTime = 20;
     r.video.buffered = ranges([[21.5, 30]]);
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {
+      frag: { type: "main", sn: 0 },
+    });
+    expect(r.video.currentTime).toBe(20);
+    lastHls()
+      .loader()
+      .load({ url: "/seg/0.ts", frag: { sn: 0, type: "main" } }, {}, {});
     lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {
       frag: { type: "main", sn: 0 },
     });

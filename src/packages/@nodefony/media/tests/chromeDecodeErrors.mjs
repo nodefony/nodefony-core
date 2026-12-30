@@ -210,7 +210,7 @@ try {
 } catch (e) {
   console.log(browser + " · " + service + " ÉCHEC : " + e.message);
 } finally {
-  await Promise.resolve(page?.end()).catch(() => undefined);
+  page?.end();
   child.kill();
   await wait(1500);
   rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 300 });

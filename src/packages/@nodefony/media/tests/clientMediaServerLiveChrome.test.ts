@@ -303,6 +303,8 @@ describe.skipIf(!runnable)(
     let workdir = "";
     let machine: IMachineWitness | null = null;
     const encoders: ChildProcess[] = [];
+    /** Les adresses demandées par la page. */
+    const asked: string[] = [];
     const measures: string[] = [];
     const measure = (line: string) => measures.push(line);
     const dir = (name: string) => join(workdir, name);
@@ -380,7 +382,10 @@ describe.skipIf(!runnable)(
         readyMs: 30_000,
       });
       const r = relay;
-      bench = await serve(workdir, (request) => r.handle(request));
+      bench = await serve(workdir, (request) => {
+        asked.push(request.url);
+        return r.handle(request);
+      });
       const code = await bundleIife(
         fileURLToPath(
           new URL("../src/web/player/index.ts", import.meta.url),
@@ -456,7 +461,11 @@ describe.skipIf(!runnable)(
         const disk = await readFile(join(dir("tv"), name));
         const entry = await respond("tv", name, { entry: "1" });
         const touched = !Buffer.from(entry.body as Uint8Array).equals(disk);
+        asked.length = 0;
         const r = await play("tv");
+        // hls.js réel : le premier segment est demandé en arrivée, avec l'instant visé.
+        const first = asked.find((u) => new URL(u).pathname.endsWith(".ts"));
+        expect(first).toMatch(/[?&]entry=1&at=\d+$/);
         expect(r.advanced).toBeGreaterThanOrEqual(ADVANCE);
         measure(
           `diffusion synthétique en direct : première image ${r.ms} ms, ${r.advanced} images en ${r.advanceMs.toFixed(0)} ms ; segment d'arrivée ${touched ? "réparé" : "intact"} — ${judged("diffusion synthétique en direct", r)}`,

@@ -5,14 +5,16 @@
  *
  * Repris des deux lecteurs de l'application :
  *
- * - un lecteur hls.js **neuf** par chargement : après un déplacement réparé,
- *   le tampon est vide, Chrome repart forcément de l'image clé réparée ;
- * - le **segment d'arrivée** reconnu par son numéro (`sn`), pas par son URL :
- *   tout segment vidéo qui ne suit pas le dernier chargé est une arrivée. Les
- *   segments des pistes son séparées (`EXT-X-MEDIA`) n'en sont jamais : leurs
+ * - un lecteur hls.js **neuf** par chargement : après un déplacement réparé
+ *   d'une VOD, le tampon est vide, Chrome repart forcément de l'image clé
+ *   réparée. Un direct garde le sien : il part du début du tampon ;
+ * - le **segment d'arrivée** reconnu par ce que le décodeur y fait, pas par son
+ *   URL : tout segment vidéo qui ne suit pas le dernier chargé (numéro, qualité,
+ *   discontinuité, tampon vidé), ou où la lecture se déplace. Les segments des pistes son séparées (`EXT-X-MEDIA`) n'en sont jamais : leurs
  *   numéros sont une autre suite, et la réparation ne concerne que l'image ;
  * - une erreur de décodage se rattrape **une fois** sur place
- *   (`recoverMediaError`) ; au-delà, le lecteur décide. Elle vient de hls.js
+ *   (`recoverMediaError`) ; si la lecture n'en
+ *   repart pas, le lecteur décide. Elle vient de hls.js
  *   **ou de la `<video>`** : sur un flux en trames séparées, Chrome lève
  *   `PIPELINE_ERROR_DECODE` sans que hls.js ne dise rien (mesuré au banc le
  *   2026-12-07) ;
@@ -24,6 +26,7 @@ import type {
   FragmentLoaderConstructor,
   FragmentLoaderContext,
   HlsConfig,
+  LevelDetails,
   Loader,
   LoaderCallbacks,
   LoaderConfiguration,
@@ -57,18 +60,18 @@ export async function loadHls(): Promise<HlsClass> {
   return (await import("hls.js")).default;
 }
 
-/** Un segment du manifeste : numéro et début. */
-interface ISegmentMark {
-  readonly sn: number;
-  readonly start: number;
+/** Le dernier segment vidéo chargé, et l'arrivée en cours ; relu à chaque segment. */
+interface IEntryPlan {
+  hls: Hls | null;
+  lastSn: number;
+  lastLevel: number;
+  lastCc: number;
+  /** Une arrivée est demandée, la lecture n'y est pas encore. */
+  arriving: boolean;
 }
 
-/** Ce que le chargeur d'arrivée doit savoir, relu à chaque segment. */
-interface IEntryPlan {
-  lastSn: number;
-  target: number | null;
-  atMs: number | null;
-}
+/** Avant tout segment, ou tampon vidé : le prochain est une arrivée. */
+const NO_SEGMENT = -2;
 
 /** Un segment de la vidéo (`main`), pas d'une piste son ou de sous-titres. */
 function isVideo(frag: Fragment): boolean {
@@ -93,9 +96,15 @@ const MAX_ENTRY_GAP_S = 12;
  * Un chargeur de segments qui enveloppe celui de hls.js et réécrit l'URL d'une
  * arrivée (`entryUrl`). Par composition : hériter du chargeur par défaut
  * mélangerait ses types de contexte.
+ *
+ * Une arrivée : le décodeur repart de ce segment. C'est le cas s'il ne suit pas
+ * le dernier chargé (numéro, qualité, discontinuité), ou si la lecture vient de
+ * se déplacer dedans. L'instant visé se lit dans hls.js au moment de charger :
+ * en direct, lui seul le connaît.
  */
 function entryLoader(
   HlsCtor: HlsClass,
+  video: HTMLVideoElement,
   plan: IEntryPlan,
 ): FragmentLoaderConstructor {
   const Base = HlsCtor.DefaultConfig.loader;
@@ -114,16 +123,25 @@ function entryLoader(
       callbacks: LoaderCallbacks<FragmentLoaderContext>,
     ): void {
       this.context = context;
-      const { sn } = context.frag;
-      if (
-        isVideo(context.frag) &&
-        typeof sn === "number" &&
-        sn !== plan.lastSn + 1
-      )
-        context.url = entryUrl(
-          context.url,
-          sn === plan.target ? plan.atMs : null,
-        );
+      const { frag } = context;
+      if (isVideo(frag) && typeof frag.sn === "number") {
+        const { hls } = plan;
+        const target =
+          hls === null || hls.hasEnoughToStart
+            ? video.currentTime
+            : hls.startPosition;
+        const at = target - frag.start;
+        const inside = at >= 0 && at < frag.duration;
+        if (
+          frag.sn !== plan.lastSn + 1 ||
+          frag.level !== plan.lastLevel ||
+          frag.cc !== plan.lastCc ||
+          (inside && video.seeking)
+        ) {
+          plan.arriving = true;
+          context.url = entryUrl(context.url, inside ? at * 1000 : null);
+        }
+      }
       const relay: LoaderCallbacks<LoaderContext> = {
         onSuccess: (response, stats, _c, details) =>
           callbacks.onSuccess(response, stats, context, details),
@@ -156,20 +174,28 @@ function mediaDetail(error: MediaError): string {
   return `media:${error.code}${chrome === null ? "" : ` ${chrome[0]}`}`;
 }
 
-/** Saute le trou entre la position et le premier tampon qui suit, s'il est proche. */
-function skipEntryGap(video: HTMLVideoElement): void {
+/**
+ * L'arrivée est-elle finie ? Saute le trou entre la position et le premier
+ * tampon qui suit, s'il est proche : la vidéo d'avant l'image clé d'entrée
+ * n'existe pas.
+ *
+ * @returns `true` dès que la position est dans le tampon
+ */
+function skipEntryGap(video: HTMLVideoElement): boolean {
   const now = video.currentTime;
   const b = video.buffered;
-  for (let i = 0; i < b.length; i++)
-    if (b.start(i) <= now && now < b.end(i)) return;
+  let next = Number.POSITIVE_INFINITY;
   for (let i = 0; i < b.length; i++) {
     const start = b.start(i);
-    if (start > now && start - now < MAX_ENTRY_GAP_S) {
-      video.currentTime = start + 0.05;
-      return;
-    }
+    if (start <= now && now < b.end(i)) return true;
+    if (start > now && start < next) next = start;
   }
+  if (next - now < MAX_ENTRY_GAP_S) video.currentTime = next + 0.05;
+  return false;
 }
+
+/** Écart (s) à la dernière reprise au-delà duquel une erreur est une autre erreur. */
+const RECOVERED_AFTER_S = 2;
 
 /** Débit supposé tant qu'aucun segment n'est mesuré : 16 Mb/s, une HD généreuse. */
 const FALLBACK_BYTES_PER_S = 2_000_000;
@@ -262,7 +288,8 @@ export function createHlsEngine(
   let onMediaError: (() => void) | null = null;
   /** Retire les écouteurs du différé posés sur la `<video>`. */
   let detachTimeshift: (() => void) | null = null;
-  let segments: readonly ISegmentMark[] = [];
+  /** La liste de la qualité en cours, celle de hls.js : jamais recopiée. */
+  let details: LevelDetails | null = null;
   let tracks: readonly IPlayerAudioTrack[] = [];
   /** Le rang gardé (`IEngineLoad.level`), changé à chaud ou non. */
   let level: number | null = null;
@@ -272,11 +299,6 @@ export function createHlsEngine(
   let targetDuration = 1;
   const { Events, ErrorTypes } = HlsCtor;
 
-  const segmentAt = (t: number): ISegmentMark | null => {
-    let found: ISegmentMark | null = null;
-    for (const s of segments) if (s.start <= t + 1e-3) found = s;
-    return found;
-  };
   const unload = (): void => {
     if (onMediaError !== null) video.removeEventListener("error", onMediaError);
     onMediaError = null;
@@ -286,6 +308,7 @@ export function createHlsEngine(
     detachHls = null;
     hls?.destroy();
     hls = null;
+    details = null;
   };
 
   return {
@@ -294,24 +317,43 @@ export function createHlsEngine(
       unload();
       bps = 0;
       ({ level } = request);
-      const target = request.startAt >= 0 ? segmentAt(request.startAt) : null;
       const plan: IEntryPlan = {
-        lastSn: -2,
-        target: target?.sn ?? null,
-        atMs: target === null ? null : (request.startAt - target.start) * 1000,
+        hls: null,
+        lastSn: NO_SEGMENT,
+        lastLevel: NO_SEGMENT,
+        lastCc: NO_SEGMENT,
+        arriving: false,
       };
       const own: HlsSettings = { startPosition: request.startAt };
       if (request.audioLang !== null)
         own.audioPreference = { lang: request.audioLang };
-      if (request.entry) own.fLoader = entryLoader(HlsCtor, plan);
+      if (request.entry) {
+        own.fLoader = entryLoader(HlsCtor, video, plan);
+        // Sans instant demandé (un direct), la lecture part du début du tampon, donc de l'image clé
+        // réparée : posée plus loin, Chrome pourrait repartir d'une suivante,
+        // que rien n'a réparée. Une VOD ouverte à un instant le garde : l'index
+        // des images clés du serveur suffit à le servir.
+        if (request.startAt < 0)
+          own.startOnSegmentBoundary = config.startOnSegmentBoundary ?? true;
+      }
       const p = new HlsCtor({ ...config, ...own });
       hls = p;
+      plan.hls = p;
       detachHls = attachHls?.(p, HlsCtor) ?? null;
-      let recovered = false;
-      /** Erreur de décodage : une reprise sur place, puis le lecteur décide. */
+      /** Où la dernière reprise a eu lieu (s) ; `null` : aucune. */
+      let recoveredAt: number | null = null;
+      /**
+       * Erreur de décodage : une reprise sur place, puis le lecteur décide.
+       * Une reprise dont la lecture s'est éloignée (avancée, ou déplacement
+       * dans un sens ou l'autre) est finie : l'erreur suivante a la sienne.
+       */
       const decodeFailed = (detail: string): void => {
-        if (!recovered) {
-          recovered = true;
+        const now = video.currentTime;
+        if (
+          recoveredAt === null ||
+          Math.abs(now - recoveredAt) > RECOVERED_AFTER_S
+        ) {
+          recoveredAt = now;
           p.recoverMediaError();
           return;
         }
@@ -345,14 +387,20 @@ export function createHlsEngine(
       p.on(Events.LEVEL_LOADED, (_e, data) => {
         host.stage("manifest");
         targetDuration = data.details.targetduration;
-        segments = data.details.fragments.flatMap((f) =>
-          typeof f.sn === "number" ? [{ sn: f.sn, start: f.start }] : [],
-        );
+        ({ details } = data);
+      });
+      // Tampon vidé (reprise, vidéo détachée) : plus rien ne précède.
+      p.on(Events.MEDIA_DETACHING, () => {
+        plan.lastSn = NO_SEGMENT;
       });
       p.on(Events.FRAG_LOADED, (_e, data) => {
         if (!isVideo(data.frag)) return;
         host.stage("segment");
-        if (typeof data.frag.sn === "number") plan.lastSn = data.frag.sn;
+        if (typeof data.frag.sn === "number") {
+          plan.lastSn = data.frag.sn;
+          plan.lastLevel = data.frag.level;
+          plan.lastCc = data.frag.cc;
+        }
         const { duration } = data.frag;
         if (duration > 0) {
           const sample = (data.frag.stats.loaded * 8) / duration;
@@ -361,7 +409,7 @@ export function createHlsEngine(
       });
       p.on(Events.FRAG_BUFFERED, (_e, data) => {
         if (isVideo(data.frag)) host.stage("buffered");
-        if (request.entry) skipEntryGap(video);
+        if (plan.arriving && skipEntryGap(video)) plan.arriving = false;
       });
       p.on(Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
         tracks = data.audioTracks.map((t, i) => {
@@ -419,7 +467,9 @@ export function createHlsEngine(
     // Les sous-titres d'un HLS (`EXT-X-MEDIA TYPE=SUBTITLES`) : pas encore (D7).
     selectText: () => undefined,
     nextSegment(t) {
-      for (const s of segments) if (s.start > t + 0.5) return s.start;
+      if (details === null) return null;
+      for (const f of details.fragments)
+        if (typeof f.sn === "number" && f.start > t + 0.5) return f.start;
       return null;
     },
     destroy: unload,

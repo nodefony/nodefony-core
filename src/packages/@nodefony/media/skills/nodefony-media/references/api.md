@@ -1607,11 +1607,11 @@ page. `merged` et `software` ne sortent jamais de l'essai : l'application les d�
 
 Le contrat d'URL — deux paramètres, rien d'autre :
 
-| Paramètre         | Posé sur                                          | Par             | Sens                                                                                       |
-| ----------------- | ------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| `paff=<capacité>` | l'URL du manifeste (`manifestUrl(url, paff?)`)    | hls.js et natif | le serveur sert la copie, la copie réassemblée ou le ré-encodage ; absent, il choisit seul |
-| `entry=1&at=<ms>` | le segment d'arrivée visé (`entryUrl(url, atMs)`) | hls.js seul     | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment        |
-| `entry=1`         | toute autre arrivée (`entryUrl(url, null)`)       | hls.js seul     | réparer à partir de la première image clé                                                  |
+| Paramètre         | Posé sur                                                                  | Par             | Sens                                                                                       |
+| ----------------- | ------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `paff=<capacité>` | l'URL du manifeste (`manifestUrl(url, paff?)`)                            | hls.js et natif | le serveur sert la copie, la copie réassemblée ou le ré-encodage ; absent, il choisit seul |
+| `entry=1&at=<ms>` | le segment où tombe l'instant visé, VOD et direct (`entryUrl(url, atMs)`) | hls.js seul     | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment        |
+| `entry=1`         | toute autre arrivée (`entryUrl(url, null)`)                               | hls.js seul     | réparer à partir de la première image clé                                                  |
 
 ## L'élément — `nodefony/media/web/player/element` (navigateur)
 
@@ -1824,10 +1824,12 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
   segments gardés par direct ; le son et l'`init.mp4` passent tels quels.
 - **Les dates** (fMP4, images entières) : l'image clé de tête remise à sa place
   (`repairFirstDate`), sur une copie.
-- **L'arrivée** (`entry=1`, segment TS) : intacte si elle commence par une IDR sans retouche à
-  faire ; sinon réparée, sur une copie, à l'image clé que le flux signale
-  (`random_access_indicator`, à défaut une IDR). Pas d'`at` : un direct entre au début du
-  segment.
+- **L'arrivée** (`entry=1&at=<ms>`, segment TS ; `liveEntrySegment(bytes, atMs?)`) : intacte,
+  sans copie, si l'on entre par l'IDR de tête ; sinon réparée, sur une copie, à l'image clé que
+  le flux signale (`random_access_indicator`, à défaut une IDR) juste avant `at`, la première
+  sans `at`. **Une seule** image clé est réparée : le lecteur doit partir d'elle. `createPlayer`
+  le fait (`startOnSegmentBoundary` de hls.js, réglable par `hlsConfig`) ; un autre lecteur MSE
+  place sa lecture au début du tampon.
 
 | Réponse                               | Statut, en-têtes                                                  |
 | ------------------------------------- | ----------------------------------------------------------------- |

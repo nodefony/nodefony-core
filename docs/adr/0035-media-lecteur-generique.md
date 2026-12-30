@@ -724,11 +724,11 @@ cet ADR avant d'écrire l'un ou l'autre.
 **Contrat fixé le 2026-12-07** (`web/player/contract.ts`) — deux paramètres
 d'URL, rien d'autre :
 
-| Paramètre         | Posé sur                                                        | Par                 | Sens                                                                                                                                  |
-| ----------------- | --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `paff=<capacité>` | l'URL du **manifeste**                                          | `hlsjs` et `native` | `native`, `merged`, `software` ou `none` ; le serveur sert la copie, la copie réassemblée ou le ré-encodage ; absent, il choisit seul |
-| `entry=1&at=<ms>` | le **segment d'arrivée** visé par un déplacement                | `hlsjs` seul        | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment                                                   |
-| `entry=1`         | toute autre arrivée (segment qui ne suit pas le dernier chargé) | `hlsjs` seul        | réparer à partir de la première image clé                                                                                             |
+| Paramètre         | Posé sur                                                         | Par                 | Sens                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `paff=<capacité>` | l'URL du **manifeste**                                           | `hlsjs` et `native` | `native`, `merged`, `software` ou `none` ; le serveur sert la copie, la copie réassemblée ou le ré-encodage ; absent, il choisit seul |
+| `entry=1&at=<ms>` | le **segment d'arrivée** où tombe l'instant visé (VOD et direct) | `hlsjs` seul        | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment                                                   |
+| `entry=1`         | toute autre arrivée (segment qui ne suit pas le dernier chargé)  | `hlsjs` seul        | réparer à partir de la première image clé                                                                                             |
 
 L'arrivée se reconnaît au **numéro** du segment (`sn`), jamais à son URL : le
 moteur ne connaît aucun schéma d'adresses. La source le demande par
@@ -842,10 +842,10 @@ le nom du manifeste d'entrée et `read(nom)`, fournis par l'application :
   langue un ; 504 au bout de `readyMs` ;
 - PAFF lu UNE fois, sur le premier segment TS ; `reencode` demandé une fois
   par direct, redemandé tant qu'il rend `null` ;
-- arrivée (`entry=1`) : intacte si le segment commence par une IDR que
-  `planEntry` accepte sans retouche ; sinon réparée à l'image clé que le flux
-  signale (`random_access_indicator`, à défaut une IDR) par `prepareEntry` /
-  `entrySegment`, sur une copie — la source n'est jamais réécrite.
+- arrivée (`entry=1&at=<ms>`, segment TS) : intacte, sans copie, si l'on entre
+  par l'IDR de tête ; sinon réparée à l'image clé que le flux signale
+  (`random_access_indicator`, à défaut une IDR) juste avant `at`, sur une
+  copie — la source n'est jamais réécrite. En fMP4, `entry` est ignoré.
 
 L'arrivée sert aussi le **premier segment d'un direct diffusé** : une
 diffusion en GOP ouvert commence par une image I non IDR, que le décodeur
@@ -873,6 +873,43 @@ image. Une image de référence à la liste trop longue reste un refus. Banc :
 159 macOS (décodeur matériel, puis `--disable-accelerated-video-decode`) :
 107/108 avant, 108/108 après. Les déplacements dans un enregistrement
 (`tsVod`, même `prepareEntry`) en profitent.
+
+**Amendement du 2026-12-30 — la lecture part de l'image clé réparée.** Il
+restait des refus de décodage à l'ouverture d'un direct diffusé (2 sur 40).
+Octets captés et rejoués : lus depuis le début, aucun refus ; à la position de
+l'ouverture, 3 sur 3. Un segment porte plusieurs images clés ; le relais ne
+réparait que la première, et hls.js plaçait la lecture plus loin : Chrome
+repartait de l'image clé suivante, suivie de MMCO vers des images absentes.
+Les réparer toutes serait faux : en lecture continue, l'image visée existe et
+doit sortir. Deux règles, ensemble :
+
+- **la bonne clé** : le chargeur lit l'instant visé dans hls.js au moment de
+  charger (`startPosition`, seul à le connaître en direct) et l'envoie en
+  `at` ; le relais répare la dernière image clé avant lui (PTS sur 33 bits,
+  ISO/IEC 13818-1 §2.4.3.7) ;
+- **partir d'elle** : en direct avec `entry`, la lecture commence au début du
+  tampon (`startOnSegmentBoundary` de hls.js, que l'application peut changer).
+  `at` seul ne suffit pas : l'origine des temps de hls.js dépend de la
+  première image restante, et une clé irréparable fait entrer par une autre.
+  Prix : un retard de 0,2 à 0,4 s de plus sur le direct (médiane mesurée).
+
+Une arrivée est aussi un changement de qualité ou de discontinuité, un tampon
+vidé par une reprise, et un déplacement dans le segment qui suit. Reste un
+déplacement DANS le tampon vers une image clé non réparée (13 sur 96 au banc) :
+la reprise sur place passe désormais par une arrivée réparée, et l'image
+revient en 129 ms (1 045 ms avant, par une relance du lecteur) — recharger à
+chaque déplacement coûterait aux 83 autres. Banc `liveEntry.mjs`, 111 segments
+réels, Chrome 159, mêmes instants visés : 4 ouvertures sur 36 sans image avant,
+0 après ; première image 76 → 51 ms (médiane).
+
+Reste connu : au raccord de deux tampons (recul hors tampon, puis lecture
+jusqu'à l'ancien), le segment suivant passe pour une arrivée alors que le
+décodeur est en lecture continue (lu dans le code, pas reproduit).
+
+`planEntry` s'arrête quand les images reçues remplissent la mémoire du décodeur
+(`max_num_ref_frames`), plus à l'image clé suivante : une image I non IDR ne
+vide pas cette mémoire. Les MMCO 4 de comblement restent dans la plage de
+`max_long_term_frame_idx_plus1` (§7.4.3.3, non vérifié).
 
 Banc (`clientMediaServerLiveChrome.test.ts`, ffmpeg en temps réel, hls.js
 réel ; mesures du 2026-12-07, Chrome de bureau) :
