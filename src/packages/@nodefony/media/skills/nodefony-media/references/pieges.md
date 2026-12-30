@@ -397,6 +397,9 @@ codedHeight, layout: [...img.layout], colorSpace, timestamp: 0 })`, `drawImage` 
 channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute et le solo des
     haut-parleurs ne le touchent pas, ni `speakerPatch` (ses canaux sont ceux de la carte, pas ceux
     de la baie). Son seul niveau : son `fader` et son `mute`.
+  - **`patch` et `speakerPatch` ont des sens inverses** : `patch([1, 2, 0, …])` envoie le canal 0 sur la
+    prise 1 ; `speakerPatch([1, 2, 0, …])` met le canal 1 sur la prise 0. Un échange de deux canaux
+    ne montre pas l'erreur : essayer avec un cycle de trois.
   - **Changer de mode d'écoute avec des retours ouverts** : `listen("5.1")` prend les canaux 0 à 5.
     Un retour posé sur le canal 2 le fait refuser (`unsupported`, rien ne change) : retirer le
     retour, changer de mode, le rouvrir plus haut. Lire `console.cardChannels` avant de proposer

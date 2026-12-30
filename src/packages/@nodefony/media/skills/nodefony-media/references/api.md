@@ -2233,6 +2233,15 @@ destination: { kind: "stream" }, format: "binaural", decoder?, label?, delayMs? 
   - `masterOutput` : ce que les haut-parleurs reçoivent — le master, ou au casque la sortie du
     décodeur. Change à chaque `listen`, sans événement : vumètre et sonie posés dessus se
     reposent après chaque changement de mode ;
+  - **retour multicanal** (D25) : `addOutput(id, { source, format: "5.1" | "7.1", destination: {
+kind: "context", channels } })`, 6 ou 8 prises dans l'ordre de `SPEAKER_LAYOUTS`. Source `master`
+    ou sous-groupe, format = celui de l'écoute en service, sinon `unsupported`. Tant qu'il est
+    ouvert, `listen` vers un autre mode est refusé. `openMeter()` y ajoute `channels`
+    (`IChannelLevels`, chargé à la demande) : crête et RMS par canal, `read(peak, rms)` ;
+  - `patch(jacks | null, mode?)` : le **patch de sortie** de l'écoute, un par mode — `jacks[c]` est la
+    prise du canal `c` (sens INVERSE de `speakerPatch`, sur lequel il l'emporte). 2, 6 ou 8 prises,
+    partout sur la carte. Prise absente, double ou tenue : `unsupported`, rien ne change.
+    `patchStandard` faux : afficher « ordre non standard, vérifiez le câblage » ;
   - `speakerPatch(map | null)` : le **brassage de sortie** (la baie de la régie) — `map[k]` est
     le canal de la console qui sort sur le canal `k` de la sortie. Il vaut en mode `speakers` dont
     la disposition a `map.length` canaux ; ailleurs, la sortie va droit. Retenu d'un mode à

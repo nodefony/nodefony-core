@@ -2169,3 +2169,476 @@ describe("sorties (D25, étape 2) — mémoire : la sortie binaurale branchée e
     expect(listen.mock.calls.length).toBe(unlisten.mock.calls.length);
   });
 });
+
+/**
+ * Une console dont chaque canal du master porte SA raie : canal `c` à
+ * (c + 1) × 400 Hz. Un canal au mauvais endroit s'entend à sa fréquence.
+ */
+function comb(
+  ctx: BaseAudioContext,
+  count: number,
+  seconds: number,
+): AudioNode {
+  const buffer = ctx.createBuffer(count, Math.round(SR * seconds), SR);
+  for (let c = 0; c < count; c++)
+    buffer.getChannelData(c).set(sine((c + 1) * 400, -20, seconds, SR));
+  const node = ctx.createBufferSource();
+  node.buffer = buffer;
+  node.start();
+  return node;
+}
+/** Le canal de la console entendu sur cette prise (sa raie la plus forte), ou `null` : silence. */
+function heardAt(x: Float32Array, t0: number, t1: number): number | null {
+  if (peakIn(x, t0, t1) < 1e-4) return null;
+  const amps = Array.from({ length: 8 }, (_, c) =>
+    ampIn(x, (c + 1) * 400, t0, t1),
+  );
+  return amps.indexOf(Math.max(...amps));
+}
+
+describe("sorties (D25) — le retour MULTICANAL : un 5.1 ou un 7.1 sur les prises de la carte", () => {
+  const BIG: ISceneOptions = { channels: 20, spatial: true, sinks: true };
+  const card = (channels: readonly number[]) =>
+    ({ kind: "context", channels }) as const;
+
+  it.each([
+    ["5.1", [6, 7, 8, 9, 10, 11]],
+    ["5.1", [11, 6, 9, 8, 14, 7]],
+    ["7.1", [8, 9, 10, 11, 12, 13, 14, 15]],
+    ["7.1", [15, 8, 13, 10, 9, 14, 11, 12]],
+  ] as const)(
+    "%s sur %j : chaque canal sur SA prise, au bit près et au même échantillon que l'écoute",
+    async (layout, jacks) => {
+      const x = await render(0.4, BIG, (s) => {
+        s.desk.listen({ mode: "speakers", layout });
+        comb(s.ctx, jacks.length, 0.4).connect(s.desk.master.input);
+        const out = s.desk.addOutput("pgm", {
+          source: "master",
+          destination: card(jacks),
+          format: layout,
+        });
+        expect(out.channels).toBe(jacks.length);
+        expect(out.format).toBe(layout);
+        expect(out.aligned).toBe(true);
+      });
+      jacks.forEach((jack, c) => {
+        expect(heardAt(ch(x, jack), 0.2, 0.39)).toBe(c);
+        // Une fois l'écoute montée (son fondu d'entrée, D5 ; le départ n'en a pas).
+        expect(
+          maxDifference(cut(ch(x, jack), 0.2, 0.39), cut(ch(x, c), 0.2, 0.39)),
+        ).toBe(0);
+      });
+      for (let c = jacks.length; c < 20; c++)
+        if (!(jacks as readonly number[]).includes(c))
+          expect([
+            c,
+            peakIn(ch(x, c), 0, 0.39),
+            heardAt(ch(x, c), 0.2, 0.39),
+          ]).toEqual([c, 0, null]);
+    },
+  );
+
+  it("un sous-groupe (« stem ») : lui seul, avec son retard et son fader ; l'écoute n'a pas changé", async () => {
+    const scene = (stem: boolean): Promise<Float32Array[]> =>
+      render(0.5, BIG, (s) => {
+        s.desk.listen(FIVE);
+        const g = s.desk.addGroup("g");
+        comb(s.ctx, 6, 0.5).connect(g.input);
+        if (!stem) return;
+        const out = s.desk.addOutput("stem", {
+          source: "g",
+          destination: card([6, 7, 8, 9, 10, 11]),
+          format: "5.1",
+          delayMs: 10,
+        });
+        out.fader(-6);
+      });
+    const x = await scene(true);
+    const alone = await scene(false);
+    for (let c = 0; c < 6; c++) {
+      expect(maxDifference(ch(x, c), ch(alone, c))).toBe(0);
+      expect(heardAt(ch(x, 6 + c), 0.3, 0.49)).toBe(c);
+      expect(ampIn(ch(x, 6 + c), (c + 1) * 400, 0.3, 0.49)).toBeCloseTo(-26, 1);
+    }
+    // La musique au centre de l'écoute (−20 dBFS, 1 kHz) n'est pas dans le stem.
+    expect(ampIn(ch(x, 6), 1000, 0.3, 0.49)).toBeLessThan(-80);
+  });
+
+  it("refus codés, sans trace : autre format que l'écoute, auxiliaire, mix-minus, flux, mauvais compte ; listen refusé tant qu'il est ouvert", () => {
+    const s = open(0.1, BIG);
+    s.desk.addAux("x1");
+    s.desk.listen(FIVE);
+    const six = [6, 7, 8, 9, 10, 11];
+    const before = JSON.stringify([s.graph.dump(), s.desk.cardChannels]);
+    const ask = (
+      source: string,
+      format: "5.1" | "7.1",
+      channels: readonly number[],
+    ): string =>
+      faultOf(() =>
+        s.desk.addOutput("m", { source, format, destination: card(channels) }),
+      );
+    expect(ask("master", "7.1", [6, 7, 8, 9, 10, 11, 12, 13])).toBe(
+      "unsupported",
+    );
+    expect(ask("x1", "5.1", six)).toBe("unsupported");
+    expect(ask("master", "5.1", [6, 7])).toBe("unsupported");
+    expect(ask("master", "5.1", [5, 6, 7, 8, 9, 10])).toBe("unsupported");
+    expect(
+      faultOf(() =>
+        s.desk.addOutput("m", {
+          source: { from: "master", exclude: [] },
+          format: "5.1",
+          destination: card(six),
+        }),
+      ),
+    ).toBe("unsupported");
+    expect(JSON.stringify([s.graph.dump(), s.desk.cardChannels])).toBe(before);
+    expect(ask("master", "5.1", six)).toBe("accepté");
+    expect(faultOf(() => s.desk.listen({ mode: "stereo" }))).toBe(
+      "unsupported",
+    );
+    expect(faultOf(() => s.desk.listen(SEVEN))).toBe("unsupported");
+    // Le mode en service, redemandé : sans effet.
+    expect(faultOf(() => s.desk.listen(FIVE))).toBe("accepté");
+    expect(s.desk.listening).toEqual(FIVE);
+    s.desk.removeOutput("m");
+    expect(faultOf(() => s.desk.listen({ mode: "stereo" }))).toBe("accepté");
+    // Écoute stéréo : aucun bus n'a de 5.1 à donner.
+    expect(ask("master", "5.1", six)).toBe("unsupported");
+  });
+
+  it("le témoin par canal : chaque canal à SON niveau, un canal muet se voit ; refermé, ses nœuds sont rendus", async () => {
+    const peak = new Float32Array(6);
+    const rms = new Float32Array(6);
+    let gone = false;
+    await render(0.4, BIG, async (s, at) => {
+      s.desk.listen(FIVE);
+      const buffer = s.ctx.createBuffer(6, SR, SR);
+      // −10, −20 … dBFS ; le LFE (3) muet.
+      for (const c of [0, 1, 2, 4, 5])
+        buffer.getChannelData(c).set(sine(1000, -10 * (c + 1), 1, SR));
+      const node = s.ctx.createBufferSource();
+      node.buffer = buffer;
+      node.start();
+      node.connect(s.desk.master.input);
+      s.a.mute(true);
+      const out = s.desk.addOutput("m", {
+        source: "master",
+        format: "5.1",
+        destination: card([6, 7, 8, 9, 10, 11]),
+      });
+      const splitters = vi.spyOn(s.ctx, "createChannelSplitter");
+      const meter = await out.openMeter({ loudness: false });
+      const cuts = made(splitters).map((n) =>
+        vi.spyOn(n as AudioNode, "disconnect"),
+      );
+      expect(meter.channels?.count).toBe(6);
+      at(0.3, () => {
+        meter.channels?.read(peak, rms);
+        meter.remove();
+        gone = cuts.every((c) => c.mock.calls.length > 0);
+      });
+    });
+    for (const c of [0, 1, 2, 4, 5]) {
+      expect(peak[c]).toBeCloseTo(-10 * (c + 1), 0);
+      expect(rms[c]).toBeCloseTo(-10 * (c + 1) - 3, 0);
+    }
+    expect(peak[3]).toBe(-Infinity);
+    expect(gone).toBe(true);
+  });
+
+  it("la sonie d'un retour prend les poids de sa disposition (BS.1770-4, tableau 3)", async () => {
+    const s = open(0.1, BIG);
+    s.desk.listen(FIVE);
+    const out = s.desk.addOutput("m", {
+      source: "master",
+      format: "5.1",
+      destination: card([6, 7, 8, 9, 10, 11]),
+    });
+    const seen: AudioWorkletNodeOptions[] = [];
+    Object.defineProperty(s.ctx, "audioWorklet", {
+      value: { addModule: () => Promise.resolve() },
+    });
+    vi.stubGlobal(
+      "AudioWorkletNode",
+      class {
+        port = {
+          addEventListener: () => undefined,
+          start: () => undefined,
+        };
+        constructor(_: unknown, __: string, o: AudioWorkletNodeOptions) {
+          seen.push(o);
+          return Object.assign(s.ctx.createGain(), this);
+        }
+      },
+    );
+    await out.openMeter();
+    expect(seen[0]?.channelCount).toBe(6);
+    const weights: unknown = Reflect.get(
+      Object(seen[0]?.processorOptions),
+      "weights",
+    );
+    expect(Array.from(weights as Float64Array)).toEqual([
+      1, 1, 1, 0, 1.41, 1.41,
+    ]);
+  });
+});
+
+describe("sorties (D25) — le PATCH DE SORTIE de l'écoute", () => {
+  const BIG: ISceneOptions = { channels: 20, spatial: true, sinks: true };
+
+  it("un cycle de trois : `jacks[c]` est la prise du canal c (et non l'inverse) ; loin des six premières aussi", async () => {
+    for (const jacks of [
+      [1, 2, 0, 3, 4, 5],
+      [9, 7, 12, 6, 11, 8],
+    ]) {
+      const x = await render(0.4, BIG, (s) => {
+        s.desk.listen(FIVE);
+        s.desk.patch(jacks);
+        s.a.mute(true);
+        comb(s.ctx, 6, 0.4).connect(s.desk.master.input);
+        expect(s.desk.patchStandard).toBe(false);
+        expect(
+          s.desk.cardChannels.flatMap((o, k) => (o === "monitor" ? [k] : [])),
+        ).toEqual([...jacks].toSorted((a, b) => a - b));
+      });
+      for (let k = 0; k < 20; k++) {
+        const c = jacks.indexOf(k);
+        expect(heardAt(ch(x, k), 0.2, 0.39)).toBe(c < 0 ? null : c);
+      }
+    }
+  });
+
+  it("l'écoute stéréo sur 2-3, le programme sur 0-1 ; un son mono y sort des deux côtés", async () => {
+    const x = await render(0.4, BIG, (s) => {
+      s.desk.patch([2, 3]);
+      s.desk.addOutput("pgm", {
+        source: "master",
+        format: "stereo",
+        destination: { kind: "context", channels: [0, 1] },
+      });
+      const mono = s.ctx.createOscillator();
+      mono.frequency.value = 3000;
+      mono.start();
+      s.graph.connect({ id: "voix", output: mono }, s.graph.speakers, {
+        gainDb: -30,
+      });
+    });
+    for (const c of [0, 1]) {
+      expect(ampIn(ch(x, c), 1000, 0.2, 0.39)).toBeGreaterThan(-30);
+      expect(ampIn(ch(x, 2 + c), 1000, 0.2, 0.39)).toBeCloseTo(
+        ampIn(ch(x, c), 1000, 0.2, 0.39),
+        2,
+      );
+      expect(ampIn(ch(x, 2 + c), 3000, 0.2, 0.39)).toBeCloseTo(-30, 1);
+    }
+  });
+
+  it("un patch par mode, vérifié par listen ; refus codés sans trace ; null rend l'ordre standard, sans un nœud", () => {
+    const s = open(0.1, BIG);
+    const far = [6, 7, 8, 9, 10, 11];
+    s.desk.patch(far, FIVE);
+    expect(s.desk.patchStandard).toBe(true);
+    s.desk.addAux("x1");
+    const take = (id: string, k: number): string =>
+      faultOf(() =>
+        s.desk.addOutput(id, {
+          source: "x1",
+          destination: { kind: "context", channels: [k] },
+        }),
+      );
+    expect(take("r", 7)).toBe("accepté");
+    const before = JSON.stringify([s.graph.dump(), s.desk.cardChannels]);
+    // Une prise du 5.1 déclaré est tenue : refusé, jamais un retour muet à l'ordre standard.
+    expect(faultOf(() => s.desk.listen(FIVE))).toBe("unsupported");
+    for (const bad of [[7, 3], [1, 1], [0], [0, 20], [0, -1], [0, 1.5]])
+      expect(faultOf(() => s.desk.patch(bad))).toBe("unsupported");
+    expect(JSON.stringify([s.graph.dump(), s.desk.cardChannels])).toBe(before);
+    s.desk.removeOutput("r");
+    s.desk.listen(FIVE);
+    expect(s.desk.patchStandard).toBe(false);
+    // L'écoute a quitté 0 … 5 : elles sont libres.
+    expect(take("r", 0)).toBe("accepté");
+    expect(take("q", 8)).toBe("unsupported");
+    // L'ordre standard prendrait la 0, tenue.
+    expect(faultOf(() => s.desk.patch(null))).toBe("unsupported");
+    s.desk.removeOutput("r");
+    s.desk.patch(null);
+    expect(s.desk.patchStandard).toBe(true);
+    expect(s.graph.speakerPatch).toBeNull();
+    expect(s.graph.speakers.input).toBe(s.ctx.destination);
+  });
+
+  it.each([1000, 300])(
+    "posé en plein son (%i Hz) : l'écoute change de prises sans clic, un retour et le casque de la carte n'entendent RIEN",
+    async (hz) => {
+      const scene = (patched: boolean): Promise<Float32Array[]> =>
+        render(1, { ...BIG, live: true }, (s, at) => {
+          s.a.mute(true);
+          const node = player(s.ctx, sine(hz, -20, 1, SR));
+          node.connect(s.desk.master.input);
+          s.desk.listen(FIVE);
+          s.desk.addOutput("casque", {
+            source: "master",
+            format: "binaural",
+            decoder: KU100,
+            destination: { kind: "context", channels: [12, 13] },
+          });
+          s.desk.addOutput("pgm", {
+            source: "master",
+            format: "5.1",
+            destination: {
+              kind: "context",
+              channels: [14, 15, 16, 17, 18, 19],
+            },
+          });
+          if (patched)
+            at(0.4, () => {
+              s.desk.patch([6, 7, 8, 9, 10, 11]);
+              // Avant le fond du creux, les prises d'avant et d'après sont tenues.
+              const held = s.desk.cardChannels;
+              expect(held[0]).toBe("monitor");
+              expect(held[6]).toBe("monitor");
+            });
+          for (let k = 1; k < 99; k++)
+            at((k + 0.5) / 100, () => {
+              s.clock.flush();
+            });
+        });
+      const x = await scene(true);
+      const still = await scene(false);
+      for (let c = 12; c < 20; c++)
+        expect(maxDifference(ch(x, c), ch(still, c))).toBe(0);
+      expect(peakIn(ch(x, 14), 0.3, 0.9)).toBeGreaterThan(0.05);
+      // De la prise 0 à la prise 6, au même niveau, sans discontinuité (D5).
+      expect(peakIn(ch(x, 0), 0.6, 0.99)).toBe(0);
+      expect(ampIn(ch(x, 6), hz, 0.8, 0.99)).toBeCloseTo(
+        ampIn(ch(x, 0), hz, 0.3, 0.39),
+        1,
+      );
+      const steady = curveIn(ch(x, 0), 0.3, 0.39);
+      expect(curveIn(ch(x, 0), 0.3, 0.99) / steady).toBeLessThanOrEqual(1.44);
+      expect(curveIn(ch(x, 6), 0.3, 0.99) / steady).toBeLessThanOrEqual(1.44);
+    },
+  );
+
+  it("`speakerPatch` non plus ne creuse pas un casque branché sur la carte", async () => {
+    const scene = (patched: boolean): Promise<Float32Array[]> =>
+      render(0.8, { ...BIG, live: true }, (s, at) => {
+        s.desk.listen(FIVE);
+        s.desk.addOutput("casque", {
+          source: "master",
+          format: "binaural",
+          decoder: KU100,
+          destination: { kind: "context", channels: [12, 13] },
+        });
+        if (patched)
+          at(0.4, () => {
+            s.desk.speakerPatch([1, 0, 2, 3, 4, 5]);
+          });
+        for (let k = 1; k < 79; k++)
+          at((k + 0.5) / 100, () => {
+            s.clock.flush();
+          });
+      });
+    const x = await scene(true);
+    const still = await scene(false);
+    expect(peakIn(ch(x, 12), 0.4, 0.79)).toBeGreaterThan(0.01);
+    for (const c of [12, 13])
+      expect(maxDifference(ch(x, c), ch(still, c))).toBe(0);
+  });
+
+  it("patch pendant un solo, : le son attendu, sur les nouvelles prises", async () => {
+    const x = await render(1, { ...BIG, live: true }, (s, at) => {
+      const b = s.desk.addChannel("b", {
+        node: player(s.ctx, sine(3000, -20, 1, SR)),
+        kind: "voice",
+      });
+      b.solo(true);
+      at(0.4, () => {
+        s.desk.patch([4, 5]);
+      });
+      for (let k = 1; k < 99; k++)
+        at((k + 0.5) / 100, () => {
+          s.clock.flush();
+        });
+    });
+    expect(ampIn(ch(x, 4), 3000, 0.7, 0.99)).toBeGreaterThan(-40);
+    expect(ampIn(ch(x, 4), 1000, 0.7, 0.99)).toBeLessThan(-70);
+    expect(peakIn(ch(x, 0), 0.7, 0.99)).toBe(0);
+    expect(ampIn(ch(x, 0), 3000, 0.2, 0.39)).toBeCloseTo(
+      ampIn(ch(x, 4), 3000, 0.7, 0.99),
+      1,
+    );
+  });
+
+  it("mémoire : 200 cycles (patch, retour 5.1 mesuré par canal, patch rendu en cours) — chaque nœud débranché, rien ne grossit", async () => {
+    const s = open(0.1, { ...BIG, live: true, liveGraph: true });
+    // Un rendez-vous attend l'horloge du contexte : elle avance d'une seconde.
+    let now = 0;
+    Object.defineProperty(s.ctx, "currentTime", { get: () => now });
+    const settle = (): void => {
+      now += 1;
+      s.clock.flush();
+    };
+    s.clock.capture(() => {
+      s.desk.listen(FIVE);
+    });
+    settle();
+    const cuts: { mock: { calls: unknown[] } }[] = [];
+    const watch = <N extends AudioNode>(node: N): N => {
+      const seen: AudioNode = node;
+      cuts.push(vi.spyOn(seen, "disconnect"));
+      return node;
+    };
+    const gain = s.ctx.createGain.bind(s.ctx);
+    const splitter = s.ctx.createChannelSplitter.bind(s.ctx);
+    const merger = s.ctx.createChannelMerger.bind(s.ctx);
+    vi.spyOn(s.ctx, "createGain").mockImplementation(() => watch(gain()));
+    vi.spyOn(s.ctx, "createChannelSplitter").mockImplementation((n) =>
+      watch(splitter(n)),
+    );
+    vi.spyOn(s.ctx, "createChannelMerger").mockImplementation((n) =>
+      watch(merger(n)),
+    );
+    const state = (): string =>
+      JSON.stringify([
+        s.graph.dump(),
+        s.desk.cardChannels,
+        s.graph.speakerPatch,
+      ]);
+    const before = state();
+    const perCycle: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      const from = cuts.length;
+      s.clock.capture(() => {
+        s.desk.patch([6, 7, 8, 9, 10, 11]);
+      });
+      settle();
+      const out = s.desk.addOutput("m", {
+        source: "master",
+        format: "5.1",
+        destination: { kind: "context", channels: [14, 15, 16, 17, 18, 19] },
+      });
+      await out.openMeter({ loudness: false });
+      s.clock.capture(() => {
+        s.desk.patch([0, 1, 7, 3, 4, 5]);
+        s.desk.patch(null);
+        s.desk.removeOutput("m");
+      });
+      settle();
+      expect(s.clock.pending()).toBe(0);
+      expect(state()).toBe(before);
+      perCycle.push(cuts.length - from);
+    }
+    // Le tronc, posé au premier patch, reste : un nœud pour toute la console.
+    expect(new Set(perCycle.slice(1)).size).toBe(1);
+    s.clock.capture(() => {
+      s.desk.dispose();
+    });
+    settle();
+    expect(cuts.filter((c) => c.mock.calls.length === 0)).toHaveLength(0);
+    expect(s.graph.speakers.input).toBe(s.ctx.destination);
+  });
+});

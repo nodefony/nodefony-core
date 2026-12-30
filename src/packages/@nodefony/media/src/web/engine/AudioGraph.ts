@@ -325,13 +325,21 @@ export interface IAudioGraph {
    * aucun nœud, tout va droit à la destination. Sinon un `ChannelSplitter`
    * et un `ChannelMerger` (N canaux, sans mixage) devant la destination, et
    * tout ce qui va aux haut-parleurs y est rebranché. Corrige un câblage dont
-   * les canaux sont inversés sans toucher au système. Franc : à poser quand
-   * ce qui va aux haut-parleurs est muet (la console le fait au fond d'un creux).
+   * les canaux sont inversés sans toucher au système. `-1` : rien ne sort sur
+   * ce canal-là — l'écoute part alors ailleurs que sur les N premiers. Franc :
+   * à poser quand ce qui va aux haut-parleurs est muet (`gateSpeakers`).
    *
-   * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
-   *   de 0 … N − 1 (1 à 32 canaux) — deux canaux sur la même sortie, un perdu
+   * @throws MediaGraphError `unsupported` : deux canaux sur la même sortie, un
+   *   canal perdu, plus de 32 sorties
    */
   patchSpeakers(map: readonly number[] | null): void;
+  /**
+   * Ferme (ou rouvre), en rampe (D5), le TRONC des haut-parleurs : un
+   * `GainNode` par où passe tout ce qui y va, et rien d'autre — un retour
+   * sur la carte (D25) ne l'entend pas. Posé au premier appel : à gain 1,
+   * dans la même tâche, le même signal.
+   */
+  gateSpeakers(open: boolean): void;
   /** Le brassage en service ; `null` : direct. */
   readonly speakerPatch: readonly number[] | null;
   dump(): IGraphDump;
@@ -340,19 +348,19 @@ export interface IAudioGraph {
 /**
  * Le brassage vérifié et réduit : `null` pour aucun ou l'identité.
  *
- * @throws MediaGraphError `unsupported` : pas une permutation
+ * @throws MediaGraphError `unsupported` : cf `IAudioGraph.patchSpeakers`
  */
 export function checkPatch(
   map: readonly number[] | null,
 ): readonly number[] | null {
-  const n = map?.length ?? 1;
-  // Une permutation de 0 … N − 1 (1 à 32 canaux) : chaque canal une fois.
+  // 1 à 32 sorties (Web Audio §1.11) ; les canaux 0 … N − 1, chacun une fois.
+  const used = (map ?? [0]).filter((c) => c !== -1);
+  const n = used.length;
   if (
-    map !== null &&
-    (n < 1 ||
-      n > 32 ||
-      new Set(map).size !== n ||
-      !map.every((c) => Number.isInteger(c) && c >= 0 && c < n))
+    n < 1 ||
+    (map?.length ?? 1) > 32 ||
+    new Set(used).size !== n ||
+    !used.every((c) => Number.isInteger(c) && c >= 0 && c < n)
   )
     throw new MediaGraphError("unsupported", "brassage invalide");
   return map === null || map.every((c, k) => c === k) ? null : map;
@@ -438,6 +446,29 @@ export function createAudioGraph(
     readonly split: ChannelSplitterNode;
     readonly merge: ChannelMergerNode;
   } | null = null;
+  /** Le tronc des haut-parleurs (`gateSpeakers`), et s'il est ouvert. */
+  let trunk: GainNode | null = null;
+  let trunkOpen = true;
+  /** Ce qui va aux haut-parleurs passe à `next`, dans la même tâche. */
+  const moveSpeakers = (next: AudioNode): void => {
+    const was = speakersIn;
+    speakersIn = next;
+    for (const w of wires.values())
+      if (w.to.id === speakers.id) {
+        const out = w.node ?? w.from.output;
+        out.connect(next);
+        out.disconnect(was);
+      }
+  };
+  /** Le tronc, posé au besoin entre les câbles et la destination. */
+  const needTrunk = (): GainNode => {
+    if (trunk === null) {
+      trunk = ctx.createGain();
+      trunk.connect(ctx.destination);
+      moveSpeakers(trunk);
+    }
+    return trunk;
+  };
   const speakers: ISpeakers = {
     id: "speakers",
     role: "speakers",
@@ -972,31 +1003,47 @@ export function createAudioGraph(
     patchSpeakers(map) {
       const want = checkPatch(map);
       // Le même brassage (deux réduits se comparent en texte) : rien à refaire.
-      if (String(want) === String(patch?.map ?? null)) return;
-      const was = speakersIn;
-      const old = patch;
-      patch = null;
-      if (want !== null) {
-        const n = want.length;
-        const split = ctx.createChannelSplitter(n);
-        const merge = ctx.createChannelMerger(n);
-        want.forEach((c, k) => split.connect(merge, c, k));
-        merge.connect(ctx.destination);
-        patch = { map: [...want], split, merge };
-      }
-      speakersIn = patch?.split ?? ctx.destination;
-      // Ce qui va aux haut-parleurs passe à la nouvelle entrée : le câble
-      // lui-même (direct) ou son gain.
-      for (const w of wires.values())
-        if (w.to.id === speakers.id) {
-          const out = w.node ?? w.from.output;
-          out.connect(speakersIn);
-          out.disconnect(was);
+      if (String(want) !== String(patch?.map ?? null)) {
+        const stem = needTrunk();
+        stem.disconnect();
+        patch?.split.disconnect();
+        patch?.merge.disconnect();
+        patch = null;
+        if (want === null) {
+          stem.channelCount = 2;
+          stem.channelCountMode = "max";
+          stem.channelInterpretation = "speakers";
+          stem.connect(ctx.destination);
+        } else {
+          // Autant de canaux que l'écoute en a : un séparateur ne mixe rien,
+          // un son mono doit y arriver déjà monté en stéréo (Web Audio §1.10).
+          const n = want.filter((c) => c !== -1).length;
+          stem.channelCount = n;
+          stem.channelCountMode = "explicit";
+          stem.channelInterpretation = n > 2 ? "discrete" : "speakers";
+          const split = ctx.createChannelSplitter(n);
+          const merge = ctx.createChannelMerger(want.length);
+          want.forEach((c, k) => {
+            if (c !== -1) split.connect(merge, c, k);
+          });
+          stem.connect(split);
+          merge.connect(ctx.destination);
+          patch = { map: [...want], split, merge };
         }
-      if (old !== null) {
-        old.split.disconnect();
-        old.merge.disconnect();
       }
+      // Plus de brassage, tronc ouvert : tout va droit, sans un nœud.
+      if (want === null && trunk !== null && trunkOpen) {
+        const stem = trunk;
+        trunk = null;
+        moveSpeakers(ctx.destination);
+        stem.disconnect();
+      }
+    },
+
+    gateSpeakers(open) {
+      if (open && trunk === null) return;
+      trunkOpen = open;
+      rampTo(ctx, needTrunk().gain, open ? 1 : 0);
     },
 
     get speakerPatch() {

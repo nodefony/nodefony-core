@@ -6473,7 +6473,8 @@ façades) et `MIGRATION.md` (l'entrée, son budget dans le bloc, ce qui migre
 avec les étapes 3 et 4).
 
 **Jalon 4 — le retour multicanal et le patch de sortie [PROPOSÉ le
-2026-12-22, à valider par l'auteur ; rien n'est codé ; relu par Fable, corrigé].** Le principe des deux
+2026-12-22, à valider par l'auteur ; relu par Fable, corrigé ; CODÉ le 2026-12-30 dans la lib : retour,
+`patch`, tronc, témoin par canal ; `speakerPatch` gardé, l'interface reste à brancher].** Le principe des deux
 est acquis (décisions 3 et 4 sur l'étape 3). Ceci dit comment.
 
 **(a) Le retour multicanal** (dans l'interface : « stem » pour un

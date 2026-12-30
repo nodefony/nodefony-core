@@ -132,6 +132,7 @@ import { createLevelTap } from "../engine/taps/LevelTap";
 import type { ILevelTap } from "../engine/taps/LevelTap";
 import { createLoudnessTap } from "../engine/taps/LoudnessTap";
 import type { ILoudnessTap } from "../engine/taps/LoudnessTap";
+import type { IChannelLevels } from "../engine/taps/ChannelLevels";
 import {
   createVoiceActivityNode,
   loadVoiceActivityWorklet,
@@ -397,6 +398,8 @@ export interface ICardDestination {
 
 /** Le format qu'on demande à une sortie en flux. */
 export type StreamFormat = "mono" | "stereo";
+/** Celui d'un retour sur la carte : le 5.1 et le 7.1 y sortent aussi (D25). */
+export type CardFormat = StreamFormat | SpeakerLayoutName;
 
 /**
  * Le format de ce qui sort. Une sortie `context` a celui du mode d'écoute
@@ -429,8 +432,11 @@ export interface IStreamOutputSpec {
 /**
  * Un RETOUR à ouvrir (ADR D25, étape 3) : un bus (auxiliaire, sous-groupe,
  * master) ou un mix-minus vers des CANAUX de la carte — la sortie du
- * contexte, donc calé à l'échantillon sur le programme. Mono (un canal) ou
- * stéréo (deux). Les canaux de l'écoute (`listen`) et ceux d'un autre
+ * contexte, donc calé à l'échantillon sur le programme. Mono (un canal),
+ * stéréo (deux), ou MULTICANAL : le master ou un sous-groupe tel qu'il est,
+ * en 5.1 (six) ou 7.1 (huit), si c'est le format de l'écoute en service —
+ * aucune conversion entre les deux. `listen` est refusé tant qu'il est
+ * ouvert. Les canaux de l'écoute (`listen`) et ceux d'un autre
  * retour sont pris : refus codé ; au-delà des canaux de la carte
  * (`destination.maxChannelCount`) : refus codé. Vers un AUTRE appareil : une
  * sortie `stream`, jouée par un `<audio>` (`createOutputPlayer`), non calée.
@@ -439,8 +445,13 @@ export interface ICardOutputSpec {
   readonly source: OutputSource;
   readonly destination: ICardDestination;
   readonly label?: string;
-  /** `mono` (le défaut) ou `stereo` : autant de canaux que `destination.channels`. */
-  readonly format?: StreamFormat;
+  /**
+   * `mono` (le défaut), `stereo`, `5.1` ou `7.1` : autant de canaux que
+   * `destination.channels`, dans l'ordre de la disposition (L R C LFE SL SR
+   * en 5.1, L R C LFE BL BR SL SR en 7.1 : `SPEAKER_LAYOUTS`). L'ordre du
+   * tableau EST le brassage de ce retour.
+   */
+  readonly format?: CardFormat;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
   readonly delayMs?: number;
 }
@@ -543,7 +554,16 @@ export type MixMinusOptions = Omit<
 export interface IOutputMeterOptions {
   /** La sonie (EBU R 128, ITU-R BS.1770-4) avec le vumètre. Défaut : oui. */
   readonly loudness?: boolean;
-  /** Poids des canaux de la sonie (cf `createLoudnessTap`). */
+  /**
+   * Le témoin par canal. Défaut : oui pour un retour multicanal, non
+   * ailleurs. Demandé sur le programme : huit canaux au moins, pour suivre
+   * `listen` ; ceux que le mode n'a pas lisent `-Infinity`.
+   */
+  readonly channels?: boolean;
+  /**
+   * Poids des canaux de la sonie (cf `createLoudnessTap`). Défaut d'un
+   * retour multicanal : ceux de sa disposition (ITU-R BS.1770-4, tableau 3).
+   */
   readonly weights?: ArrayLike<number>;
   /** Fenêtre du vumètre (cf `createLevelTap`). */
   readonly fftSize?: number;
@@ -557,6 +577,8 @@ export interface IOutputMeterOptions {
  * et rend ses nœuds.
  */
 export interface IOutputMeter extends ILevelTap {
+  /** Le témoin par canal ; `null` s'il n'est pas ouvert. `read` ne lit que L et R. */
+  readonly channels: IChannelLevels | null;
   /** La sonie ; `null` si elle n'a pas été demandée. */
   readonly loudness: ILoudnessTap | null;
 }
@@ -734,7 +756,8 @@ export interface IConsole {
    *   d'un flux autre que mono ou stéréo, destination inconnue, sortie
    *   `context` d'une autre source que `master` ou en double, sortie
    *   `binaural` d'une autre source que `master` ou `monitor`, ou d'une
-   *   console sans `spatial` ; retour sur un canal que la carte n'a pas,
+   *   console sans `spatial` ; retour multicanal d'un auxiliaire ou d'un
+   *   mix-minus, ou d'un autre format que l'écoute en service ; retour sur un canal que la carte n'a pas,
    *   que l'écoute tient, ou qu'un autre retour tient)
    * @throws SpatialError `option` : sortie `binaural` sans filtres, ou mal
    *   formés
@@ -769,7 +792,9 @@ export interface IConsole {
    *
    * @throws SpatialError `channels` si la sortie n'a pas les canaux du mode
    *   (aucun repli silencieux), ou un autre code si la disposition est fausse
-   * @throws MediaGraphError `unsupported` : console sans `spatial`, mode autre que `stereo`
+   * @throws MediaGraphError `unsupported` : console sans `spatial`, mode autre
+   *   que `stereo` ; prise du mode absente ou tenue par un retour ; retour
+   *   multicanal ouvert
    */
   listen(mode: ListeningMode, options?: IListenOptions): void;
   /**
@@ -783,8 +808,8 @@ export interface IConsole {
    * Le brassage de sortie des enceintes (la baie de la régie) : `map[k]` est
    * le canal de la console qui sort sur le canal `k` de la sortie. Il vaut
    * en mode `speakers` dont la disposition a `map.length` canaux ;
-   * ailleurs la sortie va droit (stéréo, casque). Posé au fond d'un creux du
-   * master (D5), comme un changement de mode, et seulement s'il change ce qui
+   * ailleurs la sortie va droit (stéréo, casque). Posé au fond d'un creux des
+   * haut-parleurs (D5), et seulement s'il change ce qui
    * est en service. `null` : aucun brassage. Sert à corriger un câblage
    * dont les canaux sont inversés (test des enceintes) sans toucher au
    * système. Retenu d'un mode à l'autre.
@@ -792,6 +817,26 @@ export interface IConsole {
    * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
    */
   speakerPatch(map: readonly number[] | null): void;
+  /**
+   * Le PATCH DE SORTIE de l'écoute (ADR D25) : `jacks[c]` est la prise de la
+   * carte, comptée depuis 0, où sort le canal `c` — le sens de
+   * `destination.channels` d'un retour (l'inverse de `speakerPatch`, sur
+   * lequel il l'emporte). Un par mode : deux prises en stéréo et au casque,
+   * six en 5.1, huit en 7.1. `mode` absent : celui en service ; un autre est
+   * retenu, et vérifié par son `listen`. `null` : l'ordre standard. Posé
+   * dans un creux des seuls haut-parleurs (D5) : les retours n'en entendent
+   * rien.
+   *
+   * @throws MediaGraphError `unsupported` : prise absente, demandée deux
+   *   fois ou tenue par un retour, mauvais nombre de prises — rien ne change
+   */
+  patch(jacks: readonly number[] | null, mode?: ListeningMode): void;
+  /**
+   * Le TÉMOIN du patch : vrai si l'écoute sort dans l'ordre standard (le
+   * canal `c` sur la prise `c`). Faux : à afficher — « ordre non standard,
+   * vérifiez le câblage ».
+   */
+  readonly patchStandard: boolean;
   /** Retire tout ce que la console a posé dans le graphe. */
   dispose(): void;
 }
@@ -914,6 +959,12 @@ const STREAM_FORMATS: ReadonlySet<string> = new Set<StreamFormat>([
   "mono",
   "stereo",
 ]);
+/** Canaux d'une disposition nommée (ITU-R BS.775-4 ; BS.2051-3, système I). */
+const countOf = (layout: SpeakerLayoutName): number =>
+  layout === "5.1" ? 6 : 8;
+/** Les prises de l'ordre standard : le canal `c` sort sur la prise `c`. */
+const standard = (count: number): readonly number[] =>
+  Array.from({ length: count }, (_, c) => c);
 const STREAM: OutputDestination = Object.freeze({ kind: "stream" });
 const CONTEXT: OutputDestination = Object.freeze({ kind: "context" });
 
@@ -938,8 +989,15 @@ export function createConsole(
   let busCount = 2;
   /** Le brassage de sortie demandé (`speakerPatch`) ; `null` : aucun. */
   let wantedPatch: readonly number[] | null = null;
-  /** Canaux de la sortie du mode en service (posés au fond du creux). */
+  /** Le patch de sortie de chaque mode (`patch`), par mode écrit en JSON. */
+  const patches = new Map<string, readonly number[]>();
+  /** Un patch de plus : le rendez-vous d'un patch dépassé ne fait rien. */
+  let patchGeneration = 0;
+  /** Le mode que la destination porte, et ses canaux (posés au fond du creux). */
+  let served: ListeningMode = listening;
   let modeChannels = 2;
+  /** Les prises que l'écoute tient dans le graphe à cet instant. */
+  let serving: readonly number[] = [0, 1];
   /** Canaux des bus du mode DEMANDÉ (`listening`), dès `listen`. */
   let listenChannels = 2;
   /** Les canaux de la carte tenus par des retours (D25, étape 3) : canal → sortie. */
@@ -1047,6 +1105,8 @@ export function createConsole(
       remode?: (mode: ListeningMode) => () => void;
       /** Une sortie binaurale `monitor` : le solo a commencé ou fini. */
       follow?: () => void;
+      /** Un retour multicanal : il a le format de l'écoute, qui ne change plus. */
+      locked?: boolean;
     }
   >();
   /**
@@ -1304,11 +1364,13 @@ export function createConsole(
   const metering = (
     from: () => AudioNode,
     gain: () => number,
+    layout: SpeakerLayoutName | null = null,
   ): IOutputMetering => {
     let input: GainNode | null = null;
     let fed: AudioNode | null = null;
     let level: ILevelTap | null = null;
     let loudness: ILoudnessTap | null = null;
+    let each: IChannelLevels | null = null;
     let meter: IOutputMeter | null = null;
     let opening: Promise<IOutputMeter> | null = null;
     let gone = false;
@@ -1316,6 +1378,7 @@ export function createConsole(
       gone ||= forGood;
       level?.remove();
       loudness?.remove();
+      each?.remove();
       if (input !== null) {
         if (fed !== null) unplug(fed, input);
         input.disconnect();
@@ -1324,6 +1387,7 @@ export function createConsole(
       fed = null;
       level = null;
       loudness = null;
+      each = null;
       meter = null;
       opening = null;
     };
@@ -1336,9 +1400,29 @@ export function createConsole(
       const tap = createLevelTap(ctx, node, asked.fftSize, asked.buffer);
       level = tap;
       let lufs: ILoudnessTap | null = null;
-      if (asked.loudness !== false)
+      let weights = asked.weights;
+      if (asked.channels ?? layout !== null) {
+        const kitOf = await import("../engine/taps/ChannelLevels").catch(
+          (error: unknown) => {
+            if (input === node) close();
+            throw refused(`mesure par canal non chargée : ${String(error)}`);
+          },
+        );
+        if (layout !== null) weights ??= kitOf.loudnessWeights(layout);
+        if (input === node)
+          each = kitOf.createChannelLevels(
+            ctx,
+            node,
+            layout === null
+              ? Math.max(8, Math.min(modeChannels, CARD_CHANNELS_MAX))
+              : countOf(layout),
+            asked.fftSize,
+            asked.buffer,
+          );
+      }
+      if (asked.loudness !== false && input === node)
         try {
-          lufs = await createLoudnessTap(ctx, node, asked.weights);
+          lufs = await createLoudnessTap(ctx, node, weights);
         } catch (error) {
           if (input === node) close();
           throw refused(
@@ -1362,6 +1446,7 @@ export function createConsole(
           tap.readPeak(out);
         },
         loudness: lufs,
+        channels: each,
         remove: close,
       };
       return meter;
@@ -1475,20 +1560,36 @@ export function createConsole(
     card?: readonly number[],
   ): { output: IConsoleOutput; bus: IBus } => {
     const format: OutputFormat = ears ? "binaural" : (asked.format ?? "mono");
-    if (!ears && !STREAM_FORMATS.has(format))
+    const layout =
+      card !== undefined && (format === "5.1" || format === "7.1")
+        ? format
+        : null;
+    if (!ears && layout === null && !STREAM_FORMATS.has(format))
       throw refused(
         card === undefined
           ? `format « ${format} » : une sortie en flux est mono ou stéréo (RFC 7587)`
-          : `format « ${format} » : un retour sur la carte est mono ou stéréo`,
+          : `format « ${format} » : un retour sur la carte est mono, stéréo, 5.1 ou 7.1`,
       );
+    if (layout !== null) {
+      // Seuls les bus de mix ont les canaux de l'écoute.
+      if (typeof source !== "string" || auxes.has(source))
+        throw refused(`retour ${layout} : du master ou d'un sous-groupe`);
+      if (listening.mode !== "speakers" || listening.layout !== layout)
+        throw refused(
+          `retour ${layout} : l'écoute en service n'est pas en ${layout}`,
+        );
+    }
     let wanted = delayOf(asked.delayMs);
     const label = asked.label ?? id;
-    const count = format === "mono" ? 1 : 2;
+    const count =
+      layout === null ? (format === "mono" ? 1 : 2) : countOf(layout);
     // Vérifié d'abord : un refus ne laisse rien dans le graphe. (Une copie :
     // changer le tableau passé ne change pas les canaux tenus.)
     if (card !== undefined) checkCard(id, count, card);
     const pick = card === undefined ? null : Object.freeze([...card]);
     const bus = graph.createBus(id, label);
+    // Avant tout câble : un bus naît stéréo, et replierait un 5.1.
+    if (layout !== null) bus.setChannels(count);
     // Seul un contexte qui sait faire un flux en fait un (comme le graphe).
     const flow =
       card === undefined && streams(ctx)
@@ -1514,7 +1615,7 @@ export function createConsole(
     let holding = false;
     let gone = false;
     const tail = (): AudioNode => line ?? bus.output;
-    const meter = metering(tail, unity);
+    const meter = metering(tail, unity, layout);
     const point = pointOf(tail);
     /** Pose le retard `ms`, d'un coup : à faire quand ce qui sort est muet. */
     const pose = (ms: number): void => {
@@ -1590,6 +1691,7 @@ export function createConsole(
     };
     outputs.set(id, {
       output,
+      locked: layout !== null,
       close: () => {
         gone = true;
         meter.close(true);
@@ -1607,7 +1709,7 @@ export function createConsole(
   const openMinus = (
     id: string,
     spec: IMixMinusSpec,
-    asked: MixMinusOptions,
+    asked: Omit<MixMinusOptions, "format"> & { readonly format?: CardFormat },
   ): IMixMinus => {
     busOf(spec.from);
     const { output: o, bus } = openStream(
@@ -2124,7 +2226,9 @@ export function createConsole(
    * La destination au mode : les canaux de la disposition (« discrete »
    * au-delà de deux), ou ce qu'elle était avant le premier mode d'enceintes.
    */
-  const setDestination = (mode: ListeningMode, n: number): void => {
+  const setDestination = (): void => {
+    const mode = served;
+    const n = modeChannels;
     const d = ctx.destination;
     destination ??= {
       count: d.channelCount,
@@ -2132,7 +2236,9 @@ export function createConsole(
     };
     const speakers = mode.mode === "speakers";
     // Les retours sur la carte (D25, étape 3) : la destination garde leurs canaux.
-    const top = cardTop();
+    // Les prises d'un patch aussi, au-delà des N premières.
+    const patched = mapFor(mode, n);
+    const top = Math.max(cardTop(), patched?.length ?? 0);
     const count = Math.max(speakers ? n : destination.count, top);
     // Celle d'un `OfflineAudioContext` est fixée à sa construction (et lève).
     if (d.channelCount !== count)
@@ -2144,9 +2250,50 @@ export function createConsole(
     d.channelInterpretation =
       (speakers && n > 2) || top > 0 ? "discrete" : destination.interpretation;
   };
-  /** Canaux de la carte tenus par l'écoute d'un mode à `n` canaux de bus. */
+  /** Canaux que l'écoute d'un mode à `n` canaux de bus envoie à la carte. */
   const heardOn = (mode: ListeningMode, n: number): number =>
     mode.mode === "speakers" ? n : 2;
+  /** La prise de chaque canal de l'écoute de ce mode (un `speakerPatch` ne quitte pas les N premières). */
+  const jacksFor = (mode: ListeningMode, n: number): readonly number[] =>
+    patches.get(JSON.stringify(mode)) ?? standard(heardOn(mode, n));
+  /** Le brassage du graphe pour ce mode : `map[prise] = canal`, réduit. */
+  const mapFor = (mode: ListeningMode, n: number): readonly number[] | null => {
+    const jacks = patches.get(JSON.stringify(mode));
+    if (jacks === undefined)
+      return mode.mode === "speakers" && wantedPatch?.length === n
+        ? wantedPatch
+        : null;
+    const map = Array.from({ length: Math.max(...jacks) + 1 }, () => -1);
+    jacks.forEach((jack, c) => {
+      map[jack] = c;
+    });
+    return checkPatch(map);
+  };
+  /** Canaux de la carte : au plus 32 (Web Audio §1.11). */
+  const cardSize = (): number =>
+    Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX);
+  /**
+   * Les prises de l'écoute : celles du mode demandé, et celles que le graphe
+   * porte encore jusqu'au fond du creux — un retour ouvert à cet instant ne
+   * partage ni les unes ni les autres.
+   */
+  const heardJacks = (): ReadonlySet<number> =>
+    new Set([...jacksFor(listening, listenChannels), ...serving]);
+  /** Refuse des prises d'écoute que la carte n'a pas, ou qu'un retour tient. */
+  const checkJacks = (jacks: readonly number[]): void => {
+    const has = cardSize();
+    for (const jack of jacks) {
+      if (jack >= has)
+        throw refused(
+          `écoute : prise ${jack} absente — la carte a ${has} canaux`,
+        );
+      const owner = cardTaken.get(jack);
+      if (owner !== undefined)
+        throw refused(
+          `écoute : prise ${jack} tenue par la sortie « ${owner} »`,
+        );
+    }
+  };
   /**
    * Vérifie les canaux demandés par un retour, sans rien toucher : autant
    * que la sortie en a, des canaux que la carte a, que ni l'écoute ni un
@@ -2161,8 +2308,8 @@ export function createConsole(
       throw refused(
         `sortie « ${id} » : ${count} canal(aux) de la carte attendu(s) dans \`destination.channels\``,
       );
-    const has = Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX);
-    const heardTop = heardOn(listening, listenChannels);
+    const has = cardSize();
+    const held = heardJacks();
     for (let i = 0; i < count; i++) {
       const c: unknown = picked[i];
       if (typeof c !== "number" || !Number.isInteger(c) || c < 0)
@@ -2173,10 +2320,8 @@ export function createConsole(
         throw refused(
           `sortie « ${id} » : canal ${c} absent — la carte a ${has} canaux`,
         );
-      if (c < heardTop)
-        throw refused(
-          `sortie « ${id} » : canal ${c} tenu par l'écoute (${heardTop} canaux)`,
-        );
+      if (held.has(c))
+        throw refused(`sortie « ${id} » : canal ${c} tenu par l'écoute`);
       const owner = cardTaken.get(c);
       if (owner !== undefined)
         throw refused(
@@ -2198,16 +2343,15 @@ export function createConsole(
     picked: readonly number[],
   ): { readonly input: AudioNode; release(): void } => {
     if (cardBay === null) {
-      cardBay = ctx.createChannelMerger(
-        Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX),
-      );
+      cardBay = ctx.createChannelMerger(cardSize());
       cardBay.connect(ctx.destination);
     }
     const bay = cardBay;
     const input = ctx.createGain();
     input.channelCount = picked.length;
     input.channelCountMode = "explicit";
-    input.channelInterpretation = "speakers";
+    // Au-delà de deux canaux, rien n'est mixé : Web Audio §4 ne définit pas le 7.1.
+    input.channelInterpretation = picked.length > 2 ? "discrete" : "speakers";
     let split: ChannelSplitterNode | null = null;
     if (picked.length === 1) input.connect(bay, 0, picked[0]);
     else {
@@ -2216,7 +2360,7 @@ export function createConsole(
       for (let i = 0; i < picked.length; i++) split.connect(bay, i, picked[i]);
     }
     for (const c of picked) cardTaken.set(c, id);
-    setDestination(listening, listenChannels);
+    setDestination();
     return {
       input,
       release() {
@@ -2227,17 +2371,36 @@ export function createConsole(
           bay.disconnect();
           cardBay = null;
         }
-        setDestination(listening, listenChannels);
+        setDestination();
       },
     };
   };
-  /** Le brassage en service : celui demandé, si le mode d'enceintes a ses canaux. */
-  const patchFor = (): readonly number[] | null =>
-    listening.mode === "speakers" && wantedPatch?.length === modeChannels
-      ? wantedPatch
-      : null;
+  /** La destination et le brassage du mode en service : à faire quand les haut-parleurs sont muets. */
   const applyPatch = (): void => {
-    graph.patchSpeakers(patchFor());
+    setDestination();
+    graph.patchSpeakers(mapFor(served, modeChannels));
+    serving = jacksFor(served, modeChannels);
+  };
+  /** Le brassage a changé : posé au fond d'un creux des haut-parleurs seuls. */
+  const repatch = (): void => {
+    const map = mapFor(listening, listenChannels);
+    if (String(map) === String(graph.speakerPatch)) return;
+    if (!realtime) {
+      applyPatch();
+      return;
+    }
+    // Un minuteur en retard allonge le silence, rien d'autre : la remontée
+    // n'est demandée qu'une fois le brassage posé.
+    const gen = ++patchGeneration;
+    graph.gateSpeakers(false);
+    atTime(
+      () => gen === patchGeneration,
+      ctx.currentTime + LISTEN_DIP_S,
+      () => {
+        applyPatch();
+        graph.gateSpeakers(true);
+      },
+    );
   };
   /** Les écoutes AFL de sous-groupes vers le point du moment (bus ou jumeau). */
   const reAfl = (): void => {
@@ -2349,7 +2512,12 @@ export function createConsole(
     graph.connect(source, bus, { fixed: true });
     let from: IOutlet = source;
     const entry = outputs.get(id);
-    if (entry !== undefined && (source === master || groups.has(feed))) {
+    // Un retour multicanal prend le bus lui-même, jamais son jumeau stéréo.
+    if (
+      entry !== undefined &&
+      entry.locked !== true &&
+      (source === master || groups.has(feed))
+    ) {
       entry.retarget = (): void => {
         const to: IOutlet = (twinsOn ? source.twin : null) ?? source;
         if (to.id === from.id) return;
@@ -3227,11 +3395,11 @@ export function createConsole(
     },
 
     get cardChannels() {
-      const has = Math.min(ctx.destination.maxChannelCount, CARD_CHANNELS_MAX);
-      const heardTop = heardOn(listening, listenChannels);
+      const has = cardSize();
+      const held = heardJacks();
       const owners: (string | null)[] = [];
       for (let c = 0; c < has; c++)
-        owners.push(c < heardTop ? MONITOR_SOURCE : (cardTaken.get(c) ?? null));
+        owners.push(held.has(c) ? MONITOR_SOURCE : (cardTaken.get(c) ?? null));
       return owners;
     },
 
@@ -3280,14 +3448,38 @@ export function createConsole(
     },
 
     speakerPatch(map) {
-      wantedPatch = checkPatch(map);
-      if (String(checkPatch(patchFor())) === String(graph.speakerPatch)) return;
-      // Comme un changement de mode : le creux, et le rebranchement au fond.
-      master.dip(LISTEN_DIP_S);
-      soloBus.dip(LISTEN_DIP_S);
-      if (realtime)
-        atAudio(modeGeneration, ctx.currentTime + LISTEN_DIP_S, applyPatch);
-      else applyPatch();
+      const want = checkPatch(map);
+      // `map` ne sort pas des N premières prises : une prise vide n'y a pas de sens.
+      if (want?.includes(-1) === true) throw refused("brassage invalide");
+      wantedPatch = want;
+      repatch();
+    },
+
+    patch(jacks, mode = listening) {
+      if (mode.mode !== "stereo" && kit === null) throw unplaced();
+      const count =
+        mode.mode === "speakers" && kit !== null
+          ? kit.channels(mode, CARD_CHANNELS_MAX)
+          : 2;
+      const want = jacks ?? standard(count);
+      if (want.length !== count)
+        throw refused(`patch : ${count} prises attendues pour ce mode`);
+      want.forEach((jack, c) => {
+        if (!Number.isInteger(jack) || jack < 0 || jack >= CARD_CHANNELS_MAX)
+          throw refused(`patch : prise « ${String(jack)} » impossible`);
+        if (want.indexOf(jack) !== c)
+          throw refused(`patch : prise ${jack} demandée deux fois`);
+      });
+      const name = JSON.stringify(frozen(mode));
+      const here = name === JSON.stringify(listening);
+      if (here) checkJacks(want);
+      if (jacks === null) patches.delete(name);
+      else patches.set(name, Object.freeze([...jacks]));
+      if (here) repatch();
+    },
+
+    get patchStandard() {
+      return mapFor(listening, listenChannels) === null;
     },
 
     listen(mode, listenOptions = {}) {
@@ -3297,13 +3489,8 @@ export function createConsole(
       }
       // Tout se vérifie et se prépare d'abord : un refus ne change rien.
       const n = kit.channels(mode, ctx.destination.maxChannelCount);
-      // L'écoute ne prend pas un canal de la carte qu'un retour tient.
-      const heardTop = heardOn(mode, n);
-      for (const [c, owner] of cardTaken)
-        if (c < heardTop)
-          throw refused(
-            `ce mode d'écoute prend ${heardTop} canaux de la carte : le canal ${c} est tenu par la sortie « ${owner} »`,
-          );
+      // L'écoute ne prend pas une prise de la carte qu'un retour tient.
+      checkJacks(jacksFor(frozen(mode), n));
       // Au casque sans `decoder` : celui qui est en service (un choix déjà
       // fait explicitement, D22 point 14) ; aucun en service : refus codé.
       const filters =
@@ -3313,6 +3500,13 @@ export function createConsole(
         filters === decoding
       )
         return;
+      // Un retour multicanal a les canaux de l'écoute : ce qui part ne change
+      // pas à cause d'un geste de la régie. On le ferme d'abord.
+      for (const [id, o] of outputs)
+        if (o.locked === true)
+          throw refused(
+            `la sortie « ${id} » a le format de l'écoute : fermez-la d'abord`,
+          );
       const dec =
         mode.mode === "binaural"
           ? kit.decoder(ctx, filters ?? undefined)
@@ -3375,7 +3569,7 @@ export function createConsole(
       // minuteur : tout se fait tout de suite, sauf la réduction — un
       // nœud qui perd des canaux pendant le rendu les couperait net.
       const settle = (): void => {
-        setDestination(now, n);
+        served = now;
         modeChannels = n;
         applyPatch();
         if (realtime && n < busCount) setBusChannels(n);
@@ -3396,6 +3590,7 @@ export function createConsole(
     dispose() {
       // Les rendez-vous d'un changement de mode en cours n'ont plus d'objet.
       modeGeneration++;
+      patchGeneration++;
       if (sleepers.size > 0) {
         sleepers.clear();
         ctx.removeEventListener("statechange", wake);
@@ -3432,10 +3627,14 @@ export function createConsole(
       unstage(masterOut, master.output, masterStage);
       graph.removeBus(SOLO_BUS);
       graph.removeBus(MASTER_BUS);
+      graph.gateSpeakers(true);
       graph.patchSpeakers(null);
       // La destination rendue telle qu'avant le premier mode d'enceintes.
       if (destination !== null) {
-        setDestination({ mode: "stereo" }, 2);
+        patches.clear();
+        served = { mode: "stereo" };
+        modeChannels = 2;
+        setDestination();
         destination = null;
       }
     },

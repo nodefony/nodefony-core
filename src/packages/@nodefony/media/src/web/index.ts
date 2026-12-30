@@ -118,6 +118,11 @@ export type {
 export type { ITap } from "./engine/taps/Tap";
 export { createLevelTap, silentStereo } from "./engine/taps/LevelTap";
 export type { ILevelTap } from "./engine/taps/LevelTap";
+export type {
+  IChannelLevels,
+  createChannelLevels,
+  loudnessWeights,
+} from "./engine/taps/ChannelLevels";
 export { BANK_INPUTS, createPeakBank } from "./engine/taps/PeakBank";
 export type { IPeakBank, IPeakReader } from "./engine/taps/PeakBank";
 export { createSpectrumTap } from "./engine/taps/SpectrumTap";
@@ -223,6 +228,7 @@ export {
   createConsole,
 } from "./console/Console";
 export type {
+  CardFormat,
   IBinauralOutput,
   IBinauralOutputSpec,
   ICardDestination,
