@@ -21,20 +21,23 @@ export interface IAudioAppendTarget {
 const carriesAudio = (type: string | null): boolean =>
   type === null || type === "audio" || type === "audiovideo";
 
-/** Le branchement : `createPlayer(el, { hlsAttach: hlsAudioFeed(cible) })`. */
-export const hlsAudioFeed =
+const carriesVideo = (type: string | null): boolean =>
+  type === null || type === "video" || type === "audiovideo";
+
+const feed =
+  (carries: (type: string | null) => boolean) =>
   (target: IAudioAppendTarget): HlsAttach =>
   (hls, Hls) => {
     const { Events } = Hls;
     const offsets = new Map<string, number>();
     const onAppending = (_e: unknown, d: BufferAppendingData): void => {
-      if (!carriesAudio(d.type)) return;
+      if (!carries(d.type)) return;
       const offset = d.offset ?? offsets.get(d.type) ?? 0;
       if (d.offset !== undefined) offsets.set(d.type, d.offset);
       target.append(d.data, offset);
     };
     const onFlushing = (_e: unknown, d: BufferFlushingData): void => {
-      if (carriesAudio(d.type)) target.flush(d.startOffset, d.endOffset);
+      if (carries(d.type)) target.flush(d.startOffset, d.endOffset);
     };
     hls.on(Events.BUFFER_APPENDING, onAppending);
     hls.on(Events.BUFFER_FLUSHING, onFlushing);
@@ -43,3 +46,8 @@ export const hlsAudioFeed =
       hls.off(Events.BUFFER_FLUSHING, onFlushing);
     };
   };
+
+/** Le branchement : `createPlayer(el, { hlsAttach: hlsAudioFeed(cible) })`. */
+export const hlsAudioFeed = feed(carriesAudio);
+/** Le même pour l'image (`openLiveVideo`) : la cible ne garde que la piste vidéo. */
+export const hlsVideoFeed = feed(carriesVideo);

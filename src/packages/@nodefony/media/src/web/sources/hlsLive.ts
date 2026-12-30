@@ -14,7 +14,7 @@ import { fromVideo } from "../mixer/sources";
 import { createPlayer } from "../player/createPlayer";
 import { loadHls } from "../player/engines/hlsjs";
 import type { HlsAttach } from "../player/engines/hlsjs";
-import { hlsAudioFeed } from "../player/hlsAudioFeed";
+import { hlsAudioFeed, hlsVideoFeed } from "../player/hlsAudioFeed";
 import { PlayerError } from "../player/types";
 import type { IPlayerState } from "../player/types";
 import { FADED_MS, fadeTo, pause } from "./fades";
@@ -76,17 +76,20 @@ type OpenHls = (ask: IHlsAsk, host: ISourceHost) => Promise<IHlsHandle>;
  */
 export async function hlsOpener(options: IHlsOptions = {}): Promise<OpenHls> {
   const path = options.sound ?? "auto";
-  const [HlsClass, decoder] = await Promise.all([
+  const [HlsClass, decoder, imager] = await Promise.all([
     (options.player?.loadHls ?? loadHls)(),
     path === "decode" || (path === "auto" && isWebKit())
       ? import("../container/live")
+      : null,
+    options.image === "decode" && typeof VideoDecoder !== "undefined"
+      ? import("../container/liveVideo")
       : null,
   ]);
   const ready: IHlsOptions = {
     ...options,
     player: { ...options.player, loadHls: () => Promise.resolve(HlsClass) },
   };
-  return (ask, host) => openHls(ask, host, ready, decoder);
+  return (ask, host) => openHls(ask, host, ready, decoder, imager);
 }
 
 async function openHls(
@@ -94,6 +97,7 @@ async function openHls(
   host: ISourceHost,
   options: IHlsOptions,
   decoder: typeof import("../container/live") | null,
+  imager: typeof import("../container/liveVideo") | null,
 ): Promise<IHlsHandle> {
   const { context } = host;
   const video = document.createElement("video");
@@ -110,6 +114,10 @@ async function openHls(
   // Le son passe à côté de l'élément : muet une fois pour toutes (le rendre
   // audible hors d'un geste le mettrait en pause sous WebKit).
   if (decoder !== null) video.muted = true;
+  const shot = fromVideo(video);
+  /** L'image décodée par la lib, qui rend `shot` tant qu'elle n'en a pas. */
+  const picked =
+    imager?.openLiveVideo({ element: video, fallback: shot }) ?? null;
   let node: AudioNode | null = null;
   let decoded: ILiveAudio | null = null;
   let aimed: 0 | 1 = 0;
@@ -155,6 +163,7 @@ async function openHls(
       fade(0);
       await pause(FADED_MS);
     }
+    picked?.close();
     player.destroy();
     await decoded?.close();
     node?.disconnect();
@@ -263,9 +272,13 @@ async function openHls(
       life.tell("stream");
     });
     const off = decoder === null ? null : listen(decoder)(engine, HlsClass);
+    picked?.restart();
+    const offImage =
+      picked === null ? null : hlsVideoFeed(picked)(engine, HlsClass);
     return () => {
       hls = null;
       off?.();
+      offImage?.();
     };
   };
 
@@ -530,7 +543,7 @@ async function openHls(
       get frameRate() {
         return playing?.frameRate ?? null;
       },
-      mixer: fromVideo(video),
+      mixer: picked?.image ?? shot,
       screen: { kind: "video", element: video },
       thumbnail: null,
     },

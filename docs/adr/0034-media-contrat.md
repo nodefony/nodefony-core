@@ -7361,6 +7361,62 @@ micro ou une caméra ; la confirmation à l'antenne.
 **Budget** de `nodefony/media/web/sources` : 5 Ko, décidé par l'auteur le
 2026-12-22 (mesuré : 4,64 Ko).
 
+### D27 — L'image d'un direct décodée par la lib, en option [demandé par l'auteur ; codé, relu deux fois par Fable et mesuré le 2026-12-30 ; à essayer à l'usage, l'élément reste le défaut]
+
+**Le besoin.** Une régie recouverte par une autre fenêtre, ou dans un onglet
+caché, doit garder son antenne. Chrome a `captureStream` (`fromVideo` le lit
+page cachée) ; Firefox n'a rien : l'image d'une `<video>` y tombe à 0,2 par
+seconde.
+
+**La décision.** `image: "decode"` d'un flux HLS (`IHlsOptions`) : les octets
+fMP4 qu'hls.js ajoute à son `SourceBuffer` sont recopiés (`hlsVideoFeed`),
+relus (`Mp4Demuxer`), décodés par WebCodecs (`videoLane`, la voie des
+fichiers) et datés sur l'horloge de l'élément, qui garde le son et l'heure.
+Rien n'est téléchargé deux fois. Le code est un morceau à la demande
+(`web/container/liveVideo`) : qui ne le demande pas ne le paie pas.
+
+**Ce qui le tient :**
+
+- _Jamais pire que l'élément._ L'image de l'élément est montrée tant que rien
+  de décodé n'est montrable : ouverture, reprise, refus, décodeur trop lent. Au-delà
+  de 5 erreurs par minute, elle reste, jusqu'à la lecture suivante.
+- _Surveillée par le secours_ (`kind: "video"`) : un direct a toujours une
+  image neuve, au contraire d'un fichier en pause (`"container"`).
+- _Dans l'ordre de décodage._ `LiveMp4Demuxer` range par instant d'affichage,
+  ce qui convient au son ; avec des images B, un décodeur vidéo refuserait.
+- _Personne ne regarde : pas de décodeur._ La file garde la dernière image clé
+  due, de quoi reprendre.
+- _Page cachée, le réveil vient d'un Worker_ (`web/container/wake`) : Chrome
+  ramène les minuteurs d'une page à un par seconde, une image par seconde se
+  perdait. Vaut aussi pour l'image d'un FICHIER, qui passe par la même voie.
+
+**Mesuré** (2026-12-30, Mac Intel, TV HD 1440 × 1080 et 1920 × 1080 entrelacée
+MBAFF à 25 images/s, `tests/tvImage.mjs`) :
+
+| Images par seconde, page cachée | `<video>` | décodée par la lib |
+| ------------------------------- | --------- | ------------------ |
+| Firefox                         | 0,2       | 25,0               |
+| Firefox, à travers le mélangeur | 0,2       | 20,5               |
+| Chrome 159                      | 25,0      | 25,0               |
+
+Dates à la milliseconde de l'élément dans Chrome, ± 10 ms dans Firefox. À
+travers le mélangeur, Firefox plafonne à ~20 images/s dans les DEUX modes, page
+visible comprise : la relecture du canvas (22 ms par image), pas le décodage.
+Coût : l'élément décode aussi — une dizaine de points de processeur (% d'un
+cœur) en plus page visible dans Chrome, et l'image encodée d'avance gardée une fois de plus.
+Une chaîne en trames séparées (PAFF) à 50 images/s passe dans Firefox ; Chrome
+ne la décode pas, ni par la `<video>`, ni par WebCodecs.
+
+**Limites connues :**
+
+- Une reprise EN COURS de flux part d'une image clé que le serveur n'a pas
+  réparée ; sur du 1080i à GOP ouvert, Chrome en refuse une partie (6 refus pour
+  15 reprises forcées, puis 6 pour 8). L'image de l'élément couvre jusqu'à la clé suivante.
+  Remède possible : `planEntry` dans la page, à chaque reprise.
+- Pas de désentrelacement, comme par la `<video>` : c'est l'étape suivante du
+  chemin, la même pour les deux.
+- Safari non essayé.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et

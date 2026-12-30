@@ -43,6 +43,7 @@
 import type { ISample, IVideoTrack } from "../../format/core/types";
 import type { IFrameFeed } from "../engine/frames";
 import type { IImageSource } from "../mixer/sources";
+import { createWake } from "./wake";
 
 /** La surface d'un `VideoDecoder` dont la lib se sert (un faux, au banc Node). */
 export interface IVideoDecoderLike {
@@ -224,7 +225,8 @@ export function videoLane(
   let push:
     ((frame: VideoFrame, at: number, contextS?: number) => void) | null = null;
   let wants: (() => boolean) | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  /** Le réveil est posé. */
+  let armed = false;
   let closed = false;
   let eof = false;
   let flushing = false;
@@ -376,7 +378,7 @@ export function videoLane(
   };
 
   const tick = (): void => {
-    timer = null;
+    armed = false;
     if (closed) return;
     advance(performance.now());
     // L'anneau vide, rien de rendu depuis le dernier passage, et le décodeur
@@ -387,8 +389,9 @@ export function videoLane(
     feed();
     schedule();
   };
+  const wake = createWake(tick);
   function schedule(): void {
-    if (closed || timer !== null) return;
+    if (closed || armed) return;
     let delay = IDLE_MS;
     if (running()) {
       const f = count > 0 ? (ring[head] ?? null) : null;
@@ -409,11 +412,11 @@ export function videoLane(
         delay = dueMs <= 0 ? 0 : dueMs < STARVED_MS ? dueMs : STARVED_MS;
       }
     }
-    timer = setTimeout(tick, delay);
+    armed = true;
+    wake.set(delay);
   }
   const rearm = (): void => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
+    armed = false;
     schedule();
   };
 
@@ -565,14 +568,14 @@ export function videoLane(
       // Tout de suite : attendre l'échéance de l'image suivante la donnerait
       // à son instant, plus d'avance (et un arrêt laisserait courir les
       // images données).
-      if (timer !== null) clearTimeout(timer);
+      wake.off();
       tick();
     },
     close() {
       if (closed) return;
       closed = true;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
+      wake.off();
+      armed = false;
       shut();
       clearRing();
       drop(held);

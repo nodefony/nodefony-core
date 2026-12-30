@@ -448,6 +448,12 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   - **Un segment porte plusieurs images clés et une seule est réparée** : tout départ ailleurs
     (position visée, son en retard sur l'image, rattrapage du direct, saut dans le tampon) finit en
     refus de décodage. Vider AVANT de se déplacer, puis redemander ; après, Chrome décode déjà.
+  - **Des images perdues juste après l'image clé** (le 2026-12-30) : `frame_num` saute de 6 à 12 au
+    départ d'une réception, compteurs TS intacts (le multiplexeur les a refaits). Le décodeur comble
+    le trou à sa façon : réparer cette clé la faisait refuser 12 fois sur 12, la laisser aller à la
+    clé suivante, jamais. `planEntry` refuse une entrée où `frame_num` ne suit pas (§7.4.3,
+    §8.2.5.2). Un corpus pris en régime établi ne contient pas ce cas : enregistrer aussi des
+    DÉPARTS (`v_00000.ts` d'un relais neuf), et garder toute clé qui échoue.
   - **Un tirage au sort ment sur un défaut rare** : 0 refus sur 40 ouvertures, puis 1 sur 150.
     Passer TOUTES les clés d'un long enregistrement, répéter les suspectes (un refus à 1 sur 20 ne
     vient pas au premier essai), et toujours avec un témoin : des clés saines et l'ancienne version
@@ -463,3 +469,17 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   écrit `(from, to)` compile, et les premières plages passent (au début du fichier, les deux se
   valent presque) ; plus loin, la source refuse (HTTP 416) ou rend trop peu. Tester une plage au
   MILIEU du fichier.
+- **L'image décodée page cachée** (ADR `0034-media-contrat.md`, D27 ; le 2026-12-30) :
+  - **Chrome ramène les minuteurs d'une page cachée à un par seconde** — ceux d'un Worker non. Ce
+    qui date ou nourrit des images passe par `createWake`, jamais par `setTimeout` nu.
+  - **Un décodeur muet n'est pas un décodeur en panne** : avec 4 images données et plus de 4 gardées
+    pour les réordonner (images B), WebCodecs ne rend rien, sans erreur. `videoLane` le voit par son
+    minuteur : le réveiller dès l'ouverture (`lane.wake()`), pas à la première image.
+  - **Un repli qui marche cache la panne** : 25 images/s à l'écran, 0 décodée par la lib — l'image
+    de l'élément tenait. Compter ce que le DÉCODEUR rend (« décodées par la lib » de
+    `tvImage.mjs`), pas ce qui sort.
+  - **`kind: "container"` sort une source du secours** du mélangeur : à garder pour un fichier.
+  - **Une fenêtre recouverte est cachée** : au banc, `--disable-backgrounding-occluded-windows` et
+    `Page.bringToFront`, et toujours écrire `document.hidden` à côté du chiffre.
+  - **Compter les images DIFFÉRENTES sur le temps ÉCOULÉ**, pas les rappels sur la durée demandée :
+    sans quoi une image répétée passe pour de la fluidité (27 images/s d'un flux à 25).

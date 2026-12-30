@@ -724,6 +724,26 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
   auto 10 s ; figée après 2 s sans image nouvelle, noire après 5 s. Seules les sources
   surveillées comptent (un canvas immobile n'est pas en défaut).
 
+### L'image d'un direct MSE — `openLiveVideo` (ADR `0034-media-contrat.md`, D27)
+
+En pratique, une option de la source HLS — l'élément est le défaut :
+
+```ts
+import { hlsDriver } from "nodefony/media/web/sources";
+hlsDriver({ image: "decode" }); // tient sa cadence page cachée (Firefox : 0,2 → 25 images/s)
+```
+
+Le morceau (`web/container/liveVideo`) est chargé à la demande ; il n'a pas d'entrée du paquet.
+
+| Export                                                            | Ce que c'est                                                                                                                                                        |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openLiveVideo({ element, fallback, maxFrames? })` → `ILiveVideo` | `image` (à donner au mélangeur, la même pour toute la vie du pont), `state`, `append(octets, offsetS?)`, `flush(de, à)`, `restart()` (une autre lecture), `close()` |
+| `LiveVideoState`                                                  | `opening` (l'image de `fallback`) ↔ `playing` ; `error` (5 erreurs par minute : `fallback` jusqu'à `restart()`), `closed`                                           |
+| `hlsVideoFeed(cible)` → `HlsAttach`                               | recopie les ajouts et les vidages d'hls.js qui portent de l'image                                                                                                   |
+| `createWake(fn)` → `IWake` (`web/container/wake`)                 | un réveil à l'heure page cachée (`set(ms)`, `off()`) : un Worker, ouvert seulement page cachée                                                                      |
+
+Ce qu'il coûte, ce qu'il ne fait pas : ADR D27.
+
 ### Le son suit l'image (AFV) : le mélangeur mène la tranche
 
 Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`).

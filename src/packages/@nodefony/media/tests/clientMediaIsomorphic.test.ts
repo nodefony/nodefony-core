@@ -371,7 +371,10 @@ const ZONES: {
       // L'horloge du graphe : le direct, et l'image d'un fichier sur son son.
       "../engine/clock": ["web/container/live.ts", "web/container/source.ts"],
       // Le seul TYPE d'une source du mélangeur (effacé à la compilation).
-      "../mixer/sources": "web/container/video.ts",
+      "../mixer/sources": [
+        "web/container/video.ts",
+        "web/container/liveVideo.ts",
+      ],
       // Le seul TYPE d'un flux d'images : l'image du fichier seule, vers un
       // écran (`video.feed`, D25 étape 4).
       "../engine/frames": "web/container/video.ts",
@@ -435,6 +438,8 @@ const ZONES: {
       "../player/hlsAudioFeed": "web/sources/hlsLive.ts",
       "../player/types": "web/sources/hlsLive.ts",
       "../container/live": "web/sources/hlsLive.ts",
+      // L'image décodée par la lib (D27) : un autre morceau à la demande.
+      "../container/liveVideo": "web/sources/hlsLive.ts",
       "../engine/frames": "web/sources/signals.ts",
       "../mixer/solo": "web/sources/signals.ts",
       "../mixer/sources": [

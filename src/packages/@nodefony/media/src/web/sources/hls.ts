@@ -64,6 +64,12 @@ export interface IHlsOptions {
    * `<video>` MSE n'entre pas dans Web Audio (WebKit 266922), `element` ailleurs.
    */
   readonly sound?: "auto" | "element" | "decode";
+  /**
+   * D'où vient l'image : l'élément (par défaut), ou ses octets décodés par la
+   * lib (`openLiveVideo`) — elle tient alors sa cadence page cachée. Sans
+   * WebCodecs, ou si le décodage échoue : l'élément.
+   */
+  readonly image?: "element" | "decode";
   /** Le serveur répare le segment d'arrivée (`IPlayerSource.entry`). */
   readonly entry?: boolean;
   readonly player?: Pick<
