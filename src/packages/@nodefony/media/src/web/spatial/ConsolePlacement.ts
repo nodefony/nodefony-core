@@ -315,12 +315,10 @@ export function meterChannels(
  * le modèle, pour qu'une console sans placement n'en paie pas le poids.
  */
 function ramp(ctx: BaseAudioContext, p: AudioParam, v: number): void {
-  const t = ctx.currentTime;
+  let t = ctx.currentTime;
   if (typeof p.cancelAndHoldAtTime === "function") p.cancelAndHoldAtTime(t);
-  else {
-    p.cancelScheduledValues(t);
-    p.setValueAtTime(p.value, t);
-  }
+  // Firefox : un peu plus tard, et sans `p.value` (cf `LATE_ORDER_S`, engine/Ramp.ts).
+  else p.cancelScheduledValues((t += 0.02));
   p.setTargetAtTime(v, t, RAMP_TAU_S);
 }
 

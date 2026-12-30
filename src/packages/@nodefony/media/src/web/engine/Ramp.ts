@@ -25,6 +25,13 @@ export function rampTo(
 }
 
 /**
+ * Firefox : un ordre donné « maintenant » arrive parfois après que ce son est
+ * calculé (5,3 ms relevées, banc `inserts`, Firefox 162, 2026-12-30) ; la rampe
+ * commençait dans le passé, et sautait d'autant. Elle part un peu plus tard.
+ */
+const LATE_ORDER_S = 0.02;
+
+/**
  * {@link rampTo} à un instant `at` (temps du contexte) déjà lu : plusieurs
  * paramètres menés ensemble lisent l'horloge une fois — une lecture de
  * `currentTime` n'est pas gratuite partout (sous Node, ≈ 1 µs).
@@ -35,13 +42,15 @@ export function rampAt(
   at: number,
   tau = RAMP_TAU_S,
 ): void {
-  // `cancelAndHoldAtTime` fige la valeur en cours ; sans lui (Firefox), on
-  // repart de la valeur lue, ce qui revient au même à l'instant présent.
-  if (typeof param.cancelAndHoldAtTime === "function")
+  if (typeof param.cancelAndHoldAtTime === "function") {
     param.cancelAndHoldAtTime(at);
-  else {
-    param.cancelScheduledValues(at);
-    param.setValueAtTime(param.value, at);
+    param.setTargetAtTime(target, at, tau);
+    return;
   }
-  param.setTargetAtTime(target, at, tau);
+  // Sans lui (Firefox), une approche enchaînée repart d'elle-même de la valeur
+  // à son départ (Web Audio API §1.6.3) — ne pas y poser `param.value`, qui
+  // est celle de maintenant.
+  const start = at + LATE_ORDER_S;
+  param.cancelScheduledValues(start);
+  param.setTargetAtTime(target, start, tau);
 }
