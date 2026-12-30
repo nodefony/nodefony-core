@@ -559,6 +559,28 @@ describe("RED-TEAM courriel — STARTTLS retiré (RFC 3207 §6)", () => {
     expect(relaxed.warnings.join(" ")).not.toContain("pw");
   });
 
+  it.each(["no", "off", "0", "FALSE", "%20false%20"])(
+    "le renoncement est AVERTI quelle que soit l'écriture que nodemailer lit comme faux (%s)",
+    (word) => {
+      const relaxed = readMailConnection(
+        `smtp://ada:pw@relais.example.org:587?requireTLS=${word}&tls.rejectUnauthorized=${word}`,
+      );
+      expect(relaxed.warnings).toHaveLength(2);
+      expect(relaxed.warnings.join(" ")).toMatch(/requireTLS/);
+      expect(relaxed.warnings.join(" ")).toMatch(/rejectUnauthorized/);
+    },
+  );
+
+  it.each(["", "peut-être", "true&requireTLS=false"])(
+    "une valeur que nodemailer ramène au chiffrement n'avertit pas (%s)",
+    (value) => {
+      const kept = readMailConnection(
+        `smtp://ada:pw@relais.example.org:587?requireTLS=${value}`,
+      );
+      expect(kept.warnings).toEqual([]);
+    },
+  );
+
   it("sans identifiants (Mailpit), rien n'est imposé ni averti", () => {
     const local = readMailConnection("smtp://127.0.0.1:1025");
     expect(local.warnings).toEqual([]);
