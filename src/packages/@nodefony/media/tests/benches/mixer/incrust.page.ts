@@ -1,11 +1,13 @@
 // L'incrustation (ADR D16) : une source en petit sur l'antenne, relue AUX
 // PIXELS de la sortie du mélangeur — sa place dans chaque coin, l'antenne
 // intacte autour, le fondu au noir par-dessus, sa disparition quand elle passe
-// plein écran — et la cadence, sans et avec elle.
+// plein écran — puis les autres calques (côte à côte, translucide, image
+// coupée) — et la cadence, sans et avec elle.
 //
 // Requête : worker=0 (rendu dans la page).
 import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
-import type { InsetCorner } from "#media/switcher";
+import { cornerLayer, gridLayers } from "#media/switcher";
+import type { LayerCorner } from "#media/switcher";
 import { countedWorker, countFrames } from "./count";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 
@@ -53,6 +55,9 @@ start(async () => {
     // Un point qui bouge, loin du centre : l'image change à chaque fois.
     ctx.fillStyle = "#fff";
     ctx.fillRect((n++ * 8) % 640, 0, 20, 20);
+    // Une bande en BAS : ce que `crop` doit trouver là.
+    ctx.fillStyle = "#0c0";
+    ctx.fillRect(0, 324, 640, 36);
   }, 40);
   const tv = tvScene.captureStream(25).getVideoTracks().at(0);
   const track = scene.captureStream(25).getVideoTracks().at(0);
@@ -81,6 +86,8 @@ start(async () => {
           const [r = 0, g = 0, b = 0] = look.getImageData(x, y, 1, 1).data;
           if (r > 150 && b > 150 && g < 70) return "cam";
           if (r + g + b < 30) return "noir";
+          if (g > 150 && r < 90 && b < 90) return "vert";
+          if (r > 70 && r < 135 && b > 150 && g < 70) return "mêlé";
           return b > 150 && r < 70 ? "tv" : `${r},${g},${b}`;
         }),
       );
@@ -114,7 +121,7 @@ start(async () => {
   // Le milieu de sa place dans chaque coin (30 %, marge de 4 %), et juste dehors.
   const x = { l: 77 + 288, r: W - 77 - 288 };
   const y = { t: 43 + 162, b: H - 43 - 162 };
-  const middle: Readonly<Record<InsetCorner, readonly [number, number]>> = {
+  const middle: Readonly<Record<LayerCorner, readonly [number, number]>> = {
     tl: [x.l, y.t],
     tr: [x.r, y.t],
     bl: [x.l, y.b],
@@ -126,7 +133,7 @@ start(async () => {
   seen.sans = await at(...all);
   const order = ["tl", "tr", "bl", "br"] as const;
   for (const corner of order) {
-    mixer.setInset({ id: "cam", corner, size: 0.3 });
+    mixer.setLayers([cornerLayer("cam", corner, 0.3)]);
     await wait(400);
     seen[corner] = await at(...all);
   }
@@ -150,10 +157,27 @@ start(async () => {
   mixer.cut();
   await wait(400);
   seen.pleinEcran = await at(...all);
-  const tombee = mixer.state.inset === null;
+  const tombee = mixer.state.layers.length === 0;
   mixer.cut();
   await wait(400);
   seen.retour = await at(...all);
+  // Côte à côte : la moitié gauche, la droite, le fond noir au-dessus.
+  mixer.setLayers(gridLayers(["tv", "cam"]));
+  await wait(400);
+  seen.coteACote = await at([480, 400], [1440, 540], [480, 100], [1440, 1000]);
+  const whole = { x: 0, y: 0, w: 1, h: 1 };
+  const layer = { id: "a", source: "cam", rect: whole, opacity: 1 };
+  mixer.setLayers([{ ...layer, opacity: 0.5 }]);
+  await wait(400);
+  seen.translucide = await at(...all);
+  mixer.setLayers([
+    { ...layer, crop: { x: 0, y: 0.92, w: 1, h: 0.06 }, fit: "cover" },
+  ]);
+  await wait(400);
+  seen.coupee = await at(...all);
+  mixer.setLayers([]);
+  await wait(400);
+  seen.retires = await at(...all);
   // La cadence, sur les vidéos.
   clearInterval(painting);
   mixer.remove("cam");
@@ -176,7 +200,7 @@ start(async () => {
   const first = await mixer.stats();
   fps.sans = await rate(6000);
   const alone = await mixer.stats();
-  mixer.setInset({ id: "petit", corner: "br", size: 0.3 });
+  mixer.setLayers([cornerLayer("petit", "br", 0.3)]);
   await wait(1000);
   const before = await mixer.stats();
   const held = { page: 0, worker: 0 };
@@ -231,6 +255,10 @@ start(async () => {
     noir: "noir noir noir noir",
     pleinEcran: "cam cam cam cam",
     retour: "tv tv tv tv",
+    coteACote: "tv cam noir noir",
+    translucide: "mêlé mêlé mêlé mêlé",
+    coupee: "vert vert vert vert",
+    retires: "tv tv tv tv",
   };
   const wrong = Object.entries(expected).filter(([k, v]) => seen[k] !== v);
   return {

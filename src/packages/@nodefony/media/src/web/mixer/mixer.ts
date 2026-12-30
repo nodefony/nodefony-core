@@ -18,6 +18,8 @@
  * lecture. Ce qui exige le geste de la personne (lancer une `<video>`,
  * `getDisplayMedia`) reste à la page.
  */
+import { layered, layersRefusal } from "../../switcher/layers";
+import type { ILayer, LayersRefusal } from "../../switcher/layers";
 import { afvGainAt, shareAt, tallyIn } from "../../switcher/view";
 import type {
   DatedGesture,
@@ -27,7 +29,6 @@ import type {
   ITake,
   Tally,
   TransitionKind,
-  IInset,
 } from "../../switcher/switcher";
 import type { IFrameFeed } from "../engine/frames";
 import type { Fault } from "../../switcher/watchdog";
@@ -104,11 +105,12 @@ export interface IMixer {
   fadeToBlack(): void;
   setPreview(id: string): void;
   /**
-   * Incruste une source en petit sur l'antenne, dans un coin ; la même avec un
-   * autre coin ou une autre taille la déplace ; `null` la retire. Elle reste
-   * quand PRÊT ou l'antenne changent, sauf si elle passe elle-même plein écran.
+   * Pose des calques sur l'antenne, du dessous vers le dessus (`cornerLayer`,
+   * `gridLayers` de `media/switcher`, ou les siens) ; la liste remplace la
+   * précédente, vide elle les retire. Refusée, rien ne change : la raison est
+   * rendue. Acceptée : `null`, l'effet revient par `state`.
    */
-  setInset(inset: IInset | null): void;
+  setLayers(layers: readonly ILayer[]): LayersRefusal | null;
   setTransition(kind: TransitionKind): void;
   setDuration(s: number): void;
   /**
@@ -224,7 +226,7 @@ const WORKER_READY_MS = 5000;
 const initialState = (options: IMixerOptions): ISwitcherState => ({
   program: null,
   preview: null,
-  inset: null,
+  layers: [],
   position: 0,
   lever: 0,
   direction: 1,
@@ -455,10 +457,10 @@ export async function createMixer(
       if (a.to === id) return a.at - now() < WARM_MS / 1000;
     return false;
   };
-  /** Voulue à pleine cadence : à l'antenne, incrustée, montrée en PRÊT, ou sur le point d'y passer. */
+  /** Voulue à pleine cadence : à l'antenne, dans un calque, montrée en PRÊT, ou sur le point d'y passer. */
   const wanted = (id: string): boolean =>
     state.program === id ||
-    state.inset?.id === id ||
+    layered(state.layers, id) ||
     (state.preview === id &&
       (state.position > 0 || state.auto || previewShown)) ||
     armedSoon(id);
@@ -480,8 +482,9 @@ export async function createMixer(
         sources.get(s.preview)?.refresh?.();
       if (s.program !== was.program && s.program !== null)
         sources.get(s.program)?.refresh?.();
-      if (s.inset !== null && s.inset.id !== was.inset?.id)
-        sources.get(s.inset.id)?.refresh?.();
+      for (const l of s.layers)
+        if (l.source !== null && !layered(was.layers, l.source))
+          sources.get(l.source)?.refresh?.();
       // De même la cible d'un geste armé tout proche (un LANCER) : sa case
       // la montrera sans attendre d'image.
       for (const a of s.armed)
@@ -679,7 +682,15 @@ export async function createMixer(
     setLever: (lever) => engine.gesture({ g: "lever", lever }),
     fadeToBlack: () => engine.gesture({ g: "ftb" }),
     setPreview: (id) => engine.gesture({ g: "preview", id }),
-    setInset: (inset) => engine.gesture({ g: "inset", inset }),
+    setLayers(layers) {
+      const refusal = layersRefusal(
+        layers,
+        (id) => sources.has(id),
+        state.program,
+      );
+      if (refusal === null) engine.gesture({ g: "layers", layers });
+      return refusal;
+    },
     setTransition: (kind) => engine.gesture({ g: "transition", kind }),
     arm: (name, gesture, at, opts = {}) =>
       engine.gesture({ g: "arm", name, gesture, at, options: opts }),

@@ -12,6 +12,8 @@
  * d'un bout à l'autre ; arrivé au bout, PRÊT et ANTENNE s'échangent et le
  * levier reste où il est — la transition suivante se tire dans l'autre sens.
  */
+import { layersRefusal } from "./layers";
+import type { ILayer, LayersRefusal } from "./layers";
 import { afvGainIn, clamp01, shareIn, tallyIn } from "./view";
 
 export {
@@ -38,17 +40,6 @@ export interface ISwitcherOptions {
   readonly transition?: TransitionKind;
   /** Durée d'AUTO et du fondu au noir, en s ; 1 par défaut. */
   readonly durationS?: number;
-}
-
-/** Le coin d'une incrustation : haut ou bas, gauche ou droite. */
-export type InsetCorner = "tl" | "tr" | "bl" | "br";
-
-/** Une source incrustée : en petit, par-dessus l'antenne, dans un coin. */
-export interface IInset {
-  readonly id: string;
-  readonly corner: InsetCorner;
-  /** Sa place, en part de la largeur et de la hauteur de la sortie (0 … 1) : l'image y tient entière. */
-  readonly size: number;
 }
 
 /** Une prise d'antenne : ce qui est passé à l'antenne, et comment. */
@@ -123,8 +114,8 @@ export const INSTANT_EPS = 1e-4;
 export interface ISwitcherState {
   readonly program: string | null;
   readonly preview: string | null;
-  /** L'incrustation sur l'antenne ; `null` : aucune. */
-  readonly inset: IInset | null;
+  /** Les calques posés sur l'antenne, du dessous vers le dessus ; un tableau neuf à chaque changement. */
+  readonly layers: readonly ILayer[];
   /** Avancement de la transition en cours, 0 … 1 (0 : aucune). */
   readonly position: number;
   /** Position du levier dans sa course, 0 (haut) … 1 (bas). */
@@ -164,7 +155,7 @@ export interface ISwitcherState {
 export class Switcher {
   #program: string | null = null;
   #preview: string | null = null;
-  #inset: IInset | null = null;
+  #layers: readonly ILayer[] = [];
   #position = 0;
   #direction: 1 | -1 = 1;
   /** AUTO : l'avancement au départ et son instant (NaN : aucun AUTO). */
@@ -224,7 +215,7 @@ export class Switcher {
       this.#since = now;
     }
     if (this.#preview === id) this.#preview = null;
-    if (this.#inset?.id === id) this.#inset = null;
+    this.#unlay((l) => l.source === id);
     this.#drop((a) => a.to === id, "void", now);
     this.#emit();
   }
@@ -252,24 +243,23 @@ export class Switcher {
   }
 
   /**
-   * Incruste une source sur l'antenne, la déplace ou l'agrandit ; `null` la
-   * retire. Elle y est FIXÉE : un autre PRÊT, une coupe, une transition ne la
-   * changent pas — seule sa propre prise d'antenne (elle passe plein écran)
-   * ou son retrait l'enlève. Refusé pour la source à l'antenne, inconnue, ou
-   * une taille hors de 0 … 1.
+   * Pose des calques sur l'antenne, du dessous vers le dessus ; la liste
+   * REMPLACE la précédente, vide elle les retire tous. Ils restent quand PRÊT
+   * ou l'antenne changent ; un calque part avec sa source, ou quand elle passe
+   * plein écran s'il lui cède la place (`yields`). Une liste refusée ne
+   * change rien, et sa raison est rendue ; acceptée : `null`.
    */
-  setInset(inset: IInset | null): boolean {
-    if (
-      inset !== null &&
-      (!this.#sources.has(inset.id) ||
-        inset.id === this.#program ||
-        !(inset.size > 0 && inset.size <= 1))
-    )
-      return false;
-    if (inset === this.#inset) return true;
-    this.#inset = inset;
+  setLayers(layers: readonly ILayer[]): LayersRefusal | null {
+    const refusal = layersRefusal(
+      layers,
+      (id) => this.#sources.has(id),
+      this.#program,
+    );
+    if (refusal !== null) return refusal;
+    if (layers.length === 0 && this.#layers.length === 0) return null;
+    this.#layers = [...layers];
     this.#emit();
-    return true;
+    return null;
   }
 
   /**
@@ -393,9 +383,9 @@ export class Switcher {
   get preview(): string | null {
     return this.#preview;
   }
-  /** L'incrustation sur l'antenne ; `null` : aucune. */
-  get inset(): IInset | null {
-    return this.#inset;
+  /** Les calques posés sur l'antenne, du dessous vers le dessus. */
+  get layers(): readonly ILayer[] {
+    return this.#layers;
   }
   /** Avancement de la transition en cours, 0 … 1. */
   get position(): number {
@@ -500,7 +490,7 @@ export class Switcher {
     return {
       program: this.#program,
       preview: this.#preview,
-      inset: this.#inset,
+      layers: this.#layers,
       position: this.#position,
       lever: this.#direction === 1 ? this.#position : 1 - this.#position,
       direction: this.#direction,
@@ -558,7 +548,7 @@ export class Switcher {
   #swap(now: number, by: TransitionKind | "cut"): void {
     const from = this.#program;
     this.#program = this.#preview;
-    if (this.#inset?.id === this.#program) this.#inset = null;
+    this.#unlay((l) => l.yields === true && l.source === this.#program);
     this.#preview = from !== null && this.#sources.has(from) ? from : null;
     // Une transition finit le levier au bout de sa course : il y reste, le
     // sens s'inverse. Un CUT ne bouge pas le levier : la course suivante
@@ -569,6 +559,12 @@ export class Switcher {
     this.#emit();
     const take: ITake = { from, to: this.#program, at: now, by };
     for (const l of this.#takes) l(take);
+  }
+
+  /** Retire les calques que `which` désigne. */
+  #unlay(which: (l: ILayer) => boolean): void {
+    if (this.#layers.some(which))
+      this.#layers = this.#layers.filter((l) => !which(l));
   }
 
   #reset(): void {

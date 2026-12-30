@@ -8,6 +8,7 @@
 import type { SourceKind } from "../model/types";
 
 export { AFV_POINTS, afvLead } from "../model/units";
+import { layered } from "./layers";
 import type { ISwitcherState, Tally } from "./switcher";
 
 /**
@@ -33,7 +34,7 @@ export type ISwitcherView = Pick<
   ISwitcherState,
   | "program"
   | "preview"
-  | "inset"
+  | "layers"
   | "position"
   | "transition"
   | "black"
@@ -134,12 +135,12 @@ export function afvGainAt(
 /**
  * Le témoin : à l'antenne pour les DEUX sources d'une transition (les deux
  * sont vues) — un AUTO dès son instant, même à la position 0 : son état de
- * départ est le seul que la page reçoit avant la prise. Une source incrustée
- * est vue : à l'antenne aussi. Son SON qui suit l'image, lui, reste coupé (la
+ * départ est le seul que la page reçoit avant la prise. Une source vue dans un
+ * calque est à l'antenne aussi. Son SON qui suit l'image, lui, reste coupé (la
  * part est celle du plein écran) : le son est celui de l'image principale.
  */
 export function tallyIn(s: ISwitcherView, id: string): Tally {
-  if (id === s.program || id === s.inset?.id) return "program";
+  if (id === s.program || layered(s.layers, id)) return "program";
   if (id === s.preview)
     return s.position > 0 || !Number.isNaN(s.autoSince) ? "program" : "preview";
   return null;

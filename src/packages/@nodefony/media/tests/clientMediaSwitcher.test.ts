@@ -12,10 +12,16 @@ import {
   Watchdog,
   afvDefault,
   afvGainAt,
+  LAYERS_MAX,
   blackAt,
+  cornerLayer,
+  gridLayers,
+  layersRefusal,
   positionAt,
+  type ILayer,
   type ISwitcherState,
   type ITake,
+  type LayersRefusal,
 } from "../src/switcher";
 
 /** Un mélangeur à trois sources : `tv` à l'antenne, `cam` en PRÊT, `guest`. */
@@ -178,56 +184,113 @@ describe("media/switcher — Switcher : PRÊT, ANTENNE, levier", () => {
   });
 });
 
-describe("media/switcher — l'incrustation", () => {
-  const rig = () => {
+describe("media/switcher — les calques", () => {
+  const trio = () => {
     const s = new Switcher();
     for (const id of ["tv", "cam", "film"]) s.add(id, 0);
     return s;
   };
-  const cam = { id: "cam", corner: "br", size: 0.3 } as const;
+  const cam = cornerLayer("cam", "br", 0.3);
 
   it("fixée à la source : un autre PRÊT, une coupe vers une autre ne l'enlèvent pas ; elle est dite à l'antenne, sa part et son son qui suit restent nuls", () => {
-    const s = rig();
-    expect(s.setInset(cam)).toBe(true);
+    const s = trio();
+    expect(s.setLayers([cam])).toBeNull();
     s.setPreview("film");
     s.cut(1);
     expect(s.state).toMatchObject({
       program: "film",
       preview: "tv",
-      inset: cam,
+      layers: [cam],
     });
     expect(s.tally("cam")).toBe("program");
     expect(s.share("cam")).toBe(0);
     expect(s.afvGain("cam")).toBe(0);
-    s.setInset(null);
+    s.setLayers([]);
     expect(s.tally("cam")).toBeNull();
   });
 
   it("elle passe plein écran (coupe, fin d'un AUTO), ou part : l'incrustation tombe", () => {
-    const cut = rig();
-    cut.setInset(cam);
+    const cut = trio();
+    cut.setLayers([cam]);
     cut.cut(1);
-    expect(cut.state).toMatchObject({ program: "cam", inset: null });
-    const auto = rig();
-    auto.setInset(cam);
+    expect(cut.state).toMatchObject({ program: "cam", layers: [] });
+    const auto = trio();
+    auto.setLayers([cam]);
     auto.auto(1);
     auto.tick(1.5);
-    expect(auto.state.inset).toEqual(cam);
+    expect(auto.state.layers).toEqual([cam]);
     auto.tick(2);
-    expect(auto.state).toMatchObject({ program: "cam", inset: null });
-    const gone = rig();
-    gone.setInset(cam);
+    expect(auto.state).toMatchObject({ program: "cam", layers: [] });
+    const gone = trio();
+    gone.setLayers([cam]);
     gone.remove("cam", 1);
-    expect(gone.state.inset).toBeNull();
+    expect(gone.state.layers).toEqual([]);
   });
 
-  it("refusée : la source à l'antenne, une inconnue, une taille hors de 0 … 1", () => {
-    const s = rig();
-    expect(s.setInset({ ...cam, id: "tv" })).toBe(false);
-    expect(s.setInset({ ...cam, id: "?" })).toBe(false);
-    for (const size of [0, -1, 1.1, Number.NaN])
-      expect(s.setInset({ ...cam, size })).toBe(false);
-    expect(s.state.inset).toBeNull();
+  it("une composition garde la source qui passe à l'antenne ; une source retirée laisse sa case vide", () => {
+    const s = trio();
+    const grid = gridLayers(["tv", "cam"]);
+    expect(s.setLayers(grid)).toBeNull();
+    s.cut(1);
+    expect(s.state).toMatchObject({ program: "cam", layers: grid });
+    s.remove("cam", 2);
+    expect(s.state.layers.map((l) => l.id)).toEqual(["back", "cell-0"]);
+  });
+
+  it("invisible (`opacity` 0) : pas à l'antenne", () => {
+    const s = trio();
+    s.setLayers([{ ...cam, opacity: 0 }]);
+    expect(s.tally("cam")).toBe("preview");
+    s.setLayers([{ ...cam, opacity: 0.1 }]);
+    expect(s.tally("cam")).toBe("program");
+  });
+
+  it("une liste refusée ne change rien, et dit pourquoi", () => {
+    const s = trio();
+    s.setLayers([cam]);
+    const rect = { x: 0.6, y: 0, w: 0.5, h: 1 };
+    const refused: readonly (readonly [LayersRefusal, readonly ILayer[]])[] = [
+      ["on-air", [{ ...cam, source: "tv" }]],
+      ["source", [{ ...cam, source: "?" }]],
+      ["id", [cam, cam]],
+      ["id", [{ ...cam, id: "" }]],
+      ["rect", [{ ...cam, rect }]],
+      ["rect", [cornerLayer("cam", "br", 0)]],
+      ["rect", [cornerLayer("cam", "br", 1.1)]],
+      ["rect", [cornerLayer("cam", "br", Number.NaN)]],
+      ["crop", [{ ...cam, crop: rect }]],
+      ["align", [{ ...cam, align: { x: 2, y: 0 } }]],
+      ["opacity", [{ ...cam, opacity: Number.NaN }]],
+      [
+        "count",
+        Array.from({ length: LAYERS_MAX + 1 }, (_, i) => ({
+          ...cam,
+          id: String(i),
+        })),
+      ],
+    ];
+    for (const [why, layers] of refused) expect(s.setLayers(layers)).toBe(why);
+    expect(s.state.layers).toEqual([cam]);
+  });
+
+  it("la grille : côte à côte, 2 × 2, une dernière ligne incomplète centrée, vide", () => {
+    const cells = (n: number) =>
+      gridLayers(Array.from({ length: n }, (_, i) => String(i)))
+        .slice(1)
+        .map((l) => [l.rect.x, l.rect.y, l.rect.w, l.rect.h]);
+    expect(cells(1)).toEqual([[0, 0, 1, 1]]);
+    expect(cells(2)).toEqual([
+      [0, 0, 0.5, 1],
+      [0.5, 0, 0.5, 1],
+    ]);
+    expect(cells(3).at(2)).toEqual([0.25, 0.5, 0.5, 0.5]);
+    expect(cells(4).at(3)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(gridLayers([])).toEqual([]);
+    const all = Array.from({ length: LAYERS_MAX - 1 }, (_, i) => String(i));
+    for (let n = 1; n <= all.length; n++)
+      expect(
+        layersRefusal(gridLayers(all.slice(0, n)), () => true, null),
+      ).toBeNull();
   });
 });
 

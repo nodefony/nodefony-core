@@ -63,12 +63,13 @@
  * d'elle (la page l'envoie alors à pleine cadence). Le rendu principal n'en
  * reçoit qu'une par seconde (sa texture reste fraîche pour une transition).
  */
+import { layered } from "../../switcher/layers";
+import type { ILayer } from "../../switcher/layers";
 import { INSTANT_EPS, Switcher } from "../../switcher/switcher";
 import type {
   DatedGesture,
   IArmOptions,
   IArmedEnd,
-  IInset,
   ISwitcherState,
   ITake,
   TransitionKind,
@@ -118,7 +119,7 @@ export type MixerGesture =
   | { readonly g: "lever"; readonly lever: number }
   | { readonly g: "ftb" }
   | { readonly g: "preview"; readonly id: string }
-  | { readonly g: "inset"; readonly inset: IInset | null }
+  | { readonly g: "layers"; readonly layers: readonly ILayer[] }
   | { readonly g: "transition"; readonly kind: TransitionKind }
   | { readonly g: "duration"; readonly s: number }
   /** Un geste daté (ADR D18) : `at` en secondes de régie ; refusé sans régie (`clock`). */
@@ -335,7 +336,7 @@ export function createMixerCore<F extends ICoreImage>(
   const faults = new Map<string, Fault>();
   let screen: ICorePreview<F> | null = null;
   let shownPreview: string | null = null;
-  let insetId: string | null = null;
+  let laid: readonly ILayer[] = [];
   let dirty = true;
   let lastOut = -Infinity;
   /** La grille des sorties : son origine (ms) et la dernière case servie. */
@@ -373,7 +374,7 @@ export function createMixerCore<F extends ICoreImage>(
     kind: "mix",
     position: 0,
     black: 0,
-    inset: null,
+    layers: [],
   };
 
   const offState = sw.onChange((s) => {
@@ -388,11 +389,13 @@ export function createMixerCore<F extends ICoreImage>(
       shownPreview = s.preview;
       screen.show(shownPreview);
     }
-    // L'ancienne incrustée sort de l'image : l'image gardée d'elle est rendue
-    // (elle tient un tampon de son décodeur), sa texture reste fraîche.
-    const was = insetId;
-    insetId = s.inset?.id ?? null;
-    if (was !== null && was !== insetId && !onScreen(was)) upload(was);
+    // Un calque retiré : l'image gardée de sa source est rendue (elle tient
+    // un tampon de son décodeur), sa texture reste fraîche.
+    const was = laid;
+    laid = s.layers;
+    if (was !== laid)
+      for (const l of was)
+        if (l.source !== null && !onScreen(l.source)) upload(l.source);
     host.state(s);
   });
   const offTake = sw.onTake((t) => {
@@ -413,10 +416,10 @@ export function createMixerCore<F extends ICoreImage>(
   /** Le dernier instant donné au `Switcher` (s) : son temps ne recule jamais. */
   let swT = -Infinity;
   const swNow = (s: number): number => (s > swT ? (swT = s) : swT);
-  /** Dans l'image de l'antenne : la source à l'antenne, l'incrustée, l'entrante d'une transition. */
+  /** Dans l'image de l'antenne : la source à l'antenne, celles des calques, l'entrante d'une transition. */
   const onScreen = (id: string): boolean =>
     id === sw.program ||
-    id === sw.inset?.id ||
+    layered(sw.layers, id) ||
     (id === sw.preview && sw.position > 0);
   /** Quand la source à l'antenne a changé pour la dernière fois (ms). */
   let changedAt = -Infinity;
@@ -491,7 +494,7 @@ export function createMixerCore<F extends ICoreImage>(
       program === null ||
       sw.position > 0 ||
       sw.black > 0 ||
-      sw.inset !== null
+      sw.layers.length > 0
     )
       return null;
     const img = slots.get(program)?.pending ?? null;
@@ -599,9 +602,8 @@ export function createMixerCore<F extends ICoreImage>(
     const position = sw.position;
     upload(program);
     upload(preview);
-    const inset = sw.inset;
-    if (inset !== null) upload(inset.id);
-    scene.inset = inset;
+    for (const l of sw.layers) upload(l.source);
+    scene.layers = sw.layers;
     scene.a = program;
     scene.b = position > 0 ? preview : null;
     scene.kind = sw.transition;
@@ -712,7 +714,7 @@ export function createMixerCore<F extends ICoreImage>(
     // Au noir complet, une image de source ne change rien à l'écran : gardée, sans dessin.
     if (sw.black >= 1) return;
     if (id !== sw.program) {
-      // L'entrante d'une transition, l'incrustée : vue au prochain dessin.
+      // L'entrante d'une transition, un calque : vue au prochain dessin.
       dirty = true;
       return;
     }
@@ -921,8 +923,8 @@ export function createMixerCore<F extends ICoreImage>(
           return true;
         case "preview":
           return sw.setPreview(g.id);
-        case "inset":
-          return sw.setInset(g.inset);
+        case "layers":
+          return sw.setLayers(g.layers) === null;
         case "transition":
           sw.transition = g.kind;
           return true;

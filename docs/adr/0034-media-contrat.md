@@ -2857,6 +2857,24 @@ INCRUSTER met la source en PRÊT en petit dans un coin de l'antenne
 - La tranche Composition (côte à côte, 2×2) reste à faire ; ce dessin lui
   servira. Banc aux pixels : `benches/mixer/run.mjs incrust`.
 
+**Des calques à la place de l'incrustation** [2026-12-30, avant toute
+publication : c'est l'API qui change]. `setInset` et `state.inset` deviennent
+`setLayers` et `state.layers`, une liste ordonnée d'images posées sur
+l'antenne : place, recadrage, opacité. L'incrustation n'est plus qu'un
+préréglage (`cornerLayer`), comme la grille (`gridLayers`).
+
+- **Une liste entière, jamais un calque à la fois** : l'image ne passe par
+  aucun état intermédiaire, et une disposition est une fonction pure.
+- **`source: null`, du noir** : sans ce fond, le côte à côte laisserait voir
+  l'antenne dans ses bandes.
+- **`yields`** garde la règle de l'incrustation (retirée quand elle passe plein
+  écran) sans l'imposer à une grille, qui doit garder sa case.
+- **Refusée entière, avec sa raison** (`LayersRefusal`), dès la page : le
+  mélangeur vit dans un Worker, un refus n'en reviendrait pas.
+- **17 au plus** (4 × 4 et son fond) : une borne contre l'emballement, pas une
+  cadence promise. Relu aux pixels dans Chrome 159 et Firefox 162 ; les calques
+  nouveaux (grille, opacité, recadrage) **pas encore relus dans Safari**.
+
 **Ce que la maquette retenue change à D16** [tranché par l'auteur le
 2026-12-13] :
 

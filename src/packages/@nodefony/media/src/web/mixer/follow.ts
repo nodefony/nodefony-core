@@ -143,7 +143,7 @@ export function followImage(
     program: null as string | null,
     preview: null as string | null,
     // Le son n'en dépend pas : il suit l'image principale.
-    inset: null,
+    layers: [],
     position: 0,
     transition: "mix" as ISwitcherState["transition"],
     black: 0,

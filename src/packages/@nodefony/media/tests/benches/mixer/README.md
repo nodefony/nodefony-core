@@ -73,6 +73,10 @@ d'images ».
   Safari 5 images sautées sur 250, Chrome aucune. Les chiffres de l'ADR (0 sautée) ont été pris
   machine calme : rejouer au calme avant de conclure. **C**
 
+**Les calques** (même jour) : le banc relit aussi une grille, un calque à moitié transparent et une
+image recadrée. Pixels justes : Chrome 159 (Worker et page), Firefox 162 (Worker : 25 i/s sans,
+24,8 avec). Safari : pas relu, `safaridriver` n'ouvrait plus de session, même sur un autre banc.
+
 ## L'incrustation (2026-12-30, Mac Intel, deux vidéos 1080p, un passage sauf mention)
 
 | Navigateur                | Sans            | Avec            | Un dessin avec |

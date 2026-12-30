@@ -3,18 +3,15 @@
  * images au plus (la sortante et l'entrante d'une transition), chacune posée
  * entière dans l'image de sortie à ses proportions (bandes noires au besoin),
  * mêlées par fondu, passage par le noir ou volet, puis le fondu au noir de
- * l'écran entier. Un seul dessin ; une incrustation en ajoute un, petit
- * (le même programme, dans son seul rectangle) — rien quand il n'y en a pas.
+ * l'écran entier. Un seul dessin ; chaque calque en ajoute un (le même
+ * programme, dans son seul rectangle) — rien quand il n'y en a pas.
  *
  * Les shaders sont en GLSL ES 1.00, que WebGL 2 accepte aussi : un GPU qui
  * n'a que WebGL 1 garde le mélangeur. Mêmes formules que `shareIn`
  * (`media/switcher`) : ce qu'on voit est ce que l'état dit.
  */
-import type {
-  IInset,
-  InsetCorner,
-  TransitionKind,
-} from "../../switcher/switcher";
+import type { ILayer } from "../../switcher/layers";
+import type { TransitionKind } from "../../switcher/switcher";
 
 type TGl = WebGL2RenderingContext | WebGLRenderingContext;
 
@@ -29,8 +26,8 @@ export interface IDraw {
   readonly position: number;
   /** Fondu au noir de l'écran, 0 … 1. */
   readonly black: number;
-  /** L'incrustation, par-dessus (sous le fondu au noir) ; `null` : aucune. */
-  readonly inset: IInset | null;
+  /** Les calques, par-dessus (sous le fondu au noir), du dessous vers le dessus. */
+  readonly layers: readonly ILayer[];
 }
 
 export interface IRenderer {
@@ -79,6 +76,7 @@ uniform float p;
 uniform float kind;
 uniform float black;
 uniform float soft;
+uniform float opacity;
 vec4 take(sampler2D t, vec4 r, float has) {
   vec2 q = (uv - r.xy) / (r.zw - r.xy);
   float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
@@ -96,7 +94,7 @@ void main() {
   } else {
     c = mix(a.rgb, b.rgb, p);
   }
-  gl_FragColor = vec4(c * (1.0 - black), 1.0);
+  gl_FragColor = vec4(c * (1.0 - black), opacity);
 }`;
 
 const KIND: Readonly<Record<TransitionKind, number>> = {
@@ -124,33 +122,54 @@ export function fitRect(
   return [(1 - r) / 2, 0, (1 + r) / 2, 1];
 }
 
-/** Marge d'une incrustation au bord de la sortie, en part de sa taille (un choix, pas une norme). */
-const INSET_MARGIN = 0.04;
+const WHOLE = { x: 0, y: 0, w: 1, h: 1 } as const;
+const CENTER = { x: 0.5, y: 0.5 } as const;
 
 /**
- * Où tombe une image de `w` × `h` incrustée dans une sortie de `W` × `H` :
- * entière dans une place de `size` fois la sortie, collée à son coin —
- * (x, y, largeur, hauteur) en pixels, l'origine en BAS à gauche (WebGL).
+ * Où dessiner un calque montrant une image de `w` × `h` dans une sortie de
+ * `W` × `H`, écrit sans rien allouer (il se dessine à chaque image) :
+ * `px` reçoit sa place (x, y, largeur, hauteur) en pixels, l'origine en BAS à
+ * gauche (WebGL) ; `r`, le rectangle de l'image ENTIÈRE en part de cette place
+ * — plus grand qu'elle quand l'image est coupée (`crop`, `cover`). Les bords
+ * sont arrondis, pas les tailles : deux cases voisines se touchent.
  */
-export function insetRect(
+export function placeLayer(
+  l: ILayer,
   w: number,
   h: number,
   W: number,
   H: number,
-  corner: InsetCorner,
-  size: number,
-): readonly [number, number, number, number] {
-  const k = Math.min((size * W) / w, (size * H) / h);
-  const iw = Math.round(w * k);
-  const ih = Math.round(h * k);
-  const mx = Math.min(Math.round(W * INSET_MARGIN), W - iw);
-  const my = Math.min(Math.round(H * INSET_MARGIN), H - ih);
-  return [
-    corner === "tl" || corner === "bl" ? mx : W - iw - mx,
-    corner === "bl" || corner === "br" ? my : H - ih - my,
-    iw,
-    ih,
-  ];
+  px: [number, number, number, number],
+  r: Float32Array,
+): void {
+  const crop = l.crop ?? WHOLE;
+  const align = l.align ?? CENTER;
+  const cw = crop.w * w;
+  const ch = crop.h * h;
+  const bw = l.rect.w * W;
+  const bh = l.rect.h * H;
+  const kx = bw / cw;
+  const ky = bh / ch;
+  const k = l.fit === "cover" ? Math.max(kx, ky) : Math.min(kx, ky);
+  // Ce qu'on voit de l'image, en points de la sortie, puis en part de l'image.
+  const iw = Math.min(bw, cw * k);
+  const ih = Math.min(bh, ch * k);
+  const x = l.rect.x * W + (bw - iw) * align.x;
+  const y = l.rect.y * H + (bh - ih) * align.y;
+  const left = Math.round(x);
+  const bottom = Math.round(y + ih);
+  px[0] = left;
+  px[1] = H - bottom;
+  px[2] = Math.max(1, Math.round(x + iw) - left);
+  px[3] = Math.max(1, bottom - Math.round(y));
+  const u = iw / k / w;
+  const v = ih / k / h;
+  const u0 = crop.x + (crop.w - u) * align.x;
+  const v0 = crop.y + (crop.h - v) * align.y;
+  r[0] = -u0 / u;
+  r[1] = -v0 / v;
+  r[2] = (1 - u0) / u;
+  r[3] = (1 - v0) / v;
 }
 
 interface ITexture {
@@ -186,6 +205,7 @@ interface IUniforms {
   readonly p: WebGLUniformLocation | null;
   readonly kind: WebGLUniformLocation | null;
   readonly black: WebGLUniformLocation | null;
+  readonly opacity: WebGLUniformLocation | null;
 }
 
 type GlCanvas = OffscreenCanvas | HTMLCanvasElement;
@@ -228,6 +248,9 @@ export function createRenderer(
   let black: WebGLTexture | null = null;
   let quad: WebGLBuffer | null = null;
   const textures = new Map<string, ITexture>();
+  /** La place d'un calque et le rectangle de son image, réécrits à chaque dessin. */
+  const place: [number, number, number, number] = [0, 0, 0, 0];
+  const whole = new Float32Array(4);
 
   const compile = (type: number, source: string): WebGLShader => {
     const s = gl.createShader(type);
@@ -288,7 +311,11 @@ export function createRenderer(
       p: gl.getUniformLocation(p, "p"),
       kind: gl.getUniformLocation(p, "kind"),
       black: gl.getUniformLocation(p, "black"),
+      opacity: gl.getUniformLocation(p, "opacity"),
     };
+    gl.uniform1f(uniforms.opacity, 1);
+    // Un calque translucide sur ce qui est déjà dessiné.
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     black = newTexture();
     gl.texImage2D(
       gl.TEXTURE_2D,
@@ -405,25 +432,37 @@ export function createRenderer(
       gl.uniform1f(uniforms.kind, KIND[d.kind]);
       gl.uniform1f(uniforms.black, d.black);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      const i = d.inset;
-      const t = i === null ? undefined : textures.get(i.id);
-      if (i === null || t === undefined || !(t.width > 0 && t.height > 0))
-        return;
-      // Le même programme, son image seule, dans son rectangle.
-      const [x, y, w, h] = insetRect(
-        t.width,
-        t.height,
-        canvas.width,
-        canvas.height,
-        i.corner,
-        i.size,
-      );
-      gl.viewport(x, y, w, h);
-      bind(0, i.id, uniforms.ra, uniforms.ha);
-      gl.uniform4fv(uniforms.ra, FULL);
+      if (d.layers.length === 0) return;
+      // Le même programme, une image seule, dans la place de chaque calque.
       gl.uniform1f(uniforms.p, 0);
       gl.uniform1f(uniforms.kind, KIND.mix);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      for (const l of d.layers) {
+        const t = l.source === null ? undefined : textures.get(l.source);
+        // Rien reçu de cette source : on voit ce qu'il y a dessous.
+        if (l.opacity === 0 || (l.source !== null && !((t?.width ?? 0) > 0)))
+          continue;
+        placeLayer(
+          l,
+          t?.width ?? canvas.width,
+          t?.height ?? canvas.height,
+          canvas.width,
+          canvas.height,
+          place,
+          whole,
+        );
+        gl.viewport(place[0], place[1], place[2], place[3]);
+        bind(0, l.source, uniforms.ra, uniforms.ha);
+        gl.uniform4fv(uniforms.ra, whole);
+        if (l.opacity < 1) {
+          gl.enable(gl.BLEND);
+          gl.uniform1f(uniforms.opacity, l.opacity);
+        }
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (l.opacity < 1) {
+          gl.disable(gl.BLEND);
+          gl.uniform1f(uniforms.opacity, 1);
+        }
+      }
     },
     destroy() {
       canvas.removeEventListener("webglcontextlost", onLost);

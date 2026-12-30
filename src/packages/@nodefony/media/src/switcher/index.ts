@@ -5,5 +5,7 @@
  * tenir (témoins, télécommande).
  */
 export * from "./switcher";
+export { LAYERS_MAX, cornerLayer, gridLayers, layersRefusal } from "./layers";
+export type { ILayer, IRect, LayerCorner, LayersRefusal } from "./layers";
 export * from "./director";
 export * from "./watchdog";

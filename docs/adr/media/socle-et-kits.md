@@ -104,6 +104,9 @@ export interface IInsertDriver<Settings extends object> {
 
 ### 3.3 Des calques d'image — à la place de l'incrustation
 
+**FAIT le 2026-12-30** (`media/switcher/layers.ts`, ADR `0034-media-contrat.md`, D16). Le code ajoute à
+l'ébauche `source: null` (un fond noir), `fit`, `align` et `yields`.
+
 ```ts
 export interface ILayer {
   readonly id: string;

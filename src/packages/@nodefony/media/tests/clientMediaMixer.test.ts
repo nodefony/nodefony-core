@@ -11,7 +11,9 @@ import type {
   IMixerCoreHost,
   IMixerCoreOptions,
 } from "../src/web/mixer/core";
-import { fitRect, insetRect } from "../src/web/mixer/gl";
+import { fitRect, placeLayer } from "../src/web/mixer/gl";
+import { cornerLayer, gridLayers } from "../src/switcher";
+import type { ILayer } from "../src/switcher";
 import type { IDraw } from "../src/web/mixer/gl";
 import { createOutlets } from "../src/web/mixer/outlets";
 import {
@@ -475,8 +477,8 @@ describe("mélangeur — le cœur", () => {
   });
 });
 
-describe("mélangeur — l'incrustation", () => {
-  const cam = { id: "cam", corner: "br", size: 0.3 } as const;
+describe("mélangeur — les calques", () => {
+  const cam = cornerLayer("cam", "br", 0.3);
 
   it("plus de passage direct tant qu'elle est là ; retirée : il reprend, et l'image gardée est rendue", () => {
     const b = bench({}, () => 0, false);
@@ -485,19 +487,23 @@ describe("mélangeur — l'incrustation", () => {
     b.advance(39);
     b.core.frame("tv", new FakeImage("t1"), 40);
     expect(b.direct).toEqual(["t1"]);
-    b.core.gesture({ g: "inset", inset: cam });
+    b.core.gesture({ g: "layers", layers: [cam] });
     const c1 = new FakeImage("c1", 1280, 720);
     b.core.frame("cam", c1, 60);
     b.advance(80);
     b.core.frame("tv", new FakeImage("t2"), 80);
     expect(b.direct).toEqual(["t1"]);
-    expect(b.draws.at(-1)).toMatchObject({ a: "tv", b: null, inset: cam });
+    expect(b.draws.at(-1)).toMatchObject({
+      a: "tv",
+      b: null,
+      layers: [cam],
+    });
     expect(b.uploads).toContain("cam:c1");
     expect(c1.closed).toBe(true);
     const c2 = new FakeImage("c2", 1280, 720);
     b.core.frame("cam", c2, 100);
     expect(c2.closed).toBe(false);
-    b.core.gesture({ g: "inset", inset: null });
+    b.core.gesture({ g: "layers", layers: [] });
     expect(c2.closed).toBe(true);
     b.advance(120);
     b.core.frame("tv", new FakeImage("t3"), 120);
@@ -532,7 +538,7 @@ describe("mélangeur — l'incrustation", () => {
     const b = bench({}, () => 0, false);
     b.core.add("tv");
     b.core.add("cam");
-    b.core.gesture({ g: "inset", inset: cam });
+    b.core.gesture({ g: "layers", layers: [cam] });
     for (let i = 1; i <= 25; i++) {
       b.advance(i * 40);
       b.core.frame("tv", new FakeImage(`t${i}`), i * 40);
@@ -543,19 +549,77 @@ describe("mélangeur — l'incrustation", () => {
     b.core.stop();
   });
 
-  it("sa place : dans son coin, à ses proportions, entière — une image debout aussi", () => {
+  /** La place d'un calque dans une sortie 1080p, et le rectangle de son image. */
+  const placed = (l: ILayer, w: number, h: number) => {
+    const px: [number, number, number, number] = [0, 0, 0, 0];
+    const r = new Float32Array(4);
+    placeLayer(l, w, h, 1920, 1080, px, r);
+    return { px, r: [...r].map((v) => Math.round(v * 1000) / 1000) };
+  };
+
+  it("dans un coin, à ses proportions, entière — une image debout aussi", () => {
     // Origine en bas à gauche ; marge de 4 % : 77 et 43 px.
-    expect(insetRect(1280, 720, 1920, 1080, "br", 0.3)).toEqual([
-      1267, 43, 576, 324,
-    ]);
-    expect(insetRect(1280, 720, 1920, 1080, "tl", 0.3)).toEqual([
+    expect(placed(cam, 1280, 720)).toEqual({
+      px: [1267, 43, 576, 324],
+      r: [-0, -0, 1, 1],
+    });
+    expect(placed(cornerLayer("cam", "tl", 0.3), 1280, 720).px).toEqual([
       77, 713, 576, 324,
     ]);
-    const [x, y, w, h] = insetRect(1080, 1920, 1920, 1080, "tr", 0.3);
+    const [x, y, w, h] = placed(cornerLayer("cam", "tr", 0.3), 1080, 1920).px;
     expect([w, h]).toEqual([182, 324]);
     expect([x + w + 77, y + h + 43]).toEqual([1920, 1080]);
     // Plein cadre : jamais hors de la sortie.
-    expect(insetRect(16, 9, 1920, 1080, "br", 1)).toEqual([0, 0, 1920, 1080]);
+    expect(placed(cornerLayer("cam", "br", 1), 16, 9).px).toEqual([
+      0, 0, 1920, 1080,
+    ]);
+  });
+
+  it("une image coupée (`crop`, `cover`) : sa place entière, et la bonne part de l'image", () => {
+    const full = { x: 0, y: 0, w: 1, h: 1 };
+    const layer = { id: "a", source: "cam", rect: full, opacity: 1 };
+    // La moitié droite du bas : l'image entière déborde à gauche et en haut.
+    const part = { ...layer, crop: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 } };
+    expect(placed(part, 1920, 1080)).toEqual({
+      px: [0, 0, 1920, 1080],
+      r: [-1, -1, 1, 1],
+    });
+    // Une image 4:3 qui remplit du 16:9 : coupée en haut et en bas, autant.
+    const wide = placed({ ...layer, fit: "cover" }, 1440, 1080);
+    expect(wide.px).toEqual([0, 0, 1920, 1080]);
+    expect(wide.r).toEqual([-0, -0.167, 1, 1.167]);
+    // Calée en haut : seul le bas est coupé.
+    expect(
+      placed({ ...layer, fit: "cover", align: { x: 0.5, y: 0 } }, 1440, 1080).r,
+    ).toEqual([-0, -0, 1, 1.333]);
+  });
+
+  it("deux cases voisines d'une grille se touchent, sans trou ni chevauchement", () => {
+    const px = gridLayers(
+      ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+      "cover",
+    )
+      .slice(1)
+      .map((l) => placed(l, 641, 359).px);
+    px.forEach(([x, y, w], i) => {
+      if (i % 3 < 2) expect(px.at(i + 1)?.[0]).toBe(x + w);
+      const below = i < 6 ? px.at(i + 3) : undefined;
+      if (below !== undefined) expect(below[1] + below[3]).toBe(y);
+    });
+  });
+
+  it("la même source sur deux calques, une autre invisible : une image envoyée une fois, l'invisible au repos", () => {
+    const b = bench({}, () => 0, false);
+    for (const id of ["tv", "cam", "film"]) b.core.add(id);
+    const film: ILayer = { ...cam, id: "z", source: "film", opacity: 0 };
+    b.core.gesture({ g: "layers", layers: [cam, { ...cam, id: "b" }, film] });
+    b.core.frame("cam", new FakeImage("c1"), 10);
+    b.core.frame("film", new FakeImage("f1"), 10);
+    // Hors de l'image : sa texture est entretenue dès l'arrivée.
+    expect(b.uploads).toEqual(["film:f1"]);
+    b.advance(40);
+    expect(b.uploads.filter((u) => u === "cam:c1")).toHaveLength(1);
+    b.core.stop();
   });
 });
 

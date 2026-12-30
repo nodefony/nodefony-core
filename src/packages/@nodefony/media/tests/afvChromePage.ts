@@ -37,7 +37,7 @@ function rig(seconds: number, channels = 1) {
 const autoState = (at: number, d: number): ISwitcherState => ({
   program: "tv",
   preview: "cam",
-  inset: null,
+  layers: [],
   position: 0,
   lever: 0,
   direction: 1,
