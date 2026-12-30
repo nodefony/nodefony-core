@@ -1700,10 +1700,10 @@ chargement : démarrage, relance, déplacement réparé).
 | `network`            | manifeste ou segments injoignables après les réessais du moteur ; hls.js qui ne se charge pas |
 | `decode`             | le décodeur refuse le flux, après une reprise sur place                                       |
 | `no-picture`         | aucune image en `firstFrameMs`, ou le temps avance sans image (le PAFF dans Chrome)           |
-| `stalled`            | la lecture est demandée et rien n'avance plus pendant `stallMs`                               |
+| `stalled`            | rien n'avance plus pendant `stallMs`, ou la lecture saute sans jouer (moins d'un tiers)       |
 
 `PlayerError.detail` porte le détail du moteur pour le diagnostic (`details` de hls.js,
-`media:<code>` suivi du code `PIPELINE_ERROR_…` de Chrome, `first-frame`, `stall`, `blind`) ; le
+`media:<code>` suivi du code `PIPELINE_ERROR_…` de Chrome, `first-frame`, `stall`, `jumping`, `blind`) ; le
 message est en français et ne fait pas contrat. C'est `.reason`, pas `.code`.
 
 **Les sous-titres d'un fichier** (moteur `file`, ADR lecteur D7). Chrome ne montre pas seul une

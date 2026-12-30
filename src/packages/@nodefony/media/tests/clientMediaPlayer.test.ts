@@ -39,6 +39,7 @@ const ranges = (list: readonly (readonly [number, number])[]) => ({
 class FakeVideo extends EventTarget {
   private source = "";
   currentTime = 0;
+  playbackRate = 1;
   duration = Number.NaN;
   paused = true;
   ended = false;
@@ -114,6 +115,11 @@ class FakeClock implements IPlayerClock {
       task.live = false;
     };
   };
+  /** La machine dort : rien ne court, les tâches échues partent au réveil. */
+  sleep(ms: number): void {
+    this.t += ms;
+    for (const task of this.tasks) task.at = Math.max(task.at, this.t);
+  }
   advance(ms: number): void {
     const end = this.t + ms;
     for (;;) {
@@ -616,6 +622,66 @@ describe("player — première image et chien de garde", () => {
       r.video.frames += 25;
       r.clock.advance(1000);
     }
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+  });
+
+  it("figée, elle saute de 3 s en 3 s, une image par saut : `stalled`, pas une lecture", async () => {
+    const r = await rig({ source: { url: "/hls/live.m3u8", live: true } });
+    firstImage(r);
+    for (let s = 1; s <= 16; s++) {
+      if (s % 3 === 0) {
+        r.video.currentTime += 3;
+        r.video.draw();
+      }
+      r.clock.advance(1000);
+    }
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "stalled", detail: "jumping" } },
+    });
+  });
+
+  it("lecture saine, rattrapée de temps en temps : aucune alerte en 10 min", async () => {
+    const r = await rig({ source: { url: "/hls/live.m3u8", live: true } });
+    firstImage(r);
+    for (let s = 1; s <= 600; s++) {
+      r.video.currentTime += s % 20 === 0 ? 4 : 1.1;
+      r.video.draw(25);
+      r.clock.advance(1000);
+    }
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+  });
+
+  it("une image puis un gel, à chaque essai : l'erreur après 5 relances, pas une boucle", async () => {
+    const r = await rig();
+    for (let n = 0; n < 12 && r.player.state.error === null; n++) {
+      r.clock.advance(200);
+      r.video.draw();
+      r.clock.advance(25_000);
+    }
+    expect(r.events.filter((e) => e.type === "retry")).toHaveLength(5);
+    expect(r.player.state.error?.reason).toBe("stalled");
+  });
+
+  it("30 s de vraie lecture : la panne suivante a de nouveau toutes ses relances", async () => {
+    const r = await rig();
+    r.clock.advance(11_000);
+    expect(r.player.state.attempt).toBe(1);
+    firstImage(r);
+    expect(r.player.state.attempt).toBe(1);
+    for (let s = 0; s < 32; s++) {
+      r.video.currentTime += 1;
+      r.video.draw(25);
+      r.clock.advance(1000);
+    }
+    expect(r.player.state.attempt).toBe(0);
+  });
+
+  it("réveil après une veille d'une heure : aucune alerte", async () => {
+    const r = await rig();
+    firstImage(r);
+    r.clock.sleep(3_600_000);
+    r.clock.advance(1000);
     expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
   });
 

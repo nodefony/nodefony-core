@@ -411,6 +411,14 @@ l'attente sans fin, trouvée au banc le 2026-12-07. L'adaptateur `hlsjs`
 écoute donc l'erreur de la `<video>` comme une erreur de décodage, et, sous
 tout moteur, une `MediaError` qui dure 2 s déclenche une relance `decode`.
 
+**Complété le 2026-12-30** — un temps qui change ne prouve pas une lecture : le
+rattrapage d'un direct déplace la position sans jouer. Une lecture figée qui
+saute toutes les 3 s, une image par saut, passait pour saine. Le moteur compte
+donc le temps **joué** (la position avance au rythme demandé, ou au moins 5
+images par seconde) : moins d'un tiers sur `stallMs` donne `stalled`, détail
+`jumping`. Et le compte des relances ne revient à zéro qu'après 30 s jouées,
+non plus à la première image : une image par essai donnait une boucle sans fin.
+
 Réaction : un lecteur neuf, à la position (VOD) ou au bord (direct) ;
 5 relances, attente de 1 s × n plafonnée à 30 s, puis l'erreur définitive.
 Un kiosque passe `retries: Infinity`. **Exception** (2026-12-07) : un

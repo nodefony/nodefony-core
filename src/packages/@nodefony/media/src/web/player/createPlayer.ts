@@ -19,7 +19,10 @@
  *   cinquième essai — mesuré : 28 s d'attente pour rien sur un enregistrement.
  * - **Chien de garde** (D4) : aucune image en `firstFrameMs` (10 s), ou la
  *   lecture demandée qui n'avance plus pendant `stallMs` (15 s) — ni le temps
- *   ni les images —, ou le temps qui avance sans image (flux muet) : relance.
+ *   ni les images —, ou qui ne fait que sauter sans jouer (`progress.ts`), ou
+ *   le temps qui avance sans image (flux muet) : relance. Le compte des
+ *   relances ne revient à zéro qu'après `STEADY_MS` de lecture réelle : une
+ *   image par essai ne doit pas donner une boucle sans fin.
  *
  * La console son (`createPlayerAudio`) et le désentrelaceur (`deinterlace`)
  * ne sont pas importés ici (budget, garde 3) : l'application les branche par
@@ -32,6 +35,7 @@ import { createHlsEngine, loadHls } from "./engines/hlsjs";
 import type { HlsAttach, HlsClass, HlsSettings } from "./engines/hlsjs";
 import { createNativeEngine } from "./engines/native";
 import type { IEngineHost, IStreamEngine } from "./StreamEngine";
+import { PlaybackProgress } from "./progress";
 import type {
   IPlayerAudioTrack,
   IPlayerEvents,
@@ -172,12 +176,17 @@ const MAX_RETRY_DELAY_MS = 30_000;
 /** En deçà, une attente ne s'affiche pas (Safari repasse par `waiting` 25 à 430 ms juste après `playing`). */
 const WAITING_MS = 300;
 const TICK_MS = 1000;
+/** Au-delà (ms), le minuteur dormait (veille, onglet gelé) : ce temps ne compte pas. */
+const MAX_TICK_MS = 3000;
+/** Lecture réelle (ms) après laquelle une panne est une autre panne. */
+const STEADY_MS = 30_000;
 /** Lectures perdues redemandées, par chargement. */
 const MAX_REPLAYS = 3;
 /** Une `MediaError` dont le moteur ne fait rien au-delà : relance (jamais d'attente sans fin). */
 const MEDIA_ERROR_GRACE_MS = 2000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`, en clair : la constante n'existe pas sans DOM. */
 const HAVE_CURRENT_DATA = 2;
+const HAVE_FUTURE_DATA = 3;
 /** Écart toléré entre la position lue et l'instant visé, pendant un déplacement. */
 const SEEK_SLACK_S = 2;
 const VIDEO_EVENTS = [
@@ -243,6 +252,7 @@ export function createPlayer(
   let lastFrames = -1;
   let stillMs = 0;
   let blindMs = 0;
+  const progress = new PlaybackProgress(stallMs);
   let waitingSince: number | null = null;
   let mediaErrorMs = 0;
   let seekTarget: number | null = null;
@@ -350,7 +360,6 @@ export function createPlayer(
     everDecoded = true;
     firstFrameMsSeen = Math.round(clock.now() - loadAt);
     timeline = { ...timeline, firstFrameMs: firstFrameMsSeen };
-    attempt = 0;
     emit("firstframe", { ms: firstFrameMsSeen, timeline });
     notify();
   };
@@ -383,6 +392,7 @@ export function createPlayer(
     mediaErrorMs = 0;
     lastTime = lastFrames = -1;
     stillMs = blindMs = 0;
+    progress.restart();
     replays = 0;
     stopWaiting();
     emptying("load");
@@ -449,8 +459,10 @@ export function createPlayer(
   const tick = (): void => {
     cancelTick = clock.schedule(tick, TICK_MS);
     const now = clock.now();
-    const dt = now - lastTick;
+    const elapsed = now - lastTick;
     lastTick = now;
+    const asleep = elapsed > MAX_TICK_MS;
+    const dt = asleep ? 0 : elapsed;
     if (engine === null || error !== null || cancelRetry !== null) return;
     // Filet sous tout moteur : une vidéo en erreur est en pause, aucun autre
     // délai ne court plus pour elle.
@@ -494,14 +506,23 @@ export function createPlayer(
         );
       return;
     }
-    const moved = video.currentTime !== lastTime;
-    const drew = frames !== null && frames !== lastFrames;
+    const step = video.currentTime - lastTime;
+    const drawn = frames === null ? null : frames - lastFrames;
+    const moved = step !== 0;
+    const drew = drawn !== null && drawn !== 0;
     lastTime = video.currentTime;
     lastFrames = frames ?? -1;
-    if (!playing || hidden()) {
+    if (!playing || asleep || hidden() || video.playbackRate === 0) {
       stillMs = blindMs = 0;
+      progress.forget();
       return;
     }
+    // Une VOD qui attend ses données n'est pas en panne : le gel complet la juge.
+    const judged = source.live || video.readyState >= HAVE_FUTURE_DATA;
+    const jumping =
+      judged &&
+      progress.add({ dt, moved: step, rate: video.playbackRate, drawn });
+    if (progress.playedMs >= STEADY_MS) attempt = 0;
     stillMs = moved || drew ? 0 : stillMs + dt;
     if (drew) blindMs = 0;
     else if (moved && frames !== null) blindMs += dt;
@@ -516,6 +537,10 @@ export function createPlayer(
     else if (blindMs >= stallMs)
       fault(
         new PlayerError("no-picture", "le temps avance sans image", "blind"),
+      );
+    else if (jumping)
+      fault(
+        new PlayerError("stalled", "la lecture saute sans jouer", "jumping"),
       );
   };
 
@@ -689,6 +714,7 @@ export function createPlayer(
         restart(target);
         return;
       }
+      progress.forget();
       engine.seek(target);
     },
     suspend() {
@@ -696,6 +722,7 @@ export function createPlayer(
     },
     seekToLive() {
       const edge = engine?.liveEdge() ?? null;
+      progress.forget();
       if (edge !== null) engine?.seek(edge);
     },
     setAudioTrack(idOrLang) {
