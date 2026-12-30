@@ -290,7 +290,11 @@ const show = (q, value) => {
       checked = { ok: false, illisible: e.message };
     }
   if (typeof value === "object" && value !== null && "ok" in value)
-    verdicts.push([q, value.ok === true && checked?.ok !== false]);
+    verdicts.push([
+      q,
+      value.ok === true && checked?.ok !== false,
+      "cachee" in value,
+    ]);
   else if (typeof value === "string") verdicts.push([q, false]);
   // Les points à vérifier ne s'affichent pas : le lanceur les relit.
   const shown =
@@ -670,7 +674,9 @@ if (verdicts.length > 0) {
   const loaded = Math.max(load1, after) > cores / 2;
   console.log(
     `\nbilan : ${verdicts.length - red.length} verts sur ${verdicts.length}` +
-      (red.length > 0 ? ` — rouges : ${red.map(([q]) => q).join(" ; ")}` : "") +
+      (red.length > 0
+        ? ` — rouges : ${red.map(([q, , hid]) => (hid ? `${q} (page cachée : non concluant)` : q)).join(" ; ")}`
+        : "") +
       ` (charge ${load1.toFixed(1)} au départ, ${after.toFixed(1)} à la fin` +
       (loaded ? " — ⚠ sous charge : non concluant, à rejouer au calme)" : ")"),
   );

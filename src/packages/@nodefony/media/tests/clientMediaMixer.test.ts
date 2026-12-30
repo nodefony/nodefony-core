@@ -505,6 +505,29 @@ describe("mélangeur — l'incrustation", () => {
     b.core.stop();
   });
 
+  it("passage direct sans écran : l'antenne quittée — son image gardée est rendue dès que sa texture est plus fraîche qu'elle — avant, elle tient pour une transition de retour", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(39);
+    const t1 = new FakeImage("t1");
+    b.core.frame("tv", t1, 40);
+    expect(b.direct).toEqual(["t1"]);
+    b.core.gesture({ g: "cut" });
+    b.advance(79);
+    b.core.frame("cam", new FakeImage("c1"), 80);
+    // Jamais dessinée : sans elle, un AUTO de retour partirait du noir.
+    expect(t1.closed).toBe(false);
+    expect(b.uploads).toEqual([]);
+    // L'image par seconde d'une source hors de l'image : sa texture, fraîche.
+    const t2 = new FakeImage("t2");
+    b.core.frame("tv", t2, 1000);
+    expect(b.uploads).toEqual(["tv:t2"]);
+    expect(t2.closed).toBe(true);
+    expect(t1.closed).toBe(true);
+    b.core.stop();
+  });
+
   it("deux sources à 25 i/s, dont l'incrustée décalée : 25 sorties par seconde, pas 50", () => {
     const b = bench({}, () => 0, false);
     b.core.add("tv");
