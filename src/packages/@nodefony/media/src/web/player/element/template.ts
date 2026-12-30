@@ -1,8 +1,9 @@
 /**
  * Le Shadow DOM de `<nodefony-player>` : la `<video>`, le canvas du
- * désentrelaceur, l'attente, l'erreur, et une barre de commandes de secours
- * dans le slot `controls` (remplacée dès que l'application y pose les
- * siennes). Chaque pièce porte un `part` pour être habillée de l'extérieur.
+ * désentrelaceur, l'attente, l'erreur, et la barre de commandes. L'application
+ * y ajoute ses boutons par les slots `start` (après la lecture) et `end`
+ * (avant le plein écran), pose ce qu'elle veut entre l'image et la barre par
+ * `overlay`, ou remplace toute la barre par `controls`. Chaque pièce porte un `part` pour être habillée de l'extérieur.
  *
  * Aucun attribut `style` ni `<style>` en ligne : la feuille est construite
  * (`adoptedStyleSheets`), ce que n'interdit pas une CSP stricte.
@@ -91,8 +92,10 @@ export const TEMPLATE = `<div part="screen">
 <div part="spinner" role="status" hidden><span class="sr"></span></div>
 <div part="message" role="alert" hidden><p></p><button part="retry" type="button"></button></div>
 </div>
+<slot name="overlay"></slot>
 <slot name="controls"><div part="controls" role="toolbar" hidden>
 <button part="play" type="button">${ICON_PLAY}${ICON_PAUSE}</button>
+<slot name="start"></slot>
 <input part="seek" type="range" min="0" step="0.1" value="0">
 <span part="time"></span>
 <button part="live" type="button" hidden></button>
@@ -101,6 +104,7 @@ export const TEMPLATE = `<div part="screen">
 <button part="rate" type="button" hidden></button>
 <button part="text" type="button" hidden>${ICON_TEXT}</button>
 <button part="audio" type="button" hidden></button>
+<slot name="end"></slot>
 <button part="pip" type="button" hidden>${ICON_PIP}</button>
 <button part="fullscreen" type="button">${ICON_ENTER}${ICON_EXIT}</button>
 </div></slot>`;
@@ -133,8 +137,9 @@ button:active{transform:scale(.92)}
 .i{width:1.6em;height:1.6em;display:block;filter:drop-shadow(0 1px 1px #0008)}
 button[data-on] .off,button:not([data-on]) .on{display:none}
 [part=live],[part=audio]{flex:0 1 auto;border-radius:1.4em;padding:0 .8em;letter-spacing:.04em}
-[part=live]{min-width:0;margin-inline-end:auto}
+[part=live]{display:inline-flex;align-items:center;min-width:0;margin-inline-end:auto}
 [part=live]::before{content:"";width:.55em;height:.55em;margin-right:.45em;border-radius:50%;background:#e33;display:inline-block;vertical-align:.08em}
+[part=live]:not([data-on])::before{background:#bbb}
 [part=retry]{background:#fff;color:#000;border-radius:.3em;padding:0 1em}
 @media (pointer:coarse){button{min-width:max(2.75em,44px);min-height:max(2.75em,44px)}input{min-height:44px}}
 button:focus-visible,input:focus-visible{outline:3px solid #6cf;outline-offset:2px;box-shadow:0 0 0 7px #000}

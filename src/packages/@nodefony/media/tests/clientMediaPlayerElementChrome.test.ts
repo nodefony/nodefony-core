@@ -867,6 +867,49 @@ describe.skipIf(!runnable)(
       });
     });
 
+    it("boutons de l'application DANS la barre (`start`, `end`) : flèches de l'un à l'autre, plein écran tenu par l'application, barre laissée à l'application (`no-idle`)", async () => {
+      const got = await run<{
+        order: string[];
+        toggled: number;
+        full: string | null;
+        idle: boolean;
+      }>(`
+        document.body.innerHTML = '<nodefony-player id="p" controls no-idle src=${JSON.stringify(VOD())} muted style="width:1200px"><button slot="start" aria-label="A">A</button><div slot="end" style="display:contents"><button aria-label="B">B</button><button role="menuitemradio">non</button><button disabled>non</button></div></nodefony-player>';
+        const p = document.getElementById("p");
+        const sr = p.shadowRoot;
+        await eb.wait(p, "firstframe", ${WAIT_MS});
+        const deep = () => (document.activeElement === p ? sr.activeElement : document.activeElement);
+        const press = (key) => deep().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true }));
+        sr.querySelector("[part=play]").focus();
+        const order = [];
+        for (let i = 0; i < 20; i++) {
+          order.push(deep().getAttribute("part") ?? deep().getAttribute("aria-label"));
+          press("ArrowRight");
+          if (deep() === sr.querySelector("[part=play]")) break;
+        }
+        let toggled = 0;
+        p.fullscreenHost = { active: false, toggle: () => { toggled++; } };
+        sr.querySelector("[part=fullscreen]").click();
+        p.fullscreenHost = { active: true, toggle: () => { toggled++; } };
+        const full = sr.querySelector("[part=fullscreen]").getAttribute("aria-label");
+        press("f");
+        await p.play();
+        p.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 3400));
+        const out = { order, toggled, full, idle: p.hasAttribute("data-idle") };
+        p.remove();
+        return out;`);
+      expect(got.order.slice(0, 2)).toEqual(["play", "A"]);
+      expect(got.order).toContain("B");
+      expect(got.order).not.toContain(null);
+      expect(got.order.at(-1)).toBe("fullscreen");
+      expect(got).toMatchObject({
+        toggled: 2,
+        full: "Quitter le plein écran",
+        idle: false,
+      });
+    });
+
     it("commandes de l'application dans le slot : la barre de secours disparaît, bas y conduit le focus ; la lecture ne les efface pas tant qu'elles ont le focus", async () => {
       const r = await run<{
         assigned: number;
@@ -894,7 +937,7 @@ describe.skipIf(!runnable)(
         await new Promise((ok) => setTimeout(ok, 3400));
         const idleOnScreen = p.hasAttribute("data-idle");
         return {
-          assigned: sr.querySelector("slot").assignedElements().length,
+          assigned: sr.querySelector("slot[name=controls]").assignedElements().length,
           fallbackRendered: sr.querySelector("[part=controls]").getClientRects().length > 0,
           focus,
           taken,

@@ -189,7 +189,12 @@ describe("player/element — custom-elements.json tenu d'accord avec le code", (
     expect(names(element?.cssParts)).toEqual(
       [...NODEFONY_PLAYER_PARTS].toSorted(),
     );
-    expect(names(element?.slots)).toEqual(["controls"]);
+    expect(names(element?.slots)).toEqual([
+      "controls",
+      "end",
+      "overlay",
+      "start",
+    ]);
   });
 });
 

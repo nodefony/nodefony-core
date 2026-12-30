@@ -77,6 +77,15 @@ interface IEntryPlan {
   arriving: boolean;
 }
 
+/**
+ * Ce qui reste derrière la lecture (s). hls.js garde TOUT par défaut
+ * (`backBufferLength: Infinity`, 1.7.5) : la mémoire monte jusqu'au quota du
+ * navigateur, qui évince alors à sa façon (W3C MSE, « Coded Frame Eviction »).
+ * 30 s : trois retours de 10 s au clavier sans rien redemander, ~30 Mo en HD
+ * à 8 Mbit/s. Au-delà, un retour recharge le segment.
+ */
+const BACK_BUFFER_S = 30;
+
 /** Avant tout segment, ou tampon vidé : le prochain est une arrivée. */
 const NO_SEGMENT = -2;
 
@@ -561,7 +570,12 @@ export function createHlsEngine(
         if (plan.live)
           own.startOnSegmentBoundary = config.startOnSegmentBoundary ?? true;
       }
-      const p = new HlsCtor({ ...config, ...own });
+      const p = new HlsCtor({
+        // Un différé plus long garde sa durée derrière lui aussi.
+        backBufferLength: Math.max(BACK_BUFFER_S, request.timeshift),
+        ...config,
+        ...own,
+      });
       hls = p;
       plan.hls = p;
       detachHls = attachHls?.(p, HlsCtor) ?? null;

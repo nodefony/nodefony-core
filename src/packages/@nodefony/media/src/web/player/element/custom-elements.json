@@ -102,6 +102,13 @@
                 "text": "boolean"
               },
               "description": "Tourner le téléphone ne met pas la vidéo en plein écran."
+            },
+            {
+              "name": "no-idle",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Les commandes ne s'effacent plus d'elles-mêmes : l'application décide quand les montrer."
             }
           ],
           "members": [
@@ -227,6 +234,14 @@
                   "text": "Promise<void>"
                 }
               }
+            },
+            {
+              "kind": "field",
+              "name": "fullscreenHost",
+              "type": {
+                "text": "INodefonyFullscreenHost | null"
+              },
+              "description": "Le cadre de l'application qui passe en plein écran à la place de l'élément ({ active, toggle }) : bouton, touche f et double toucher y mènent. À reposer quand active change."
             }
           ],
           "events": [
@@ -260,6 +275,18 @@
             }
           ],
           "slots": [
+            {
+              "name": "start",
+              "description": "Boutons de l'application dans la barre, après la lecture."
+            },
+            {
+              "name": "end",
+              "description": "Boutons de l'application dans la barre, avant l'image dans l'image et le plein écran."
+            },
+            {
+              "name": "overlay",
+              "description": "Ce que l'application pose entre l'image et la barre (titre, attente, panneau)."
+            },
             {
               "name": "controls",
               "description": "Remplace la barre de commandes de secours par celle de l'application."

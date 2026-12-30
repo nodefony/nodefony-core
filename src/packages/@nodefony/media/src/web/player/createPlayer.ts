@@ -24,6 +24,11 @@
  *   relances ne revient à zéro qu'après `STEADY_MS` de lecture réelle : une
  *   image par essai ne doit pas donner une boucle sans fin.
  *
+ * - **Retour du réseau ou de la page** : une relance en attente part tout de
+ *   suite (`online`, `pageshow` d'une page gardée en mémoire, onglet revenu
+ *   visible) ; une erreur survenue hors ligne est effacée par `online`. Une
+ *   vidéo mise en pause le reste.
+ *
  * La console son (`createPlayerAudio`) et le désentrelaceur (`deinterlace`)
  * ne sont pas importés ici (budget, garde 3) : l'application les branche par
  * `attach`.
@@ -215,6 +220,13 @@ function decodedFrames(video: HTMLVideoElement): number | null {
     : null;
 }
 
+/** Le navigateur se sait hors ligne (HTML, `navigator.onLine` : seul `false` est sûr). */
+function offline(): boolean {
+  return (
+    "navigator" in globalThis && "onLine" in navigator && !navigator.onLine
+  );
+}
+
 /** Onglet caché : Chrome y suspend le décodage de l'image, le son continue. */
 function hidden(): boolean {
   return "document" in globalThis && document.visibilityState === "hidden";
@@ -281,9 +293,13 @@ export function createPlayer(
     buffered: "bufferedMs",
   } as const satisfies Record<PlayerStage, keyof IPlayerTimeline>;
   let error: PlayerError | null = null;
+  /** L'erreur définitive est venue hors ligne : le retour du réseau l'efface. */
+  let failedOffline = false;
 
   // Minuteurs.
   let cancelRetry: (() => void) | null = null;
+  /** Où repart la relance en attente. */
+  let retryAt = -1;
   let cancelWaiting: (() => void) | null = null;
   let cancelTick: (() => void) | null = null;
 
@@ -427,6 +443,13 @@ export function createPlayer(
     return t;
   };
 
+  /** La relance en attente, maintenant ; sans relance en attente, rien. */
+  const retryNow = (): void => {
+    if (cancelRetry === null) return;
+    stopRetry();
+    start(retryAt);
+  };
+
   const fault = (cause: PlayerError): void => {
     if (destroyed || error !== null || cancelRetry !== null) return;
     const allowed =
@@ -435,6 +458,7 @@ export function createPlayer(
         : retries;
     if (cause.reason === "unsupported" || attempt >= allowed) {
       error = cause;
+      failedOffline = offline();
       emptying("error");
       engine?.unload();
       emit("error", cause);
@@ -445,12 +469,10 @@ export function createPlayer(
     const delayMs = Math.min(MAX_RETRY_DELAY_MS, 1000 * attempt);
     const at = resumePoint(cause);
     if (at > 0) seekTarget = at;
+    retryAt = at;
     emptying("retry");
     engine?.unload();
-    cancelRetry = clock.schedule(() => {
-      cancelRetry = null;
-      start(at);
-    }, delayMs);
+    cancelRetry = clock.schedule(retryNow, delayMs);
     emit("retry", { attempt, delayMs, cause });
     notify();
   };
@@ -582,8 +604,10 @@ export function createPlayer(
         wantPlay = true;
         break;
       case "pause":
-        // Une relance vide la vidéo : ce n'est pas l'utilisateur qui met en pause.
-        if (firstFrame && cancelRetry === null) wantPlay = false;
+        // Une relance ou une erreur vide la vidéo : ce n'est pas l'utilisateur
+        // qui met en pause.
+        if (firstFrame && cancelRetry === null && error === null)
+          wantPlay = false;
         break;
     }
     notify();
@@ -621,6 +645,34 @@ export function createPlayer(
     seekTarget = at > 0 ? at : null;
     start(at);
   };
+
+  /**
+   * Le réseau est revenu (HTML, évènement `online`) : les essais faits sans
+   * lui ne comptent pas. Avec `retries: 0`, l'application relance elle-même :
+   * son erreur lui reste.
+   */
+  const onOnline = (): void => {
+    if (cancelRetry !== null) {
+      attempt = 0;
+      retryNow();
+    } else if (
+      error !== null &&
+      failedOffline &&
+      retries > 0 &&
+      engine !== null
+    )
+      restart(source.live ? -1 : (seekTarget ?? video.currentTime));
+  };
+  /** Page tirée du cache avant/arrière : ses minuteurs étaient suspendus (HTML, `persisted`). */
+  const onPageShow = (event: PageTransitionEvent): void => {
+    if (event.persisted) retryNow();
+  };
+  /** Onglet revenu : le navigateur y ralentit les minuteurs, l'attente a pu s'étirer. */
+  const onVisibility = (): void => {
+    if (!hidden()) retryNow();
+  };
+  const page = "window" in globalThis ? window : null;
+  const doc = "document" in globalThis ? document : null;
 
   const choose = async (): Promise<IStreamEngine | null> => {
     const forced = options.engine ?? "auto";
@@ -675,6 +727,9 @@ export function createPlayer(
   };
 
   for (const type of VIDEO_EVENTS) video.addEventListener(type, onVideo);
+  page?.addEventListener("online", onOnline);
+  page?.addEventListener("pageshow", onPageShow);
+  doc?.addEventListener("visibilitychange", onVisibility);
   cancelTick = clock.schedule(tick, TICK_MS);
   void (async () => {
     let chosen: IStreamEngine | null;
@@ -774,6 +829,9 @@ export function createPlayer(
       cancelTick?.();
       cancelTick = null;
       for (const type of VIDEO_EVENTS) video.removeEventListener(type, onVideo);
+      page?.removeEventListener("online", onOnline);
+      page?.removeEventListener("pageshow", onPageShow);
+      doc?.removeEventListener("visibilitychange", onVisibility);
       for (const handle of attached.splice(0)) handle.stop();
       engine?.destroy();
       engine = null;

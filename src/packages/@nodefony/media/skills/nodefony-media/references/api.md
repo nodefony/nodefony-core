@@ -1654,6 +1654,13 @@ hls.js ; `engine: "file"` impose le moteur fichier.
   image. Un `decode` avant toute image de la source n'a droit qu'à UNE relance. `unsupported`
   n'est jamais relancé. Un direct reprend au bord ; une VOD à sa position, ou au segment suivant
   après un `decode` sur une source `entry`.
+- **Retour du réseau ou de la page** : une relance en attente part tout de suite à `online` (compteur
+  à zéro), à `pageshow` d'une page gardée en mémoire (`persisted`), ou quand l'onglet redevient
+  visible. Une erreur définitive survenue hors ligne est effacée par `online`, sauf avec
+  `retries: 0` (l'application relance elle-même). Une vidéo en pause le reste. Un navigateur qui met
+  la vidéo en pause en cachant la page n'est pas distingué de la personne : pas de reprise d'office.
+- **Tampon derrière la lecture** (hls.js) : 30 s, ou le différé s'il est plus long (hls.js garde
+  tout par défaut) ; `hlsConfig.backBufferLength` le change, `Infinity` compris.
 - **Chien de garde** (une fois par seconde) : il ne compte ni la pause, ni l'onglet caché. Une
   `<video>` en erreur depuis 2 s devient un `decode`.
 
@@ -1759,8 +1766,9 @@ n'est déclaré à l'import. Autres exports : `NODEFONY_PLAYER_TAG`, `NODEFONY_P
 | `controls`   | `controls`  | la barre de commandes de secours                                                      |
 | `keep-frame` | `keepFrame` | la dernière image reste quand la vidéo se vide (zap, reprise, déplacement réparé)     |
 | `no-rotate`  | —           | tourner le téléphone ne met plus la vidéo en plein écran                              |
+| `no-idle`    | —           | les commandes ne s'effacent plus d'elles-mêmes : l'application s'en charge            |
 
-Tout attribut changé — sauf `muted`, `controls`, `keep-frame` et `no-rotate` — reconstruit le lecteur au microtâche suivant ;
+Tout attribut changé — sauf `muted`, `controls`, `keep-frame`, `no-rotate` et `no-idle` — reconstruit le lecteur au microtâche suivant ;
 la propriété `options` aussi. `load()` reconstruit tout de suite et annule la reconstruction
 programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
 
@@ -1813,6 +1821,17 @@ seek | time | live | mute | volume | rate | text | audio | pip | fullscreen)` ; 
   page revient où elle était. Sans `popover` (iOS 16), un ancêtre `transform` ou
   `backdrop-filter` l'enferme encore.
 - **Déplacé dans la page** (`append` ailleurs), il garde son lecteur et sa position.
+- **Slots `start` et `end`** : TES boutons dans la barre de la lib — après la lecture, et avant l'image
+  dans l'image. Les flèches les parcourent avec les autres (sauf un `role` ou un bouton désactivé) ; une
+  touche que ton bouton traite (`preventDefault`) n'agit pas deux fois. À préférer à une barre refaite :
+  taille au doigt, plein écran d'iPhone, langues et focus y sont déjà réglés. **Slot `overlay`** : ce qui
+  se pose entre l'image et la barre (titre, attente, panneau).
+- **`fullscreenHost`** (`{ active, toggle() } | null`) : quand c'est un cadre à toi qui passe en plein
+  écran (la vidéo et son guide), le bouton, `f` et le double toucher y mènent. Repose l'objet quand
+  `active` change.
+- **Retard sur le direct** : le bouton dit « Direct −12 s » quand on a pris plus de 6 s sur le plus
+  court retard atteint depuis le chargement ; le toucher y ramène. Le retard NORMAL d'un flux (trois
+  segments d'ordinaire, RFC 8216 § 6.3.3) n'est pas affiché : ce n'est pas un retard de la personne.
 - **Slot `controls`** : tes commandes y remplacent la barre de secours. Leur nom accessible
   contient le texte visible (WCAG 2.5.3 ; axe `label-content-name-mismatch`).
 - **Sans `controls` ni slot rempli, l'élément est une surface** : ni `tabindex`, ni touches, ni

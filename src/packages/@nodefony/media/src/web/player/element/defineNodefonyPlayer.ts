@@ -56,6 +56,7 @@ export const NODEFONY_PLAYER_ATTRIBUTES = [
   "audio-lang",
   "keep-frame",
   "no-rotate",
+  "no-idle",
 ] as const;
 
 /** Les événements de la `<video>`, relayés sur l'élément sans changer de forme. */
@@ -93,6 +94,12 @@ export type INodefonyPlayerOptions = Omit<
   IPlayerOptions,
   "source" | "paff" | "autoplay" | "audioLang"
 >;
+
+/** Le plein écran tenu par l'application : bouton, touche et double toucher y mènent. */
+export interface INodefonyFullscreenHost {
+  readonly active: boolean;
+  toggle(): void;
+}
 
 /** Ce qui dessine dans le canvas de l'élément (le désentrelaceur, `deinterlace`). */
 export type NodefonyCanvasRenderer = (
@@ -163,6 +170,8 @@ export interface INodefonyPlayerElement extends HTMLElement {
   /** L'élément remplit l'écran, par le navigateur ou par lui-même. */
   readonly fullscreen: boolean;
   toggleFullscreen(): Promise<void>;
+  /** Un cadre de l'application passe en plein écran à la place de l'élément ; à reposer quand son état change. */
+  fullscreenHost: INodefonyFullscreenHost | null;
   addEventListener<K extends keyof INodefonyPlayerEventMap>(
     type: K,
     listener: (
@@ -207,17 +216,8 @@ const SEEK_STEP_S = 10;
 const VOLUME_STEP = 0.1;
 /** Sans geste pendant ce temps, en lecture, les commandes s'effacent. */
 const IDLE_MS = 3000;
-/** Les commandes parcourues par gauche et droite (la barre de position garde ses flèches). */
-const ROVING = [
-  "play",
-  "live",
-  "mute",
-  "rate",
-  "text",
-  "audio",
-  "pip",
-  "fullscreen",
-] as const;
+/** Au-delà de ce retard (s), « Direct » dit de combien on s'en est éloigné. */
+const LIVE_SLACK_S = 6;
 const RATES = [1, 1.25, 1.5, 2, 0.5];
 /** Deux touchers dans ce délai : un double toucher. */
 const DOUBLE_TAP_MS = 300;
@@ -563,6 +563,10 @@ export function defineNodefonyPlayer(
         return;
       }
       if (name === "no-rotate") return; // relu à chaque rotation
+      if (name === "no-idle") {
+        this.#wake();
+        return;
+      }
       if (name === "keep-frame") {
         if (after === null) this.#release();
         return;
@@ -767,10 +771,24 @@ export function defineNodefonyPlayer(
       if (this.#player === null) this.#rebuild();
       else this.#player.reload();
     }
+    get fullscreenHost(): INodefonyFullscreenHost | null {
+      return this.#host;
+    }
+    set fullscreenHost(value: INodefonyFullscreenHost | null) {
+      this.#host = value;
+      this.#render();
+    }
     get fullscreen(): boolean {
-      return this.#filling || document.fullscreenElement === this;
+      return (
+        this.#host?.active ??
+        (this.#filling || document.fullscreenElement === this)
+      );
     }
     async toggleFullscreen(): Promise<void> {
+      if (this.#host !== null) {
+        this.#host.toggle();
+        return;
+      }
       if (this.#filling) {
         this.#fill(false);
         return;
@@ -797,6 +815,9 @@ export function defineNodefonyPlayer(
 
     /** L'élément remplit la fenêtre sans l'API plein écran. */
     #filling = false;
+    #host: INodefonyFullscreenHost | null = null;
+    /** Le plus court retard sur le direct depuis le chargement (s). */
+    #edge = Number.POSITIVE_INFINITY;
     /** Rend la page au clavier et aux lecteurs d'écran, et à sa place. */
     #unfill: (() => void) | null = null;
     #unrotate: (() => void) | null = null;
@@ -867,6 +888,7 @@ export function defineNodefonyPlayer(
 
     #rebuild(): void {
       this.#rebuildQueued = false;
+      this.#edge = Number.POSITIVE_INFINITY;
       this.#teardown();
       if (!this.isConnected || this.src === "") {
         this.#render();
@@ -1023,8 +1045,6 @@ export function defineNodefonyPlayer(
       p.seek.setAttribute("aria-label", l.seek);
       p.volume.setAttribute("aria-label", l.volume);
       p.pip.setAttribute("aria-label", l.pip);
-      p.live.textContent = l.live;
-      p.live.setAttribute("aria-label", l.goLive);
       p.retry.textContent = l.retry;
     }
 
@@ -1079,6 +1099,18 @@ export function defineNodefonyPlayer(
         !state.live && Number.isFinite(state.duration) && state.duration > 0;
       p.seek.hidden = !vod;
       p.live.hidden = !state.live;
+      // Le retard normal dépend du flux (trois segments d'ordinaire) : on
+      // compte à partir du plus court retard atteint par ce lecteur.
+      const latency = state.latency ?? 0;
+      if (latency > 0) this.#edge = Math.min(this.#edge, latency);
+      const late = Math.max(0, Math.round(latency - this.#edge));
+      const lag = late < LIVE_SLACK_S ? l.live : `${l.live} −${late} s`;
+      if (p.live.textContent !== lag) p.live.textContent = lag;
+      p.live.toggleAttribute("data-on", late < LIVE_SLACK_S);
+      p.live.setAttribute(
+        "aria-label",
+        lag === l.live ? l.goLive : `${lag}, ${l.goLive}`,
+      );
       p.time.hidden = state.live; // le bouton « Direct » le dit déjà
       p.rate.hidden = !vod;
       if (vod) {
@@ -1144,15 +1176,16 @@ export function defineNodefonyPlayer(
       if (target === p.volume) return "volume";
       if (target === this.#parts.seek) return "seek";
       if (
-        target instanceof HTMLButtonElement &&
-        this.shadowRoot?.contains(target) === true
+        target === p.retry ||
+        this.#roving().some((button) => button === target)
       )
         return "button";
       return null;
     }
 
     #onKey(e: KeyboardEvent): void {
-      if (e.ctrlKey || e.metaKey || e.altKey || !this.#interactive()) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!this.#interactive()) return;
       const zone = this.#zone(e.composedPath()[0]);
       if (zone === null) return;
       const action = playerKeyAction(e.key, {
@@ -1239,9 +1272,7 @@ export function defineNodefonyPlayer(
         case "focus-previous":
         case "focus-next": {
           const list = this.#roving();
-          const at = list.findIndex(
-            (b) => b === this.shadowRoot?.activeElement,
-          );
+          const at = list.findIndex((b) => b.matches(":focus"));
           const step = action === "focus-next" ? 1 : -1;
           list[(at + step + list.length) % list.length]?.focus();
           return;
@@ -1277,17 +1308,30 @@ export function defineNodefonyPlayer(
       return this.#parts.slot.assignedElements()[0] ?? null;
     }
 
-    /** Les commandes visibles que parcourent gauche et droite. */
+    /** Les boutons visibles que parcourent gauche et droite, ceux de l'application compris. */
     #roving(): HTMLButtonElement[] {
-      return ROVING.map((part) => this.#parts[part]).filter(
-        // Ni cachée, ni retirée par la largeur (`@container`).
-        (b) => b.getClientRects().length > 0,
-      );
+      const all: HTMLButtonElement[] = [];
+      for (const child of this.#parts.controls.children)
+        for (const el of child instanceof HTMLSlotElement
+          ? child.assignedElements()
+          : [child])
+          for (const b of [el, ...el.querySelectorAll("button")])
+            // Ni un choix d'un menu ouvert, ni éteint, ni caché, ni retiré
+            // par la largeur (`@container`).
+            if (
+              b instanceof HTMLButtonElement &&
+              !b.matches("[role],:disabled") &&
+              b.getClientRects().length > 0
+            )
+              all.push(b);
+      return all;
     }
 
     #wake(): void {
       this.removeAttribute("data-idle");
       if (this.#idleTimer !== null) clearTimeout(this.#idleTimer);
+      // L'application décide elle-même quand la barre s'efface.
+      if (this.hasAttribute("no-idle")) return;
       this.#idleTimer = setTimeout(() => {
         // Le focus VISIBLE sur une commande (la nôtre, ou celle de
         // l'application dans le slot) : la barre reste, sinon il se perdrait.

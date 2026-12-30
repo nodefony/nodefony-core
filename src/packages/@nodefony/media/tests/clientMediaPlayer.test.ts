@@ -623,7 +623,10 @@ describe("player — première image et chien de garde", () => {
   });
 
   it("onglet caché : le délai ne court pas (Chrome y suspend l'image)", async () => {
-    vi.stubGlobal("document", { visibilityState: "hidden" });
+    vi.stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), { visibilityState: "hidden" }),
+    );
     const r = await rig();
     r.clock.advance(60_000);
     expect(r.events).toEqual([]);
@@ -1868,6 +1871,138 @@ describe("player — branchements et destruction", () => {
     expect(r.video.paused).toBe(false);
     r.player.pause();
     expect(r.video.paused).toBe(true);
+  });
+});
+
+// ── Retour du réseau, retour de la page ──
+
+describe("player — retour du réseau et de la page", () => {
+  /** Une page : fenêtre, document, réseau. */
+  const page = () => {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: "visible",
+    });
+    const nav = { onLine: true };
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("navigator", nav);
+    const show = (persisted: boolean) =>
+      win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    const visibility = (state: "visible" | "hidden") => {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    return { win, doc, nav, show, visibility };
+  };
+  const made = () => FakeHls.instances.length;
+
+  it("une relance en attente part aussitôt, une seule fois, quels que soient les signaux", async () => {
+    const p = page();
+    const r = await rig();
+    firstImage(r);
+    r.video.currentTime = 40;
+    lastHls().fatal("networkError");
+    expect(r.player.state.phase).toBe("retrying");
+    p.visibility("hidden");
+    p.show(false);
+    expect(made()).toBe(1);
+    p.visibility("visible");
+    p.show(true);
+    p.win.dispatchEvent(new Event("online"));
+    expect(made()).toBe(2);
+    expect(lastHls().config["startPosition"]).toBe(40);
+    // Le minuteur d'avant est annulé : pas de second lecteur à son échéance.
+    r.clock.advance(5000);
+    expect(made()).toBe(2);
+  });
+
+  it("une lecture saine n'est pas touchée", async () => {
+    const p = page();
+    const r = await rig();
+    firstImage(r);
+    p.win.dispatchEvent(new Event("online"));
+    p.show(true);
+    p.visibility("visible");
+    expect(made()).toBe(1);
+    expect(r.video.plays).toBe(1);
+  });
+
+  it("mise en pause par la personne : la relance ne relit pas", async () => {
+    const p = page();
+    const r = await rig();
+    firstImage(r);
+    r.player.pause();
+    lastHls().fatal("networkError");
+    p.win.dispatchEvent(new Event("online"));
+    expect(made()).toBe(2);
+    expect(r.video.plays).toBe(1);
+    expect(r.video.paused).toBe(true);
+  });
+
+  it("erreur définitive hors ligne : `online` l'efface et relit ; en ligne, ou avec `retries: 0`, elle reste", async () => {
+    const p = page();
+    const die = async (retries: number, onLine: boolean) => {
+      const r = await rig({ retries });
+      firstImage(r);
+      p.nav.onLine = onLine;
+      for (let i = 0; i <= retries; i++) {
+        lastHls().fatal("networkError");
+        r.clock.advance(1000 * (i + 1));
+      }
+      expect(r.player.state.phase).toBe("error");
+      // La vidéo vidée peut dire `pause` : ce n'est pas la personne.
+      r.video.pause();
+      const { plays } = r.video;
+      p.nav.onLine = true;
+      p.win.dispatchEvent(new Event("online"));
+      const again = r.video.plays - plays;
+      const { phase } = r.player.state;
+      r.player.destroy();
+      return [phase, again];
+    };
+    expect(await die(2, false)).toEqual(["loading", 1]);
+    expect(await die(2, true)).toEqual(["error", 0]);
+    expect(await die(0, false)).toEqual(["error", 0]);
+  });
+
+  it("`destroy` retire tous les écouteurs de la page", async () => {
+    const p = page();
+    const count = (target: EventTarget) => {
+      const live = new Set<string>();
+      vi.spyOn(target, "addEventListener").mockImplementation((t) => {
+        live.add(t);
+      });
+      vi.spyOn(target, "removeEventListener").mockImplementation((t) => {
+        live.delete(t);
+      });
+      return live;
+    };
+    const [win, doc] = [count(p.win), count(p.doc)];
+    const r = await rig();
+    expect([...win, ...doc].toSorted()).toEqual([
+      "online",
+      "pageshow",
+      "visibilitychange",
+    ]);
+    r.player.destroy();
+    expect([...win, ...doc]).toEqual([]);
+  });
+});
+
+describe("player — tampon derrière la lecture (hls.js)", () => {
+  it("30 s par défaut ; au moins le différé ; l'application garde le dernier mot", async () => {
+    const back = async (o: Partial<IPlayerOptions>) => {
+      await rig(o);
+      return lastHls().config["backBufferLength"];
+    };
+    const live = { url: "/l.m3u8", live: true };
+    expect(await back({})).toBe(30);
+    expect(await back({ source: live, timeshift: 60 })).toBe(60);
+    expect(await back({ hlsConfig: { backBufferLength: 10 } })).toBe(10);
+    expect(
+      await back({ hlsConfig: { backBufferLength: Number.POSITIVE_INFINITY } }),
+    ).toBe(Number.POSITIVE_INFINITY);
   });
 });
 

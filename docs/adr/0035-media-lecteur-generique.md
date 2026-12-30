@@ -426,7 +426,9 @@ Un kiosque passe `retries: Infinity`. **Exception** (2026-12-07) : un
 segment suivant (ce qui couvre encore le segment d'arrivée refusé) ; un flux
 que le navigateur ne décode pas ne guérit pas au cinquième essai. Mesuré sur
 les enregistrements PAFF n° 4 et 6 dans Chrome : erreur codée en 4,5–5 s au
-lieu de 28 s. Rien ne court en pause, lecture refusée
+lieu de 28 s. Retour du réseau
+(`online`), page tirée du cache avant/arrière, onglet redevenu visible : la
+relance en attente part aussitôt (2026-12-30). Rien ne court en pause, lecture refusée
 (pas de geste) ou onglet caché (Chrome y suspend le décodage de l'image).
 Erreurs codées par `PlayerError.reason` (`unsupported`, `network`, `decode`,
 `no-picture`, `stalled`) — `reason` et non `code`, comme `MediaRouteError` :
