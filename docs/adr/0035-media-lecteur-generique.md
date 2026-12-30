@@ -958,7 +958,9 @@ réception, des images de référence peuvent manquer juste après l'image clé 
 12 refus sur 12 dans Chrome ; il passe désormais à la clé suivante (0 sur 24), sauf
 si le SPS annonce ces trous (`gaps_in_frame_num_value_allowed_flag`, §8.2.5.2).
 Sur 1213 clés en régime établi, rien ne change (3 refus, images abîmées à la
-réception ; mêmes 80 110 images) ; 24 départs réels sur 11 chaînes : 0 refus.
+réception ; mêmes 80 110 images) ; 22 départs réels sur 11 chaînes : 0 refus,
+avant comme après — le trou y est absent, ils ne prouvent que l'absence de
+régression.
 
 Budgets fixés par l'auteur le 2026-12-30, en chiffres ronds : `media/format`
 9 Ko (8,49 mesuré), `media/server` 12 Ko (11,45 mesuré). Coût d'une arrivée,
