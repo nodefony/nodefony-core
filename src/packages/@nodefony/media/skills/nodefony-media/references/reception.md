@@ -125,4 +125,6 @@ l'ultra-HD. Tester d'abord avec `dvbv5-scan` et `probe.mjs` sur une capture.
 Un lecteur d'Apple en HLS natif qui veut du fMP4 ; un écran qui ne lit pas le PAFF ; une langue en
 HE-AAC v2 **que quelqu'un écoute** ; un son que l'écran ne sait pas lire. Le relais passe alors de la
 réception directe à ffmpeg **en gardant la numérotation** (`startNumber`), après une
-`EXT-X-DISCONTINUITY` : les spectateurs déjà là ne relancent rien.
+`EXT-X-DISCONTINUITY`. Constaté sur la petite carte (C) : l'écran déjà ouvert se coupe ≈ 9 s le temps que
+l'encodeur démarre, puis repart seul. À faire pour l'éviter : donner les paquets déjà reçus à l'encodeur
+(son entrée standard), à côté du découpeur, au lieu de rouvrir la source (S).
