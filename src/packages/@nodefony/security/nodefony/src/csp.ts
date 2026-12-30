@@ -46,6 +46,30 @@ const SCRIPT_DIRECTIVES: ReadonlySet<string> = new Set([
   "script-src-attr",
 ]);
 
+// Directive ABSENTE → celles dont le navigateur se replie, de la plus proche à la
+// plus générale (W3C CSP3 § « Get fetch directive fallback list » ; les trois
+// directives qui servent elles-mêmes de repli finissent sur `default-src`).
+const FALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["script-src", ["default-src"]],
+  ["script-src-elem", ["script-src", "default-src"]],
+  ["script-src-attr", ["script-src", "default-src"]],
+  ["style-src", ["default-src"]],
+  ["style-src-elem", ["style-src", "default-src"]],
+  ["style-src-attr", ["style-src", "default-src"]],
+  ["child-src", ["default-src"]],
+  ["worker-src", ["child-src", "script-src", "default-src"]],
+  ["frame-src", ["child-src", "default-src"]],
+  ["connect-src", ["default-src"]],
+  ["manifest-src", ["default-src"]],
+  ["object-src", ["default-src"]],
+  ["media-src", ["default-src"]],
+  ["font-src", ["default-src"]],
+  ["img-src", ["default-src"]],
+]);
+
+/** Nonce, empreinte ou `'strict-dynamic'` : ne désignent qu'un script ou un style. */
+const SIGNATURE_SOURCE = /^'(?:nonce-|sha(?:256|384|512)-|strict-dynamic'$)/i;
+
 /**
  * Dit si une source CSP ouvre la directive à n'importe quel contenu.
  *
@@ -124,13 +148,13 @@ export function findOverbroadSources(
 /**
  * Relève les sources de scripts d'un fragment que `'strict-dynamic'` rend inertes.
  *
- * Sous `'strict-dynamic'` dans `script-src`, un navigateur CSP3 ignore les hôtes
+ * Sous `'strict-dynamic'` dans la directive appliquée, un navigateur CSP3 ignore les hôtes
  * et les schémas : un script n'est admis que signé, ou chargé par un script
  * signé (W3C CSP3 § « strict-dynamic »). La source reste utile à un navigateur
  * CSP2 ; on la garde, mais son auteur doit savoir qu'elle n'ouvre rien.
  *
  * @param fragment - directives déclarées par un module.
- * @param policy - politique à laquelle le fragment s'ajoute.
+ * @param policy - politique servie, fragment compris.
  * @returns les paires `[directive, source]` inertes ; vide sans `'strict-dynamic'`.
  */
 export function findInertScriptSources(
@@ -138,15 +162,24 @@ export function findInertScriptSources(
   policy: string,
 ): Array<[string, string]> {
   const out: Array<[string, string]> = [];
-  let strictDynamic: boolean | null = null;
+  let directives: Map<string, string[]> | null = null;
   for (const name in fragment) {
     if (!SCRIPT_DIRECTIVES.has(name.toLowerCase())) continue;
-    strictDynamic ??= parseCsp(policy).some(
-      ([n, sources]) =>
-        n.toLowerCase() === "script-src" &&
-        sources.includes("'strict-dynamic'"),
+    directives ??= new Map(
+      parseCsp(policy)
+        .reverse() // d'une directive répétée, la première gagne
+        .map(([n, sources]) => [n.toLowerCase(), sources]),
     );
-    if (!strictDynamic) return out;
+    const key = name.toLowerCase();
+    const applied = directives.has(key)
+      ? key
+      : FALLBACKS.get(key)?.find((f) => directives?.has(f));
+    if (
+      applied === undefined ||
+      !directives.get(applied)?.includes("'strict-dynamic'")
+    ) {
+      continue;
+    }
     for (const source of fragment[name] ?? []) {
       if (!source.startsWith("'")) out.push([name, source]);
     }
@@ -211,7 +244,13 @@ export function serializeCsp(directives: Array<[string, string[]]>): string {
  *
  * - directive déjà dans la base → ses sources sont COMPLÉTÉES (dédupliquées,
  *   ordre base d'abord puis ajouts) ;
- * - directive absente → AJOUTÉE en fin (ordre d'apparition des fragments).
+ * - directive absente → AJOUTÉE en fin (ordre d'apparition des fragments), en
+ *   partant des sources que son REPLI lui donnait : écrire `script-src-elem`
+ *   coupe le repli sur `script-src`, donc perdrait le nonce de la page. L'ordre
+ *   des fragments n'y change rien : l'héritage se lit après toutes les additions.
+ *   Seule exception, une contribution réduite à `'none'` : elle durcit, et
+ *   n'hérite de rien ;
+ * - noms comparés sans casse ; d'une directive répétée, seule la première compte.
  *
  * Pur + déterministe : recalculé uniquement quand un module (dé)enregistre ses
  * origines (jamais par requête). Le résultat repart dans `SecurityHeaders`, qui
@@ -234,25 +273,71 @@ export function mergeCspFragments(
   const directives = parseCsp(base);
   // Index nom → sources (référence partagée avec `directives` pour l'append).
   const index = new Map<string, string[]>();
-  for (const [name, src] of directives) index.set(name, src);
+  for (const [name, src] of directives) {
+    const key = name.toLowerCase();
+    if (!index.has(key)) index.set(key, src);
+  }
+  // Directives créées par un fragment, dont le repli reste à hériter.
+  const created = new Set<string>();
 
   for (const fragment of fragments) {
     assertCspFragment(fragment, "fusion");
     for (const name in fragment) {
       const additions = fragment[name];
       if (additions === undefined || additions.length === 0) continue;
-      let sources = index.get(name);
+      const key = name.toLowerCase();
+      let sources = index.get(key);
       if (!sources) {
         sources = [];
-        index.set(name, sources);
-        directives.push([name, sources]);
+        index.set(key, sources);
+        directives.push([key, sources]);
+        created.add(key);
       }
       for (const src of additions) {
         if (!sources.includes(src)) sources.push(src);
       }
     }
   }
+  for (const name of created) inheritFallback(name, index, created);
   return serializeCsp(directives);
+}
+
+/**
+ * Place en tête d'une directive créée les sources de la directive dont elle se
+ * repliait, elle-même complétée d'abord si un fragment vient aussi de la créer.
+ *
+ * Nonce, empreintes et `'strict-dynamic'` ne passent qu'à une directive de
+ * script ou de style, et jamais à côté d'un `'unsafe-inline'` demandé : le
+ * navigateur ignorerait ce dernier, et la contribution n'ouvrirait plus rien.
+ *
+ * @param name - directive créée, en minuscules.
+ * @param index - sources de chaque directive de la politique, modifiées en place.
+ * @param created - directives encore à compléter ; `name` en est retirée.
+ */
+function inheritFallback(
+  name: string,
+  index: ReadonlyMap<string, string[]>,
+  created: Set<string>,
+): void {
+  if (!created.delete(name)) return;
+  const own = index.get(name);
+  if (own === undefined || own.every(isNoneSource)) return;
+  const fallback = FALLBACKS.get(name)?.find((f) => index.has(f));
+  if (fallback === undefined) return;
+  inheritFallback(fallback, index, created);
+  const keepSignatures =
+    (name.startsWith("script-src") || name.startsWith("style-src")) &&
+    !own.some((s) => s.toLowerCase() === "'unsafe-inline'");
+  const inherited = (index.get(fallback) ?? []).filter(
+    (s) => keepSignatures || !SIGNATURE_SOURCE.test(s),
+  );
+  const all = new Set([...inherited, ...own].filter((s) => !isNoneSource(s)));
+  own.splice(0, own.length, ...all);
+}
+
+/** `'none'` n'a de sens que seul : à côté d'une autre source, il est ignoré. */
+function isNoneSource(source: string): boolean {
+  return source.toLowerCase() === "'none'";
 }
 
 /** Directive réservée aux réponses servies en TLS (ADR-0024 §C6). */
