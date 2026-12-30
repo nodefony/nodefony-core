@@ -627,8 +627,13 @@ attendent une décision ou un essai.
 La mesure tranche la question « serveur ou client » : **dans Chrome, le
 réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
 
-- **Chrome, Edge, Chromium du kiosque : ré-encodage par le serveur.** C'est la
-  seule voie qui marche aujourd'hui **[mesuré]** ; c'est la valeur par défaut.
+- **Chrome, Edge (ordinateur) : ré-encodage par le serveur.** C'est la seule voie
+  qui marche aujourd'hui **[mesuré sur Mac]** ; c'est la valeur par défaut.
+- **Chromium du kiosque (Pi 3) : copie [mesuré le 2026-12-30].** Son décodeur
+  matériel lit le PAFF 1920×1080 à 25 images/s, en TS par hls.js comme en fMP4
+  réassemblé. Le refus constaté sur Mac lui avait été prêté sans essai, et le
+  ré-encodage n'y tient pas le temps réel. Un refus du décodeur rend la main à
+  la variante ré-encodée.
 - **Safari, iPhone : copie.** Le HLS natif lit le PAFF en TS **[constaté sur
   Mac le 2026-12-06 ; démarrage hésitant, voir le Contexte]**. Le réassemblage
   (`mergePaffSegment`) ne sert que si Safari reçoit du fMP4 (MSE ou MMS) : le
