@@ -57,5 +57,5 @@ const node = new AudioWorkletNode(context, "filter", {
 Un AudioWorklet n'a pas de `fetch` : le module compilé lui arrive par `processorOptions`. Le fichier du
 processeur doit tenir en un seul fichier JavaScript, car Vite le recopie sans suivre ses imports.
 
-Un refus lève une `MediaRuntimeError`, dont `code` nomme la cause : `insecure-context`,
+Un refus lève une `MediaRuntimeError`, dont `reason` nomme la cause : `insecure-context`,
 `unreachable`, `wasm-blocked`, `wasm-invalid`, `kernel-incompatible`, `processor-refused`.

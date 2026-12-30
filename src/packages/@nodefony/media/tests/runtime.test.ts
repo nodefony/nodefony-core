@@ -66,9 +66,9 @@ describe("compileWasm", () => {
   it("nomme la cause d'un refus", async () => {
     await expect(
       compileWasm(wasmResponse("application/wasm", 404)),
-    ).rejects.toMatchObject({ code: "unreachable" });
+    ).rejects.toMatchObject({ reason: "unreachable" });
     await expect(compileWasm(new Uint8Array([1, 2]))).rejects.toMatchObject({
-      code: "wasm-invalid",
+      reason: "wasm-invalid",
     });
   });
 
@@ -188,11 +188,11 @@ describe("addProcessor", () => {
     let open = false;
     const { context } = fakeContext(() => open);
     await expect(addProcessor(context, "/a.js")).rejects.toMatchObject({
-      code: "processor-refused",
+      reason: "processor-refused",
     });
     await expect(
       addProcessor(context, "/a.js", () => ""),
-    ).rejects.toMatchObject({ code: "processor-refused" });
+    ).rejects.toMatchObject({ reason: "processor-refused" });
     open = true;
     await addProcessor(context, "/a.js");
   });
@@ -200,7 +200,7 @@ describe("addProcessor", () => {
   it("nomme le contexte non sécurisé", async () => {
     const context: BaseAudioContext = Object.create(null);
     await expect(addProcessor(context, "/a.js")).rejects.toMatchObject({
-      code: "insecure-context",
+      reason: "insecure-context",
     });
   });
 });

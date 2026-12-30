@@ -1,5 +1,5 @@
 /** Pourquoi le socle média refuse : un code stable, à tester à la place du message. */
-export type MediaRuntimeErrorCode =
+export type MediaRuntimeErrorReason =
   /** Page servie en http hors de localhost : le navigateur retire AudioWorklet. */
   | "insecure-context"
   /** Fichier introuvable, réseau coupé, ou refusé par `connect-src`. */
@@ -15,20 +15,16 @@ export type MediaRuntimeErrorCode =
 
 /** Refus du socle média, avec sa cause d'origine dans `cause`. */
 export class MediaRuntimeError extends Error {
-  /**
-   * Cause du refus.
-   *
-   * @experimental
-   */
-  readonly code: MediaRuntimeErrorCode;
+  /** Cause du refus. */
+  readonly reason: MediaRuntimeErrorReason;
 
   constructor(
-    reason: MediaRuntimeErrorCode,
+    reason: MediaRuntimeErrorReason,
     message: string,
     options?: ErrorOptions,
   ) {
     super(message, options);
     this.name = "MediaRuntimeError";
-    this.code = reason;
+    this.reason = reason;
   }
 }

@@ -12,4 +12,4 @@ export {
   type IAudioKernelOptions,
 } from "./audioKernel";
 export { addProcessor } from "./processor";
-export { MediaRuntimeError, type MediaRuntimeErrorCode } from "./errors";
+export { MediaRuntimeError, type MediaRuntimeErrorReason } from "./errors";

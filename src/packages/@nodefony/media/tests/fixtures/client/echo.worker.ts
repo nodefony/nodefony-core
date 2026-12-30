@@ -7,7 +7,7 @@ async function compileHere(): Promise<string> {
     await compileWasm(new URL("./native/gain.wasm", import.meta.url));
     return "ok";
   } catch (error) {
-    return error instanceof MediaRuntimeError ? error.code : String(error);
+    return error instanceof MediaRuntimeError ? error.reason : String(error);
   }
 }
 

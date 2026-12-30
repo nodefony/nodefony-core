@@ -136,7 +136,7 @@ const cases = {
 const results = {};
 for (const [name, run] of Object.entries(cases)) {
   try { results[name] = await limit(run()); }
-  catch (error) { results[name] = error.code && typeof error.code === "string" ? error.code : "✗ " + error.message; }
+  catch (error) { results[name] = typeof error.reason === "string" ? error.reason : "✗ " + error.message; }
 }
 const answer = await fetch("/report", { method: "POST", body: JSON.stringify(results) });
 const next = await answer.text();

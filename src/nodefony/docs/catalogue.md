@@ -139,6 +139,12 @@ deux hubs temps réel qui ne se parlent pas.
 Avec une base (`drizzle` ou `mongoose`), un message en attente est rangé AVANT l'envoi et repris
 après un redémarrage ; sans base, il attend en mémoire, et toute perte est comptée.
 
+## Son et image du navigateur
+
+| Paquet            | Prends-le quand…                                                                                                                                                 | Ne le prends pas si…                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@nodefony/media` | ta page charge un Worker, un AudioWorklet ou du WebAssembly, ou lit un média par une URL `blob:` : il règle la politique de contenu et nomme la cause d'un refus | tu cherches un lecteur ou une console audio prêts à l'emploi : ce paquet expérimental ne les a pas encore |
+
 ## Intelligence artificielle
 
 | Paquet         | Prends-le quand…                                                                                                                                      | Ne le prends pas si…                 |
@@ -181,7 +187,9 @@ dossier.
   { "icon": "🧰", "title": "@nodefony/devkit", "href": "../../packages/@nodefony/devkit/docs/index.md",
     "desc": "Carte de visite de l'application, portes de découverte pour un agent.", "meta": "développement" },
   { "icon": "📨", "title": "@nodefony/notification", "href": "../../packages/@nodefony/notification/docs/index.md",
-    "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" }
+    "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" },
+  { "icon": "🎧", "title": "@nodefony/media", "href": "../../packages/@nodefony/media/docs/index.md",
+    "desc": "Worker, AudioWorklet et WebAssembly dans la page, sous une politique de contenu stricte.", "meta": "expérimental" }
 ]
 ```
 
