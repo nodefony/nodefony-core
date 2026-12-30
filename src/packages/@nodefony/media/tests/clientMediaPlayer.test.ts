@@ -516,6 +516,36 @@ describe("player — première image et chien de garde", () => {
     expect(r.events).toEqual([]);
   });
 
+  it("image montrée mais vidéo restée en pause sans pause demandée : la lecture est redemandée", async () => {
+    const r = await rig();
+    firstImage(r);
+    r.video.paused = true; // le chargement a annulé `play()`, sans évènement
+    const before = r.video.plays;
+    r.clock.advance(1000);
+    expect(r.video.plays).toBe(before + 1);
+    expect(r.video.paused).toBe(false);
+  });
+
+  it("lecture redemandée trois fois au plus ; jamais après une vraie pause", async () => {
+    const r = await rig();
+    firstImage(r);
+    let asked = 0;
+    r.video.paused = true;
+    r.video.play = () => {
+      asked++;
+      return Promise.reject(new Error("NotAllowedError"));
+    };
+    r.clock.advance(20_000);
+    expect(asked).toBe(3);
+
+    const p = await rig();
+    firstImage(p);
+    p.player.pause();
+    const before = p.video.plays;
+    p.clock.advance(20_000);
+    expect(p.video.plays).toBe(before);
+  });
+
   it("onglet caché : le délai ne court pas (Chrome y suspend l'image)", async () => {
     vi.stubGlobal("document", { visibilityState: "hidden" });
     const r = await rig();

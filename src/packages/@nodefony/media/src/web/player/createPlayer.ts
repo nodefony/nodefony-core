@@ -172,6 +172,8 @@ const MAX_RETRY_DELAY_MS = 30_000;
 /** En deçà, une attente ne s'affiche pas (Safari repasse par `waiting` 25 à 430 ms juste après `playing`). */
 const WAITING_MS = 300;
 const TICK_MS = 1000;
+/** Lectures perdues redemandées, par chargement. */
+const MAX_REPLAYS = 3;
 /** Une `MediaError` dont le moteur ne fait rien au-delà : relance (jamais d'attente sans fin). */
 const MEDIA_ERROR_GRACE_MS = 2000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`, en clair : la constante n'existe pas sans DOM. */
@@ -222,6 +224,8 @@ export function createPlayer(
   let engine: IStreamEngine | null = null;
   let destroyed = false;
   let wantPlay = options.autoplay ?? true;
+  /** Lectures redemandées depuis le chargement (cf `tick`). */
+  let replays = 0;
   let audioLang = options.audioLang ?? null;
   /** La qualité gardée d'un chargement à l'autre ; `null` : au débit. */
   let level: number | null = null;
@@ -379,6 +383,7 @@ export function createPlayer(
     mediaErrorMs = 0;
     lastTime = lastFrames = -1;
     stillMs = blindMs = 0;
+    replays = 0;
     stopWaiting();
     emptying("load");
     engine.load({
@@ -459,6 +464,20 @@ export function createPlayer(
         ),
       );
       return;
+    }
+    // Lecture voulue, données là, et vidéo pourtant en pause sans que personne
+    // l'ait demandé : le premier `play()` s'est perdu (un chargement qui le
+    // suit l'annule sans évènement, HTML § media element load algorithm).
+    // Redemandée, sans insister : un refus du navigateur reste un refus.
+    if (
+      wantPlay &&
+      video.paused &&
+      !video.ended &&
+      video.readyState >= HAVE_CURRENT_DATA &&
+      replays < MAX_REPLAYS
+    ) {
+      replays++;
+      video.play().catch(() => undefined);
     }
     const playing = !video.paused && !video.ended;
     const frames = shownFrames();
