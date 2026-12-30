@@ -1,6 +1,7 @@
 # Le socle et les kits — proposition
 
-**Statut : PROPOSÉ le 2026-12-30, rien n'est codé.** À valider point par point (§ 8).
+**Statut : PROPOSÉ le 2026-12-30, rien n'est codé.** Validé à ce jour : le statut expérimental ; le
+reste, point par point (§ 8).
 
 **Demandé par l'auteur le 2026-12-30** : la lib média sort du client `nodefony` et devient un module,
 `@nodefony/media` ; la 10.1 l'attend ; le travail média ne doit jamais attendre une version de
@@ -167,7 +168,7 @@ Le contrat D25 connaît deux destinations, la carte son et le flux. Il doit acce
 | ------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------- |
 | un participant = son + image                            | une source, par une piste (`ISourceHost.input`)                      | existe                                            |
 | il arrive et part seul                                  | `onOffers`                                                           | **à ajouter** (§ 3.1)                             |
-| il n'entend pas sa propre voix (N-1)                    | `mixMinus` de la console                                             | existe                                            |
+| il n'entend pas sa propre voix (N-1)                    | `createMixMinus` de la console (coût en N² : N × (N − 1) envois)     | existe                                            |
 | ce qu'on lui envoie                                     | une sortie `stream`                                                  | existe                                            |
 | demander une image plus petite quand il est en vignette | la source sait à quelle taille on la montre                          | **à ajouter** : `image.want(largeur)`, facultatif |
 | signalisation                                           | `@nodefony/realtime`                                                 | existe dans le core                               |
@@ -206,7 +207,7 @@ d'images, dépôt des kits.
 ## 8. À valider
 
 1. **Le socle est petit** ; la régie, le lecteur et le son 3D sont des kits, hors du core.
-2. **Le socle sort expérimental** en 10.1.
+2. **Le socle sort expérimental** en 10.1. — **VALIDÉ par l'auteur le 2026-12-30.**
 3. **Un seul dépôt** pour tous les kits.
 4. **Les calques remplacent l'incrustation** avant la sortie.
 5. **L'insert** se place après l'égaliseur, sur une tranche, un bus ou le master.
