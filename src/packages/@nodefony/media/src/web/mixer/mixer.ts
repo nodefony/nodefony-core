@@ -166,6 +166,11 @@ export interface IMixer {
   /** La cause du défaut d'une source, lue maintenant (`hidden` : sa `<video>` en pause, page cachée) ; `null` sinon, et sans défaut. */
   cause(id: string): FaultCause | null;
   /**
+   * Au repos : hors de l'image, la source ne donne qu'une image par seconde
+   * (sa texture reste fraîche) — une cadence basse VOULUE, pas un défaut.
+   */
+  resting(id: string): boolean;
+  /**
    * L'écran PRÊT : un canvas de la page où le mélangeur montre la source
    * PRÊTE (dessinée par lui, dans son Worker : la page ne copie rien ; une
    * composition s'y montrera comme une source). Sa taille est celle que la
@@ -442,6 +447,12 @@ export async function createMixer(
       if (a.to === id) return a.at - now() < WARM_MS / 1000;
     return false;
   };
+  /** Voulue à pleine cadence : à l'antenne, montrée en PRÊT, ou sur le point d'y passer. */
+  const wanted = (id: string): boolean =>
+    state.program === id ||
+    (state.preview === id &&
+      (state.position > 0 || state.auto || previewShown)) ||
+    armedSoon(id);
   const wantNow = (joined = false): void => {
     if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0, joined);
   };
@@ -592,12 +603,7 @@ export async function createMixer(
           );
         },
         // Lu à chaque image : l'état reçu, sans copie ni allocation.
-        () =>
-          state.program === id ||
-          (state.preview === id &&
-            (state.position > 0 || state.auto || previewShown)) ||
-          performance.now() - sentAt >= WARM_MS ||
-          armedSoon(id),
+        () => wanted(id) || performance.now() - sentAt >= WARM_MS,
       );
       sources.set(id, source);
       // Une entrée déjà là change de source sans quitter l'antenne : sa
@@ -693,6 +699,7 @@ export async function createMixer(
     afvGain: (id) => afvGainAt(state, id, now()),
     fault: (id) => faults.get(id) ?? null,
     cause: causeOf,
+    resting: (id) => sources.has(id) && !wanted(id),
     async showPreview(canvas) {
       if (closed) throw new MixerError("state");
       const ok = await engine.preview(canvas);
