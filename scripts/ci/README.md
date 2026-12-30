@@ -64,19 +64,18 @@ Gate — aucun workflow du dépôt n'arrête de lui-même une exécution en cour
 
 ## [`rerun-unacquired.mjs`](rerun-unacquired.mjs)
 
-Relance un run de CI dont seuls des jobs JAMAIS ATTRIBUÉS ont échoué (#1050).
+Relance les jobs de CI JAMAIS ATTRIBUÉS, et eux seuls (#1050, #1409).
 
-- **Usage** : `GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt NF_RUN_ID=<run> NF_RUN_ATTEMPT=<n> node scripts/ci/rerun-unacquired.mjs`
+- **Usage** : `GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt node scripts/ci/rerun-unacquired.mjs [--dry-run]`
+- **Option** `--dry-run` — rend les décisions sans rien relancer
 - **Variable** `GITHUB_REPOSITORY`
 - **Variable** `GITHUB_TOKEN`
-- **Variable** `NF_RUN_ATTEMPT`
-- **Variable** `NF_RUN_ID`
 - **Appelé par** : `rerun-unacquired.yml`
 - **Testé par** : `ci/rerun-unacquired.test.mjs`
 
 ## [`rerun-unacquired.test.mjs`](rerun-unacquired.test.mjs)
 
-Gate — relance des jobs macOS jamais attribués (#1050).
+Gate — relance des jobs macOS jamais attribués (#1050, #1409).
 
 - **Lancé par** : `node.js.yml` · `rerun-unacquired.yml` · `npm run test:tooling`
 - **Utilise** : `ci/rerun-unacquired.mjs`

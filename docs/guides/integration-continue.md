@@ -110,12 +110,14 @@ La règle s'écrit par deux expressions recopiées dans chaque matrice, gardées
 **Un job jamais attribué est relancé, pas compté vert.** L'abandon faute
 de machine frappe encore (annotation « The job was not acquired by Runner »).
 `ci-ok` n'accepte que `success` et `skipped` : la fusion attend donc que ces jobs aient tourné.
-`rerun-unacquired.yml` relance alors le run, deux fois au plus, mais seulement si
-TOUS ses jobs en échec sont des jobs jamais attribués ou les agrégateurs qui en
-dépendent (`ci-ok`, « Trois moteurs exercés ») : un vrai rouge interdit la
-relance, qui masquerait un test instable. La règle vit dans
+`rerun-unacquired.yml` relance alors ces jobs, et eux seuls, à la fin de chaque run
+et toutes les demi-heures. Un job attend 45 minutes après son abandon, et a droit à
+quatre essais : au-delà, le rouge reste. Un vrai rouge n'est jamais relancé, ce qui
+masquerait un test instable ; à côté de lui, les autres repartent un par un. Un run
+remplacé par un plus récent, ou dont la PR est fermée, est laissé. La règle vit dans
 `scripts/ci/rerun-unacquired.mjs` ; son test exige aussi que tout workflow qui
-vise macOS soit surveillé.
+vise macOS soit surveillé. Pour lire ses décisions sans rien relancer :
+`GITHUB_REPOSITORY=nodefony/nodefony-core GITHUB_TOKEN=$(gh auth token) node scripts/ci/rerun-unacquired.mjs --dry-run`.
 
 <!-- prettier-ignore -->
 | Workflow | Job | Ce qu'il prouve | Décor |

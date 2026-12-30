@@ -15,7 +15,7 @@
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
 | Décor de banc | 47 |
-| Runtime produit | 104 |
+| Runtime produit | 102 |
 
 ## Décor de banc
 
@@ -191,7 +191,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (104)
+## Runtime produit (102)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -289,8 +289,6 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_REDIS_PASSWORD` | `src/packages/@nodefony/realtime/nodefony/tests/helpers/redisDecor.ts:7` |
 | `NF_REDIS_PORT` | `src/nodefony/src/tests/envShortcuts.test.ts:251` |
 | `NF_RELEASE_REPO` | `scripts/release/pack-all.mjs:105` |
-| `NF_RUN_ATTEMPT` | `scripts/ci/rerun-unacquired.mjs:184` |
-| `NF_RUN_ID` | `scripts/ci/rerun-unacquired.mjs:183` |
 | `NF_RUNTIME_STATE_DIR` | `src/nodefony/src/tests/devProcess.test.ts:695` |
 | `NF_SMS_FREE_MOBILE_KEY` | `src/modules/sms-free-mobile/tests/realSms.test.ts:52` |
 | `NF_SMS_FREE_MOBILE_OWNER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:61` |
