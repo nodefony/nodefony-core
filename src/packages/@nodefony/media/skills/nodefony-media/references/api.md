@@ -1858,6 +1858,7 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | `reencode?(id, original)`       | la variante sans trames séparées d'une source PAFF (`Promise<ITsVodSource \| null>`) ; `null` : pas (encore) prête, la copie est servie                                        | —      |
 | `keep`                          | relectures gardées ouvertes ; au-delà, la plus ancienne est oubliée                                                                                                            | `4`    |
 | `prefetch`                      | lire d'avance le segment suivant pendant que le courant part                                                                                                                   | `true` |
+| `onError?(id, error)`           | une source a échoué (réponse `502`, au texte fixe) : l'erreur entière, pour le journal                                                                                         | —      |
 | `segmentMs`                     | durée visée d'un segment, en ms                                                                                                                                                | `6000` |
 | `firstSegmentMs`                | durée visée du PREMIER segment (borné à `segmentMs`)                                                                                                                           | `2000` |
 
@@ -1903,19 +1904,24 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `open(id)`                      | `Promise<ILiveSource \| null>` ; `null` : inconnu (404). Gardée jusqu'à `forget(id)` ; un échec ou un `null` n'est pas retenu         | —       |
 | `reencode?(id, original)`       | la variante sans trames séparées d'un direct PAFF (`Promise<ILiveSource \| null>`) ; `null` : pas (encore) prête, la copie est servie | —       |
+| `onError?(id, error)`           | une source a échoué (réponse `502`, au texte fixe) : l'erreur entière, pour le journal                                                | —       |
 | `readySegments`                 | segments vidéo exigés avant le premier manifeste (chaque langue : 1)                                                                  | `2`     |
 | `readyMs`                       | attente au plus du premier manifeste, puis `504`                                                                                      | `20000` |
 | `pollMs`                        | relecture des listes pendant l'attente                                                                                                | `250`   |
 | `keep`                          | sources gardées (directs et variantes) ; au-delà, la moins demandée est oubliée                                                       | `32`    |
 
-| Méthode                             | À savoir                                                                                                                                                                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `respond(id, file, query?, range?)` | `file` : `index.m3u8` (le manifeste d'entrée, quel que soit son nom), une autre liste ou un segment, par son nom (`[\w-][\w.-]*`, types `m3u8`, `ts`, `m4s`, `mp4`, `aac`, `vtt`). `query` : `paff`, `entry` (`"1"`) |
-| `handle(request)`                   | → `Promise<Response \| null>` : répond si le chemin finit par `/{id}/{fichier}` (nom valide), sinon `null`                                                                                                           |
-| `forget(id?)`                       | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                 |
+| Méthode                             | À savoir                                                                                                                                                                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?, range?)` | `file` : `index.m3u8` (le manifeste d'entrée, quel que soit son nom), une autre liste ou un segment, par son nom (`[\w-][\w.-]*`, types `m3u8`, `ts`, `m4s`, `mp4`, `aac`, `vtt`). `query` : `paff`, `entry` (`"1"`), `at`, `viewer` (64 au plus, `[\w-]` ; sinon ignoré) |
+| `handle(request)`                   | → `Promise<Response \| null>` : répond si le chemin finit par `/{id}/{fichier}` (nom valide), sinon `null`                                                                                                                                                                |
+| `forget(id?)`                       | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                                                                      |
 
 - **Les listes** : chaque URI (segments, listes, `URI="…"`) est réduite à son nom, suivie de
-  `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier ; une clé (`#EXT-X-KEY`, URL absolue, `skd://`, `data:`) reste intacte.
+  `?paff=` et `viewer=` si le lecteur les a donnés : l'application sait ainsi qui est encore là. Le relais ne sert rien hors du dossier ; une clé (`#EXT-X-KEY`, URL absolue, `skd://`, `data:`) reste intacte.
+- **Une liste absente** d'un direct connu (l'encodeur repart) : `503` et `Retry-After: 1` — hls.js
+  abandonne sur un 4xx. Un segment absent : `404`.
+- **Un segment de son AAC seul** part toujours d'une trame entière : le premier d'un lancement peut
+  s'ouvrir au milieu d'une trame, et hls.js le refuserait.
 - **Le premier manifeste** attend que la vidéo ait `readySegments` segments et chaque langue
   un ; les listes et segments suivants répondent sans attendre.
 - **La variante** : PAFF lu une fois, sur le premier segment vidéo — TS, ou fMP4 avec l'`init`

@@ -72,18 +72,36 @@ const STREAM_H264 = 0x1b;
  *
  * @returns `null` si la PMT n'en déclare pas
  */
-export function videoPidOf(psi: Uint8Array): number | null {
+export const videoPidOf = (psi: Uint8Array): number | null =>
+  streamsOf(psi).find((s) => s.type === STREAM_H264)?.pid ?? null;
+
+/** Le son AAC en ADTS (ISO/IEC 13818-1, table 2-34). */
+const STREAM_ADTS = 0x0f;
+
+/**
+ * Un segment de son AAC seul : la PMT ne déclare rien d'autre. Un codec vidéo
+ * que la lib ne lit pas (HEVC) n'est pas du son.
+ * @internal
+ */
+export function isAdtsOnly(psi: Uint8Array): boolean {
+  const streams = streamsOf(psi);
+  return streams.length > 0 && streams.every((s) => s.type === STREAM_ADTS);
+}
+
+/** Les flux que la PMT déclare (§2.4.4.8), dans son ordre. */
+function streamsOf(psi: Uint8Array): { type: number; pid: number }[] {
+  const streams: { type: number; pid: number }[] = [];
   const i = TS_PACKET; // 2e paquet : la PMT
-  if (psi[i] !== 0x47) return null;
+  if (psi[i] !== 0x47) return streams;
   const sec = i + 5 + (psi[i + 4] ?? 0);
   const len = u16(psi, sec + 1) & 0xfff;
   const end = Math.min(sec + 3 + len - 4, i + TS_PACKET);
   const infoLen = u16(psi, sec + 10) & 0xfff;
   for (let p = sec + 12 + infoLen; p + 5 <= end;) {
-    if (psi[p] === STREAM_H264) return u16(psi, p + 1) & 0x1fff;
+    streams.push({ type: psi[p] ?? 0, pid: u16(psi, p + 1) & 0x1fff });
     p += 5 + (u16(psi, p + 3) & 0xfff);
   }
-  return null;
+  return streams;
 }
 
 /**

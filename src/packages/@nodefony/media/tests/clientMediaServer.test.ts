@@ -295,12 +295,20 @@ describe("media/server — l'assistant HLS", () => {
     await flush();
     expect((await assistant.respond("8", "index.m3u8")).status).toBe(404);
     expect(opens).toBe(3);
+    const told: unknown[] = [];
     const broken = createHlsAssistant({
       open: () => Promise.reject(new Error("disque injoignable")),
+      onError: (id, error) => {
+        told.push(id, error);
+        throw new Error("journal en panne");
+      },
     });
     const r = await broken.respond("1", "index.m3u8");
     expect(r.status).toBe(502);
-    expect(text(r.body)).toContain("disque injoignable");
+    // Un message d'erreur peut nommer un chemin : jamais dans la réponse.
+    expect(text(r.body)).toBe('{"error":"source illisible"}');
+    // L'application, elle, reçoit l'erreur entière ; son journal en panne n'y change rien.
+    expect(told).toEqual(["1", new Error("disque injoignable")]);
   });
 
   it("relectures gardées : les `keep` dernières ; `forget` oublie", async () => {
@@ -847,7 +855,9 @@ describe("media/server — relais du direct", () => {
 
   it("refusés : nom avec chemin ou type inconnu ; direct inconnu (non gardé) ; fichier absent ; source illisible : 502", async () => {
     let opens = 0;
+    const told: unknown[] = [];
     const relay = createHlsLiveRelay({
+      onError: (id, error) => told.push(id, error),
       open: (id) => {
         opens++;
         if (id === "panne") return Promise.reject(new Error("disque"));
@@ -861,7 +871,106 @@ describe("media/server — relais du direct", () => {
     expect((await relay.respond("9", "index.m3u8")).status).toBe(404);
     expect(opens).toBe(2);
     expect((await relay.respond("7", "v99.ts")).status).toBe(404);
-    expect((await relay.respond("panne", "v0.ts")).status).toBe(502);
+    const failed = await relay.respond("panne", "v0.ts");
+    expect(failed.status).toBe(502);
+    expect(text(failed.body)).toBe('{"error":"source illisible"}');
+    expect(told).toEqual(["panne", new Error("disque")]);
+  });
+
+  it("liste absente d'un direct connu (encodeur relancé) : 503 et `Retry-After`, que hls.js réessaie", async () => {
+    const f = folder();
+    f.write("master.m3u8", MASTER);
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(f),
+      ...FAST,
+    });
+    const r = await relay.respond("7", "a0.m3u8");
+    expect(r.status).toBe(503);
+    expect(r.headers["retry-after"]).toBe("1");
+  });
+
+  it("le spectateur (`viewer`) suit sur chaque adresse, avec la capacité ; hors de son alphabet, ignoré", async () => {
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(running(conform())),
+      ...FAST,
+    });
+    const list = async (query: Record<string, string>) =>
+      text((await relay.respond("7", "index.m3u8", query)).body);
+    const both = await list({ paff: "native", viewer: "ab-1_c" });
+    expect(both).toContain('URI="a0.m3u8?paff=native&viewer=ab-1_c"');
+    expect(both).toContain("v.m3u8?paff=native&viewer=ab-1_c");
+    expect(await list({ viewer: "ab" })).toContain("v.m3u8?viewer=ab\n");
+    for (const viewer of ["", 'a"b', "a&b=1", "a\nb", "x".repeat(65)])
+      expect(await list({ viewer })).toContain("v.m3u8\n");
+  });
+
+  it("premier segment son d'un lancement, pris en cours de trame AAC : aligné ; déjà aligné, ou autre codec que l'AAC : octet pour octet", async () => {
+    const pmt = (type: number) =>
+      packet(0x100, [
+        0,
+        0x02,
+        0xb0,
+        18,
+        0,
+        1,
+        0xc1,
+        0,
+        0,
+        0xe0,
+        0xe6,
+        0xf0,
+        0,
+        type,
+        0xe0,
+        0xe6,
+        0xf0,
+        0,
+        0,
+        0,
+        0,
+        0,
+      ]);
+    const sound = (type: number, orphans: number[]) =>
+      concat([
+        PAT,
+        pmt(type),
+        tsPacket(0xe6, [9, 9, 9], { start: false }),
+        tsPacket(0xe6, [
+          ...pesHeader(0xc0),
+          ...orphans,
+          0xff,
+          0xf1,
+          0x50,
+          0x80,
+        ]),
+      ]);
+    const served = async (segment: Uint8Array) => {
+      const f = running(conform());
+      f.write("a0.ts", segment);
+      const relay = createHlsLiveRelay({
+        open: () => Promise.resolve(f),
+        ...FAST,
+      });
+      return (await relay.respond("7", "a0.ts")).body as Uint8Array;
+    };
+    const cut = sound(0x0f, [7, 7, 7]);
+    const kept = new Uint8Array(cut);
+    const out = await served(cut);
+    expect(out.length).toBe(cut.length);
+    // La fin du PES d'avant : en bourrage ; les 3 octets orphelins : retirés.
+    expect(pidAt(out, 2)).toBe(0x1fff);
+    expect(out[3 * TS + 4]).toBe(2);
+    expect(cut).toEqual(kept);
+    // Des octets d'un codec inconnu (HEVC) ne sont jamais pris pour du son.
+    expect(await served(sound(0x24, [7, 7, 7]))).toEqual(
+      sound(0x24, [7, 7, 7]),
+    );
+    const clean = concat([
+      PAT,
+      pmt(0x0f),
+      tsPacket(0xe6, [...pesHeader(0xc0), 0xff, 0xf1, 0x50, 0x80]),
+    ]);
+    expect(await served(clean)).toEqual(clean);
   });
 
   it("aux normes Fetch ; `forget` rouvre la source (encodeur relancé)", async () => {

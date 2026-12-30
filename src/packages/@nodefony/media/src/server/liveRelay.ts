@@ -28,10 +28,12 @@ import { repairFirstDate } from "../format/fragmentDates";
 import { mergePaffSegment, readPaffTrack } from "../format/paff";
 import type { IPaffTrack } from "../format/paff";
 import {
+  NULL_PID,
   TS_PACKET,
   elementaryStream,
   entrySegment,
   findEntry,
+  isAdtsOnly,
   payloadAt,
   pidOf,
   psiOf,
@@ -45,7 +47,9 @@ import {
   queryOf,
   ranged,
   readsFields,
+  report,
   toResponse,
+  unreadable,
 } from "./reply";
 import type { HlsQuery, IHlsReply, PaffCapability } from "./reply";
 
@@ -74,6 +78,11 @@ export interface IHlsLiveRelayOptions {
    * l'application ; `null` : pas (encore) prête — la copie est servie.
    */
   reencode?(id: string, original: ILiveSource): Promise<ILiveSource | null>;
+  /**
+   * Une source a échoué (réponse 502) : l'erreur entière, pour le journal. Le
+   * client, lui, ne reçoit qu'un texte fixe.
+   */
+  onError?(id: string, error: unknown): void;
   /** Segments vidéo exigés avant la première réponse ; 2 par défaut (hls.js démarre sur 1). */
   readonly readySegments?: number;
   /** Attente au plus du premier manifeste, en ms ; 20 000 par défaut, puis 504. */
@@ -89,7 +98,10 @@ export interface IHlsLiveRelay {
    * Répond à `{id}/{file}` : `index.m3u8` (le manifeste d'entrée), une autre
    * liste, ou un segment, par son nom.
    *
-   * @param query - les paramètres de la requête (`paff`, `entry`, `at`)
+   * @param query - les paramètres de la requête (`paff`, `entry`, `at`, et
+   *   `viewer`, l'identifiant du spectateur : recopié comme `paff` sur chaque
+   *   adresse d'une liste, pour que l'application sache qui est encore là ;
+   *   hors de {@link VIEWER}, il est ignoré)
    * @param range - l'en-tête `Range` de la requête : un segment part en `206`
    *   ou `416` (la pile média d'Apple lit par plages)
    */
@@ -110,6 +122,14 @@ export interface IHlsLiveRelay {
 
 /** Le nom sous lequel le lecteur demande le manifeste d'entrée. */
 export const LIVE_ENTRY = "index.m3u8";
+/** L'identifiant d'un spectateur : lettres, chiffres, `_` et `-`, 64 au plus (un UUID y tient). */
+const VIEWER = /^[\w-]{1,64}$/;
+/**
+ * Une liste absente d'un direct connu : l'encodeur repart. Un lecteur HLS
+ * (hls.js) abandonne sur un 4xx et réessaie sur un 5xx (RFC 9110 §15.6.4,
+ * `Retry-After` §10.2.3).
+ */
+const RETRY_S = "1";
 /** Un nom de fichier, sans dossier ni chemin relatif. */
 const NAME = /^[\w-][\w.-]{0,127}$/;
 const TAIL = /\/([^/]+)\/([^/]+)$/;
@@ -322,6 +342,34 @@ export function liveEntrySegment(
   entrySegment(ts, pid, fix.key);
   return ts;
 }
+
+/**
+ * Un segment de son AAC SEUL, commencé par une trame entière : le premier d'un
+ * lancement peut s'ouvrir par la fin d'une trame AAC (la source est prise en
+ * cours de route), et hls.js le refuserait en entier. Les octets orphelins
+ * deviennent du bourrage ({@link entrySegment}) ; les dates ne bougent pas.
+ * Un segment avec vidéo, ou déjà aligné, sort octet pour octet ; la source
+ * n'est jamais réécrite.
+ */
+function alignedSound(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  const psi = psiOf(bytes);
+  if (psi === null || !isAdtsOnly(psi)) return owned(bytes);
+  const ts = new Uint8Array(bytes);
+  entrySegment(ts, NULL_PID, 0);
+  return ts;
+}
+
+/** Ce qu'une liste recopie sur chaque adresse : la capacité PAFF, le spectateur. */
+const suffixOf = (
+  paff: PaffCapability | null,
+  viewer: string | null,
+): string => {
+  const kept = [
+    ...(paff === null ? [] : [`paff=${paff}`]),
+    ...(viewer === null ? [] : [`viewer=${viewer}`]),
+  ];
+  return kept.length === 0 ? "" : `?${kept.join("&")}`;
+};
 
 /** Segments réassemblés gardés par direct (le relais en sert ~1 toutes les 2 s). */
 const MERGED_KEPT = 8;
@@ -551,6 +599,8 @@ export function createHlsLiveRelay(
       return json(404, "fichier inconnu");
     const declared = query["paff"];
     const paff = isCapability(declared) ? declared : null;
+    const asked = query["viewer"] ?? "";
+    const viewer = VIEWER.test(asked) ? asked : null;
     try {
       const original = await remember(id, () => options.open(id));
       if (original === null) return json(404, "direct inconnu");
@@ -563,8 +613,15 @@ export function createHlsLiveRelay(
         return json(504, "variante pas prête");
       const name = entry ? source.playlist : file;
       const bytes = await source.read(name);
-      if (bytes === null) return json(404, "fichier absent");
       const ext = extension(name);
+      if (bytes === null) {
+        if (ext !== "m3u8") return json(404, "fichier absent");
+        const wait = json(503, "liste pas encore écrite");
+        return {
+          ...wait,
+          headers: { ...wait.headers, "retry-after": RETRY_S },
+        };
+      }
       const track =
         paff === "merged" &&
         source === original &&
@@ -576,10 +633,7 @@ export function createHlsLiveRelay(
           status: 200,
           // Le direct change à chaque segment.
           headers: { "content-type": PLAYLIST, "cache-control": "no-cache" },
-          body: relayPlaylist(
-            asText(bytes),
-            paff === null ? "" : `?paff=${paff}`,
-          ),
+          body: relayPlaylist(asText(bytes), suffixOf(paff, viewer)),
         };
       const whole = track === null ? bytes : merged(source, track, name, bytes);
       // Des images entières, l'image clé de tête mal datée par le muxeur. Des
@@ -598,13 +652,11 @@ export function createHlsLiveRelay(
         body:
           ext === "ts" && query["entry"] === "1"
             ? liveEntrySegment(bytes, instantOf(query["at"]))
-            : (repaired ?? owned(whole)),
+            : (repaired ?? (ext === "ts" ? alignedSound(whole) : owned(whole))),
       };
     } catch (error) {
-      return json(
-        502,
-        error instanceof Error ? error.message : "source illisible",
-      );
+      report(options, id, error);
+      return unreadable();
     }
   };
 

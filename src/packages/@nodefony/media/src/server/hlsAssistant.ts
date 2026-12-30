@@ -27,7 +27,9 @@ import {
   queryOf,
   ranged,
   readsFields,
+  report,
   toResponse,
+  unreadable,
 } from "./reply";
 import type { HlsQuery, IHlsReply, PaffCapability } from "./reply";
 import { openTsVod, readTsVodSegment, tsVodSegment } from "./tsVod";
@@ -44,6 +46,11 @@ export interface IHlsAssistantOptions extends ITsVodOptions {
    * par l'application ; `null` : pas (encore) prête — la copie est servie.
    */
   reencode?(id: string, original: ITsVod): Promise<ITsVodSource | null>;
+  /**
+   * Une source a échoué (réponse 502) : l'erreur entière, pour le journal. Le
+   * client, lui, ne reçoit qu'un texte fixe.
+   */
+  onError?(id: string, error: unknown): void;
   /** Relectures gardées ouvertes ; 4 par défaut. */
   readonly keep?: number;
   /** Lire d'avance le segment suivant ; `true` par défaut. */
@@ -242,10 +249,8 @@ export function createHlsAssistant(
         body,
       };
     } catch (error) {
-      return json(
-        502,
-        error instanceof Error ? error.message : "source illisible",
-      );
+      report(options, id, error);
+      return unreadable();
     }
   };
 

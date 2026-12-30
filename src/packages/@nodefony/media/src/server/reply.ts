@@ -30,7 +30,7 @@ export interface IHlsReply {
   readonly body: Uint8Array<ArrayBuffer> | string;
 }
 
-/** La requête : `paff`, `entry`, `at` (les autres paramètres sont ignorés). */
+/** La requête : `paff`, `entry`, `at`, et `viewer` pour un direct (les autres paramètres sont ignorés). */
 export type HlsQuery = Readonly<Record<string, string | undefined>>;
 
 export const PLAYLIST = "application/vnd.apple.mpegurl";
@@ -40,6 +40,26 @@ export const json = (status: number, error: string): IHlsReply => ({
   headers: { "content-type": "application/json; charset=utf-8" },
   body: JSON.stringify({ error }),
 });
+
+/**
+ * Une source qui a échoué : toujours le même texte pour le client. Le message
+ * d'une erreur peut nommer un chemin ou une adresse interne : il va à
+ * `onError`, jamais dans la réponse.
+ */
+export const unreadable = (): IHlsReply => json(502, "source illisible");
+
+/** L'application est prévenue ; si son propre rappel échoue, la réponse part quand même. */
+export function report(
+  options: { onError?(id: string, error: unknown): void },
+  id: string,
+  error: unknown,
+): void {
+  try {
+    options.onError?.(id, error);
+  } catch {
+    // Un journal en panne ne prive pas le lecteur de sa réponse.
+  }
+}
 
 /** Les paramètres d'une URL, en valeurs simples. */
 export function queryOf(url: URL): Record<string, string> {
