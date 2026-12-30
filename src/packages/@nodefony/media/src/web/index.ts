@@ -32,6 +32,16 @@ export * from "./console/ChannelStrip";
 export * from "./console/afv";
 export * from "./console/SoloLogic";
 export * from "./console/Console";
+export type {
+  IInsert,
+  IInsertDriver,
+  IInsertOptions,
+  IInsertPlace,
+  IInsertRack,
+  IInsertSlot,
+  ITunedInsertSlot,
+  InsertState,
+} from "./console/inserts";
 export * from "./ui/LedMeter";
 export * from "./ui/LevelFeed";
 export * from "./console/PlayerAudio";

@@ -95,7 +95,7 @@
  *    q = (g^p − 1) / (g − 1), donc gain = g^p, droit en décibels. Propre à
  *    chaque tranche, comme sa profondeur.
  */
-import { MediaPolicyError, allows } from "../../model/policy";
+import { MediaPolicyError, allows, assertAllowed } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
 import { FADER_MAX_DB } from "../../model/faderLaw";
 import type {
@@ -139,6 +139,8 @@ import {
 import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
 import { afvBetween } from "./afv";
 import type { IAfv } from "./afv";
+import { createInsertRack } from "./inserts";
+import type { IInsertPath, IInsertRack, IInsertRackHost } from "./inserts";
 import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
@@ -692,6 +694,15 @@ export interface IConsole {
   removeChannel(id: string): void;
   /** Un sous-groupe, relié au master. */
   addGroup(id: string, label?: string): IBus;
+  /**
+   * Les INSERTS de ce point (ADR `socle-et-kits.md`, § 3.2) : une tranche
+   * (après son égaliseur, avant sa balance et son fader), ou un sous-groupe,
+   * un auxiliaire, le master (après le fader, avant le mute). Un traitement
+   * apporté par l'application s'y pose, se contourne et se retire sans clic.
+   *
+   * @throws MediaGraphError `unknown` : ni une tranche, ni un de ces bus
+   */
+  inserts(id: string): IInsertRack;
   /** Les sorties (ADR D25), mix-minus compris. */
   readonly outputs: readonly IConsoleOutput[];
   /**
@@ -997,6 +1008,22 @@ export function createConsole(
   /** Par tranche : oublie ses envois vers un auxiliaire retiré. */
   const forget = new Map<string, (auxId: string) => void>();
   const soloedGroups = new Set<string>();
+  /** Les inserts posés sur un point : le chemin du son, et celui du jumeau stéréo d'un bus de mix. */
+  interface IPointInserts {
+    readonly host: IInsertRackHost;
+    /** Un bus de mix : son chemin suit les canaux du mode. */
+    readonly main: IInsertPath | null;
+    twin: IInsertPath | null;
+  }
+  const racks = new Map<string, IPointInserts>();
+  /** Un bus qui change de canaux avec le mode d'écoute : le master, un sous-groupe. */
+  const mixBus = (id: string): IBus | undefined =>
+    id === MASTER_BUS ? master : groups.get(id);
+  /** Rend les inserts d'un point qui s'en va. */
+  const dropInserts = (id: string): void => {
+    racks.get(id)?.host.dispose();
+    racks.delete(id);
+  };
   let monitor: MonitorSource = "master";
   let soloing = false;
   /** L'écoute avant de prendre (`audition`). */
@@ -2009,11 +2036,21 @@ export function createConsole(
       toSpeakers(heardIn());
     }
   };
-  /** Le point AFL d'un sous-groupe, vu du graphe. */
-  const afl = (bus: IBus): IOutlet => ({
-    id: `${bus.id}:afl`,
-    output: bus.postFader,
+  /**
+   * Un point AFL, vu du graphe : le fader, ou la sortie des inserts — deux
+   * points, deux noms : passer de l'un à l'autre est un fondu croisé.
+   */
+  const aflAt = (id: string, output: AudioNode, bare: AudioNode): IOutlet => ({
+    id: output === bare ? `${id}:afl` : `${id}:afl:inserts`,
+    output,
   });
+  /** Retire les câbles AFL de ce bus (ou de ce jumeau). */
+  const dropAfl = (id: string): void => {
+    graph.isolate(`${id}:afl`);
+    graph.isolate(`${id}:afl:inserts`);
+  };
+  /** Le point AFL d'un sous-groupe ou d'un auxiliaire. */
+  const afl = (bus: IBus): IOutlet => aflAt(bus.id, bus.postFader, bus.input);
   /**
    * L'écoute AFL d'un bus : celle de son jumeau stéréo quand le rendu
    * parallèle est ouvert (un sous-groupe y est stéréo, le bus de solo aussi).
@@ -2022,7 +2059,7 @@ export function createConsole(
     const twin = twinsOn && groups.has(bus.id) ? bus.twin : null;
     return twin === null
       ? afl(bus)
-      : { id: `${twin.id}:afl`, output: twin.postFader };
+      : aflAt(twin.id, twin.postFader, twin.input);
   };
   /** La sortie d'un étage branché sur `from`, sous un nom neuf ; sans étage, `bare`. */
   const staged = (
@@ -2069,11 +2106,19 @@ export function createConsole(
   ): void => {
     afterFade(() => unstage(outlet, from, stage));
   };
+  /** Ce que portent les bus de mix dans le mode en service (D22 : un champ, au casque). */
+  const bed = (): "speakers" | "ambisonic" =>
+    listening.mode === "binaural" ? "ambisonic" : "speakers";
+  /** Les inserts des bus de mix suivent leurs canaux : chaque traitement s'y rouvre. */
+  const replaceInserts = (): void => {
+    for (const r of racks.values()) r.main?.replace(busCount, bed());
+  };
   /** Master et sous-groupes aux canaux `n`. */
   const setBusChannels = (n: number): void => {
     master.setChannels(n);
     for (const g of groups.values()) g.setChannels(n);
     busCount = n;
+    replaceInserts();
   };
   /**
    * La destination au mode : les canaux de la disposition (« discrete »
@@ -2197,12 +2242,19 @@ export function createConsole(
   /** Les écoutes AFL de sous-groupes vers le point du moment (bus ou jumeau). */
   const reAfl = (): void => {
     for (const [gid, was] of aflOuts) {
-      const bus = groups.get(gid);
+      const bus = groups.get(gid) ?? auxes.get(gid);
       if (bus === undefined) continue;
       const now = aflOf(bus);
+      if (now.id === was.id) continue;
       swap(was, now, [soloBus]);
       aflOuts.set(gid, now);
     }
+  };
+  /** Le jumeau stéréo d'un bus de mix porte les mêmes inserts que lui. */
+  const twinInserts = (id: string, r: IPointInserts): void => {
+    const twin = twinsOn ? mixBus(id)?.twin : null;
+    if (twin === null || twin === undefined || r.twin !== null) return;
+    r.twin = r.host.path(2, "speakers", twin.insertAt);
   };
   /**
    * Ouvre le rendu stéréo parallèle. À cet instant il porte exactement ce que
@@ -2215,6 +2267,7 @@ export function createConsole(
     const top = master.openTwin();
     for (const g of groups.values()) g.openTwin().output.connect(top.input);
     for (const t of twinners.values()) t.open();
+    for (const [id, r] of racks) twinInserts(id, r);
     for (const o of outputs.values()) o.retarget?.();
     reAfl();
   };
@@ -2230,9 +2283,12 @@ export function createConsole(
     const done = (): void => {
       if (twinsOn || closing !== twinGeneration) return;
       // Les câbles AFL qui partaient des jumeaux (déjà fondus à zéro).
-      for (const g of groups.values())
-        if (g.twin !== null) graph.isolate(`${g.twin.id}:afl`);
+      for (const g of groups.values()) if (g.twin !== null) dropAfl(g.twin.id);
       for (const t of twinners.values()) t.close();
+      for (const r of racks.values()) {
+        r.twin?.drop();
+        r.twin = null;
+      }
       master.closeTwin();
       for (const g of groups.values()) g.closeTwin();
     };
@@ -3099,6 +3155,7 @@ export function createConsole(
       // Ses envois de mix-minus sont déjà débranchés avec la tranche.
       for (const mm of minus.values()) mm.members.delete(id);
       graph.detachSource(id);
+      dropInserts(id);
       strips.get(id)?.dispose?.();
       strips.delete(id);
       protectedAfvs.get(id)?.dispose();
@@ -3114,6 +3171,55 @@ export function createConsole(
       const top = master.twin;
       if (twinsOn && top !== null) bus.openTwin().output.connect(top.input);
       return bus;
+    },
+
+    inserts(id) {
+      const known = racks.get(id);
+      if (known !== undefined) return known.host.rack;
+      const mix = mixBus(id);
+      const bus = mix ?? auxes.get(id);
+      if (bus !== undefined) {
+        // Un solo AFL en cours passe de la sortie du fader à celle des inserts.
+        const host = createInsertRack(ctx, () => undefined, reAfl);
+        const path = host.path(
+          bus.channels,
+          mix === undefined ? "speakers" : bed(),
+          bus.insertAt,
+        );
+        const point: IPointInserts = {
+          host,
+          main: mix === undefined ? null : path,
+          twin: null,
+        };
+        racks.set(id, point);
+        twinInserts(id, point);
+        return host.rack;
+      }
+      const source = graph.sources.find((s) => s.id === id);
+      if (source === undefined || !channels.has(id))
+        throw new MediaGraphError(
+          "unknown",
+          `tranche ou bus « ${id} » inconnu`,
+        );
+      const strip = strips.get(id);
+      const host = createInsertRack(ctx, () => {
+        assertAllowed(source.kind, "insert");
+        if (strip?.insertAt === undefined)
+          throw new MediaGraphError(
+            "unsupported",
+            "cette fabrique de tranche ne porte pas d'insert",
+          );
+      });
+      const { output: named } = source.layout;
+      host.path(
+        kit !== null && (named === "5.1" || named === "7.1")
+          ? kit.layoutChannels(named)
+          : 2,
+        "speakers",
+        (first, last) => strip?.insertAt?.(first, last),
+      );
+      racks.set(id, { host, main: null, twin: null });
+      return host.rack;
     },
 
     get outputs() {
@@ -3158,7 +3264,8 @@ export function createConsole(
       if (!auxes.has(id)) return;
       if (soloedGroups.delete(id)) applyMonitor();
       aflOuts.delete(id);
-      graph.isolate(`${id}:afl`);
+      dropAfl(id);
+      dropInserts(id);
       graph.removeBus(id);
       auxes.delete(id);
       for (const drop of forget.values()) drop(id);
@@ -3272,6 +3379,8 @@ export function createConsole(
         modeChannels = n;
         applyPatch();
         if (realtime && n < busCount) setBusChannels(n);
+        // Autant de canaux, mais plus la même chose dedans (D22).
+        else replaceInserts();
       };
       if (realtime) atAudio(gen, start + LISTEN_DIP_S, settle);
       else settle();
@@ -3305,10 +3414,12 @@ export function createConsole(
       for (const id of auxes.keys()) desk.removeAux(id);
       for (const o of aflOuts.values()) graph.isolate(o.id);
       for (const id of groups.keys()) {
-        graph.isolate(`${id}:afl`);
+        dropAfl(id);
+        dropInserts(id);
         graph.removeBus(id);
       }
       groups.clear();
+      dropInserts(MASTER_BUS);
       soloedGroups.clear();
       if (auditioned !== null) {
         graph.isolate(auditioned.outlet.id);

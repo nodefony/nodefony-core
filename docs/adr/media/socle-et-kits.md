@@ -73,37 +73,31 @@ et la caméra s'en servent (`devicechange`), et l'écran de choix se met à jour
 combler** : `offers()` rend une liste une fois. En visio, des participants arrivent et partent seuls :
 il faut `onOffers(run)`, facultatif.
 
-### 3.2 Un insert audio — à créer
+### 3.2 Un insert audio
 
-```ts
-export interface IInsert<Settings extends object> extends ITunable<Settings> {
-  readonly input: AudioNode;
-  readonly output: AudioNode;
-  /** Le retard qu'il ajoute, en secondes. */
-  readonly latencyS: number;
-  /** Prévenu si le traitement tombe : la tranche le contourne. */
-  readonly onFail: (run: () => void) => () => void;
-  readonly close: () => void;
-}
-export interface IInsertDriver<Settings extends object> {
-  readonly label: string;
-  readonly defaults: Readonly<Settings>;
-  /** Charge son code (un AudioWorklet), hors du geste. */
-  readonly prepare: (context: BaseAudioContext) => Promise<void>;
-  readonly open: (
-    context: BaseAudioContext,
-    settings: Readonly<Settings>,
-  ) => IInsert<Settings>;
-}
-```
+**FAIT le 2026-12-30** : `console.inserts(id)`, fichier `web/console/inserts.ts` ; le contrat
+`IInsertDriver` s'y lit, l'emploi est dans `skill/references/api.md`. Ce qui diffère de la
+proposition, et pourquoi :
 
-- **La place** : après l'égaliseur, avant la balance. Donc avant le fader, l'écoute PFL et les envois
-  pré-fader, qui entendent le son traité. Plusieurs inserts, dans un ordre choisi.
-- **Sur une tranche, un bus, le master** : le même contrat. Le limiteur du master est un insert.
-- **Sans clic** : mise en place, contournement et retrait en fondu (D5).
-- **Refusé sur `broadcast`** (D3), comme tout traitement.
-- **À trancher par une mesure** : le retard. Une tranche retardée ne tombe plus avec les autres ; soit la
-  console retarde les autres d'autant, soit elle affiche le retard et laisse choisir.
+- **La place, sur une tranche** : après l'égaliseur, avant la balance, donc avant le fader, l'écoute
+  PFL et les envois pré-fader. **Sur un bus ou le master : après le fader**, avant le mute — un
+  limiteur doit borner ce qui sort vraiment.
+- **`open` reçoit une place** (`channels`, `bed`) et non le seul contexte : le même insert s'ouvre en
+  stéréo, en 7.1, ou sur un champ ambisonique. Il est **rouvert** quand l'écoute change de format.
+- **`add` est asynchrone** et appelle lui-même `prepare` ; `tune` reçoit les réglages complets.
+- **Rien n'est créé avant le premier insert**, et un insert contourné est débranché après son fondu :
+  il ne coûte plus rien.
+- **S'il tombe**, le son direct revient. Le bloc perdu à l'instant de la panne ne s'évite pas.
+- **Refusé sur `broadcast`** (D3).
+- **Le retard est DIT, pas compensé** (`latencyS`) : retarder toutes les autres tranches décalerait
+  aussi l'image et le retour de l'animateur, pour un réglage que lui seul peut juger.
+
+Prouvé en temps réel (banc `inserts`, Chrome 159 et Firefox 162) : pose, contournement, déplacement,
+retrait, bascules toutes les 35 ms, aucune marche audible ; autant de fermetures que d'ouvertures. Le
+banc a trouvé un défaut plus ancien des rampes dans Firefox (`LATE_ORDER_S`, `web/engine/Ramp.ts`).
+
+**Limites** : un jumeau stéréo ouvert après coup commence au son direct, puis passe au traité ; une
+fabrique de tranches qui n'a pas `insertAt` refuse (`unsupported`) ; Safari n'est pas essayé.
 
 ### 3.3 Des calques d'image — à la place de l'incrustation
 

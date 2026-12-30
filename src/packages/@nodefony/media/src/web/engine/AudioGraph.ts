@@ -149,9 +149,16 @@ export interface IBus extends IInlet, IOutlet {
   readonly muted: boolean;
   /**
    * Point d'écoute « après le fader, avant le mute » : ce qu'un solo AFL
-   * (« after-fader listen ») prend. Une dérivation seulement.
+   * (« after-fader listen ») prend. Une dérivation seulement. Des inserts
+   * posés (`insertAt`), c'est leur sortie : à relire.
    */
   readonly postFader: AudioNode;
+  /**
+   * Pose des inserts (`first … last`, une chaîne qui rend ce qu'elle reçoit)
+   * après le fader et avant le mute : un limiteur y borne ce qui sort
+   * vraiment, fader compris. Une fois par bus.
+   */
+  readonly insertAt: (first: AudioNode, last: AudioNode) => void;
   fader(db: Gain): void;
   mute(on: boolean): void;
   /** Canaux de la somme : 2 au départ (mixage « speakers »). */
@@ -187,6 +194,8 @@ export interface IBus extends IInlet, IOutlet {
 export interface IBusTwin extends IInlet, IOutlet {
   /** Après le fader, avant le mute : le point AFL du jumeau. */
   readonly postFader: AudioNode;
+  /** Comme {@link IBus.insertAt}. */
+  readonly insertAt: (first: AudioNode, last: AudioNode) => void;
 }
 
 export interface ISpeakers extends IInlet {
@@ -455,6 +464,23 @@ export function createAudioGraph(
       for (const w of wires.values()) if (w.from.id === at) todo.push(w.to.id);
     }
     return false;
+  };
+
+  /** Le câble du fader au mute d'un bus, où se posent ses inserts. */
+  const seamOf = (from: AudioNode, to: AudioNode) => {
+    let end = from;
+    return {
+      /** Ce qui arrive au mute : le fader, ou la sortie des inserts. */
+      get end() {
+        return end;
+      },
+      insertAt: (first: AudioNode, last: AudioNode): void => {
+        end.connect(first);
+        last.connect(to);
+        end.disconnect(to);
+        end = last;
+      },
+    };
   };
 
   const unplug = (w: IWire) => {
@@ -734,6 +760,7 @@ export function createAudioGraph(
       // (on doit pouvoir écouter un bus coupé, à son niveau de fader).
       const gate = ctx.createGain();
       node.connect(gate);
+      const seam = seamOf(node, gate);
       let faderDb: Gain = 0;
       let muted = false;
       let channels = 2;
@@ -751,7 +778,10 @@ export function createAudioGraph(
         label,
         input: node,
         output: gate,
-        postFader: node,
+        get postFader() {
+          return seam.end;
+        },
+        insertAt: seam.insertAt,
         get faderDb() {
           return faderDb;
         },
@@ -792,11 +822,15 @@ export function createAudioGraph(
           mute.gain.value = muteLevel.at(ctx.currentTime);
           rampTo(ctx, mute.gain, muted ? 0 : 1);
           sum.connect(mute);
+          const stereo = seamOf(sum, mute);
           twin = {
             id: `${id}:stéréo`,
             input: sum,
             output: mute,
-            postFader: sum,
+            get postFader() {
+              return stereo.end;
+            },
+            insertAt: stereo.insertAt,
             sum,
             gate: mute,
           };

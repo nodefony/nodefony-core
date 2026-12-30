@@ -275,6 +275,13 @@ export interface IChannelStrip {
   /** Réduction appliquée par le compresseur à cet instant, en dB (≤ 0). */
   reduction(): number;
   /**
+   * Pose les inserts (`first … last`, une chaîne qui rend ce qu'elle reçoit)
+   * après l'égaliseur et avant la balance : l'écoute PFL et les envois
+   * pré-fader entendent le son traité. Appelé une fois, par la console.
+   * Absent : cette fabrique de tranche ne sait pas les porter.
+   */
+  insertAt?(first: AudioNode, last: AudioNode): void;
+  /**
    * Rend ce que la tranche occupe hors du graphe (l'emplacement d'une banque
    * WebAssembly, le débranchement en attente du gain AFV). Absent : rien à
    * rendre, débrancher suffit.
@@ -449,6 +456,9 @@ export function createChannelStrip(
     );
   /** La balance n'existe qu'une fois demandée : une tranche TV n'en paie pas le nœud. */
   let panner: StereoPannerNode | null = null;
+  /** Les inserts (`insertAt`), entre l'égaliseur et la balance. */
+  let rack: { readonly first: AudioNode; readonly last: AudioNode } | null =
+    null;
   /**
    * Insère `first … last` entre `prev` et `next`, à la place de leur câble.
    * Les deux branchements se font dans le même tour, donc entre deux blocs de
@@ -467,7 +477,7 @@ export function createChannelStrip(
   };
   /** L'égaliseur non plus : grave, médium, aigu, entre l'intensité et la balance. */
   const eq = createEq(ctx, 0, (low, high) => {
-    insert(level, panner ?? pre, low, high);
+    insert(level, rack?.first ?? panner ?? pre, low, high);
   });
   /** Les côtés portent deux réglages : mono (zéro) et dialogue (atténués). */
   const setSides = () =>
@@ -519,9 +529,9 @@ export function createChannelStrip(
       if (panner === null) {
         if (panValue === 0) return;
         // Inséré au centre, où il ne change pas un échantillon d'un signal
-        // stéréo (Web Audio API §1.31.2) ; après l'égaliseur s'il existe.
+        // stéréo (Web Audio API §1.31.2) ; après les inserts ou l'égaliseur, s'il y en a.
         panner = ctx.createStereoPanner();
-        insert(eq.high ?? level, pre, panner, panner);
+        insert(rack?.last ?? eq.high ?? level, pre, panner, panner);
       }
       rampTo(ctx, panner.pan, panValue);
     },
@@ -535,6 +545,10 @@ export function createChannelStrip(
     },
     afvCurve(values, at, durationS) {
       follow().curve(values, at, durationS);
+    },
+    insertAt(first, last) {
+      insert(eq.high ?? level, panner ?? pre, first, last);
+      rack = { first, last };
     },
     dispose() {
       afv?.dispose();
@@ -737,10 +751,12 @@ function createMultichannelStrip(
   /** Le son qui suit l'image (AFV) : créé à la première demande, à N canaux fixes. */
   let afv: IAfv | null = null;
   const follow = (): IAfv => (afv ??= afvBetween(ctx, fader, gate, gain));
+  /** Les inserts (`insertAt`) : ce qui suit l'égaliseur ; sans eux, le point pré-fader. */
+  let after: AudioNode = pre;
   const eq = createEq(ctx, channels, (low, high) => {
     level.connect(low);
-    high.connect(pre);
-    level.disconnect(pre);
+    high.connect(after);
+    level.disconnect(after);
   });
   const strip: IChannelStrip = {
     kind,
@@ -786,6 +802,13 @@ function createMultichannelStrip(
     },
     afvCurve(values, at, durationS) {
       follow().curve(values, at, durationS);
+    },
+    insertAt(first, last) {
+      const prev = eq.high ?? level;
+      prev.connect(first);
+      last.connect(pre);
+      prev.disconnect(pre);
+      after = first;
     },
     dispose() {
       afv?.dispose();

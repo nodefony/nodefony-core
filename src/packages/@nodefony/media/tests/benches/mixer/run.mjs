@@ -109,6 +109,8 @@ const BENCHES = {
   },
   // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
   incrust: { q: "worker=1,worker=0", timeoutS: 75 },
+  // Les inserts audio en temps réel : un AudioWorklet posé, déplacé, qui tombe.
+  inserts: { q: "", timeoutS: 40 },
   // Les transitions livrées, une à soi et un GLSL refusé, aux pixels.
   transition: { q: "worker=1,worker=0,worker=1&webgl1=1", timeoutS: 30 },
   // Le mélangeur page CACHÉE (Safari : la fenêtre réduite par le lanceur).

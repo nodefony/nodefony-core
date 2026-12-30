@@ -2236,6 +2236,53 @@ le worklet de détection) ; les contrôles sont faits avant, et lèvent tout de 
 Tranche seule : `createChannelStrip(ctx, kind, options?)` ; logique de solo : `soloFeeds`,
 `monitorSource`.
 
+### Un traitement à soi : les inserts (ADR `socle-et-kits.md`, § 3.2)
+
+`console.inserts(id)` rend les inserts d'une tranche, d'un sous-groupe, d'un auxiliaire ou du
+`"master"`. Sur une tranche, le traitement est avant la balance et le fader ; sur un bus, **après le
+fader**.
+
+```ts
+import type { IInsertDriver } from "@nodefony/media/web";
+
+const limiter: IInsertDriver<{ threshold: number }> = {
+  label: "Limiteur",
+  defaults: { threshold: -3 },
+  // prepare: (ctx) => ctx.audioWorklet.addModule(url), // si c'est un AudioWorklet
+  clamp: (s) => ({ threshold: Math.min(0, Math.max(-40, s.threshold)) }),
+  open: ({ context }, s) => {
+    const node = new DynamicsCompressorNode(context, {
+      ratio: 20,
+      knee: 0,
+      ...s,
+    });
+    return {
+      input: node,
+      output: node,
+      latencyS: 0.006, // celui de ce nœud : annoncé, jamais compensé
+      tune: ({ threshold }) =>
+        node.threshold.setTargetAtTime(threshold, context.currentTime, 0.01),
+      close: () => node.disconnect(),
+    };
+  },
+};
+
+const slot = await desk.inserts("voix").add("limiteur", limiter);
+slot.tune({ threshold: -6 });
+slot.enable(false); // contourné en fondu, puis débranché
+desk.inserts("voix").remove("limiteur");
+```
+
+- **La liste** : `list` (chaque insert : `id`, `label`, `settings`, `state`, `failure`, `latencyS`,
+  `enable(on)`), `latencyS` (la somme), `add(id, driver, { settings, at, on })`, `move(id, at)`,
+  `remove(id)`, `onChange(fn)`.
+- **`state`** : `on`, `off`, ou `failed` — tombé ou refusé à cette place ; le son direct passe, et
+  `enable(true)` réessaie. Un AudioWorklet dit sa chute par `onFail` (`processorerror`).
+- **`open` est rappelé** quand l'écoute change de format (`channels`, `bed`). Sur un lit
+  `"ambisonic"`, un traitement doit agir pareil sur tous les canaux, sinon les directions bougent.
+- **Refus** : source `broadcast` (`MediaPolicyError`) ; point inconnu, nom déjà pris, fabrique de
+  tranches qui ne les porte pas (`MediaGraphError` : `unknown`, `duplicate`, `unsupported`).
+
 ### La tranche multicanale — 5.1, 7.1 (ADR D21)
 
 ```ts
