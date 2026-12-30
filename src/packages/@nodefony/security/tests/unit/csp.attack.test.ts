@@ -417,6 +417,32 @@ describe("CSP — application, modules et route composent une seule politique", 
     );
   });
 
+  it("nonces désactivés : un hôte ACTIF n'est pas dit INERTE", () => {
+    const run = (csp?: string) => {
+      const headers = csp ? { cspNonces: false, csp } : { cspNonces: false };
+      const { csp: sent, warnings } = served({ headers }, [ELEM], null);
+      return {
+        sent: directivesOf(sent).get("script-src-elem") ?? [],
+        inert: warnings.filter((w) => w.includes("INERTE")).length,
+      };
+    };
+    // Le retrait du nonce emporte 'strict-dynamic' : l'hôte ouvre bien.
+    const plain = run();
+    assert.ok(!plain.sent.includes("'strict-dynamic'"));
+    assert.ok(plain.sent.includes("https://elem.example"));
+    assert.equal(plain.inert, 0);
+    // Il reste avec une empreinte, ou s'il est écrit sans nonce : hôte inerte.
+    for (const csp of [
+      "script-src 'nonce-{{nonce}}' 'sha256-AAAA' 'strict-dynamic'",
+      "script-src 'sha256-AAAA' 'strict-dynamic'",
+      "script-src 'strict-dynamic'",
+    ]) {
+      const kept = run(csp);
+      assert.ok(kept.sent.includes("'strict-dynamic'"), csp);
+      assert.equal(kept.inert, 1, csp);
+    }
+  });
+
   it("un hôte de script-src-elem n'est dit INERTE que s'il l'est", () => {
     const inert = (f: CspFragment) =>
       served({}, [f], null).warnings.filter((w) => w.includes("INERTE")).length;
