@@ -366,7 +366,10 @@ export function createRenderer(
         const r = image.visibleRect;
         if (
           r !== null &&
-          (r.width !== image.displayWidth || r.height !== image.displayHeight)
+          (r.width !== image.displayWidth ||
+            r.height !== image.displayHeight) &&
+          // Une image TOURNÉE (`rotation`, là où il existe) garde son enveloppe.
+          !("rotation" in image && image.rotation !== 0)
         )
           points = own = new VideoFrame(image, {
             displayWidth: r.width,

@@ -19,6 +19,12 @@ const fin = query.get("fin") === "1";
 /** L'envoi dès l'arrivée de l'image, et l'image prise avec sa taille affichée : ce que fait la lib. */
 const tot = query.get("tot") === "1";
 const sized = query.get("init") === "1";
+/** Les essais sur la sortie : alpha=1, garde=1 (preserveDrawingBuffer), sortie=transfert|pixels. */
+const options = {
+  alpha: query.get("alpha") === "1",
+  garde: query.get("garde") === "1",
+  sortie: query.get("sortie") ?? "canvas",
+};
 const asked = (
   query.get("voies") ??
   (inPage ? "frame.video.yuv" : "frame.sub.bitmap.petit.yuv.rgba")
@@ -32,24 +38,28 @@ start(async () => {
   let outputs = 0;
   let copies = 0;
   let copyMs = 0;
+  const seen: string[] = [];
   const onOutput = (frame: VideoFrame): void => {
     if (outputs++ % 5 === 0 && copy !== null) {
       const t0 = performance.now();
       copy.drawImage(frame, 0, 0);
       copyMs += performance.now() - t0;
+      // Un point de la sortie (dans l'image du haut à gauche) : elle n'est ni vide ni périmée.
+      if (copies % 20 === 0)
+        seen.push(copy.getImageData(100, 100, 1, 1).data.slice(0, 3).join(","));
       copies++;
     }
     frame.close();
   };
 
   let envoi: IEnvoi;
-  if (inPage) envoi = createEnvoi(canvas, onOutput);
+  if (inPage) envoi = createEnvoi(canvas, onOutput, options);
   else {
     const worker = new Worker(new URL("./envoi.worker.ts", import.meta.url), {
       type: "module",
     });
     const offscreen = canvas.transferControlToOffscreen();
-    worker.postMessage({ canvas: offscreen }, [offscreen]);
+    worker.postMessage({ canvas: offscreen, options }, [offscreen]);
     let n = 0;
     const pending = new Map<number, (result: unknown) => void>();
     worker.addEventListener(
@@ -163,5 +173,14 @@ start(async () => {
       copiePageMs: each(copyMs - before[4], copies - before[3]),
     });
   }
-  return { fil: inPage ? "page" : "worker", fin, tot, sized, pixels, runs };
+  return {
+    fil: inPage ? "page" : "worker",
+    fin,
+    tot,
+    sized,
+    options,
+    pixels,
+    runs,
+    sortieVue: seen,
+  };
 });

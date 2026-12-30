@@ -30,6 +30,7 @@ export interface IEnvoiRun {
   readonly envois: number;
   readonly glError: number;
   readonly image: string;
+  readonly rotation: string;
 }
 
 export interface IEnvoiPixels {
@@ -109,13 +110,23 @@ export interface IEnvoi {
   pixels(voie: Voie, i: number): Promise<IEnvoiPixels>;
 }
 
+/** Les essais sur la SORTIE : le contexte (alpha, tampon gardé) et la façon de tirer l'image du canvas. */
+export interface IEnvoiOptions {
+  readonly alpha?: boolean;
+  readonly garde?: boolean;
+  /** "canvas" : new VideoFrame(canvas) (la lib) ; "transfert" : transferToImageBitmap ; "pixels" : readPixels. */
+  readonly sortie?: string;
+}
+
 export function createEnvoi(
   canvas: OffscreenCanvas | HTMLCanvasElement,
   emit: (frame: VideoFrame) => void,
+  options: IEnvoiOptions = {},
 ): IEnvoi {
   const got: RenderingContext | OffscreenRenderingContext | null =
     canvas.getContext("webgl2", {
-      alpha: false,
+      alpha: options.alpha === true,
+      preserveDrawingBuffer: options.garde === true,
       antialias: false,
       depth: false,
       stencil: false,
@@ -205,6 +216,53 @@ export function createEnvoi(
     return s.buf;
   };
 
+  /** Ce que le navigateur fait d'une image tournée (`rotation`), relevé une fois. */
+  let turned = "";
+  const probeRotation = (src: VideoFrame): string => {
+    const size = (f: VideoFrame): string =>
+      String(f.displayWidth) +
+      "x" +
+      String(f.displayHeight) +
+      " points " +
+      String(f.visibleRect?.width) +
+      "x" +
+      String(f.visibleRect?.height);
+    if (!("rotation" in src)) return "pas de rotation ; " + size(src);
+    try {
+      const init: VideoFrameInit & { rotation: number } = { rotation: 90 };
+      const f = new VideoFrame(src, init);
+      const said = "rotation" in f ? String(f.rotation) : "?";
+      const s =
+        "tournée de " + said + " : " + size(f) + " ; d'origine " + size(src);
+      f.close();
+      return s;
+    } catch (e) {
+      return "rotation refusée : " + String(e);
+    }
+  };
+  let back: Uint8Array | null = null;
+  /** L'image de sortie, tirée du canvas. */
+  const out = (timestamp: number): VideoFrame => {
+    if (options.sortie === "transfert" && "transferToImageBitmap" in canvas) {
+      const bitmap = canvas.transferToImageBitmap();
+      const frame = new VideoFrame(bitmap, { timestamp });
+      bitmap.close();
+      return frame;
+    }
+    if (options.sortie === "pixels") {
+      back ??= new Uint8Array(W * H * 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, back);
+      // À l'envers (l'origine de WebGL est en bas) : le coût seul compte ici.
+      return new VideoFrame(back, {
+        format: "RGBX",
+        codedWidth: W,
+        codedHeight: H,
+        timestamp,
+      });
+    }
+    return new VideoFrame(canvas, { timestamp });
+  };
+
   const latest: (EnvoiSource | null)[] = [null, null];
   let described = "";
   let envois = 0;
@@ -232,6 +290,7 @@ export function createEnvoi(
       return;
     }
     if (!isFrame(src)) throw new Error("refus : il faut une VideoFrame");
+    if (turned === "") turned = probeRotation(src);
     described =
       String(src.format) +
       " " +
@@ -317,10 +376,10 @@ export function createEnvoi(
     if (voie === "rgba") {
       const w = src.displayWidth;
       const h = src.displayHeight;
-      const options: VideoFrameCopyToOptions = { format: "RGBA" };
+      const asRgba: VideoFrameCopyToOptions = { format: "RGBA" };
       let size = 0;
       try {
-        size = src.allocationSize(options);
+        size = src.allocationSize(asRgba);
       } catch (e) {
         throw new Error("refus : copyTo en RGBA (" + String(e) + ")", {
           cause: e,
@@ -331,7 +390,7 @@ export function createEnvoi(
       if (size !== vw * vh * 4)
         throw new Error("refus : copyTo ignore le format RGBA");
       const buf = buffer(s, size);
-      await src.copyTo(buf, options);
+      await src.copyTo(buf, asRgba);
       const t1 = performance.now();
       texture(s, 0);
       gl.texImage2D(
@@ -492,7 +551,7 @@ export function createEnvoi(
         if (fin) gl.finish();
         const t3 = performance.now();
         try {
-          emit(new VideoFrame(canvas, { timestamp: Math.round(t0 * 1000) }));
+          emit(out(Math.round(t0 * 1000)));
         } catch (e) {
           refus = "sortie : " + String(e);
         }
@@ -527,6 +586,7 @@ export function createEnvoi(
         envois,
         glError: gl.getError(),
         image: described,
+        rotation: turned,
       };
     },
     async pixels(voie, i) {
