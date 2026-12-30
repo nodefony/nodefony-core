@@ -204,14 +204,14 @@ export interface ISliceSpec {
   firstMb?: number;
   ppsId?: number;
   /** Image codée en trame : laquelle. Absent : image entière. */
-  field?: "top" | "bottom";
+  field?: "top" | "bottom" | undefined;
   poc?: number;
   /** `num_ref_idx_active_override` : listes 0 et 1. */
   override?: [number, number];
   /** `ref_pic_list_modification` de la liste 0 : `[opération, valeur][]`. */
   mods?: [number, number][];
   /** MMCO : `[opération, opérande(s)…][]`. Absent : fenêtre glissante. */
-  mmco?: number[][];
+  mmco?: number[][] | undefined;
   /** Octets de données de tranche derrière l'en-tête. */
   tail?: number[];
 }
@@ -428,7 +428,7 @@ export function tsPacket(
   payload: readonly number[] | Uint8Array,
   options: {
     start?: boolean;
-    adaptation?: readonly number[];
+    adaptation?: readonly number[] | undefined;
     afc?: number;
   } = {},
 ): Uint8Array<ArrayBuffer> {

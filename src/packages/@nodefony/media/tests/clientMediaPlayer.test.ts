@@ -1490,7 +1490,10 @@ describe("player — pistes son et qualités", () => {
     h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
     h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHED, { id: 0 });
     // fr déjà écoutée (liste de direct gardée), VO jamais écoutée.
-    const [fr, vo] = TRACKS.audioTracks;
+    const fr = TRACKS.audioTracks.at(0);
+    const vo = TRACKS.audioTracks.at(1);
+    if (fr === undefined || vo === undefined)
+      throw new Error("pistes absentes");
     h.audioTracks = [{ ...fr, details: { live: true } }, { ...vo }];
     r.player.setAudioTrack("qaa");
     expect(h.triggered).toEqual([]);

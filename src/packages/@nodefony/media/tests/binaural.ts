@@ -205,8 +205,8 @@ export function readSadie(dir: string, rate: 44100 | 48000): IHrirSet {
   names.forEach((name, q) => {
     const m = /^azi_(-?[\d,]+)_ele_(-?[\d,]+)\.wav$/.exec(name);
     if (m === null) throw new Error(`nom inattendu : ${name}`);
-    az[q] = Number.parseFloat(m[1].replace(",", "."));
-    el[q] = Number.parseFloat(m[2].replace(",", "."));
+    az[q] = Number.parseFloat((m.at(1) ?? "").replace(",", "."));
+    el[q] = Number.parseFloat((m.at(2) ?? "").replace(",", "."));
     const w = readWav(readFileSync(join(sub, name)));
     if (w.rate !== rate) throw new Error(`${name} : ${w.rate} Hz`);
     left.push(w.channels[0] ?? new Float32Array(0));
@@ -406,8 +406,8 @@ export function designDecoder(set: IHrirSet, d: IDesign): IDecoder {
     const hi = new Float64Array(bins * pts);
     for (let p = 0; p < pts; p++) {
       const q = p % Q;
-      const src =
-        p >= Q ? set.right[q] : (ear === "left" ? set.left : set.right)[q];
+      const src = (p < Q && ear === "left" ? set.left : set.right).at(q);
+      if (src === undefined) throw new Error(`réponse ${q} absente`);
       re.fill(0);
       im.fill(0);
       for (let i = 0; i < src.length; i++)
@@ -517,8 +517,10 @@ export function decodedHrir(
   const l = new Float64Array(dec.taps);
   const r = new Float64Array(dec.taps);
   y.forEach((g, k) => {
-    const fl = dec.left[k];
-    const fr = dec.right[k];
+    const fl = dec.left.at(k);
+    const fr = dec.right.at(k);
+    if (fl === undefined || fr === undefined)
+      throw new Error(`filtre ${k} absent`);
     for (let i = 0; i < dec.taps; i++) {
       l[i] = (l[i] ?? 0) + g * (fl[i] ?? 0);
       r[i] = (r[i] ?? 0) + g * (fr[i] ?? 0);
@@ -678,9 +680,10 @@ export function diffuseError(
     const w = set.weight[q] ?? 0;
     const [l, r] = decodedHrir(dec, -(set.az[q] ?? 0), set.el[q] ?? 0);
     for (const [d, m] of [
-      [l, set.left[q]],
-      [r, set.right[q]],
+      [l, set.left.at(q)],
+      [r, set.right.at(q)],
     ] as const) {
+      if (m === undefined) throw new Error(`réponse ${q} absente`);
       const a = thirdOctaves(d, set.rate);
       const b = thirdOctaves(m, set.rate);
       for (let i = 0; i < THIRDS.length; i++) {

@@ -1165,14 +1165,17 @@ function fakeGraph(sampleRate = 48_000) {
   interface ISplitter {
     from?: FakeNode;
     disconnected: number;
-    connect(a: { splitter?: ISplitter; channel: number }, ch: number): void;
+    connect(
+      a: { splitter?: ISplitter | undefined; channel: number },
+      ch: number,
+    ): void;
     disconnect(): void;
   }
   const analysers: {
     fftSize: number;
     smoothingTimeConstant: number;
     channel: number;
-    splitter?: ISplitter;
+    splitter?: ISplitter | undefined;
   }[] = [];
   const splitters: ISplitter[] = [];
   const ctx = {

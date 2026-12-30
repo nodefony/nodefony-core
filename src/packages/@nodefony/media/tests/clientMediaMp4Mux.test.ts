@@ -131,6 +131,14 @@ const ROUND_TRIPS = [
   "avc-rotated-anamorphic.mp4",
 ];
 
+/** La configuration sans sa `description` : absente, pas `undefined`. */
+function undescribed<T extends { description?: unknown }>(
+  config: T,
+): Omit<T, "description"> {
+  const { description: _description, ...rest } = config;
+  return rest;
+}
+
 describe("mp4 — aller-retour : fixture ffmpeg → lecture → écriture → lecture", () => {
   it.each(ROUND_TRIPS)(
     "%s : mêmes pistes, mêmes échantillons",
@@ -349,14 +357,14 @@ describe("mp4 — la table des codecs : hors d'elle, `unsupported` à `addTrack`
             ? {
                 ...asNew(track),
                 kind: "audio",
-                config: { ...track.config, description: undefined },
+                config: undescribed(track.config),
                 delay: track.delay,
                 channelOrder: track.channelOrder,
               }
             : {
                 ...asNew(track),
                 kind: "video",
-                config: { ...track.config, description: undefined },
+                config: undescribed(track.config),
                 rotation: track.rotation,
                 interlaced: track.interlaced,
               };

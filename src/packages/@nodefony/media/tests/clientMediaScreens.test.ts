@@ -31,6 +31,7 @@ import type {
   IScreenDetailed,
   IScreenDetails,
   IScreenSound,
+  IScreenInfo,
   IScreens,
   IScreensHost,
   ScreenImage,
@@ -399,6 +400,13 @@ async function twoScreens(): Promise<{
   return { host, details, screens: await openScreens({ host: host.host }) };
 }
 
+/** L'écran externe de `twoScreens`. */
+function external(screens: IScreens): IScreenInfo {
+  const hdmi = screens.list.at(1);
+  if (hdmi === undefined) throw new Error("écran externe absent");
+  return hdmi;
+}
+
 beforeEach(() => {
   vi.stubGlobal("MediaStream", FakeStream);
 });
@@ -498,7 +506,7 @@ describe("écrans — la liste et le placement", () => {
 
   it("un écran branché ou débranché : la liste suit, la sortie qui le visait est dite perdue", async () => {
     const { screens, details } = await twoScreens();
-    const hdmi = screens.list[1];
+    const hdmi = external(screens);
     const out = screens.output({ id: "a", screen: hdmi, image: null });
     let changes = 0;
     let told = 0;
@@ -527,7 +535,7 @@ describe("écrans — une sortie : la fenêtre", () => {
     const out = screens.output({
       id: "antenne",
       label: "ANTENNE",
-      screen: screens.list[1],
+      screen: external(screens),
       image: null,
     });
     expect(host.last.features).toBe(
@@ -549,7 +557,7 @@ describe("écrans — une sortie : la fenêtre", () => {
     const { host, screens } = await twoScreens();
     const out = screens.output({
       id: "a",
-      screen: screens.list[1],
+      screen: external(screens),
       image: null,
     });
     let told = 0;
@@ -575,7 +583,7 @@ describe("écrans — une sortie : la fenêtre", () => {
     host.grantsFullscreen = true;
     const out = screens.output({
       id: "a",
-      screen: screens.list[1],
+      screen: external(screens),
       image: null,
     });
     await settle();
@@ -663,7 +671,7 @@ describe("écrans — le départ de la régie, et son plein écran", () => {
     const { host, screens } = await twoScreens();
     const out = screens.output({
       id: "a",
-      screen: screens.list[1],
+      screen: external(screens),
       image: null,
     });
     await settle();
@@ -682,7 +690,7 @@ describe("écrans — le départ de la régie, et son plein écran", () => {
     const { host, screens } = await twoScreens();
     const out = screens.output({
       id: "a",
-      screen: screens.list[1],
+      screen: external(screens),
       image: null,
     });
     host.grantsFullscreen = true;
@@ -714,7 +722,7 @@ describe("écrans — le départ de la régie, et son plein écran", () => {
     const { host, screens } = await twoScreens();
     const out = screens.output({
       id: "a",
-      screen: screens.list[1],
+      screen: external(screens),
       image: null,
     });
     expect(await out.fullscreen()).toBe(false);
@@ -730,7 +738,7 @@ describe("écrans — une sortie : l'image", () => {
     const feed = new FakeFeed();
     const out = screens.output({
       id: "a",
-      screen: screens.list[1],
+      screen: external(screens),
       image: feedImage(feed),
     });
     const win = host.last;
@@ -1164,7 +1172,7 @@ describe("écrans — le multiview", () => {
     const view = screens.multiview({
       id: "mv",
       label: "MULTIVIEW",
-      screen: screens.list[1],
+      screen: external(screens),
       tiles: [
         { id: "antenne", label: "ANTENNE", image: feedImage(feed) },
         ...tracks.map((t, i) => ({
@@ -1533,7 +1541,7 @@ describe("écrans — mémoire : 200 cycles ouvrir / fermer", () => {
       const audioBefore = host.document.made.length;
       const antenne = screens.output({
         id: "antenne",
-        screen: screens.list[1],
+        screen: external(screens),
         image: feedImage(feed),
         sound: { output: sound, sinkId: "hdmi" },
       });

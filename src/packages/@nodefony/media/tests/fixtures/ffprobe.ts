@@ -133,8 +133,8 @@ export function ffmpegCues(file: string): IProbeCue[] {
       if (timing === null) return [];
       return [
         {
-          start: Math.round(vttTime(timing[1])),
-          end: Math.round(vttTime(timing[2])),
+          start: Math.round(vttTime(timing.at(1) ?? "")),
+          end: Math.round(vttTime(timing.at(2) ?? "")),
           text: lines
             .slice(1)
             .join("\n")

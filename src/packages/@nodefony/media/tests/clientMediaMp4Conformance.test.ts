@@ -128,16 +128,17 @@ const UNPROBED: Readonly<
  *   clé, la lib suit le second champ.
  * Pistes concernées, et la raison.
  */
-const KEY_DIVERGENCE: Readonly<
-  Record<string, readonly [readonly number[], string]>
-> = {
-  "isobmff/rtp_rtcp_reception_hint_tracks_v2.mp4": [[1], "`stss` vide"],
-  "isobmff/17_negative_ctso.mp4": [[1], "groupe `rap `"],
-  "isobmff/21_segment.mp4": [[1], "groupe `rap `"],
-  "nalu/hevc/alst_hvc1.mp4": [[1], "groupe `rap `"],
-  "nalu/hevc/subs_slice_hvc1.mp4": [[1], "groupe `rap `"],
-  "nalu/hevc/subs_tile_hvc1.mp4": [[1], "groupe `rap `"],
-};
+const KEY_DIVERGENCE: ReadonlyMap<
+  string,
+  readonly [readonly number[], string]
+> = new Map([
+  ["isobmff/rtp_rtcp_reception_hint_tracks_v2.mp4", [[1], "`stss` vide"]],
+  ["isobmff/17_negative_ctso.mp4", [[1], "groupe `rap `"]],
+  ["isobmff/21_segment.mp4", [[1], "groupe `rap `"]],
+  ["nalu/hevc/alst_hvc1.mp4", [[1], "groupe `rap `"]],
+  ["nalu/hevc/subs_slice_hvc1.mp4", [[1], "groupe `rap `"]],
+  ["nalu/hevc/subs_tile_hvc1.mp4", [[1], "groupe `rap `"]],
+]);
 
 /** `leastDecodeToDisplayDelta` du premier `cslg`, sinon l'opposé du plus petit décalage de composition. */
 function compositionShift(
@@ -273,7 +274,7 @@ describe.skipIf(!HERE)(
               samples.filter((s) => s.trackId === t.id),
               packets.filter((p) => p.stream === index),
               shift,
-              file in KEY_DIVERGENCE && KEY_DIVERGENCE[file][0].includes(t.id),
+              KEY_DIVERGENCE.get(file)?.[0].includes(t.id) === true,
             ),
             `${file} : piste ${t.id}`,
           ).toEqual([]);

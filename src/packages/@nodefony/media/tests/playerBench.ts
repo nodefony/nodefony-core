@@ -61,7 +61,7 @@ export function codecOf(bytes: Uint8Array): string {
   }
   const sps = splitNals(bytes).find((n) => n.type === 7);
   if (sps === undefined) throw new Error("aucun SPS");
-  return `avc1.${hex(sps.data[1])}${hex(sps.data[2])}${hex(sps.data[3])}`;
+  return `avc1.${hex(sps.data.at(1) ?? 0)}${hex(sps.data.at(2) ?? 0)}${hex(sps.data.at(3) ?? 0)}`;
 }
 
 /**
@@ -127,7 +127,7 @@ export function accessUnits(stream: Uint8Array): IAccessUnit[] {
   };
   for (const nal of splitNals(stream)) {
     const isSlice = nal.type === 1 || nal.type === 5;
-    const firstMb = isSlice && (nal.data[1] & 0x80) !== 0;
+    const firstMb = isSlice && ((nal.data.at(1) ?? 0) & 0x80) !== 0;
     if (
       nal.type === 9 ||
       ([6, 7, 8].includes(nal.type) && slice) ||
@@ -508,13 +508,13 @@ export async function serve(
       return;
     }
     if (url.pathname === "/live/master.m3u8") {
-      res.setHeader("content-type", TYPES[".m3u8"]);
+      res.setHeader("content-type", TYPES[".m3u8"] ?? "");
       res.end(readFileSync(join(dir, "vod/master.m3u8"), "utf8"));
       return;
     }
     if (live !== null) {
       res.setHeader("content-type", TYPES[".m3u8"] ?? "");
-      res.end(liveWindow(live[1], performance.now() - liveStart));
+      res.end(liveWindow(live.at(1) ?? "", performance.now() - liveStart));
       return;
     }
     const file = normalize(join(dir, url.pathname));

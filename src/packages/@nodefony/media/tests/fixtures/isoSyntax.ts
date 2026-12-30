@@ -246,7 +246,7 @@ function classes(syntax: string): Map<string, string> {
       if (text[end] === "{") depth++;
       else if (text[end] === "}" && --depth === 0) break;
     }
-    out.set(m[1], text.slice(open + 1, end));
+    out.set(m.at(1) ?? "", text.slice(open + 1, end));
     head.lastIndex = end;
   }
   return out;
@@ -279,8 +279,10 @@ const PARENT = new Map<string, string>([
 ]);
 for (const spec of [...BOXES, ...GROUPS]) {
   const extend = /class\s+(\w+)\s*(?:\([^)]*\))?\s*extends\s+(\w+)/gu;
-  for (const m of (spec.syntax ?? "").matchAll(extend))
-    if (!PARENT.has(m[1])) PARENT.set(m[1], m[2]);
+  for (const m of (spec.syntax ?? "").matchAll(extend)) {
+    const child = m.at(1) ?? "";
+    if (!PARENT.has(child)) PARENT.set(child, m.at(2) ?? "");
+  }
 }
 
 /** La lignée d'une entrée d'échantillon : ses classes, de la plus précise à `SampleEntry`. */
@@ -354,7 +356,7 @@ function parse(body: string): Node[] {
       if (rest !== null) at += rest[0].length;
       return rest === null
         ? inner
-        : [{ kind: "block", body: inner, repeat: rest[1] }];
+        : [{ kind: "block", body: inner, repeat: rest.at(1) ?? null }];
     }
     const word = /^(if|for)\b/u.exec(body.slice(at));
     if (word !== null) {
@@ -634,7 +636,7 @@ class Run {
     }
     // Groupes facultatifs : `at` les rend `undefined` quand ils manquent.
     const before = m.at(1);
-    const name = m[2];
+    const name = m.at(2) ?? "";
     const after = m.at(3);
     const value = m.at(4);
     // Champ facultatif selon les drapeaux (`tfhd`, `trun`) : `xxx-present`.
@@ -984,9 +986,10 @@ function tx3gEntry(
   for (const j of [v.getInt8(at + 4), v.getInt8(at + 5)])
     if (![0, 1, -1].includes(j))
       out.push(`${path} : justification ${j} hors de 0, 1, −1`);
-  const [top, left, bottom, right] = [10, 12, 14, 16].map((k) =>
-    v.getInt16(at + k),
-  );
+  const top = v.getInt16(at + 10);
+  const left = v.getInt16(at + 12);
+  const bottom = v.getInt16(at + 14);
+  const right = v.getInt16(at + 16);
   if (bottom < top || right < left)
     out.push(`${path} : default-text-box inversée`);
   if (v.getUint16(at + 18) !== 0 || v.getUint16(at + 20) !== 0)

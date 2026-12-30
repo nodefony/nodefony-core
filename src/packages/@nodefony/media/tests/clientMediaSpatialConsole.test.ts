@@ -2761,8 +2761,12 @@ describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", 
         if (azimuth !== null) m.place({ azimuth });
       });
     const [a, b] = await Promise.all([stereo(null), stereo(120)]);
-    for (const c of [0, 1])
-      expect(maxDifference(a[c], b[c])).toBeLessThan(SAME_MIX);
+    for (const c of [0, 1]) {
+      const x = a.at(c);
+      const y = b.at(c);
+      if (x === undefined || y === undefined) throw new Error("canal absent");
+      expect(maxDifference(x, y)).toBeLessThan(SAME_MIX);
+    }
     const rec = (azimuth: number | null) =>
       render(0.5, (s) => {
         s.desk.listen(FIVE_ONE, HP);

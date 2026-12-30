@@ -1601,7 +1601,7 @@ describe("spatialisation — le rendu binaural (D22), relecture de Fable", () =>
         const h = filters[k];
         const g = y[k] ?? 0;
         if (h !== undefined)
-          for (let i = 0; i < n; i++) o[i] += g * (h[i] ?? 0);
+          for (let i = 0; i < n; i++) o[i] = (o[i] ?? 0) + g * (h[i] ?? 0);
       }
       return o;
     };
