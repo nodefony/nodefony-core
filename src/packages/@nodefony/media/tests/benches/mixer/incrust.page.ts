@@ -6,20 +6,23 @@
 // Requête : worker=0 (rendu dans la page).
 import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
 import type { InsetCorner } from "#media/switcher";
-import {
-  countFrames,
-  playVideos,
-  query,
-  stageCanvas,
-  start,
-  wait,
-} from "./page";
+import { countedWorker, countFrames } from "./count";
+import { playVideos, query, stageCanvas, start, wait } from "./page";
 
 const W = 1920;
 const H = 1080;
 
 start(async () => {
-  const open = countFrames();
+  const frames = countFrames();
+  const open = (): number => frames.open();
+  // Le Worker du mélangeur, remplacé par son double qui compte ses images.
+  const workerOpen = countedWorker(
+    () =>
+      new Worker(new URL("./count.worker.ts", import.meta.url), {
+        type: "module",
+        name: "nodefony-mixer",
+      }),
+  );
   // La page cachée pendant la mesure : le navigateur peut arrêter les vidéos.
   let hidden = document.visibilityState === "hidden" ? 1 : 0;
   document.addEventListener("visibilitychange", () => {
@@ -176,10 +179,13 @@ start(async () => {
   mixer.setInset({ id: "petit", corner: "br", size: 0.3 });
   await wait(1000);
   const before = await mixer.stats();
-  let held = 0;
+  const held = { page: 0, worker: 0 };
   const holding = setInterval(() => {
-    held = Math.max(held, open());
-  }, 100);
+    held.page = Math.max(held.page, open());
+    void workerOpen().then((w) => {
+      held.worker = Math.max(held.worker, w);
+    });
+  }, 200);
   fps.avec = await rate(6000);
   clearInterval(holding);
   const after = await mixer.stats();
@@ -201,11 +207,19 @@ start(async () => {
   }));
   const visible = document.visibilityState;
   const inWorker = mixer.inWorker;
+  // Les images ouvertes, dans la page et dans le Worker : pendant (l'antenne
+  // et l'incrustée gardées, la sortie en route), puis toutes les sources
+  // retirées — aucune (le Worker se ferme avec le mélangeur : compté avant).
+  mixer.remove("film");
+  mixer.remove("petit");
+  await wait(500);
+  const images = {
+    pendant: held,
+    fin: { page: open(), worker: await workerOpen() },
+  };
   mixer.close();
   await wait(300);
-  // Les images encore ouvertes dans la page : pendant (l'antenne et
-  // l'incrustée gardées, la sortie en route), puis mélangeur fermé — aucune.
-  const images = { pendant: held, fin: open() };
+  const closed = open();
 
   const expected: Readonly<Record<string, string>> = {
     sans: "tv tv tv tv",
@@ -227,7 +241,9 @@ start(async () => {
       // Ce qu'elle coûte : la cadence avec elle contre la cadence sans.
       fps.avec > fps.sans - 1.5 &&
       fps.sans > 20 &&
-      images.fin === 0,
+      images.fin.page === 0 &&
+      images.fin.worker === 0 &&
+      closed === 0,
     // Cachée, le navigateur arrête les vidéos : le passage ne dit rien du mélangeur.
     ...(hidden > 0 || visible === "hidden"
       ? { cachee: `page cachée ${String(hidden)} fois (${visible} à la fin)` }

@@ -6,6 +6,8 @@ export interface IBenchState {
   done: boolean;
   result?: unknown;
   error?: string;
+  /** La page demande au lanceur de la CACHER (fenêtre réduite, Safari). */
+  hide?: boolean;
 }
 
 export const R: IBenchState = { ready: false, done: false };
@@ -35,47 +37,6 @@ export async function playVideos(
   });
   await Promise.all(videos.map((v) => v.play()));
   return videos;
-}
-
-/**
- * Les `VideoFrame` OUVERTES de la page, comptées : chaque image construite
- * ou copiée (`clone`) ici, tant qu'elle n'est ni fermée ni partie vers un
- * autre fil. Une image retenue
- * tient un tampon de son décodeur. À poser AVANT de créer ce qu'on mesure ;
- * les images faites dans un Worker ne sont pas vues d'ici.
- */
-export function countFrames(): () => number {
-  const live = new Set<VideoFrame>();
-  const Native = VideoFrame;
-  /** Une image fermée, ou partie vers un autre fil, n'a plus de format (W3C WebCodecs §9.4). */
-  const prune = (): number => {
-    for (const f of live) if (f.format === null) live.delete(f);
-    return live.size;
-  };
-  const keep = (made: unknown): VideoFrame => {
-    if (!(made instanceof Native)) throw new TypeError("pas une VideoFrame");
-    if (live.size >= 256) prune();
-    live.add(made);
-    return made;
-  };
-  const clone: unknown = Reflect.get(Native.prototype, "clone");
-  if (typeof clone !== "function") throw new TypeError("clone absent");
-  Reflect.set(
-    Native.prototype,
-    "clone",
-    function cloneCounted(this: VideoFrame): VideoFrame {
-      return keep(Reflect.apply(clone, this, []));
-    },
-  );
-  Reflect.set(
-    globalThis,
-    "VideoFrame",
-    new Proxy(Native, {
-      construct: (target, args, newTarget): VideoFrame =>
-        keep(Reflect.construct(target, args, newTarget)),
-    }),
-  );
-  return prune;
 }
 
 /** Un canvas posé sur la page. */
