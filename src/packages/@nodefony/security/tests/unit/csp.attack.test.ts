@@ -206,6 +206,15 @@ describe("CSP red-team — B2 au pare-feu : le travail est fait UNE fois", () =>
     assert.deepEqual(connect, ["'self'", "wss://b.example"]);
   });
 
+  it("une directive ajoutée suit son repli, même complété par un module arrivé APRÈS", () => {
+    const fw = firewall();
+    fw.registerCspOrigins("a", { "script-src-elem": ["https://a.example"] });
+    fw.registerCspOrigins("b", { "script-src": ["https://b.example"] });
+    const elem = directivesOf(cspOf(fw)).get("script-src-elem") ?? [];
+    assert.ok(elem.includes("https://a.example"), elem.join(" "));
+    assert.ok(elem.includes("https://b.example"), elem.join(" "));
+  });
+
   it("une contribution reçue AVANT onBoot est reprise par la composition, l'ordre des écouteurs ne décide de rien", () => {
     const container = new Container();
     const kernel = new EventEmitter();
@@ -306,9 +315,117 @@ describe("CSP — une seule écriture de l'en-tête par réponse", () => {
     it(`${label}, route @Csp : une écriture, qui porte la directive de la route`, () => {
       const w = writes(options, route);
       assert.equal(w.count, 1);
-      assert.ok(w.value.includes("frame-src https://www.youtube.com"), w.value);
+      assert.ok(
+        w.value.includes("frame-src 'self' https://www.youtube.com"),
+        w.value,
+      );
     });
   }
+});
+
+/**
+ * Les trois portées qui s'ajoutent à la politique — application, modules, route —
+ * se composent ENSEMBLE : une directive créée par l'une suit son repli même
+ * quand une autre le complète ensuite.
+ */
+describe("CSP — application, modules et route composent une seule politique", () => {
+  const served = (
+    options: Record<string, unknown>,
+    modules: CspFragment[],
+    route: CspFragment | null,
+  ): { csp: string; warnings: string[] } => {
+    const container = new Container();
+    const kernel = new EventEmitter();
+    container.set("kernel", kernel);
+    const fw = new Firewall({
+      container,
+      notificationsCenter: new Event(),
+      options,
+    } as unknown as Module);
+    const warnings: string[] = [];
+    const log = fw.log.bind(fw);
+    fw.log = ((msg: unknown, severity?: unknown, ...rest: unknown[]) => {
+      if (severity === "WARNING") warnings.push(String(msg));
+      return log(msg as never, severity as never, ...(rest as never[]));
+    }) as typeof fw.log;
+    kernel.emit("onBoot");
+    modules.forEach((f, i) => fw.registerCspOrigins(`m${i}`, f));
+    const headers: Record<string, string> = {};
+    fw.applySecurityHeaders({
+      cspNonce: "N0nce==",
+      cspDirectives: route,
+      response: {
+        setHeader: (name: string, value: string) => {
+          headers[name] = value;
+        },
+      },
+    } as unknown as ContextType);
+    return { csp: headers["Content-Security-Policy"] ?? "", warnings };
+  };
+  const ELEM = { "script-src-elem": ["https://elem.example"] };
+  const SRC = { "script-src": ["https://src.example"] };
+  const expectBoth = (csp: string): void => {
+    const elem = directivesOf(csp).get("script-src-elem") ?? [];
+    for (const s of [
+      "'nonce-N0nce=='",
+      "https://elem.example",
+      "https://src.example",
+    ]) {
+      assert.ok(elem.includes(s), `${s} absent de : ${elem.join(" ")}`);
+    }
+  };
+
+  it("module script-src-elem, puis route @Csp script-src", () => {
+    expectBoth(served({}, [ELEM], SRC).csp);
+  });
+  it("module script-src, puis route @Csp script-src-elem", () => {
+    expectBoth(served({}, [SRC], ELEM).csp);
+  });
+  it("application script-src-elem (cspSources), puis module script-src", () => {
+    expectBoth(
+      served({ headers: { cspSources: { cdn: ELEM } } }, [SRC], null).csp,
+    );
+  });
+  it("application script-src-elem (cspSources), puis route @Csp script-src", () => {
+    expectBoth(served({ headers: { cspSources: { cdn: ELEM } } }, [], SRC).csp);
+  });
+
+  it("un collecteur déclaré par cspSources garde la main sur le nôtre", () => {
+    const { csp } = served(
+      {
+        headers: {
+          cspSources: { r: { "report-uri": ["https://collect.example"] } },
+        },
+      },
+      [],
+      null,
+    );
+    assert.deepEqual(directivesOf(csp).get("report-uri"), [
+      "https://collect.example",
+    ]);
+    assert.equal(directivesOf(csp).has("report-to"), false);
+  });
+
+  it('csp: "" coupe la politique : une contribution de module ne la rallume pas', () => {
+    assert.equal(
+      served(
+        { headers: { csp: "" } },
+        [{ "img-src": ["https://i.example"] }],
+        null,
+      ).csp,
+      "",
+    );
+  });
+
+  it("un hôte de script-src-elem n'est dit INERTE que s'il l'est", () => {
+    const inert = (f: CspFragment) =>
+      served({}, [f], null).warnings.filter((w) => w.includes("INERTE")).length;
+    assert.equal(inert(ELEM), 1);
+    assert.equal(
+      inert({ "script-src-elem": ["'unsafe-inline'", "https://elem.example"] }),
+      0,
+    );
+  });
 });
 
 describe("CSP red-team — B3 origine trop large déclarée par un module", () => {

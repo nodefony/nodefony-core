@@ -175,7 +175,7 @@ describe("SecurityHeaders — cspForExtra (@Csp per-route)", () => {
     const sh = make({ csp: NONCE_CSP, cspNonces: true });
     assert.equal(
       sh.cspForExtra("N0nce==", { "img-src": ["https://cdn.x"] }),
-      "default-src 'self'; script-src 'self' 'nonce-N0nce=='; frame-src 'none'; img-src https://cdn.x",
+      "default-src 'self'; script-src 'self' 'nonce-N0nce=='; frame-src 'none'; img-src 'self' https://cdn.x",
     );
   });
   it("substitue le nonce de la requête dans le fragment mergé", () => {

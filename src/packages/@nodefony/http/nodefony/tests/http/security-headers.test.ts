@@ -142,8 +142,9 @@ describe("CSP per-route (@Csp) — directives additionnelles fusionnées", () =>
   it("@Csp ajoute frame-src ET complète img-src de la route décorée", async () => {
     const h = await head("/nodefony/test/csp-embed");
     const csp = h["content-security-policy"] as string;
-    // frame-src ABSENTE de la base → ajoutée par @Csp.
-    expect(csp).to.contain("frame-src https://www.youtube.com");
+    // frame-src ABSENTE de la base → ajoutée par @Csp, avec les sources de son
+    // repli `default-src 'self'` (l'écrire coupe ce repli, W3C CSP3).
+    expect(csp).to.contain("frame-src 'self' https://www.youtube.com");
     // img-src existe dans la base ('self' data: blob: + origines Vite en dev) → la
     // source de la route est AJOUTÉE à CETTE directive (pas une 2ᵉ img-src dupliquée).
     expect(csp).to.match(/img-src[^;]*\bhttps:\/\/cdn\.example\.test\b/);
