@@ -13,9 +13,12 @@ import {
 import type {
   IMediaClock,
   IMediaLiveGroup,
+  IMediaLiveOpenOptions,
   IMediaLiveProcess,
   IMediaLiveProducer,
+  IMediaLiveProgress,
   IMediaLiveRun,
+  MediaLiveEvent,
 } from "../nodefony";
 
 /** Une horloge qu'on avance à la main ; elle compte ses minuteurs. */
@@ -54,6 +57,14 @@ class ManualClock implements IMediaClock {
   }
 }
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+/** Attend une ouverture : son attente se compte à l'horloge simulée. */
+async function settled<T>(clock: ManualClock, work: Promise<T>): Promise<T> {
+  const state = { done: false };
+  const end = work.finally(() => (state.done = true));
+  for (let i = 0; i < 100 && !state.done; i++) await clock.advance(10);
+  return end;
+}
 
 /** Un lancement simulé : ses fichiers, en mémoire. */
 class FakeProcess implements IMediaLiveProcess {
@@ -543,6 +554,359 @@ describe("MediaLiveService — arrêts", () => {
     expect(clock.timers.size).toBe(0);
     await clock.advance(10_000);
     expect(producer("un").runs).toHaveLength(1);
+  });
+});
+
+describe("MediaLiveService — ouverture suivie", () => {
+  it("dit l'attente d'une autre source, l'étape du producteur, puis les segments", async () => {
+    const { service, clock, producer, ask } = setup({ oneLivePerViewer: true });
+    await ask("un", "a");
+    let release = (): void => undefined;
+    producer("un").last.stopping = new Promise((r) => (release = r));
+    producer("deux").onStart = () => undefined;
+    const seen: string[] = [];
+    const said = (p: IMediaLiveProgress) =>
+      void seen.push(`${p.stage}/${p.step}/${p.segments}/${p.need}`);
+    const opening = service.open("tv", "deux", {
+      viewer: "a",
+      readySegments: 3,
+      onProgress: said,
+    });
+    await clock.advance(50);
+    release();
+    await clock.advance(50);
+    const { last } = producer("deux");
+    last.run.step("analysé");
+    await clock.advance(50);
+    last.write(2);
+    await clock.advance(50);
+    last.write(1);
+    await clock.advance(50);
+    const r = await opening;
+    expect(r.ok && r.playlist).toBe(last.files.get("video.m3u8"));
+    expect(seen).toEqual([
+      "waiting/null/0/3",
+      "opening/null/0/3",
+      "opening/analysé/0/3",
+      "buffering/analysé/2/3",
+    ]);
+  });
+
+  it("chaque lecteur exige ses segments ; pas prêt à temps : `late`, sans fermer", async () => {
+    const { service, clock, producer } = setup({ readyMs: 100 });
+    producer("un").onStart = (p) => p.write(1);
+    const one = service.open("tv", "un", { viewer: "a", readySegments: 1 });
+    const two = service.open("tv", "un", { viewer: "b" });
+    await clock.advance(200);
+    expect((await one).ok).toBe(true);
+    expect(await two).toMatchObject({ ok: false, status: 504, cause: "late" });
+    expect(service.lives()).toHaveLength(1);
+  });
+
+  it("une étape franchie repousse `openingMs`", async () => {
+    const { service, clock, producer } = setup({ openingMs: 5000 });
+    producer("un").onStart = () => undefined;
+    void service.open("tv", "un", { viewer: "a" });
+    await clock.advance(4000);
+    producer("un").last.run.step("analysé");
+    await clock.advance(4000);
+    expect(producer("un").runs).toHaveLength(1);
+    await clock.advance(4000);
+    expect(producer("un").runs).toHaveLength(2);
+  });
+
+  it("`delayMs` : le producteur choisit l'attente d'une relance, l'échec compte", async () => {
+    const { service, clock, producer, ask } = setup();
+    await ask("un", "a");
+    const { run } = producer("un").last;
+    run.end({ delayMs: 0 });
+    await clock.advance(0);
+    expect(producer("un").runs).toHaveLength(2);
+    expect(service.lives()[0]?.failures).toBe(1);
+    expect(run.failures).toBe(1);
+  });
+});
+
+/** Un producteur qui garde ses fichiers après l'arrêt, jusqu'à `clear`. */
+class Keeping extends Producer {
+  readonly clears: number[] = [];
+  clearing: Promise<void> = Promise.resolve();
+  override async start(run: IMediaLiveRun): Promise<IMediaLiveProcess> {
+    const p = await super.start(run);
+    const { last } = this;
+    return {
+      source: p.source,
+      stop: () => last.stopping,
+      clear: async () => {
+        await this.clearing;
+        this.clears.push(run.attempt);
+        last.files.clear();
+      },
+    };
+  }
+}
+
+describe("MediaLiveService — ce que le producteur tient lui-même", () => {
+  it("`clear` : les segments restent servis jusqu'à la relance, effacés juste avant", async () => {
+    const kept = new Keeping();
+    const { clock, ask } = setup({ open: () => kept });
+    await ask("un", "a");
+    kept.last.write(1);
+    kept.last.run.end();
+    await clock.advance(500);
+    expect((await ask("un", "a", "video.m3u8")).status).toBe(200);
+    expect((await ask("un", "a", "s1.aac")).status).toBe(200);
+    expect(kept.clears).toEqual([]);
+    await clock.advance(500);
+    expect(kept.clears).toEqual([1]);
+    expect(kept.last.run.startNumber).toBe(3);
+  });
+
+  it("rouvert pendant l'effacement : il l'attend, un autre direct non", async () => {
+    const kept = new Keeping();
+    const other = new Producer();
+    const { service, clock, ask } = setup({
+      open: (id) => (id === "un" ? kept : other),
+    });
+    await ask("un", "a");
+    let cleared = (): void => undefined;
+    kept.clearing = new Promise((r) => (cleared = r));
+    const stopped = service.stop("tv", "un");
+    const again = ask("un", "a");
+    expect((await ask("deux", "b")).status).toBe(200);
+    expect(kept.runs).toHaveLength(1);
+    cleared();
+    await stopped;
+    await clock.advance(0);
+    expect(kept.runs).toHaveLength(2);
+    expect((await again).status).toBe(200);
+  });
+
+  it("`watch` remplace le jugement du silence, un appel à la fois", async () => {
+    const producer = new Producer();
+    let calls = 0;
+    let finish = (): void => undefined;
+    const { service, clock, ask } = setup({
+      open: () => ({
+        start: async (run) => {
+          const p = await producer.start(run);
+          const watch = () => {
+            calls++;
+            return new Promise<void>((r) => (finish = r));
+          };
+          return { source: p.source, stop: () => p.stop(), watch };
+        },
+      }),
+    });
+    await ask("un", "a");
+    for (let t = 0; t < 40_000; t += 2000) {
+      service.touch("tv", "un", "a");
+      await clock.advance(2000);
+    }
+    expect([producer.runs.length, calls]).toEqual([1, 1]);
+    finish();
+    await clock.advance(2000);
+    expect(calls).toBe(2);
+  });
+
+  it("`onEvent` : l'application dit la vie du direct, le journal du service se tait", async () => {
+    const producer = new Producer();
+    const seen: string[] = [];
+    const { service, clock, log, ask } = setup({
+      open: () => ({
+        start: (run) => producer.start(run),
+        onEvent: (e: MediaLiveEvent) =>
+          void seen.push(e.type === "closed" ? `closed ${e.cause}` : e.type),
+      }),
+    });
+    await ask("un", "a");
+    await clock.advance(2000);
+    producer.last.run.end({ detail: "code 1" });
+    await clock.advance(1000);
+    await service.stop("tv", "un");
+    expect(seen).toEqual(["opened", "ready", "ended", "closed stopped"]);
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
+describe("MediaLiveService — présence et places, suite", () => {
+  it("un segment demandé sans spectateur ne retient pas le direct quitté", async () => {
+    const { service, ask } = setup({ oneLivePerViewer: true });
+    await ask("un", "a");
+    await ask("un", undefined, "s0.aac");
+    await ask("deux", "a");
+    expect(service.lives().map((l) => l.id)).toEqual(["deux"]);
+  });
+
+  it("`within` : un groupe compte aussi dans la limite de l'autre", async () => {
+    const { service, clock, ask } = setup({ maxLives: 2 });
+    const open = () => new Producer();
+    service.register("lourd", { open, within: "tv", maxLives: 1, pollMs: 10 });
+    const heavy = (id: string) =>
+      settled(clock, service.open("lourd", id, { viewer: `v-${id}` }));
+    expect((await heavy("x")).ok).toBe(true);
+    expect(await heavy("y")).toMatchObject({
+      status: 503,
+      full: { group: "lourd", max: 1 },
+    });
+    expect((await ask("un", "a")).status).toBe(200);
+    expect((await ask("deux", "b")).status).toBe(503);
+    expect(() => service.register("z", { open, within: "rien" })).toThrow(
+      /inconnu/,
+    );
+  });
+
+  it("arrêter un direct n'annule pas l'ouverture d'un autre", async () => {
+    const late = new Producer();
+    let found = (_p: Producer): void => undefined;
+    const { service, ask } = setup({
+      open: () => new Promise<Producer>((r) => (found = r)),
+    });
+    const waiting = ask("deux", "b");
+    await service.stop("tv", "un");
+    found(late);
+    expect((await waiting).status).toBe(200);
+  });
+});
+
+describe("MediaLiveService — second format", () => {
+  /** Un direct dont `mp4` est nourri à part ; `included` : la sortie principale l'écrit. */
+  class Dual extends Producer {
+    readonly feeds: FakeProcess[] = [];
+    included = false;
+    onFeed: (p: FakeProcess) => void = (p) => p.write(2);
+    /** Le vrai encodeur écrit un dernier segment en s'arrêtant. */
+    lastWords = 0;
+    format(name: string, run: IMediaLiveRun) {
+      if (name !== "mp4") return null;
+      if (this.included) return "main" as const;
+      const p = new FakeProcess(run);
+      this.feeds.push(p);
+      this.onFeed(p);
+      return {
+        source: p.source,
+        stop: async () => {
+          p.write(this.lastWords);
+          const { next } = p;
+          await p.stop();
+          return next;
+        },
+      };
+    }
+  }
+  const dual = (options: Partial<IMediaLiveGroup> = {}) => {
+    const live = new Dual();
+    const made = setup({
+      open: () => live,
+      oneLivePerViewer: true,
+      ...options,
+    });
+    const open = (o: IMediaLiveOpenOptions) =>
+      settled(made.clock, made.service.open("tv", "un", o));
+    /** Le direct avance, et « tv » le regarde. */
+    const flow = async (ms: number, feed = true) => {
+      for (let t = 0; t < ms; t += 1000) {
+        live.last.write();
+        if (feed) live.feeds.at(-1)?.write();
+        made.service.touch("tv", "un", "tv");
+        await made.clock.advance(1000);
+      }
+    };
+    return { ...made, live, open, flow };
+  };
+
+  it("lancé au premier lecteur, partagé, arrêté au dernier ; la réception continue", async () => {
+    const { service, live, open } = dual();
+    await open({ viewer: "tv" });
+    expect(live.feeds).toHaveLength(0);
+    const [a, b] = await Promise.all([
+      open({ viewer: "a", format: "mp4" }),
+      open({ viewer: "b", format: "mp4" }),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(live.feeds).toHaveLength(1);
+    expect(service.lives()).toMatchObject([{ viewers: 3, formats: ["mp4"] }]);
+    // « a » passe à la sortie principale, « b » s'en va ailleurs.
+    await open({ viewer: "a" });
+    expect(live.feeds[0]?.stop).not.toHaveBeenCalled();
+    void service.open("tv", "deux", { viewer: "b" });
+    await flush();
+    expect(live.feeds[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(live.runs[0]?.stop).not.toHaveBeenCalled();
+    expect(service.lives()[0]?.formats).toEqual([]);
+  });
+
+  it("servi par le relais sous son propre nom, sans toucher aux fichiers du direct", async () => {
+    const { service, live } = dual();
+    const get = (file: string, format?: string) =>
+      service.respond("tv", "un", file, { viewer: "a" }, undefined, format);
+    expect((await get("index.m3u8", "mp4")).status).toBe(200);
+    live.feeds[0]?.files.set("only.mp4", "x");
+    expect((await get("only.mp4", "mp4")).status).toBe(200);
+    expect((await get("only.mp4")).status).toBe(404);
+  });
+
+  it("il revient : des numéros jamais vus, dernier segment de l'arrêt compris", async () => {
+    const { live, open } = dual();
+    live.lastWords = 1;
+    await open({ viewer: "a", format: "mp4" });
+    await open({ viewer: "a" });
+    await open({ viewer: "a", format: "mp4" });
+    expect(live.feeds.map((f) => f.run.startNumber)).toEqual([0, 3]);
+  });
+
+  it("plus personne pendant `graceMs`, ou muet : arrêté ou relancé, lui seul", async () => {
+    const { live, open, flow } = dual();
+    await open({ viewer: "tv" });
+    await open({ viewer: "a", format: "mp4" });
+    await flow(10_000, false);
+    expect(live.feeds.length).toBeGreaterThan(1);
+    await flow(16_000);
+    expect(live.feeds.at(-1)?.stop).toHaveBeenCalledTimes(1);
+    expect(live.runs).toHaveLength(1);
+  });
+
+  it("en panne : relancé, puis abandonné avec sa raison ; le direct n'en sait rien", async () => {
+    const { service, clock, live, open } = dual({ maxFailures: 1 });
+    await open({ viewer: "tv" });
+    live.onFeed = (p) => p.run.end({ reason: "mp4 impossible" });
+    const waiting = open({ viewer: "a", format: "mp4" });
+    await clock.advance(1500);
+    expect(await waiting).toMatchObject({
+      ok: false,
+      status: 502,
+      cause: "failed",
+      reason: "mp4 impossible",
+    });
+    expect(live.feeds).toHaveLength(2);
+    expect(service.lives()).toMatchObject([{ failures: 0, attempts: 1 }]);
+  });
+
+  it("le direct relancé relance son format ; repris par la sortie principale, l'attente aboutit", async () => {
+    const { clock, live, open, service } = dual();
+    await open({ viewer: "a", format: "mp4" });
+    live.last.run.end({ outcome: "restart" });
+    await clock.advance(0);
+    expect([live.runs.length, live.feeds.length]).toEqual([2, 2]);
+    live.included = true;
+    live.last.run.end({ outcome: "restart" });
+    await clock.advance(0);
+    expect(live.feeds).toHaveLength(2);
+    const r = await open({ viewer: "a", format: "mp4" });
+    expect(r.ok && r.playlist).toBe(live.last.files.get("video.m3u8"));
+    expect(service.lives()[0]?.formats).toEqual([]);
+  });
+
+  it("inconnu : 404 ; le direct fermé l'arrête, et rien ne reste", async () => {
+    const { service, clock, live, open } = dual();
+    expect(await open({ viewer: "a", format: "ogg" })).toMatchObject({
+      status: 404,
+      cause: "unknown",
+    });
+    await open({ viewer: "a", format: "mp4" });
+    await service.stopAll();
+    expect(live.feeds[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(clock.timers.size).toBe(0);
   });
 });
 

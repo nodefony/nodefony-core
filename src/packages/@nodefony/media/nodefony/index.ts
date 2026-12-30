@@ -14,9 +14,14 @@ export type {
   IMediaLive,
   IMediaLiveEnd,
   IMediaLiveGroup,
+  IMediaLiveOpenOptions,
+  IMediaLiveOpening,
   IMediaLiveProcess,
   IMediaLiveProducer,
+  IMediaLiveProgress,
   IMediaLiveRun,
   IMediaLiveStatus,
+  MediaLiveClosing,
+  MediaLiveEvent,
 } from "./IMediaLive";
 export type { IMediaRecordings } from "./IMediaRecordings";
