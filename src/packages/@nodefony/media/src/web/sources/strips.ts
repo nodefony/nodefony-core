@@ -300,6 +300,39 @@ function duckingMemory(desk: IConsole, id: string) {
   };
 }
 
+/** Ce qu'une tranche refaite doit retrouver : ses réglages, et son ducking. */
+export interface IChannelMemory {
+  /** À appeler AVANT de retirer la tranche : relit ses réglages. */
+  readonly keep: (channel: IConsoleChannel) => void;
+  /** Les repose sur la tranche refaite ; ceux que son type refuse attendent le suivant. */
+  readonly restore: (channel: IConsoleChannel) => void;
+  /** La tranche est partie pour de bon. */
+  readonly forget: () => void;
+}
+
+/**
+ * La mémoire d'une tranche qu'on refait sous un autre type (`removeChannel`,
+ * puis `addChannel` sous le même nom). `openStrip` en a une ; à prendre
+ * seulement pour une tranche ouverte sans lui.
+ */
+export function channelMemory(desk: IConsole, id: string): IChannelMemory {
+  const settings = settingsMemory(desk);
+  const ducking = duckingMemory(desk, id);
+  return {
+    keep(channel) {
+      settings.read(channel, channel.source.layout.input);
+      ducking.read();
+    },
+    restore(channel) {
+      settings.write(channel);
+      ducking.write();
+    },
+    forget() {
+      ducking.forget();
+    },
+  };
+}
+
 /**
  * Ouvre une tranche sur la console, avec sa source ou VIDE (elle dit alors ce
  * qu'elle attend, et ses réglages sont prêts avant sa source).
@@ -325,8 +358,7 @@ export function openStrip(
   const tell = (fact: StripFact): void => {
     tellAll(runs, fact);
   };
-  const memory = settingsMemory(desk);
-  const ducking = duckingMemory(desk, id);
+  const memory = channelMemory(desk, id);
   const name = "source" in first ? id : (first.label ?? id);
 
   /** Fait la tranche de la console à cette forme. */
@@ -457,8 +489,7 @@ export function openStrip(
 
   /** Refait la tranche, porte fermée ; refusée, l'ancienne est remise, et la faute rendue. */
   const rebuild = (shape: IShape, label: string): Error | null => {
-    memory.read(live.channel, live.shape.layout);
-    ducking.read();
+    memory.keep(live.channel);
     const was = live;
     let refusal: Error | null = null;
     desk.removeChannel(id);
@@ -469,8 +500,7 @@ export function openStrip(
       refusal = asError(e);
       live = build(was.shape, was.channel.label);
     }
-    memory.write(live.channel);
-    ducking.write();
+    memory.restore(live.channel);
     return refusal;
   };
 
@@ -578,7 +608,7 @@ export function openStrip(
     swing(last, DOWN);
     await after(FADE_S + MARGIN_S);
     desk.removeChannel(id);
-    ducking.forget();
+    memory.forget();
     plug = null;
     unplug(last);
     live.inlet.disconnect();

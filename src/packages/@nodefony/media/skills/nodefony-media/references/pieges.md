@@ -524,3 +524,28 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
     `Page.bringToFront`, et toujours écrire `document.hidden` à côté du chiffre.
   - **Compter les images DIFFÉRENTES sur le temps ÉCOULÉ**, pas les rappels sur la durée demandée :
     sans quoi une image répétée passe pour de la fluidité (27 images/s d'un flux à 25).
+- **Un compresseur, un limiteur à soi** (le 2026-12-30, `engine/worklets/dynamics.worklet.ts`) :
+  - **Borner les échantillons ne borne pas le son** : un 12 kHz à 48 kHz, écrêté à −1 dBFS, sort
+    à +2 dBTP. Mesurer la crête vraie (UIT-R BS.1770-4, annexe 2), et la recalculer dans le TEST
+    avec les coefficients de la norme, pas avec le code essayé.
+  - **Le gain doit avoir FINI de descendre sur tous les échantillons de l'interpolateur** (12), pas
+    sur la seule crête : ces 9 échantillons de plus dans le retard font passer le dépassement
+    sous 0,00001 dB, cherché sur 21 000 signaux.
+  - **Une somme glissante de flottants dérive** : le gain ne revient plus à 1. Des entiers
+    (2⁻³⁰) rendent le repos exact, et « identique sous le seuil » se teste à l'égalité.
+  - **Un signal d'essai coupé net fait une crête** à la coupure : finir sur un bloc entier.
+  - **Une page `<dialog>` modale couvre tout** : une fenêtre ouverte depuis elle s'affiche
+    derrière. La fermer après avoir lu ce dont le geste a besoin : sa vue part avec elle.
+- **Une sortie refaite laisse passer une bouffée** : `addOutput` puis `fader` ou `mute` part de
+  0 dB (crête 0 dBFS, 34,5 ms au-dessus de -60 dBFS, mesuré hors ligne le 2026-12-30). Donner
+  `faderDb` et `muted` à l'ouverture.
+- **Un appareil de sortie perdu** (`watchOutputs` ; ADR `0034-media-contrat.md`, D25) :
+  - **Rien ne lève** : un `<audio>` dont l'appareil part continue de jouer dans le vide (Audio
+    Output Devices API §2.1.1) et reprend seul au retour (§2.1.2). Seule la liste le dit :
+    `devicechange`, puis `enumerateDevices()` (Media Capture and Streams §9.2, §9.3).
+  - **Le contexte, lui, s'arrête et ne repart pas seul** : `error`, puis `statechange` vers
+    `suspended` (Web Audio §1.2.2, §2.8). Un `statechange` seul peut être un simple `setSinkId`,
+    qui suspend puis relance (§1.2.3) : attendre avant d'alarmer.
+  - **Une liste cachée n'est pas une perte** : sans permission, les appareils n'y sont pas.
+  - **`paintLedMeter` en mono lit DEUX crêtes** et garde la plus forte : d'un tableau d'une seule
+    case il lit `NaN`, et le vumètre reste éteint sans erreur.

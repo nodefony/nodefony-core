@@ -141,6 +141,12 @@ export interface ISource extends IOutlet {
   readonly layout: ISourceLayout;
 }
 
+/** Le fader et le mute d'un bus à sa naissance (0 dB, ouvert). */
+export interface IBusBirth {
+  readonly faderDb?: Gain;
+  readonly muted?: boolean;
+}
+
 export interface IBus extends IInlet, IOutlet {
   readonly role: "bus";
   readonly label: string;
@@ -310,7 +316,8 @@ export interface IAudioGraph {
   elementNode(spec: Pick<IElementSource, "element" | "transport">): AudioNode;
   /** Retire la source et tous ses câbles. */
   detachSource(id: string): void;
-  createBus(id: string, label?: string): IBus;
+  /** `born` : le bus naît à ce fader et à ce mute, sans rampe — rien ne passe avant. */
+  createBus(id: string, label?: string, born?: IBusBirth): IBus;
   removeBus(id: string): void;
   /** Relie `from` à `to` (idempotent : rappelé, il ne fait que régler le niveau). */
   connect(from: IOutlet, to: IInlet, options?: IConnectOptions): IConnection;
@@ -781,7 +788,7 @@ export function createAudioGraph(
       if (entry.element !== null) options.elements?.release(entry.element);
     },
 
-    createBus(id, label = id) {
+    createBus(id, label = id, born = {}) {
       claim(id);
       const node = ctx.createGain();
       node.channelCount = 2;
@@ -792,8 +799,12 @@ export function createAudioGraph(
       const gate = ctx.createGain();
       node.connect(gate);
       const seam = seamOf(node, gate);
-      let faderDb: Gain = 0;
-      let muted = false;
+      let faderDb: Gain = Number.isNaN(born.faderDb) ? 0 : (born.faderDb ?? 0);
+      let muted = born.muted ?? false;
+      const level = dbToGain(faderDb);
+      const open = muted ? 0 : 1;
+      if (level !== 1) node.gain.value = level;
+      if (muted) gate.gain.value = 0;
       let channels = 2;
       let twin:
         | (IBusTwin & { readonly sum: GainNode; readonly gate: GainNode })
@@ -801,8 +812,8 @@ export function createAudioGraph(
       // Le fader et le mute, suivis à la main : `.value` d'un AudioParam
       // retarde d'un bloc pendant une rampe, et un jumeau ouvert en cours de
       // rampe doit partir d'où elle EN EST.
-      const faderLevel = followRamp(1);
-      const muteLevel = followRamp(1);
+      const faderLevel = followRamp(level);
+      const muteLevel = followRamp(open);
       const bus: IBus = {
         id,
         role: "bus",

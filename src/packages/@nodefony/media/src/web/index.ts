@@ -74,7 +74,10 @@ export {
   inputConstraints,
   listAudioDevices,
   revealDevices,
+  CONTEXT_OUTPUT,
+  OUTPUT_HOLD_MS,
   setSpeakersDevice,
+  watchOutputs,
 } from "./engine/AudioOutputs";
 export type {
   AudioDeviceKind,
@@ -83,9 +86,14 @@ export type {
   IDeviceList,
   IDeviceOutput,
   IOutputDevice,
+  IOutputFault,
+  IOutputWatch,
+  IOutputWatchOptions,
   IProbeTrack,
   ISinkElement,
   IStreamContext,
+  IWatchedContext,
+  OutputFaultReason,
 } from "./engine/AudioOutputs";
 export {
   cameraConstraints,
@@ -265,6 +273,22 @@ export type {
   ITunedInsertSlot,
   InsertState,
 } from "./console/inserts";
+export { loadDelivery } from "./engine/loadDelivery";
+export type {
+  DeliveryState,
+  IDelivery,
+  IDeliveryDriver,
+  IDeliveryFeed,
+  IDeliveryHost,
+  IDeliveryLink,
+  IDeliveryOptions,
+} from "./engine/delivery";
+export { loadDynamics } from "./console/loadDynamics";
+export type {
+  ICompressorSettings,
+  ILimiterSettings,
+  InsertRanges,
+} from "./console/dynamics";
 export {
   LED_THEME,
   ledSignature,

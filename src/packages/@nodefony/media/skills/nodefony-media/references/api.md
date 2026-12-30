@@ -1349,6 +1349,11 @@ tranche vide.
 - Même `kind`, même disposition : fondu de 30 ms, la tranche n'est pas touchée. Sinon elle est
   refaite, avec un silence d'environ 0,2 s ; les réglages interdits sont retenus et reviennent.
 - Après un fait `channel`, reprendre `strip.channel` : l'ancienne poignée n'est plus en service.
+- Une tranche ouverte par `desk.addChannel`, sans `openStrip`, à refaire sous un autre `kind` :
+  `const memory = channelMemory(desk, id)` (`IChannelMemory`), gardée d'une fois à l'autre ;
+  `memory.keep(channel)`, `removeChannel`, `addChannel`, puis `memory.restore(channel)`. Tout revient
+  (gain, égaliseur, envois, LFE, ducking, place, diffusion, bus, solo) ; ce que le type interdit
+  attend le suivant. `memory.forget()` quand la tranche part. Les inserts n'y sont pas.
 
 ## `@nodefony/media/web/video` — le désentrelacement (WebGL)
 
@@ -2075,7 +2080,7 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
 | Fabrique                                   | Rend            | À savoir                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `composeMedia(kernel \| null, options?)`   | `MediaService`  | **le point d'entrée** : un service par kernel (rappelé, rend le même) ; `.audio` (`IPlayerAudio`), `.meters` (`IMeterFeed`), `.subscribe(event, handler)`, `.announceTrack(programId, tracks, id)`                                                                                                                                                   |
-| `createAudioSession(bus, options?)`        | `IAudioSession` | `unlock()` (dans un geste, ne lève jamais, rend l'état), `suspend()`, `close()` (définitif), `state`, `latency`, `context` (`null` avant le premier `unlock()`)                                                                                                                                                                                      |
+| `createAudioSession(bus, options?)`        | `IAudioSession` | `unlock()` (dans un geste, ne lève jamais, rend l'état), `suspend()`, `close()` (définitif), `state`, `latency`, `context` (`null` avant le premier `unlock()`), `wanted` (vrai une fois en marche, faux après `suspend()` ou `close()` : distingue une veille demandée d'un arrêt subi)                                                             |
 | `createAudioEngine(bus, options?)`         | `IAudioEngine`  | `session`, `attach(element, { kind, transport }, into)`, `refusal(element, { kind, transport })`, `detach()`, `release()`, `close()`, `attached`, `graph` (`null` avant `unlock()`), `speakers`, `attachSource(id, spec)`, `detachSource(id)`, `createBus(id, label?)`, `connect(from, to, options?)`, `disconnect(from, to)`                        |
 | `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `patchSpeakers(map)` (brassage de sortie : un `ChannelSplitter` et un `ChannelMerger` devant la destination, aucun nœud à l'identité ; `checkPatch` le vérifie), `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.reason`) |
 | `rampTo(ctx, param, target, tau?, delay?)` | —               | **le seul** moyen de changer un gain : jamais `.value =` ; `tau` vaut `RAMP_TAU_S` (10 ms) par défaut                                                                                                                                                                                                                                                |
@@ -2207,6 +2212,10 @@ destination: { kind: "stream" }, format: "binaural", decoder?, label?, delayMs? 
     par l'écoute, tenu par un autre retour, nombre de canaux différent du format ; `listen(mode)`
     est refusé si le mode prend un canal qu'un retour tient. Coût : un nœud d'entrée par retour
     (deux en stéréo), une baie commune, rien par tranche ;
+  - NAISSANCE : `faderDb?` et `muted?` d'une sortie en flux ou sur la carte. Réglés après
+    l'ouverture, ils partent en rampe depuis 0 dB, et une sortie voulue muette s'entend ;
+    ouverte `muted: true` puis `mute(false)`, elle entre en fondu, sans saut. Même chose pour un
+    bus : `createBus(id, label?, { faderDb, muted })` ;
   - témoins : `output.aligned` (vrai : sortie `context`, une seule horloge ; faux : un flux, non
     calé) et `console.cardChannels` (par canal de la carte : `"monitor"`, l'identifiant d'un
     retour, ou `null` ; un tableau neuf à chaque lecture, à lire sur un geste) ;
@@ -2314,6 +2323,49 @@ le worklet de détection) ; les contrôles sont faits avant, et lèvent tout de 
 Tranche seule : `createChannelStrip(ctx, kind, options?)` ; logique de solo : `soloFeeds`,
 `monitorSource`.
 
+### Diffuser ou enregistrer ailleurs : `loadDelivery` (ADR `socle-et-kits.md`, § 3.5)
+
+Un pilote de l'application ou d'un kit envoie le son et l'image où il veut. Il ouvre une liaison et la
+ferme ; l'état, la reprise et l'ordre des fermetures sont à la lib.
+
+```ts
+import { loadDelivery, type IDeliveryDriver } from "@nodefony/media/web";
+
+const driver: IDeliveryDriver<{ sent: number }> = {
+  label: "Enregistreur distant",
+  async open(feed, host) {
+    // Lever ici : l'ouverture a échoué. host.signal : on n'en veut plus.
+    const link = await connect(url, feed.audio, feed.video, host.signal);
+    link.onclose = () => host.lost(new Error("coupé")); // la lib ferme, attend, rouvre
+    return {
+      replace: (next) => link.swap(next), // facultatif : changer d'image sans couper
+      stats: () => ({ sent: link.bytes }), // facultatif
+      close: () => link.finish(), // attendue avant toute réouverture
+    };
+  },
+};
+
+const out = desk.addOutput("air", {
+  source: "master",
+  destination: { kind: "stream" },
+  label: "Antenne",
+  format: "stereo",
+});
+const { openDelivery } = await loadDelivery(); // un morceau à part
+const live = openDelivery(
+  driver,
+  { audio: out.stream?.getAudioTracks()[0] ?? null, video: imageTrack },
+  { onChange: (state) => show(state, live.failure) },
+);
+// opening → live ; coupé : waiting → opening → live ; retry() réessaie tout de suite
+await live.close();
+```
+
+- `retry: (attempt, cause) => ms | null` décide de la reprise ; `null` : `failed`. Un refus définitif
+  (clé fausse) se reconnaît à `cause`.
+- Une piste finie (`ended`) donne `failed` : appeler `replace` avec une piste neuve.
+- Ne jamais arrêter les pistes dans `close` : elles servent ailleurs.
+
 ### Un traitement à soi : les inserts (ADR `socle-et-kits.md`, § 3.2)
 
 `console.inserts(id)` rend les inserts d'une tranche, d'un sous-groupe, d'un auxiliaire ou du
@@ -2352,7 +2404,7 @@ desk.inserts("voix").remove("limiteur");
 ```
 
 - **La liste** : `list` (chaque insert : `id`, `label`, `settings`, `state`, `failure`, `latencyS`,
-  `enable(on)`), `latencyS` (la somme), `add(id, driver, { settings, at, on })`, `move(id, at)`,
+  `reductionDb`, `enable(on)`), `latencyS` (la somme), `add(id, driver, { settings, at, on })`, `move(id, at)`,
   `remove(id)`, `onChange(fn)`.
 - **`state`** : `on`, `off`, ou `failed` — tombé ou refusé à cette place ; le son direct passe, et
   `enable(true)` réessaie. Un AudioWorklet dit sa chute par `onFail` (`processorerror`).
@@ -2360,6 +2412,40 @@ desk.inserts("voix").remove("limiteur");
   `"ambisonic"`, un traitement doit agir pareil sur tous les canaux, sinon les directions bougent.
 - **Refus** : source `broadcast` (`MediaPolicyError`) ; point inconnu, nom déjà pris, fabrique de
   tranches qui ne les porte pas (`MediaGraphError` : `unknown`, `duplicate`, `unsupported`).
+
+#### Deux inserts prêts : compresseur et limiteur
+
+```ts
+import { loadDynamics } from "@nodefony/media/web";
+
+const { COMPRESSOR, LIMITER } = await loadDynamics(); // un morceau à part, chargé une fois
+const comp = await desk.inserts("voix").add("comp", COMPRESSOR, {
+  settings: { thresholdDb: -24, ratio: 4 },
+});
+await desk.inserts("master").add("lim", LIMITER); // −1 dBTP
+comp.reductionDb; // la réduction en ce moment, en dB (≤ 0) : à lire à chaque image
+```
+
+- **Compresseur** (`ICompressorSettings`) : `thresholdDb` −20, `ratio` 3, `kneeDb` 6 (le coude
+  commence AU seuil, il est au-dessus), `attackMs` 10, `releaseMs` 150 (63 % du chemin),
+  `gainDb` 0. Aucun retard. Il mesure la crête, tenue 12,5 ms. Le gain de sortie se règle à la
+  main, jamais tout seul.
+- **Limiteur** (`ILimiterSettings`) : `ceilingDbtp` −1 (EBU R 128-2023, recommandation m, en
+  production ; un diffuseur peut demander moins), `releaseMs` 100. Retard fixe, annoncé par
+  `latencyS` : 249 échantillons à 48 kHz, 5,2 ms. La crête vraie est celle de l'UIT-R BS.1770-4,
+  annexe 2 : suréchantillonnée 4 fois. Cette mesure peut lire jusqu'à 0,55 dB trop bas pour un son
+  à 0,45 fois la fréquence d'échantillonnage (même annexe, appendice 1).
+- **Bornes** : `COMPRESSOR_RANGES`, `LIMITER_RANGES`, dans le même morceau ; hors bornes, la valeur
+  y est ramenée. `compressorReduction(niveau, réglages)` donne la courbe à dessiner.
+- **Un seul gain pour tous les canaux** : ni l'image stéréo, ni une scène 5.1, ni les directions au
+  casque ne bougent. Au casque, le canal W seul commande le compresseur.
+- **Rien à réduire** : les échantillons sortent identiques, au retard près pour le limiteur.
+- **Le plafond vaut à la SORTIE de l'insert.** Après lui, un fader ou des tranches qui
+  s'additionnent peuvent le repasser : pour borner ce qui sort, le poser en dernier sur le master.
+  Au casque, le master porte un champ que le décodeur binaural transforme ensuite : le plafond n'y
+  borne pas ce qu'entendent les oreilles.
+- **Pas `DynamicsCompressorNode`** (Web Audio API §1.19) : deux canaux au plus, un gain de
+  rattrapage ajouté d'office, 6 ms de pré-retard, un coude laissé au navigateur.
 
 ### La tranche multicanale — 5.1, 7.1 (ADR D21)
 
@@ -2495,14 +2581,15 @@ oldCam.stop(); // … mais un écouteur oublié retient la piste
   chacun, enchaînement, retrait en plein fondu, tranche intacte, écoute sur le solo seul, retour
   de la régie), `tests/clientMediaDevices.test.ts`.
 
-| Fonction                                                | À savoir                                                                                                                                                                                                                                                                            |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `canChooseOutput()`, `canChooseSpeakers(ctx)`           | la page peut-elle choisir une sortie (`setSinkId`, contexte sécurisé) ?                                                                                                                                                                                                             |
-| `await listAudioDevices("audioinput" \| "audiooutput")` | `{ devices: { id, label }[], hidden, defaultLabel }` ; sans permission micro, Chrome cache les APPAREILS eux-mêmes, pas que leurs noms (`hidden: true`) ; ses pseudo-appareils (`""`, `"default"`, `"communications"`) sont retirés ; un nom tu devient « Entrée n » / « Sortie n » |
-| `await revealDevices()`                                 | **ouvre le micro un instant** pour que le navigateur montre ses appareils ; `false` si refusé — un casque Bluetooth bascule en mode appel dès que le micro s'ouvre                                                                                                                  |
-| `inputConstraints(deviceId, channels?)`                 | contraintes d'une entrée de console : appareil exact, aucun traitement du navigateur, mono par défaut                                                                                                                                                                               |
-| `await setSpeakersDevice(ctx, deviceId)`                | envoie la sortie du contexte vers un appareil ; `false` si le navigateur ne sait pas                                                                                                                                                                                                |
-| `await createDeviceOutput(ctx, id, deviceId)`           | une sortie jouée sur un appareil (`input`, `stream`, `setDevice`, `dispose`) ; `DEFAULT_DEVICE` = `""`                                                                                                                                                                              |
+| Fonction                                                       | À savoir                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canChooseOutput()`, `canChooseSpeakers(ctx)`                  | la page peut-elle choisir une sortie (`setSinkId`, contexte sécurisé) ?                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `await listAudioDevices("audioinput" \| "audiooutput")`        | `{ devices: { id, label }[], hidden, defaultLabel }` ; sans permission micro, Chrome cache les APPAREILS eux-mêmes, pas que leurs noms (`hidden: true`) ; ses pseudo-appareils (`""`, `"default"`, `"communications"`) sont retirés ; un nom tu devient « Entrée n » / « Sortie n »                                                                                                                                                                                                                                                                                                                     |
+| `await revealDevices()`                                        | **ouvre le micro un instant** pour que le navigateur montre ses appareils ; `false` si refusé — un casque Bluetooth bascule en mode appel dès que le micro s'ouvre                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `inputConstraints(deviceId, channels?)`                        | contraintes d'une entrée de console : appareil exact, aucun traitement du navigateur, mono par défaut                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `watchOutputs(ctx, { outputs?, wanted?, onChange?, holdMs? })` | surveille les sorties : `faults` (état lisible : `{ id, deviceId, reason }`, `id` = `CONTEXT_OUTPUT` pour la sortie du contexte), `onChange(faults)` quand la liste change, `check()` (à appeler après un changement d'appareil), `stop()`. Raisons : `device` (l'appareil choisi n'est plus dans la liste), `error`, `interrupted`, `stopped`, `channels` (la carte a moins de canaux que la destination). Une panne tient `OUTPUT_HOLD_MS` (500 ms) avant d'être dite. **Aucune sortie de secours** : rien n'est changé d'appareil ; le contexte n'est relancé que si le MÊME appareil choisi revient |
+| `await setSpeakersDevice(ctx, deviceId)`                       | envoie la sortie du contexte vers un appareil ; `false` si le navigateur ne sait pas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `await createDeviceOutput(ctx, id, deviceId)`                  | une sortie jouée sur un appareil (`input`, `stream`, `setDevice`, `dispose`) ; `DEFAULT_DEVICE` = `""`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Vumètres
 

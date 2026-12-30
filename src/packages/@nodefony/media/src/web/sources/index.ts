@@ -55,8 +55,13 @@ export type { ILazyDriver } from "./lazyDriver";
 export { sourceLife } from "./lifecycle";
 export type { ISourceLife } from "./lifecycle";
 export { settleOnAbort } from "./settleOnAbort";
-export { openStrip } from "./strips";
-export type { ISourceStrip, IStripOptions, StripFact } from "./strips";
+export { channelMemory, openStrip } from "./strips";
+export type {
+  IChannelMemory,
+  ISourceStrip,
+  IStripOptions,
+  StripFact,
+} from "./strips";
 export { SourceError, isSourceError } from "./types";
 export type {
   IAnySourceDriver,

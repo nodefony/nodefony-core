@@ -1,7 +1,7 @@
 /**
  * Session — epic §4.1 et §9 `engine/AudioSession.ts`, réduite : `unlock()`
- * sur geste, état natif relayé (jamais déduit, ADR D4), latences. (Ni `devicechange`
- * ni `setSinkId` : la TV n'a qu'une sortie.)
+ * sur geste, état natif relayé (jamais déduit, ADR D4), latences. L'appareil
+ * perdu se surveille à part (`watchOutputs`, `AudioOutputs.ts`).
  *
  * Ses changements d'état partent sur le bus reçu (`onSessionState`).
  *
@@ -78,6 +78,12 @@ export interface IAudioSessionOptions {
 export interface IAudioSession {
   readonly state: SessionState;
   readonly latency: ILatencyReport;
+  /**
+   * Le contexte doit-il tourner ? Vrai dès qu'il a tourné, faux après
+   * `suspend()` ou `close()` : `state` seul ne dit pas si un arrêt est une
+   * veille demandée ou une panne (cf `watchOutputs`).
+   */
+  readonly wanted: boolean;
   /** Le contexte, ou `null` avant le premier `unlock()`. */
   readonly context: AudioContext | null;
   /**
@@ -111,12 +117,14 @@ export function createAudioSession(
 
   let ctx: AudioContext | null = null;
   let last: SessionState = "suspended";
+  let wanted = false;
 
   const current = (): SessionState =>
     deriveSessionState(ctx === null ? null : ctx.state);
   const publish = () => {
     const now = current();
     if (now === last) return;
+    if (now === "running") wanted = true;
     last = now;
     fireMedia(bus, "onSessionState", now);
   };
@@ -142,6 +150,9 @@ export function createAudioSession(
     get latency() {
       return ctx === null ? { base: null, output: null } : latencyOf(ctx);
     },
+    get wanted() {
+      return wanted;
+    },
     get context() {
       return ctx;
     },
@@ -161,10 +172,12 @@ export function createAudioSession(
       return current();
     },
     async suspend() {
+      wanted = false;
       if (ctx?.state === "running") await ctx.suspend().catch(() => undefined);
       publish();
     },
     async close() {
+      wanted = false;
       if (ctx !== null && ctx.state !== "closed") await ctx.close();
       publish();
     },

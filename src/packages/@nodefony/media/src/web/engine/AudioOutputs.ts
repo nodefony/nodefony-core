@@ -24,11 +24,14 @@
  *    qu'une entrée anonyme, sans identifiant, par sens (constaté, Chrome sur
  *    macOS, 2026-12-04). `revealDevices()` ouvre le micro un instant et le
  *    referme ; la liste dit `hidden` tant que ce n'est pas fait ;
- *  - deux sorties vers le même appareil s'additionnent (le système mixe).
+ *  - deux sorties vers le même appareil s'additionnent (le système mixe) ;
+ *  - un appareil débranché ne ferme rien : `watchOutputs` le dit.
  *
  * Rien n'est lu au chargement du module : le DOM n'est touché qu'à l'appel.
  */
 import type { IInlet } from "./AudioGraph";
+import { watchDevices } from "./Devices";
+import type { IDeviceEvents, IDeviceLister } from "./Devices";
 import { DEFAULT_DEVICE, deviceEntry } from "./deviceEntry";
 export { DEFAULT_DEVICE };
 
@@ -251,6 +254,203 @@ export async function createDeviceOutput(
       player.pause();
       player.srcObject = null;
       node.disconnect();
+    },
+  };
+}
+
+// ───────────────────────── La surveillance (ADR D25, décision 4) ─────────────────────────
+
+/** L'identifiant, dans la surveillance, de la sortie du contexte (la régie). */
+export const CONTEXT_OUTPUT = "context";
+
+/**
+ * Pourquoi une sortie ne sonne plus (ou plus entière) :
+ *  - `device` : son appareil n'est plus dans la liste du navigateur. Un
+ *    `<audio>` continue alors de jouer dans le vide, sans événement (W3C Audio
+ *    Output Devices API §2.1.1) ;
+ *  - `error` : le contexte a perdu la carte (`error`, Web Audio §1.2.2 et
+ *    §2.8) et s'est arrêté ;
+ *  - `interrupted` : le système a pris la sortie (Web Audio §1.1) ;
+ *  - `stopped` : le contexte est arrêté alors qu'il devrait tourner ;
+ *  - `channels` : la carte a moins de canaux (`maxChannelCount`, Web Audio
+ *    §1.10.1) que la console n'en envoie.
+ */
+export type OutputFaultReason =
+  "device" | "error" | "interrupted" | "stopped" | "channels";
+
+/** Une sortie en défaut. */
+export interface IOutputFault {
+  /** L'identifiant de la sortie, ou {@link CONTEXT_OUTPUT}. */
+  readonly id: string;
+  /** L'appareil qu'elle vise ({@link DEFAULT_DEVICE} : celui du système). */
+  readonly deviceId: string;
+  readonly reason: OutputFaultReason;
+}
+
+/** Ce que la surveillance lit du contexte (un `AudioContext` y suffit). */
+export interface IWatchedContext {
+  readonly state: string;
+  readonly destination: {
+    readonly channelCount: number;
+    readonly maxChannelCount: number;
+  };
+  resume?(): Promise<void>;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+export interface IOutputWatchOptions {
+  /** Les sorties en flux en service (`IDeviceOutput`), relues à chaque contrôle. */
+  readonly outputs?: () => Iterable<{
+    readonly id: string;
+    readonly deviceId: string;
+  }>;
+  /**
+   * Le contexte DOIT-il tourner ? Une veille demandée n'est pas une panne :
+   * passer `() => session.wanted`. Défaut : oui.
+   */
+  readonly wanted?: () => boolean;
+  /** Les défauts ont changé ; liste vide : tout est revenu. */
+  readonly onChange?: (faults: readonly IOutputFault[]) => void;
+  /** Un écart plus court est ignoré (ms). Défaut : {@link OUTPUT_HOLD_MS}. */
+  readonly holdMs?: number;
+  /** Défaut : `navigator.mediaDevices` ; `null` : le contexte seul est surveillé. */
+  readonly media?: (IDeviceLister & IDeviceEvents) | null;
+}
+
+export interface IOutputWatch {
+  /** L'état lisible : les sorties en défaut, vide quand tout va. */
+  readonly faults: readonly IOutputFault[];
+  /** Relit tout : à appeler après avoir branché ou changé une sortie. */
+  check(): Promise<void>;
+  /** Rend les écouteurs et le minuteur. */
+  stop(): void;
+}
+
+/**
+ * L'anti-rebond : changer d'appareil suspend le contexte puis le relance
+ * (Web Audio §1.2.3, `setSinkId`), et ce n'est pas une panne. La durée est un
+ * choix de la lib, pas une valeur de norme.
+ */
+export const OUTPUT_HOLD_MS = 500;
+
+const sinkOf = (ctx: object): string =>
+  "sinkId" in ctx && typeof ctx.sinkId === "string"
+    ? ctx.sinkId
+    : DEFAULT_DEVICE;
+
+/**
+ * Surveille la sortie du contexte et les sorties en flux : l'appareil disparu
+ * (`devicechange`, W3C Media Capture and Streams §9.2, puis
+ * `enumerateDevices()` : le chemin que donne Audio Output Devices API
+ * §2.1.1), le contexte arrêté (`statechange`, `error`) ou passé sur une autre
+ * carte (`sinkchange`, Web Audio §1.2.2). Aucun sondage : rien ne tourne
+ * entre deux événements.
+ *
+ * AUCUNE sortie de secours (ADR D25) : le son ne part jamais ailleurs de
+ * lui-même. Au retour du MÊME appareil, un `<audio>` y rejoue seul (§2.1.2) ;
+ * pour le contexte, aucune norme ne le prévoit, la surveillance le relance.
+ * Sur l'appareil par défaut, elle ne relance rien : le système a pu en
+ * désigner un autre.
+ */
+export function watchOutputs(
+  ctx: IWatchedContext,
+  options: IOutputWatchOptions = {},
+): IOutputWatch {
+  const { outputs, wanted = () => true, onChange } = options;
+  const media =
+    options.media === undefined
+      ? "mediaDevices" in navigator
+        ? navigator.mediaDevices
+        : null
+      : options.media;
+  /** Les sorties du système ; `null` : le navigateur les cache, on ne juge pas. */
+  let known: ReadonlySet<string> | null = null;
+  let faults: readonly IOutputFault[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failed = false;
+  let away = false;
+  let turn = 0;
+  let stopped = false;
+
+  const lost = (id: string): boolean =>
+    id !== DEFAULT_DEVICE && known !== null && !known.has(id);
+  const contextFault = (): OutputFaultReason | null => {
+    if (lost(sinkOf(ctx))) return "device";
+    if (wanted() && ctx.state !== "running") {
+      if (failed) return "error";
+      return ctx.state === "interrupted" ? "interrupted" : "stopped";
+    }
+    const d = ctx.destination;
+    return d.channelCount > d.maxChannelCount ? "channels" : null;
+  };
+  const judge = (): IOutputFault[] => {
+    const out: IOutputFault[] = [];
+    const reason = contextFault();
+    if (reason !== null)
+      out.push({ id: CONTEXT_OUTPUT, deviceId: sinkOf(ctx), reason });
+    for (const { id, deviceId } of outputs?.() ?? [])
+      if (lost(deviceId)) out.push({ id, deviceId, reason: "device" });
+    return out;
+  };
+  const differs = (now: readonly IOutputFault[]): boolean =>
+    JSON.stringify(now) !== JSON.stringify(faults);
+  const look = (): void => {
+    if (stopped || timer !== undefined || !differs(judge())) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      const now = judge();
+      if (!differs(now)) return;
+      faults = now;
+      onChange?.(now);
+    }, options.holdMs ?? OUTPUT_HOLD_MS);
+  };
+  const check = async (): Promise<void> => {
+    const mine = ++turn;
+    const all = await media?.enumerateDevices().catch(() => null);
+    if (stopped || mine !== turn) return;
+    if (all) {
+      const ids = new Set<string>();
+      for (const d of all) if (d.kind === "audiooutput") ids.add(d.deviceId);
+      known = ids.has(DEFAULT_DEVICE) ? null : ids;
+    }
+    if (lost(sinkOf(ctx))) away = true;
+    else if (away) {
+      away = false;
+      if (wanted() && ctx.state === "suspended")
+        ctx.resume?.().catch(() => undefined);
+    }
+    look();
+  };
+  const onState = (): void => {
+    if (ctx.state === "running") failed = false;
+    look();
+  };
+  const onError = (): void => {
+    failed = true;
+    void check();
+  };
+  const onSink = (): void => {
+    void check();
+  };
+  ctx.addEventListener("statechange", onState);
+  ctx.addEventListener("error", onError);
+  ctx.addEventListener("sinkchange", onSink);
+  const unwatch = media === null ? null : watchDevices(onSink, media);
+  void check();
+
+  return {
+    get faults() {
+      return faults;
+    },
+    check,
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      ctx.removeEventListener("statechange", onState);
+      ctx.removeEventListener("error", onError);
+      ctx.removeEventListener("sinkchange", onSink);
+      unwatch?.();
     },
   };
 }

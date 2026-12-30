@@ -6234,8 +6234,8 @@ enceintes virtuelles.
 2. **Pas de destination `device` dans la lib** : accepté.
    - Un autre appareil est un flux (`stream`) joué par l'application.
    - Le témoin `aligned === false` le dit « non calé ».
-   - L'alarme « appareil perdu » reste à faire avec la surveillance de la
-     décision 4.
+   - L'alarme « appareil perdu » : FAITE le 2026-12-30 (voir la fin du
+     jalon 4).
 3. **Le retour MULTICANAL : oui sur le principe, APRÈS l'étape 4.**
    - `format: "5.1" | "7.1"` dans `addOutput`, destination `context` sur 6
      ou 8 canaux. D'ici là, le refus codé reste.
@@ -6586,6 +6586,25 @@ Le rendu hors ligne prouve le graphe, pas ce que fait un navigateur quand
 multicanal est ouvert ; (2) `patch` remplace `speakerPatch`, sens inversé ;
 (3) le budget de `@nodefony/media/web` : 29,87 Ko pour 30, le chiffre viendra
 d'un prototype mesuré.
+
+**Dans la console, et l'alarme (2026-12-30).**
+
+- **Un retour multicanal** s'ouvre depuis la carte (page Sorties) ou la
+  fenêtre du bus. Impossible, une phrase dit pourquoi, avec le geste qui lève
+  l'obstacle : autre carte, écoute au même format, retour à débrancher. Il
+  faut deux fois les canaux du format : 12 prises en 5.1, 16 en 7.1.
+- **Un seul câblage par mode** : le test des enceintes et les prises choisies
+  écrivent le même. L'application ne donne à la lib que `patch`. Les
+  brassages déjà gardés sont relus en les inversant.
+- **Le témoin de l'écoute** relit `destination.channelCount`,
+  `channelInterpretation` et `maxChannelCount` (Web Audio §1.10), jamais le
+  geste.
+- **La surveillance** est `watchOutputs` : `devicechange` (Media Capture and
+  Streams §9.2), `error`, `statechange` et `sinkchange` (Web Audio §1.2.2,
+  §2.8). Aucune sortie de secours : elle dit, l'opérateur choisit. Le contexte
+  n'est relancé que si le même appareil choisi revient.
+- **Non vérifié** : une carte réelle de plus de 2 canaux, un vrai débranchement.
+  `playbackStats` (trous de lecture) n'est pas surveillé.
 
 **Proposé avec l'étape 4 ; les six points tranchés par l'auteur le 2026-12-22.**
 

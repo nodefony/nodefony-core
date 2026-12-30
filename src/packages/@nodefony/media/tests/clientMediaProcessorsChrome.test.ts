@@ -1,5 +1,5 @@
 /**
- * Les cinq processeurs chargés par leur FICHIER, dans un vrai Chrome, sous une
+ * Les six processeurs chargés par leur FICHIER, dans un vrai Chrome, sous une
  * CSP qui refuse `blob:` — ce que le texte seul ne passe pas.
  *
  * La lib est bâtie comme un paquet la livre : chaque `*.processor.ts` est une
@@ -101,7 +101,7 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
 
   it("chaque processeur a son fichier, d'un seul tenant, et la lib le désigne", () => {
     const names = PROCESSORS.map(served);
-    expect(names).toHaveLength(5);
+    expect(names).toHaveLength(6);
     expect([...rewritten].toSorted()).toEqual(names.toSorted());
     for (const name of names)
       expect(files.get(`/${name}`)).not.toMatch(/^\s*(import|export)\b/m);
@@ -123,7 +123,7 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
     ).toBe("refusé");
   });
 
-  it("les cinq se chargent et créent leur nœud ; vumètres et LUFS mesurent", async () => {
+  it("les six se chargent et créent leur nœud ; vumètres et LUFS mesurent", async () => {
     asked.length = 0;
     const got = await chrome.evaluate(`(async () => {
       const web = await import("/web.js");
@@ -136,6 +136,11 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
       const point = bank.attach(level);
       const loud = await web.createLoudnessTap(ctx, level);
       await web.loadVoiceActivityWorklet(ctx);
+      const { COMPRESSOR, LIMITER } = await web.loadDynamics();
+      for (const driver of [COMPRESSOR, LIMITER]) {
+        await driver.prepare(ctx);
+        driver.open({ context: ctx, channels: 2, bed: null }, driver.defaults);
+      }
       for (const f of ["capture", "container"])
         await ctx.audioWorklet.addModule("/" + f + ".processor.js");
       const nodes = ["nodefony-voice-activity", "nodefony-capture"].map(

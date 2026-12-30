@@ -427,6 +427,13 @@ export interface IStreamOutputSpec {
   readonly format?: StreamFormat;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
   readonly delayMs?: number;
+  /**
+   * Le fader et le mute de NAISSANCE (défauts : 0 dB, ouvert). Réglés après
+   * l'ouverture, ils partent en rampe depuis 0 dB : une sortie voulue muette
+   * s'entendrait le temps de la rampe (D5).
+   */
+  readonly faderDb?: Gain;
+  readonly muted?: boolean;
 }
 
 /**
@@ -454,6 +461,13 @@ export interface ICardOutputSpec {
   readonly format?: CardFormat;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
   readonly delayMs?: number;
+  /**
+   * Le fader et le mute de NAISSANCE (défauts : 0 dB, ouvert). Réglés après
+   * l'ouverture, ils partent en rampe depuis 0 dB : une sortie voulue muette
+   * s'entendrait le temps de la rampe (D5).
+   */
+  readonly faderDb?: Gain;
+  readonly muted?: boolean;
 }
 
 /**
@@ -1555,6 +1569,8 @@ export function createConsole(
       readonly label?: string;
       readonly format?: OutputFormat;
       readonly delayMs?: number;
+      readonly faderDb?: Gain;
+      readonly muted?: boolean;
     },
     ears = false,
     card?: readonly number[],
@@ -1587,7 +1603,7 @@ export function createConsole(
     // changer le tableau passé ne change pas les canaux tenus.)
     if (card !== undefined) checkCard(id, count, card);
     const pick = card === undefined ? null : Object.freeze([...card]);
-    const bus = graph.createBus(id, label);
+    const bus = graph.createBus(id, label, asked);
     // Avant tout câble : un bus naît stéréo, et replierait un 5.1.
     if (layout !== null) bus.setChannels(count);
     // Seul un contexte qui sait faire un flux en fait un (comme le graphe).
@@ -1610,7 +1626,7 @@ export function createConsole(
     /** Le retard posé (−1 : rien encore), et sa ligne (aucune à 0). */
     let posed = -1;
     let line: DelayNode | null = null;
-    let muted = false;
+    let muted = bus.muted;
     /** Le bus est tenu coupé le temps de changer de ligne. */
     let holding = false;
     let gone = false;

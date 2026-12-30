@@ -11,12 +11,13 @@
  *  - un insert ENTRE à l'identité (direct à 1, traité à 0), puis passe au
  *    traité en fondu (D5) ; il SORT par le chemin inverse. Les deux gains sont
  *    menés par la même exponentielle : leur somme vaut 1 à chaque instant ;
- *  - contourné, son traitement est débranché une fois le fondu fini : il ne
- *    coûte plus rien ;
+ *  - contourné, son traitement est débranché une fois le fondu fini : un nœud
+ *    natif ne coûte plus rien, un AudioWorklet reste appelé à vide (voir
+ *    `IInsert.close`) ;
  *  - s'il TOMBE (`onFail`), le son direct revient : jamais une tranche muette.
  */
 import { MediaGraphError } from "../engine/AudioGraph";
-import { CROSSFADE_TAU_S, rampTo } from "../engine/Ramp";
+import { CROSSFADE_TAU_S, rampAt } from "../engine/Ramp";
 
 /** Où l'insert est posé. */
 export interface IInsertPlace {
@@ -40,9 +41,21 @@ export interface IInsert<Settings extends object> {
   readonly latencyS: number;
   /** Applique ces réglages, complets, sans clic. */
   readonly tune: (settings: Readonly<Settings>) => void;
+  /**
+   * Un traitement qui baisse le son : sa plus forte réduction depuis la lecture
+   * d'avant, en dB (≤ 0, le sens de `DynamicsCompressorNode.reduction`). Pour
+   * un vumètre, qui la lit à chaque image. Absent : il n'en a pas.
+   */
+  readonly reductionDb?: (() => number) | undefined;
   /** Prévenu si le traitement tombe (`processorerror` d'un AudioWorklet). Absent : il ne tombe pas. */
   readonly onFail?: ((run: (cause: unknown) => void) => () => void) | undefined;
-  /** Rend tout. Appelé une fois, quand plus rien ne s'en entend. */
+  /**
+   * Rend tout. Appelé une fois, quand plus rien ne s'en entend. Débrancher un
+   * AudioWorklet ne l'arrête pas : tant que `process` rend `true`, il est
+   * appelé, et son nœud gardé, jusqu'à la fin du contexte. Lui poster un
+   * message après lequel il rend `false` — pas avant : Chrome et Safari ne
+   * rappellent jamais un `process` qui a rendu `false`, même rebranché.
+   */
   readonly close: () => void;
 }
 
@@ -80,6 +93,11 @@ export interface IInsertSlot {
   readonly failure: unknown;
   /** Le retard qu'il ajoute en ce moment, en secondes ; 0 s'il est contourné. */
   readonly latencyS: number;
+  /**
+   * La réduction du son en ce moment, en dB (≤ 0 ; 0 s'il est contourné) ;
+   * `null` : ce type n'en a pas. Rien n'est mesuré tant que personne ne la lit.
+   */
+  readonly reductionDb: number | null;
   /** Le met en service ou le contourne, en fondu. */
   readonly enable: (on: boolean) => void;
 }
@@ -146,8 +164,16 @@ export interface IInsertRackHost {
   readonly dispose: () => void;
 }
 
+/**
+ * L'avance donnée à un croisement. Les gains du direct et du traité partent au
+ * MÊME instant, et cet instant est encore à venir quand le moteur reçoit le
+ * second ordre : donnés « maintenant », les deux ordres tombent parfois de part
+ * et d'autre d'un bloc de son, et leur somme s'écarte de 1 (0,92 à 1,08 dans
+ * Safari 27.2, 0,91 dans Chrome 159, banc `inserts`, 2026-12-30).
+ */
+const ORDER_LEAD_S = 0.02;
 /** Un fondu fini : dix constantes de temps, −87 dB. */
-const FADED_MS = CROSSFADE_TAU_S * 10_000;
+const FADED_MS = (ORDER_LEAD_S + CROSSFADE_TAU_S * 10) * 1000;
 /**
  * L'attente avant d'ouvrir le chemin traité, en plus du retard annoncé : le
  * processeur d'un AudioWorklet neuf naît sur le fil audio, et rend du silence
@@ -160,6 +186,7 @@ interface IVoice {
   readonly input: AudioNode;
   readonly output: AudioNode;
   readonly latencyS: number;
+  readonly reductionDb: (() => number) | undefined;
   readonly tune: () => void;
   readonly close: () => void;
   readonly wet: GainNode;
@@ -251,29 +278,32 @@ export function createInsertRack(
     voice.output.disconnect(voice.wet);
     voice.wet.disconnect();
   };
-  const engage = (stage: IStage): void => {
+  /** Le départ commun d'un croisement. Hors ligne, rien ne court : tout de suite. */
+  const soon = (): number =>
+    context.currentTime + (realtime ? ORDER_LEAD_S : 0);
+  const engage = (stage: IStage, start = soon()): void => {
     const { voice } = stage;
     if (voice === null) return;
     const fresh = stage.turn++ === 0;
     if (stage.fed) {
-      rampTo(context, stage.dry.gain, 0, CROSSFADE_TAU_S);
-      rampTo(context, voice.wet.gain, 1, CROSSFADE_TAU_S);
+      rampAt(stage.dry.gain, 0, start, CROSSFADE_TAU_S);
+      rampAt(voice.wet.gain, 1, start, CROSSFADE_TAU_S);
       return;
     }
     // Le direct tient (ou finit de revenir) le temps que le traité soit
     // amorcé. Le croisement est programmé dans le moteur : aucun minuteur.
     feed(stage, voice);
-    if (!fresh) rampTo(context, stage.dry.gain, 1, CROSSFADE_TAU_S);
+    if (!fresh) rampAt(stage.dry.gain, 1, start, CROSSFADE_TAU_S);
     const at = context.currentTime + voice.latencyS + PRIME_S;
     stage.dry.gain.setTargetAtTime(0, at, CROSSFADE_TAU_S);
     voice.wet.gain.setTargetAtTime(1, at, CROSSFADE_TAU_S);
   };
-  const bypass = (stage: IStage): void => {
+  const bypass = (stage: IStage, start = soon()): void => {
     const turn = ++stage.turn;
     const { voice } = stage;
-    rampTo(context, stage.dry.gain, 1, CROSSFADE_TAU_S);
+    rampAt(stage.dry.gain, 1, start, CROSSFADE_TAU_S);
     if (voice === null) return;
-    rampTo(context, voice.wet.gain, 0, CROSSFADE_TAU_S);
+    rampAt(voice.wet.gain, 0, start, CROSSFADE_TAU_S);
     afterFade(() => {
       if (turn !== stage.turn || !stage.fed || stage.voice !== voice) return;
       unfeed(stage, voice);
@@ -281,12 +311,12 @@ export function createInsertRack(
     });
   };
   /** Lâche le traitement de cet étage, en fondu ; le son direct n'est pas touché. */
-  const drop = (stage: IStage): void => {
+  const drop = (stage: IStage, start = soon()): void => {
     const { voice, fed } = stage;
     if (voice === null) return;
     stage.voice = null;
     stage.fed = false;
-    if (fed) rampTo(context, voice.wet.gain, 0, CROSSFADE_TAU_S);
+    if (fed) rampAt(voice.wet.gain, 0, start, CROSSFADE_TAU_S);
     const end = (): void => {
       if (fed) unfeed(stage, voice);
       voice.close();
@@ -347,8 +377,10 @@ export function createInsertRack(
     for (const path of paths) {
       const stage = path.stages.get(entry);
       if (stage === undefined) continue;
-      bypass(stage);
-      drop(stage);
+      // Le traité est déjà muet : le direct n'attend pas l'avance du croisement.
+      const start = context.currentTime;
+      bypass(stage, start);
+      drop(stage, start);
     }
     tell();
   };
@@ -363,9 +395,11 @@ export function createInsertRack(
       fail(entry, e);
       return false;
     }
-    drop(stage);
+    // L'ancien s'éteint et le direct revient d'un même pas.
+    const start = soon();
+    drop(stage, start);
     stage.voice = voice;
-    if (entry.state === "on") engage(stage);
+    if (entry.state === "on") engage(stage, start);
     return true;
   };
   const enable = (entry: IEntry, on: boolean): void => {
@@ -376,8 +410,11 @@ export function createInsertRack(
     for (const path of paths) {
       const stage = path.stages.get(entry);
       if (stage === undefined) continue;
-      if (retry && !reopen(path, entry)) return;
-      if (on) engage(stage);
+      // Rouvert, il est déjà remis en service, son amorçage compris : une
+      // seconde mise en service l'annulerait.
+      if (retry) {
+        if (!reopen(path, entry)) return;
+      } else if (on) engage(stage);
       else bypass(stage);
     }
     tell();
@@ -406,6 +443,13 @@ export function createInsertRack(
     const path = paths.values().next().value;
     return entry.state === "on"
       ? (path?.stages.get(entry)?.voice?.latencyS ?? 0)
+      : 0;
+  };
+  /** La réduction de l'insert, lue sur le premier chemin ; 0 : contourné. */
+  const reductionOf = (entry: IEntry): number => {
+    const path = paths.values().next().value;
+    return entry.state === "on"
+      ? (path?.stages.get(entry)?.voice?.reductionDb?.() ?? 0)
       : 0;
   };
   const needed = (id: string): IEntry => {
@@ -446,6 +490,7 @@ export function createInsertRack(
       const clamp = driver.clamp ?? ((s: Readonly<Settings>) => s);
       let settings = clamp({ ...driver.defaults, ...options.settings });
       const live = new Set<IInsert<Settings>>();
+      let gauge = false;
       const entry: IEntry = {
         id,
         label: driver.label,
@@ -453,6 +498,7 @@ export function createInsertRack(
         failure: null,
         open: (at) => {
           const insert = driver.open(at, settings);
+          gauge ||= insert.reductionDb !== undefined;
           live.add(insert);
           const off = insert.onFail?.((cause) => {
             if (live.has(insert)) fail(entry, cause);
@@ -461,6 +507,7 @@ export function createInsertRack(
             input: insert.input,
             output: insert.output,
             latencyS: insert.latencyS,
+            reductionDb: insert.reductionDb,
             tune: () => {
               insert.tune(settings);
             },
@@ -499,6 +546,9 @@ export function createInsertRack(
         },
         get latencyS() {
           return latencyOf(entry);
+        },
+        get reductionDb() {
+          return gauge ? reductionOf(entry) : null;
         },
         enable: (on) => {
           enable(entry, on);
@@ -557,8 +607,9 @@ export function createInsertRack(
         const stage = path.stages.get(entry);
         if (stage === undefined) continue;
         path.stages.delete(entry);
-        bypass(stage);
-        drop(stage);
+        const start = soon();
+        bypass(stage, start);
+        drop(stage, start);
         afterFade(() => {
           unlink(path, stage);
         });

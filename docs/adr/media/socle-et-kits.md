@@ -154,10 +154,25 @@ export interface ITransitionSpec {
 
 Un GLSL refusé par la carte graphique est un refus codé à l'ajout, jamais une antenne noire.
 
-### 3.5 Une sortie — à ouvrir
+### 3.5 Une sortie
 
-Le contrat D25 connaît deux destinations, la carte son et le flux. Il doit accepter un pilote de kit
-(diffusion réseau, enregistreur distant) : il reçoit une piste son et une piste image, et rend son état.
+**FAIT le 2026-12-30** : `loadDelivery()`, fichier `web/engine/delivery.ts` ; l'emploi est dans
+`skill/references/api.md`. Un pilote (`IDeliveryDriver`) reçoit une piste de son et une piste d'image,
+et sait seulement **ouvrir** une liaison et la **fermer**. La lib fait le reste, le même pour tous.
+
+- **Pas une troisième destination de la console** : le son vient d'une sortie `stream` (D25), déjà
+  capable de tout (format, retard, fader, mesure) ; l'image, du mélangeur. La diffusion prend les deux
+  pistes, d'où qu'elles viennent. La console n'apprend rien du réseau.
+- **Jamais deux liaisons à la fois** : la suivante attend que la précédente soit rendue, même
+  abandonnée en pleine ouverture. Une fermeture qui ne finit pas est attendue 5 s au plus.
+- **La reprise est à l'application** (`retry`) ; par défaut 1, 2, 4… puis 30 s, sans fin. Une piste
+  finie ne repart jamais : la diffusion s'arrête et le dit, sans réessayer pour rien.
+- **Les pistes restent à l'application** : personne d'autre ne les arrête.
+
+Prouvé : 300 gestes au hasard sans deux liaisons ni oubli ; dans Chrome, un direct WebRTC local (coupé,
+réparé, image remplacée sans refaire la liaison) et un enregistreur distant (aucun morceau perdu à la
+fermeture). **Limites** : Safari et Firefox ne sont pas essayés ; aucun pilote prêt n'est livré, la
+diffusion vers un serveur est l'affaire d'un kit.
 
 ## 4. Les versions
 

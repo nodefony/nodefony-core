@@ -236,6 +236,68 @@ describe("inserts — le son", () => {
     expect(peak(x, 1.15, 1.2)).toBeCloseTo(0.1, 2);
   });
 
+  it("un croisement est à somme constante, même si l'heure change entre ses deux ordres", async () => {
+    // Le contexte d'un navigateur : son heure avance d'un bloc pendant que la
+    // page donne ses ordres (banc `inserts`, Safari 27.2 et Chrome 159).
+    const x = await heard(async (desk, at, ctx) => {
+      const clock = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(Object.getPrototypeOf(ctx)),
+        "currentTime",
+      );
+      let reads = 0;
+      Object.defineProperty(ctx, "currentTime", {
+        get: () => Number(clock?.get?.call(ctx)) + ((reads++ % 2) * 128) / SR,
+      });
+      expect(ctx.currentTime).not.toBe(ctx.currentTime);
+      const slot = await desk.inserts("film").add("g", trim());
+      for (let i = 0; i < 20; i++)
+        at(0.4 + i * 0.02, () => {
+          slot.enable(i % 2 === 1);
+        });
+    });
+    expect(maxDifference(x, await plain)).toBeLessThan(1e-5);
+  });
+
+  it("tombé puis remis en service : le direct tient pendant tout le retard annoncé", async () => {
+    // Dix-huit périodes du sinus : le retardé et le direct sont en phase.
+    const lag = 18 / 440;
+    let crash = (): void => undefined;
+    const late: IInsertDriver<object> = {
+      label: "Retard",
+      defaults: {},
+      open: ({ context }) => {
+        const node = context.createDelay(1);
+        node.delayTime.value = lag;
+        return {
+          input: node,
+          output: node,
+          latencyS: lag,
+          tune: () => undefined,
+          onFail: (run) => {
+            crash = () => {
+              run("panne");
+            };
+            return () => undefined;
+          },
+          close: () => {
+            node.disconnect();
+          },
+        };
+      },
+    };
+    const x = await heard(async (desk, at) => {
+      const slot = await desk.inserts("film").add("r", late);
+      at(0.4, () => {
+        crash();
+      });
+      at(0.7, () => {
+        slot.enable(true);
+      });
+    });
+    for (let t = 0.65; t < 1.1; t += 0.005)
+      expect(peak(x, t, t + 0.005)).toBeGreaterThan(0.39);
+  });
+
   it("un sous-groupe écouté en AFL : l'écoute passe à la sortie des inserts", async () => {
     const x = await heard(async (desk) => {
       desk.addGroup("g1");
