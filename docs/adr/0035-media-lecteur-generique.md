@@ -951,6 +951,15 @@ seul endroit refusé, abîmé à la réception, que ffmpeg signale aussi). 80 11
 images décodées comparées à la lecture continue : 7 diffèrent, à deux endroits ;
 les 3 du second diffèrent aussi sans réparation.
 
+**Une entrée suivie d'images perdues est refusée** (même jour). Au départ d'une
+réception, des images de référence peuvent manquer juste après l'image clé :
+`frame_num` saute (6, puis 12 ; §7.4.3), sans perte visible dans les paquets TS.
+`planEntry` réparait cette clé d'après une mémoire que le décodeur n'a pas :
+12 refus sur 12 dans Chrome ; il passe désormais à la clé suivante (0 sur 24), sauf
+si le SPS annonce ces trous (`gaps_in_frame_num_value_allowed_flag`, §8.2.5.2).
+Sur 1213 clés en régime établi, rien ne change (3 refus, images abîmées à la
+réception ; mêmes 80 110 images) ; 24 départs réels sur 11 chaînes : 0 refus.
+
 Budgets fixés par l'auteur le 2026-12-30, en chiffres ronds : `media/format`
 9 Ko (8,49 mesuré), `media/server` 12 Ko (11,45 mesuré). Coût d'une arrivée,
 405 segments réels : 1,3 → 0,6 ms (médiane), 550 → 240 Ko de mémoire ; un

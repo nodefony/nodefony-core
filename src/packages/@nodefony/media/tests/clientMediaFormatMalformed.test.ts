@@ -196,6 +196,7 @@ describe("H.264 — SPS et PPS", () => {
         pocBits: 0,
         deltaPocAlwaysZero: false,
         maxRefFrames: 1,
+        gapsAllowed: false,
         frameMbsOnly: true,
       },
     ],
@@ -218,6 +219,7 @@ describe("H.264 — SPS et PPS", () => {
         pocBits: 7,
         deltaPocAlwaysZero: false,
         maxRefFrames: 4,
+        gapsAllowed: false,
         frameMbsOnly: false,
       },
     ],
@@ -233,6 +235,7 @@ describe("H.264 — SPS et PPS", () => {
         pocBits: 0,
         deltaPocAlwaysZero: false,
         maxRefFrames: 16,
+        gapsAllowed: false,
         frameMbsOnly: true,
       },
     ],
@@ -248,6 +251,7 @@ describe("H.264 — SPS et PPS", () => {
         pocBits: 0,
         deltaPocAlwaysZero: false,
         maxRefFrames: 2,
+        gapsAllowed: false,
         frameMbsOnly: true,
       },
     ],
@@ -263,6 +267,7 @@ describe("H.264 — SPS et PPS", () => {
         pocBits: 0,
         deltaPocAlwaysZero: true,
         maxRefFrames: 2,
+        gapsAllowed: false,
         frameMbsOnly: true,
       },
     ],
@@ -726,13 +731,45 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     expect(isCleanEntry(nals)).toBe(true);
   });
 
+  it("des images de référence perdues après l'image clé (trou de `frame_num`) : on n'y entre pas", () => {
+    // Le cas mesuré le 2026-12-30 : la première clé d'un direct qui démarre
+    // porte 6, la P suivante 12 ; la réparer quand même donnait un refus de
+    // Chrome à chaque essai.
+    const lost = group(wide, {}, [
+      I(6),
+      P(12),
+      {
+        type: SLICE_B,
+        frameNum: 13,
+        refIdc: 2,
+        mmco: [
+          [1, 3],
+          [1, 2],
+        ],
+      },
+      P(14),
+      P(15),
+    ]);
+    expect(planEntry(lost)).toMatchObject({ verdict: false, patches: [] });
+    // Le tour du compteur n'est pas un trou (4 bits : 15 puis 0).
+    const turn = group(wide, {}, [I(14), P(15), P(0), P(1), P(2)]);
+    expect(planEntry(turn).verdict).toBe(true);
+    // Ni une image B qui n'est pas de référence, ni celle qui la suit.
+    const b: ISliceSpec = { type: SLICE_B, frameNum: 8, refIdc: 0 };
+    const spared = group(wide, {}, [I(6), P(7), b, b, P(8), P(9)]);
+    expect(planEntry(spared).verdict).toBe(true);
+    // Un SPS qui annonce des trous : le décodeur les comble, on entre.
+    const told = group({ ...wide, gaps: true }, {}, [I(6), P(12), P(13)]);
+    expect(planEntry(told).verdict).toBe(true);
+  });
+
   it("tranche lisible dont le SPS manque : ignorée (le PPS en nomme un autre)", () => {
     // PPS 0 → SPS 0 (présent). PPS 1 → SPS 9 (absent) : ses tranches passent.
     const nals = [
       ...group(sps, {}, [I(3)]),
       asNal(ppsNal({ id: 1, spsId: 9 })),
       asNal(sliceNal(sps, { id: 1 }, P(4, { override: [9, 9] }))),
-      asNal(sliceNal(sps, {}, I(5))),
+      asNal(sliceNal(sps, {}, I(4))),
     ];
     expect(isCleanEntry(nals)).toBe(true);
   });
@@ -745,7 +782,8 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
       group(sps, {}, [
         I(3),
         { type: SLICE_B, frameNum: 4, refIdc: 0, override: [2, l1] },
-        I(5),
+        // Après une image qui n'est pas de référence, le même (§7.4.3).
+        I(4),
       ]);
     expect(isCleanEntry(b(3))).toBe(false);
     // Témoin : deux références de chaque côté tiennent.

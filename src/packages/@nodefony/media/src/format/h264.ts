@@ -104,6 +104,8 @@ export interface ISps {
   deltaPocAlwaysZero: boolean;
   /** `max_num_ref_frames`. */
   maxRefFrames: number;
+  /** `gaps_in_frame_num_value_allowed_flag` : des `frame_num` peuvent manquer sans perte. */
+  gapsAllowed: boolean;
   /**
    * `frame_mbs_only_flag` : flux progressif. `false` : des images peuvent
    * être codées en trames séparées (PAFF) ou en macroblocs adaptatifs (MBAFF).
@@ -197,13 +199,14 @@ export function readSps(nal: Uint8Array): ISps {
     for (let i = 0; i < cycle; i++) r.se();
   }
   const maxRefFrames = within(r.ue(), 16, "max_num_ref_frames");
-  r.bit(); // gaps_in_frame_num_value_allowed_flag
+  const gapsAllowed = r.bit() === 1;
   r.ue(); // pic_width_in_mbs_minus1
   r.ue(); // pic_height_in_map_units_minus1
   const frameMbsOnly = r.bit() === 1;
   return {
     id,
     maxRefFrames,
+    gapsAllowed,
     chromaArrayType: separateColourPlane ? 0 : chromaFormat,
     separateColourPlane,
     frameNumBits,
@@ -644,6 +647,8 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
    */
   let old = 16;
   let entered = false;
+  /** `PrevRefFrameNum` (§7.4.3) : le `frame_num` de la référence précédente. */
+  let prev = -1;
   /** Image en cours : ses MMCO et leur réécriture, à reporter dans ses autres tranches. */
   let fix: { mmco: IMmco[]; bits: number[] } | null = null;
   /** La réécriture de la tranche `m`, portée par `nal`. */
@@ -714,6 +719,23 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
         // l'entrée ont pu y rester chez l'encodeur, les suivantes les visent.
         whole = true;
       }
+      const max = 2 ** s.frameNumBits;
+      // `frame_num` suit celui de la référence précédente (§7.4.3). Un trou que
+      // le SPS n'annonce pas, c'est des images perdues (§8.2.5.2) — au départ
+      // d'une réception, souvent : le décodeur les comble à sa façon, et les
+      // MMCO qui suivent ne visent plus ce qu'on croit. On n'entre pas là.
+      let next = (prev + 1) % max;
+      if (prev >= 0 && m.frameNum !== prev && m.frameNum !== next) {
+        if (!s.gapsAllowed) return no();
+        for (; next !== m.frameNum; next = (next + 1) % max) {
+          if (refs.length >= refWindow) {
+            if (real === refs.length) real--;
+            refs.shift();
+          }
+          refs.push(next);
+          real++;
+        }
+      }
       // En trames, une liste compte des trames : deux par image (§8.2.4.2.5).
       const have = m.field ? 2 * refs.length : refs.length;
       // Listes de références plus longues que les images présentes : ffmpeg
@@ -735,6 +757,7 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
         // autres tranches (`fix` nul) sont ignorées ici, et retirées avec
         // elle (cf `prepareEntry`).
         if (isRef) {
+          prev = m.frameNum;
           // B de tête qui sert de RÉFÉRENCE, juste après l'image clé : seules
           // les autres B de tête s'appuient sur elle, elles sortent aussi. Le
           // décodeur comble son `frame_num` à l'image suivante (§8.2.5.2) :
@@ -759,7 +782,6 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
         dropping = true;
         continue;
       }
-      const max = 2 ** s.frameNumBits;
       const wrap = (f: number) => (f > m.frameNum ? f - max : f);
       const curr = m.field ? 2 * m.frameNum + 1 : m.frameNum;
       const missing = new Set<number>();
@@ -810,6 +832,7 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
         fix = { mmco: m.mmco, bits: fill.bits };
         repair(n.data, m, fill.bits);
       }
+      if (isRef) prev = m.frameNum;
       if (!isRef || refs.at(-1) === m.frameNum) continue; // pas une référence, ou 2e trame d'une même image
       // Fenêtre glissante (sans MMCO) : la plus ancienne sort.
       if (

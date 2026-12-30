@@ -97,6 +97,8 @@ export interface ISpsSpec {
   /** `offset_for_ref_frame[]` (`pocType === 1`). */
   cycle?: number[];
   maxRef?: number;
+  /** `gaps_in_frame_num_value_allowed_flag`. */
+  gaps?: boolean;
   frameMbsOnly?: boolean;
 }
 
@@ -146,7 +148,7 @@ export function spsNal(spec: ISpsSpec = {}): Uint8Array {
     w.ue(cycle.length);
     for (const c of cycle) w.se(c);
   }
-  w.ue(spec.maxRef ?? 2).u(1, 0);
+  w.ue(spec.maxRef ?? 2).u(1, spec.gaps === true ? 1 : 0);
   w.ue(119).ue(33); // 1920 × 1088 en macroblocs
   w.u(1, spec.frameMbsOnly === false ? 0 : 1);
   w.u(1, 0).u(1, 1); // (mb_adaptive…), direct_8x8_inference
