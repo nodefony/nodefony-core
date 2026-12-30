@@ -816,6 +816,8 @@ les scripts signés de la page. Le merge part donc des sources du repli, puis aj
 - `["'none'"]` seul durcit : rien n'est hérité ;
 - `'unsafe-inline'` demandé n'hérite ni du nonce, ni des empreintes, ni de `'strict-dynamic'` — le
   navigateur l'ignorerait à côté d'eux ;
+- application, modules et route se composent ENSEMBLE : un hôte que ta route ajoute à `script-src`
+  vaut aussi pour le `script-src-elem` qu'un module a créé ;
 - la directive déjà écrite dans la politique de base est complétée telle quelle, sans héritage : pour
   que ton `script-src-elem` porte le nonce, écris-le.
   La fonction est **pure et déterministe** (`parseCsp()`

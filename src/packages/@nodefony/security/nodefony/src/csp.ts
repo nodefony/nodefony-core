@@ -148,13 +148,13 @@ export function findOverbroadSources(
 /**
  * Relève les sources de scripts d'un fragment que `'strict-dynamic'` rend inertes.
  *
- * Sous `'strict-dynamic'` dans `script-src`, un navigateur CSP3 ignore les hôtes
+ * Sous `'strict-dynamic'` dans la directive appliquée, un navigateur CSP3 ignore les hôtes
  * et les schémas : un script n'est admis que signé, ou chargé par un script
  * signé (W3C CSP3 § « strict-dynamic »). La source reste utile à un navigateur
  * CSP2 ; on la garde, mais son auteur doit savoir qu'elle n'ouvre rien.
  *
  * @param fragment - directives déclarées par un module.
- * @param policy - politique à laquelle le fragment s'ajoute.
+ * @param policy - politique servie, fragment compris.
  * @returns les paires `[directive, source]` inertes ; vide sans `'strict-dynamic'`.
  */
 export function findInertScriptSources(
@@ -162,15 +162,24 @@ export function findInertScriptSources(
   policy: string,
 ): Array<[string, string]> {
   const out: Array<[string, string]> = [];
-  let strictDynamic: boolean | null = null;
+  let directives: Map<string, string[]> | null = null;
   for (const name in fragment) {
     if (!SCRIPT_DIRECTIVES.has(name.toLowerCase())) continue;
-    strictDynamic ??= parseCsp(policy).some(
-      ([n, sources]) =>
-        n.toLowerCase() === "script-src" &&
-        sources.includes("'strict-dynamic'"),
+    directives ??= new Map(
+      parseCsp(policy)
+        .reverse() // d'une directive répétée, la première gagne
+        .map(([n, sources]) => [n.toLowerCase(), sources]),
     );
-    if (!strictDynamic) return out;
+    const key = name.toLowerCase();
+    const applied = directives.has(key)
+      ? key
+      : FALLBACKS.get(key)?.find((f) => directives?.has(f));
+    if (
+      applied === undefined ||
+      !directives.get(applied)?.includes("'strict-dynamic'")
+    ) {
+      continue;
+    }
     for (const source of fragment[name] ?? []) {
       if (!source.startsWith("'")) out.push([name, source]);
     }

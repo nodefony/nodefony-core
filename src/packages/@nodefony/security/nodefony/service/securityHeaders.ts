@@ -102,6 +102,19 @@ export interface ISecurityHeadersOptions {
    * Posé là où la politique complète part : document, script, fichier servi.
    */
   reportingEndpoints?: string | null | undefined;
+  /**
+   * De quoi `csp` est composée : la politique de base et ses contributions.
+   * Une route `@Csp` s'ajoute à CETTE liste, pas à la politique déjà composée :
+   * une directive créée par un module suit ainsi son repli tel que la route le
+   * complète. Absent = `csp` est la base.
+   */
+  cspParts?: ICspParts | undefined;
+}
+
+/** Politique de base et contributions qui s'y ajoutent, dans l'ordre. */
+export interface ICspParts {
+  readonly base: string;
+  readonly fragments: readonly CspFragment[];
 }
 
 /** Marqueur substitué par le nonce CSP de la requête (cf `Context.cspNonce`). */
@@ -167,6 +180,7 @@ export class SecurityHeaders {
   // Politique `@Csp` déjà composée, par jeu de directives de route — null tant
   // qu'aucune route décorée n'a servi (cas courant : 0 allocation).
   #extraComposed: WeakMap<CspFragment, IComposedExtra> | null = null;
+  readonly #cspParts: ICspParts;
   /** Prévenu (une fois par jeu de directives) quand un `@Csp` de route est ignoré. */
   readonly #onRejectedExtra: ((error: unknown) => void) | null;
 
@@ -180,6 +194,7 @@ export class SecurityHeaders {
     onRejectedExtra?: (error: unknown) => void,
   ) {
     this.#onRejectedExtra = onRejectedExtra ?? null;
+    this.#cspParts = o.cspParts ?? { base: o.csp, fragments: [] };
     const common: Record<string, string> = {};
     if (o.referrerPolicy) common["Referrer-Policy"] = o.referrerPolicy;
     // Isolation cross-origin (avancés, opt-in) — absents par défaut.
@@ -366,7 +381,8 @@ export class SecurityHeaders {
   #composeExtra(extra: CspFragment): IComposedExtra {
     let merged: string;
     try {
-      merged = mergeCspFragments(this.#tls.raw, [extra]);
+      const { base, fragments } = this.#cspParts;
+      merged = mergeCspFragments(base, [...fragments, extra]);
     } catch (error) {
       // Directives hors grammaire : la route sert la politique de BASE, plus
       // stricte — jamais une 500. Mis en cache comme une composition réussie,

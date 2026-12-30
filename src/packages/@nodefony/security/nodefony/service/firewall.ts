@@ -45,7 +45,11 @@ import { CspReportCollector } from "../src/cspReports";
 import { CsrfTokenManager } from "../src/csrfToken";
 import { Csrf } from "./csrf";
 import { Cors } from "./cors";
-import { responseKindOf, SecurityHeaders } from "./securityHeaders";
+import {
+  responseKindOf,
+  SecurityHeaders,
+  type ICspParts,
+} from "./securityHeaders";
 import { AuthenticationError } from "../errors/AuthenticationError";
 import { StaleSessionError } from "../errors/StaleSessionError";
 import { ThrottledError } from "../errors/ThrottledError";
@@ -461,10 +465,9 @@ class Firewall extends Service implements IFirewall {
         this.#config.headers.cspReport,
       );
       this.#cspBase = this.#composeCspBase(this.#config.headers.csp);
-      this.#installSecurityHeaders({
-        ...this.#config.headers,
-        csp: this.#cspBase,
-      });
+      // Contributions reçues avant la composition (`registerCspOrigins` appelé
+      // plus tôt dans `onBoot`) comprises.
+      this.#rebuildSecurityHeaders();
       for (const [prefix, corp] of Object.entries(
         this.#config.headers.corpByPath,
       )) {
@@ -487,10 +490,7 @@ class Firewall extends Service implements IFirewall {
           }),
         );
       }
-      // Contributions reçues avant la composition (`registerCspOrigins` appelé
-      // plus tôt dans `onBoot`) : fusionnées maintenant, une fois.
-      if (this.#cspFragments !== null && this.#cspFragments.size > 0) {
-        this.#rebuildSecurityHeaders();
+      if (this.#cspFragments !== null) {
         for (const [name, fragment] of this.#cspFragments) {
           this.#warnInertScriptSources(name, fragment);
         }
@@ -1559,7 +1559,6 @@ class Firewall extends Service implements IFirewall {
       fragments.set(moduleName, fragment);
       return;
     }
-    this.#warnInertScriptSources(moduleName, fragment);
     const previous = fragments.get(moduleName);
     // Toujours depuis la base, avec TOUS les fragments : une directive ajoutée
     // hérite de son repli tel que les autres modules l'ont complété. Fusionner
@@ -1573,6 +1572,7 @@ class Firewall extends Service implements IFirewall {
       else fragments.set(moduleName, previous);
       throw error;
     }
+    this.#warnInertScriptSources(moduleName, fragment);
   }
 
   /**
@@ -1598,20 +1598,20 @@ class Firewall extends Service implements IFirewall {
     const framed = emitted
       ? withFrameAncestors(csp, emitted.frameOptions)
       : csp;
-    // `csp: ""` (politique posée au proxy) : rien à compléter.
-    const sources = this.#appCspSources;
-    const merged =
-      sources === null || csp.trim() === ""
-        ? framed
-        : mergeCspFragments(framed, sources);
-    // Les rapports en dernier : une source ajoutée ne les déplace pas, et une
-    // politique de l’application qui en déclare déjà garde les siens.
-    if (this.#cspReportUrl === null) {
+    // Une application qui déclare son collecteur, dans sa politique ou par
+    // `headers.cspSources`, garde le sien.
+    const ownCollector = this.#appCspSources?.some((fragment) =>
+      Object.entries(fragment).some(
+        ([name, sources]) =>
+          sources.length > 0 && /^report-(?:uri|to)$/i.test(name),
+      ),
+    );
+    if (this.#cspReportUrl === null || ownCollector) {
       this.#reportingEndpoints = null;
-      return merged;
+      return framed;
     }
     const reported = withViolationReports(
-      merged,
+      framed,
       this.#cspReportUrl,
       CSP_REPORT_GROUP,
     );
@@ -1649,9 +1649,10 @@ class Firewall extends Service implements IFirewall {
    * @param fragment - fragment retenu (sources trop larges déjà retirées)
    */
   #warnInertScriptSources(moduleName: string, fragment: CspFragment): void {
+    const { base, fragments } = this.#cspParts();
     for (const [directive, source] of findInertScriptSources(
       fragment,
-      this.#cspBase,
+      mergeCspFragments(base, fragments),
     )) {
       this.log(
         `CSP : « ${source} » déclarée par ${moduleName} dans ${directive} est INERTE sous 'strict-dynamic' (navigateurs CSP3) — conservée pour CSP2 ; charger ce script depuis un script signé.`,
@@ -1726,12 +1727,31 @@ class Firewall extends Service implements IFirewall {
   #rebuildSecurityHeaders(): void {
     const headers = this.#config?.headers;
     if (!headers) return;
-    const base = this.#cspBase;
+    const cspParts = this.#cspParts();
+    // Sans contribution, la politique reste telle qu'ÉCRITE : la fusion en
+    // normaliserait les blancs, et tairait un caractère qu'un en-tête refuse.
     const csp =
-      this.#cspFragments && this.#cspFragments.size > 0
-        ? mergeCspFragments(base, this.#cspFragments.values())
-        : base;
-    this.#installSecurityHeaders({ ...headers, csp });
+      cspParts.fragments.length > 0
+        ? mergeCspFragments(cspParts.base, cspParts.fragments)
+        : cspParts.base;
+    this.#installSecurityHeaders({ ...headers, csp, cspParts });
+  }
+
+  /**
+   * La politique de base et tout ce qui s'y ajoute : sources de l'application,
+   * puis modules. Politique vide (`csp: ""`, posée au proxy) : rien ne s'y
+   * ajoute, sinon une contribution en rallumerait une seconde.
+   */
+  #cspParts(): ICspParts {
+    const base = this.#cspBase;
+    if (base.trim() === "") return { base, fragments: [] };
+    return {
+      base,
+      fragments: [
+        ...(this.#appCspSources ?? []),
+        ...(this.#cspFragments?.values() ?? []),
+      ],
+    };
   }
 
   /**
