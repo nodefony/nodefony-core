@@ -15,8 +15,6 @@ start(async () => {
   // La cadence se mesure sur de vraies vidéos : un canvas repeint par un
   // minuteur de la page ne tient pas 25 images/s, même sans incrustation.
   const [film, petit] = await playVideos("a.mp4", "b.mp4");
-  if (film === undefined || petit === undefined)
-    throw new Error("vidéos de test absentes");
   // Les pixels, sur des aplats, pas la mire : elle contient toutes les couleurs.
   const tvScene = stageCanvas(W, H);
   const scene = stageCanvas(640, 360);
@@ -149,7 +147,7 @@ start(async () => {
   const shown = [0, 0];
   [film, petit].forEach((v, i) => {
     const count = (): void => {
-      shown[i] = (shown[i] ?? 0) + 1;
+      shown[i] = shown[i] + 1;
       v.requestVideoFrameCallback(count);
     };
     v.requestVideoFrameCallback(count);
@@ -164,7 +162,7 @@ start(async () => {
   const after = await mixer.stats();
   const span = (performance.now() - played) / 1000;
   const videos = [film, petit].map((v, i) => ({
-    montrees: Math.round(((shown[i] ?? 0) / span) * 10) / 10,
+    montrees: Math.round((shown[i] / span) * 10) / 10,
     arretee: v.paused,
     a: Math.round(v.currentTime * 10) / 10,
   }));
@@ -189,8 +187,8 @@ start(async () => {
       tombee &&
       !repos &&
       // Ce qu'elle coûte : la cadence avec elle contre la cadence sans.
-      (fps.avec ?? 0) > (fps.sans ?? 0) - 1.5 &&
-      (fps.sans ?? 0) > 20,
+      fps.avec > fps.sans - 1.5 &&
+      fps.sans > 20,
     inWorker,
     wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
     fps,
