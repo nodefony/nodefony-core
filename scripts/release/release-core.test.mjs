@@ -1326,6 +1326,7 @@ describe("GATE dépôt — aucun pair interne non borné chez les publiables", (
     "@nodefony/framework",
     "@nodefony/frontend",
     "@nodefony/http",
+    "@nodefony/media",
     "@nodefony/mongoose",
     "@nodefony/notification",
     "@nodefony/orm-core",

@@ -33,6 +33,7 @@ export type KnownModule =
   | "@nodefony/redis"
   | "@nodefony/drizzle"
   | "@nodefony/mongoose"
+  | "@nodefony/media"
   // Accepte tout module tiers en gardant l'autocomplétion des littéraux ci-dessus.
   | (string & {});
 

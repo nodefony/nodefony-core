@@ -594,7 +594,7 @@ tarball existe et la tentation de « voir plus tard » gagne.
 > arrivée **40,11 KB**. La capacité est voulue : sans elle, un service de page garde ses minuteurs
 > et ses écouteurs jusqu'à la fermeture de l'onglet. Marge laissée : 0,9 KB.
 > **La lib média n'entre PAS dans ce budget** (#1258) : elle arrive par ses PROPRES sous-chemins
-> `nodefony/media/…`, chacun avec son budget dans `.size-budgets.json`, mesuré en INCRÉMENT
+> `@nodefony/media/…` (paquet à part, expérimental), chacun avec son budget dans `.size-budgets.json`, mesuré en INCRÉMENT
 > sur le client (`base`) — une page qui ne l'importe pas n'en paie pas un octet. Ce qui la ferait
 > déborder ici, c'est une ligne qui la tire depuis le barrel du client : à refuser.
 >
