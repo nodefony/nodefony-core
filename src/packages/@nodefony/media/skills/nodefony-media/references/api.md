@@ -1238,6 +1238,86 @@ Les listes de mots peuvent s'allonger : garder un cas par défaut.
   `openHls(ask, host)` → `{ source, load }` et `extendSource`. La norme reste dans la lib, le
   fournisseur dans l'application.
 
+### Une source à soi, dans l'application
+
+L'application écrit un pilote et le range dans SA table ; rien à toucher dans la lib. Une source qui
+parle déjà une norme (HTTP, HLS) n'en a pas besoin : donner ses adresses à `httpStreamDriver` ou
+`hlsDriver` par `offers`. Cet exemple est compilé et éprouvé (`tests/clientMediaExampleSource.test.ts`).
+
+```ts
+/** Une source à soi : un son calculé. L'exemple du skill (`references/api.md`), éprouvé ici. */
+import {
+  createSources,
+  lazyDriver,
+  sourceLife,
+} from "nodefony/media/web/sources";
+import type {
+  IConsoleSource,
+  ISourceHost,
+  SourcesHost,
+  SourceTracks,
+} from "nodefony/media/web/sources";
+
+/** Ce qu'on demande pour l'ouvrir. */
+interface IToneAsk {
+  readonly hz: number;
+}
+/** Ce qu'elle a de plus que toute source. */
+interface IToneSource extends IConsoleSource {
+  readonly hz: number;
+}
+
+const openTone = async (
+  { hz }: IToneAsk,
+  { id, type, context }: ISourceHost,
+): Promise<IToneSource> => {
+  const node = new OscillatorNode(context, { frequency: hz });
+  node.start();
+  // Ce que la source tient, rendu une seule fois, à sa fermeture.
+  const life = sourceLife(() => {
+    node.stop();
+    node.disconnect();
+  });
+  const sound: SourceTracks = [
+    { id: "tone", label: "Son", lang: null, layout: "mono", node },
+  ];
+  return {
+    id,
+    type,
+    label: `${String(hz)} Hz`,
+    kind: "music", // réglable ; "broadcast" interdit l'égaliseur
+    hz,
+    sound,
+    image: null,
+    transport: null,
+    // Un getter : `...life` figerait la phase.
+    get state() {
+      return life.state;
+    },
+    onChange: life.onChange,
+    close: life.close,
+  };
+};
+
+/** Les sources de l'application : un type de plus, une ligne de plus. */
+export const openSources = (host: SourcesHost) =>
+  createSources(host, {
+    tone: lazyDriver({
+      label: "Sons",
+      keyOf: ({ hz }: IToneAsk) => String(hz), // la même demande ne s'ouvre pas deux fois
+      offers: async () => [
+        { label: "La 440", detail: "mono", ask: { hz: 440 } },
+      ],
+      // Un gros code va dans son fichier : `(await import("./tone")).openTone`.
+      load: async () => openTone,
+    }),
+  });
+```
+
+Ensuite `sources.types.tone.open({ hz: 440 })` est typé, et la tranche se branche comme toute autre :
+`openStrip(desk, "tone", { source })`. L'écran de choix est à l'application : `label`, `offers`, `room`
+lui donnent de quoi l'écrire.
+
 ### La tranche : `openStrip`
 
 `openStrip(desk, id, input, { sources?, closed?, after? })` → `ISourceStrip` : `channel` (la tranche
