@@ -86,6 +86,32 @@ Si une décision vous paraît fermer le framework sur lui-même, **c'est un argu
 ouvrez une issue en nommant ce que vous ne pouvez pas faire sans modifier le code du framework.
 C'est le genre de retour qui a le plus de chances de changer quelque chose.
 
+## Un développement assisté par IA
+
+Une grande partie du code, des tests et de la documentation est écrite avec un assistant IA, sous la
+direction de l'auteur. **L'auteur décide** de l'architecture, de l'API publique, de ce qui est
+fusionné et de ce qui est publié. **Il répond du résultat**, quelle que soit la façon dont le code a
+été écrit.
+
+Le code peut aussi être relu par un assistant IA. Cette relecture aide à trouver des défauts, elle ne
+vaut pas approbation. Il n'y a pas de second relecteur humain, puisque le projet n'a qu'un
+mainteneur : la règle de fusion n'exige donc aucune approbation, mais elle exige une CI verte.
+
+**La confiance repose sur ce qui s'exécute, plus que sur une relecture ligne à ligne :**
+
+- **Les tests.** Ils tournent sur Linux, macOS et Windows, et contre de vraies bases de données. Un
+  test neuf doit avoir échoué une fois, correctif débranché : sinon, il ne prouve rien.
+- **La mémoire et la charge.** Un changement du chemin d'une requête passe par des seuils
+  automatiques, dont les octets retenus par requête.
+- **Les micro-mesures.** Sur un chemin très fréquenté, le choix d'un type natif ou d'une boucle se
+  tranche en comparant les variantes ; les
+  [bancs](.claude/skills/nodefony-load-test/scripts/micro/) sont dans le dépôt. Ils se lancent à la
+  main, pas dans la CI : une machine partagée donne des temps trop irréguliers pour refuser un
+  changement.
+
+Les tests ne voient que ce qu'on a pensé à leur demander. C'est pourquoi un défaut signalé avec sa
+reproduction reste la contribution la plus utile.
+
 ## Le point faible, nommé
 
 **Le projet dépend d'une personne.** Le nier serait plus inquiétant que l'écrire. Mais « dépendre
