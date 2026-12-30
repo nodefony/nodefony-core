@@ -17,7 +17,7 @@ tags:
   ]
 version: "doc"
 status: stable
-updated: 2026-10-03
+updated: 2026-12-30
 source: "docs/guides/compatibilite.md"
 navTitle: Compatibilité
 related: docs/guides/publier-une-release.md, docs/release/nodefony-10.md, scripts/release/release-core.mjs
@@ -60,6 +60,12 @@ npm view @nodefony/http exports        # ce que le paquet PUBLIÉ déclare
 **Le comportement compte autant que la signature.** Un changement qui ne modifie aucun type mais
 casse un usage raisonnable — un code d'erreur qui change, un défaut de configuration inversé, un
 en-tête qui disparaît — est traité comme une rupture, pas comme un correctif.
+
+**Un objet que Nodefony vous remet peut gagner un membre en version mineure.** Le noyau (`IKernel`,
+`INodefonyKernel`) ou le contexte d'une requête sont fabriqués par le framework : vous les lisez, et
+un membre de plus ne change rien à votre code. Seul un code qui en fabrique un lui-même, comme une
+doublure de test, devra l'ajouter ; la compilation le lui dit, et le changelog nomme le membre. Un
+contrat que vous **implémentez**, comme un store, ne gagne en mineure que des membres facultatifs.
 
 ## Surfaces expérimentales
 
@@ -149,11 +155,11 @@ npm update nodefony @nodefony/http @nodefony/framework   # ensemble, jamais l'un
 
 ## Ce qu'une version veut dire
 
-| Numéro   | Ce qui a changé                                                                                             | Ce que vous risquez                                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `10.0.1` | Un correctif                                                                                                | Rien. Aucune API ne change, aucun comportement documenté ne bouge          |
-| `10.1.0` | Un ajout, ou une dépréciation annoncée                                                                      | Rien ne casse. Du code peut devenir « déprécié » — il fonctionne encore    |
-| `11.0.0` | Une rupture : retrait d'API, changement de comportement, nouveau plancher Node ou nouvelle cible navigateur | Relecture nécessaire. Le changelog liste chaque rupture en tête de section |
+| Numéro   | Ce qui a changé                                                                                             | Ce que vous risquez                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `10.0.1` | Un correctif                                                                                                | Rien. Aucune API ne change, aucun comportement documenté ne bouge                                             |
+| `10.1.0` | Un ajout, ou une dépréciation annoncée                                                                      | Rien ne casse, sauf [exception écrite](#exceptions). Du code peut devenir « déprécié » — il fonctionne encore |
+| `11.0.0` | Une rupture : retrait d'API, changement de comportement, nouveau plancher Node ou nouvelle cible navigateur | Relecture nécessaire. Le changelog liste chaque rupture en tête de section                                    |
 
 **Relever le plancher Node est une version majeure.** Passer de Node 24 à Node 26 casse
 l'installation de qui n'a pas migré : c'est une rupture, même si pas une ligne de code n'a changé.
@@ -204,14 +210,29 @@ fois**.
 3. **Retrait** — à la **majeure suivante**, et jamais avant. Le changelog l'annonce sous `Removed`,
    en tête de section.
 
-Jamais de retrait en version mineure ni en correctif. Si vous voyez une API publique disparaître
-sans être passée par l'étape 1, c'est un défaut : [ouvrez une
-issue](https://github.com/nodefony/nodefony-core/issues).
+Jamais de retrait en version mineure ni en correctif, hors des [exceptions](#exceptions) écrites
+ci-dessous. Si vous voyez une autre API publique disparaître sans être passée par l'étape 1, c'est un
+défaut : [ouvrez une issue](https://github.com/nodefony/nodefony-core/issues).
 
 > **Ce que Nodefony ne fait pas (encore)** : émettre un avertissement à l'exécution quand du code
 > déprécié est appelé. Aujourd'hui la dépréciation se voit à l'écriture — dans l'éditeur et au
 > changelog — pas au démarrage. Le dire plutôt que le laisser supposer : une politique n'est utile
 > que si elle décrit l'outillage réel.
+
+## Exceptions
+
+La règle a été enfreinte **deux fois, toutes deux en 10.1.0**. Une API dépréciée doit continuer de
+fonctionner à l'identique : garder ces deux-là jusqu'à la 11.0.0 aurait obligé chaque application à
+installer jusque-là des dépendances que le framework n'utilise pas. Le retrait a été jugé moins
+coûteux, quelques semaines après la 10.0.0.
+
+| Retiré en 10.1.0                                                                                                                                        | Pourquoi sans dépréciation                                                         | Ce que vous faites                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `nodefony` : `Cli.asciify()`, `Cli.getFonts()`, `Cli.showAsciify()`, les options `asciify` et `font`, l'événement `onAsciify`, `ICliKernel.showAsciify` | `figlet` pesait 21 Mo dans chaque application, pour dessiner le nom d'une commande | Installez `figlet` dans votre application et appelez-le vous-même                                 |
+| `@nodefony/redis` : l'export `redis`, et les commandes Redis Stack sur le client fourni                                                                 | quatre modules Redis Stack étaient installés, sans qu'aucun ne serve au framework  | Importez les types de `@redis/client` ; pour Redis Stack, installez `redis` et créez votre client |
+
+Une exception n'est pas une porte ouverte. Elle s'écrit ici, avec sa raison et sa migration, **avant**
+la publication de la version qui la porte. Un retrait absent de ce tableau est un défaut.
 
 ## Combien de temps une version est maintenue
 
@@ -221,8 +242,8 @@ Dès que `11.0.0` sort, la série `10.x` cesse de recevoir des correctifs — y 
 Elle reste téléchargeable indéfiniment sur npm, mais elle n'est plus suivie.
 
 Dans la majeure courante, c'est la **dernière mineure** qui reçoit les correctifs : dès que
-`10.1.0` sort, un correctif sort en `10.1.1`, plus en `10.0.z`. Monter de mineure ne casse rien
-(c'est la promesse d'une mineure) ; c'est donc le geste à faire pour recevoir un correctif.
+`10.1.0` sort, un correctif sort en `10.1.1`, plus en `10.0.z`. Monter de mineure ne casse rien, hors
+des [exceptions](#exceptions) écrites ; c'est donc le geste à faire pour recevoir un correctif.
 
 C'est une politique étroite, et c'est délibéré. Nodefony est développé par une seule personne, sans
 financement : promettre douze mois de rétroportages produirait un engagement qui serait rompu au

@@ -99,6 +99,13 @@ Elles ne sont pas des goûts : chacune a été payée par un défaut réel.
   des commandes docker est [`scripts/test/vitest/gates.ts`](scripts/test/vitest/gates.ts) ; les suites concernées affichent en
   fin de passe ce qu'elles n'ont pas exercé. Lisez ce bloc avant de conclure « vert ».
 
+## Utiliser une IA pour contribuer
+
+C'est permis, et c'est ainsi qu'une grande partie de ce dépôt est écrite
+([gouvernance](GOVERNANCE.md#un-développement-assisté-par-ia)). La règle est la même que pour du code
+écrit à la main : **vous répondez de ce que vous envoyez**. Vous devez l'avoir compris, pouvoir
+l'expliquer, et dire comment vous l'avez prouvé. Aucune étiquette n'est exigée dans les commits.
+
 ## Commits et pull requests
 
 - Messages au format [Conventional Commits](https://www.conventionalcommits.org/) :
