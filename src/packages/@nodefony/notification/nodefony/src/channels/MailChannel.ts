@@ -114,18 +114,31 @@ export interface IMailConnection {
  * Options de la requête qui affaiblissent le chiffrement : permises (un relais
  * interne peut l'exiger), jamais en silence.
  */
-const WEAKENING_URL_VALUES: ReadonlyArray<readonly [string, string, string]> = [
+const WEAKENING_URL_KEYS: ReadonlyArray<readonly [string, string]> = [
   [
     "requireTLS",
-    "false",
     "les identifiants partent en clair si le serveur ne propose pas STARTTLS",
   ],
-  [
-    "tls.rejectUnauthorized",
-    "false",
-    "le certificat du serveur n'est pas vérifié",
-  ],
+  ["tls.rejectUnauthorized", "le certificat du serveur n'est pas vérifié"],
 ];
+
+/** Les écritures que nodemailer lit comme « faux », sans égard à la casse. */
+const FALSE_WORDS: ReadonlySet<string> = new Set(["false", "no", "off", "0"]);
+
+/**
+ * Lit une option comme nodemailer : absente, vide, illisible ou répétée, elle
+ * retombe du côté du chiffrement ; seule une valeur unique y renonce.
+ *
+ * @returns l'écriture qui renonce, ou `null` si le chiffrement tient.
+ */
+function readRenouncement(params: URLSearchParams, key: string): string | null {
+  const [value, repeated] = params.getAll(key);
+  if (value === undefined || repeated !== undefined) {
+    return null;
+  }
+  const word = value.trim().toLowerCase();
+  return FALSE_WORDS.has(word) ? word : null;
+}
 
 /**
  * Lit l'URL SMTP de la configuration et retire les options que la requête
@@ -168,8 +181,9 @@ export function readMailConnection(raw: string): IMailConnection {
     url.searchParams.set("requireTLS", "true");
   }
   const warnings: string[] = [];
-  for (const [key, value, risk] of WEAKENING_URL_VALUES) {
-    if (url.searchParams.get(key) === value) {
+  for (const [key, risk] of WEAKENING_URL_KEYS) {
+    const value = readRenouncement(url.searchParams, key);
+    if (value !== null) {
       warnings.push(`${key}=${value} : ${risk}`);
     }
   }

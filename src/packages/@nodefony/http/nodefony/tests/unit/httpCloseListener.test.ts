@@ -28,7 +28,8 @@ beforeAll(async () => {
     },
   }));
   HttpKernel = (await import("../../service/http-kernel.js")).default;
-});
+  // Recharge tout le noyau HTTP : 0,4 s au calme, plus de 10 s machine saturée.
+}, 60_000);
 
 type CreateHttpContext = HttpKernelType["createHttpContext"];
 

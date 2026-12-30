@@ -3,7 +3,7 @@
 > Fichier **généré** — ne pas l'éditer à la main : `npx nodefony licenses --write`.
 > Un inventaire écrit à la main se périme au premier `npm install`.
 
-Ce dépôt redistribue 545 paquets tiers. Les licences
+Ce dépôt redistribue 538 paquets tiers. Les licences
 permissives qu'ils emploient imposent de conserver leur notice de copyright et le
 texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`.
 
@@ -11,8 +11,8 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 
 | Licence | Paquets | Ce qu'elle impose |
 | --- | ---: | --- |
-| MIT | 443 | garder la notice et le texte de la licence |
-| Apache-2.0 | 49 | garder la notice et le fichier NOTICE ; signaler les fichiers modifiés (brevets concédés) |
+| MIT | 438 | garder la notice et le texte de la licence |
+| Apache-2.0 | 47 | garder la notice et le fichier NOTICE ; signaler les fichiers modifiés (brevets concédés) |
 | ISC | 19 | garder la notice et le texte de la licence |
 | BSD-3-Clause | 12 | garder la notice ; ne pas invoquer le nom des auteurs pour promouvoir |
 | BSD-2-Clause | 12 | garder la notice et le texte de la licence |
@@ -34,15 +34,15 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | Paquet | Version | Licence |
 | --- | --- | --- |
 | `@ampproject/remapping` | 2.3.0 | Apache-2.0 |
-| `@analogjs/vite-plugin-angular` | 3.1.0 | MIT |
-| `@angular-devkit/architect` | 0.2203.1 | MIT |
-| `@angular-devkit/core` | 22.3.1 | MIT |
-| `@angular/build` | 22.3.1 | MIT |
-| `@angular/common` | 22.3.3 | MIT |
-| `@angular/compiler` | 22.3.3 | MIT |
-| `@angular/compiler-cli` | 22.3.3 | MIT |
-| `@angular/core` | 22.3.3 | MIT |
-| `@angular/platform-browser` | 22.3.3 | MIT |
+| `@analogjs/vite-plugin-angular` | 3.2.1 | MIT |
+| `@angular-devkit/architect` | 0.2203.2 | MIT |
+| `@angular-devkit/core` | 22.3.2 | MIT |
+| `@angular/build` | 22.3.2 | MIT |
+| `@angular/common` | 22.3.4 | MIT |
+| `@angular/compiler` | 22.3.4 | MIT |
+| `@angular/compiler-cli` | 22.3.4 | MIT |
+| `@angular/core` | 22.3.4 | MIT |
+| `@angular/platform-browser` | 22.3.4 | MIT |
 | `@babel/code-frame` | 8.0.6 | MIT |
 | `@babel/compat-data` | 8.1.2 | MIT |
 | `@babel/core` | 8.1.0 | MIT |
@@ -50,29 +50,29 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@babel/helper-compilation-targets` | 8.0.7 | MIT |
 | `@babel/helper-globals` | 8.0.6 | MIT |
 | `@babel/helper-string-parser` | 8.1.2 | MIT |
-| `@babel/helper-string-parser` | 7.29.17 | MIT |
+| `@babel/helper-string-parser` | 7.29.20 | MIT |
 | `@babel/helper-string-parser` | 7.29.7 | MIT |
 | `@babel/helper-validator-identifier` | 8.0.6 | MIT |
-| `@babel/helper-validator-identifier` | 7.29.17 | MIT |
+| `@babel/helper-validator-identifier` | 7.29.20 | MIT |
 | `@babel/helper-validator-identifier` | 7.29.7 | MIT |
 | `@babel/helper-validator-option` | 8.0.0 | MIT |
 | `@babel/helpers` | 8.1.2 | MIT |
 | `@babel/parser` | 8.1.2 | MIT |
-| `@babel/parser` | 7.29.17 | MIT |
+| `@babel/parser` | 7.29.21 | MIT |
 | `@babel/parser` | 7.29.9 | MIT |
 | `@babel/template` | 8.1.2 | MIT |
 | `@babel/traverse` | 8.1.2 | MIT |
 | `@babel/types` | 8.1.2 | MIT |
-| `@babel/types` | 7.29.17 | MIT |
+| `@babel/types` | 7.29.20 | MIT |
 | `@babel/types` | 7.29.8 | MIT |
 | `@bcoe/v8-coverage` | 1.0.2 | MIT |
 | `@bufbuild/protobuf` | 2.17.0 | (Apache-2.0 AND BSD-3-Clause) |
 | `@cfworker/json-schema` | 4.1.7 | MIT |
 | `@colors/colors` | 1.5.0 | MIT |
-| `@connectrpc/connect` | 2.3.2 | Apache-2.0 |
-| `@connectrpc/connect-node` | 2.3.2 | Apache-2.0 |
-| `@css-inline/css-inline` | 0.27.0 | MIT |
-| `@css-inline/css-inline-darwin-x64` | 0.27.0 | MIT |
+| `@connectrpc/connect` | 2.4.2 | Apache-2.0 |
+| `@connectrpc/connect-node` | 2.4.2 | Apache-2.0 |
+| `@css-inline/css-inline` | 1.0.3 | MIT |
+| `@css-inline/css-inline-darwin-x64` | 1.0.3 | MIT |
 | `@emnapi/core` | 2.0.0-alpha.6 | MIT |
 | `@emnapi/runtime` | 2.0.0-alpha.6 | MIT |
 | `@emnapi/wasi-threads` | 2.2.0 | MIT |
@@ -85,25 +85,25 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@harperfast/extended-iterable` | 1.0.5 | Apache-2.0 |
 | `@hexagon/base64` | 1.1.28 | MIT |
 | `@inquirer/ansi` | 2.1.1 | MIT |
-| `@inquirer/ansi` | 3.0.0 | MIT |
-| `@inquirer/checkbox` | 6.0.0 | MIT |
+| `@inquirer/ansi` | 3.0.1 | MIT |
+| `@inquirer/checkbox` | 7.1.0 | MIT |
 | `@inquirer/confirm` | 6.4.0 | MIT |
-| `@inquirer/confirm` | 7.0.0 | MIT |
-| `@inquirer/core` | 13.0.0 | MIT |
+| `@inquirer/confirm` | 8.0.3 | MIT |
+| `@inquirer/core` | 14.1.0 | MIT |
 | `@inquirer/core` | 12.1.1 | MIT |
-| `@inquirer/editor` | 6.0.0 | MIT |
-| `@inquirer/expand` | 6.0.0 | MIT |
-| `@inquirer/external-editor` | 4.0.0 | MIT |
-| `@inquirer/figures` | 3.0.0 | MIT |
+| `@inquirer/editor` | 7.0.3 | MIT |
+| `@inquirer/expand` | 7.0.3 | MIT |
+| `@inquirer/external-editor` | 5.0.1 | MIT |
+| `@inquirer/figures` | 3.0.1 | MIT |
 | `@inquirer/figures` | 2.1.1 | MIT |
-| `@inquirer/input` | 6.0.0 | MIT |
-| `@inquirer/number` | 5.0.0 | MIT |
-| `@inquirer/password` | 6.0.0 | MIT |
-| `@inquirer/prompts` | 9.0.0 | MIT |
-| `@inquirer/rawlist` | 6.0.0 | MIT |
-| `@inquirer/search` | 5.0.0 | MIT |
-| `@inquirer/select` | 6.0.0 | MIT |
-| `@inquirer/type` | 5.0.0 | MIT |
+| `@inquirer/input` | 7.0.3 | MIT |
+| `@inquirer/number` | 6.0.3 | MIT |
+| `@inquirer/password` | 7.0.3 | MIT |
+| `@inquirer/prompts` | 10.0.3 | MIT |
+| `@inquirer/rawlist` | 7.0.3 | MIT |
+| `@inquirer/search` | 6.1.0 | MIT |
+| `@inquirer/select` | 7.1.0 | MIT |
+| `@inquirer/type` | 5.1.1 | MIT |
 | `@inquirer/type` | 4.3.1 | MIT |
 | `@inquirer/type` | 4.3.0 | MIT |
 | `@jridgewell/gen-mapping` | 0.4.0-beta.0 | MIT |
@@ -112,10 +112,10 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@jridgewell/resolve-uri` | 3.1.2 | MIT |
 | `@jridgewell/sourcemap-codec` | 1.6.0 | MIT |
 | `@jridgewell/trace-mapping` | 0.3.31 | MIT |
-| `@langchain/core` | 1.5.4 | MIT |
-| `@langchain/langgraph` | 1.7.8 | MIT |
+| `@langchain/core` | 1.5.7 | MIT |
+| `@langchain/langgraph` | 1.8.2 | MIT |
 | `@langchain/langgraph-checkpoint` | 1.2.3 | MIT |
-| `@langchain/langgraph-sdk` | 1.17.1 | MIT |
+| `@langchain/langgraph-sdk` | 1.18.3 | MIT |
 | `@langchain/ollama` | 1.3.2 | MIT |
 | `@langchain/protocol` | 0.0.21 | MIT |
 | `@levischuck/tiny-cbor` | 0.2.11 | MIT |
@@ -143,15 +143,13 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@nodefony/studio` | 10.0.3 | Apache-2.0 |
 | `@nodefony/user` | 10.0.3 | Apache-2.0 |
 | `@oxc-parser/binding-darwin-x64` | 0.158.0 | MIT |
-| `@oxc-parser/binding-darwin-x64` | 0.124.0 | MIT |
 | `@oxc-parser/binding-wasm32-wasi` | 0.158.0 | MIT |
 | `@oxc-project/types` | 0.158.0 | MIT |
-| `@oxc-project/types` | 0.124.0 | MIT |
-| `@oxc-project/types` | 0.161.0 | MIT |
+| `@oxc-project/types` | 0.164.0 | MIT |
 | `@oxc-resolver/binding-darwin-x64` | 11.24.2 | MIT |
 | `@parcel/watcher` | 2.6.0 | MIT |
 | `@parcel/watcher-darwin-x64` | 2.6.0 | MIT |
-| `@paulirish/trace_engine` | 0.0.71 | BSD-3-Clause |
+| `@paulirish/trace_engine` | 0.0.72 | BSD-3-Clause |
 | `@peculiar/asn1-android` | 2.8.0 | MIT |
 | `@peculiar/asn1-asym-key` | 2.9.4 | MIT |
 | `@peculiar/asn1-cms` | 2.9.4 | MIT |
@@ -167,11 +165,11 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@peculiar/asn1-x509-post-quantum` | 2.9.4 | MIT |
 | `@peculiar/utils` | 2.0.3 | MIT |
 | `@peculiar/x509` | 2.1.0 | MIT |
-| `@puppeteer/browsers` | 3.3.2 | Apache-2.0 |
+| `@puppeteer/browsers` | 3.3.3 | Apache-2.0 |
 | `@redis/client` | 6.4.0 | MIT |
-| `@rolldown/binding-darwin-x64` | 1.4.0 | MIT |
-| `@rolldown/pluginutils` | 1.1.1 | MIT |
-| `@simplewebauthn/server` | 14.2.0 | MIT |
+| `@rolldown/binding-darwin-x64` | 1.6.0 | MIT |
+| `@rolldown/pluginutils` | 1.1.2 | MIT |
+| `@simplewebauthn/server` | 14.2.1 | MIT |
 | `@standard-schema/spec` | 1.1.0 | MIT |
 | `@sveltejs/acorn-typescript` | 1.0.13 | MIT |
 | `@tybys/wasm-util` | 0.10.3 | MIT |
@@ -194,22 +192,22 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@types/ws` | 8.18.2 | MIT |
 | `@types/xml2js` | 0.4.14 | MIT |
 | `@vitejs/plugin-basic-ssl` | 2.3.0 | MIT |
-| `@vitejs/plugin-react` | 6.3.1 | MIT |
-| `@vitejs/plugin-vue` | 6.1.1 | MIT |
+| `@vitejs/plugin-react` | 6.4.0 | MIT |
+| `@vitejs/plugin-vue` | 6.1.2 | MIT |
 | `@vitest/coverage-v8` | 5.1.2 | MIT |
 | `@vitest/istanbul-lib-coverage` | 2.1.1 | MIT |
 | `@vitest/istanbul-lib-report` | 2.1.1 | MIT |
 | `@vitest/mocker` | 5.1.2 | MIT |
 | `@vitest/spy` | 5.1.2 | MIT |
-| `@vue/compiler-core` | 3.5.47 | MIT |
-| `@vue/compiler-dom` | 3.5.47 | MIT |
-| `@vue/compiler-sfc` | 3.5.47 | MIT |
-| `@vue/compiler-ssr` | 3.5.47 | MIT |
-| `@vue/reactivity` | 3.5.47 | MIT |
-| `@vue/runtime-core` | 3.5.47 | MIT |
-| `@vue/runtime-dom` | 3.5.47 | MIT |
-| `@vue/server-renderer` | 3.5.47 | MIT |
-| `@vue/shared` | 3.5.47 | MIT |
+| `@vue/compiler-core` | 3.5.48 | MIT |
+| `@vue/compiler-dom` | 3.5.48 | MIT |
+| `@vue/compiler-sfc` | 3.5.48 | MIT |
+| `@vue/compiler-ssr` | 3.5.48 | MIT |
+| `@vue/reactivity` | 3.5.48 | MIT |
+| `@vue/runtime-core` | 3.5.48 | MIT |
+| `@vue/runtime-dom` | 3.5.48 | MIT |
+| `@vue/server-renderer` | 3.5.48 | MIT |
+| `@vue/shared` | 3.5.48 | MIT |
 | `@yuku-toolchain/darwin-x64` | 0.27.0 | MIT |
 | `acorn` | 8.18.0 | MIT |
 | `agent-base` | 9.0.0 | MIT |
@@ -222,14 +220,12 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `ansi-regex` | 6.6.0 | MIT |
 | `ansi-styles` | 6.2.3 | MIT |
 | `ansi-styles` | 7.0.0 | MIT |
-| `aria-query` | 5.3.1 | Apache-2.0 |
 | `asn1js` | 3.0.10 | BSD-3-Clause |
 | `assertion-error` | 2.0.1 | MIT |
 | `ast-v8-to-istanbul` | 1.0.8 | MIT |
 | `atomically` | 2.1.1 | MIT |
 | `aws-ssl-profiles` | 1.1.2 | MIT |
 | `axe-core` | 4.14.1 | MPL-2.0 |
-| `axobject-query` | 4.1.0 | Apache-2.0 |
 | `base64-js` | 1.5.1 | MIT |
 | `baseline-browser-mapping` | 2.11.13 | Apache-2.0 |
 | `bcp-47` | 3.0.1 | MIT |
@@ -238,13 +234,13 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `better-sqlite3` | 13.2.0 | MIT |
 | `boolbase` | 2.0.0 | ISC |
 | `browserslist` | 4.28.8 | MIT |
-| `bson` | 7.3.3 | Apache-2.0 |
+| `bson` | 7.4.0 | Apache-2.0 |
 | `buffer-from` | 1.1.2 | MIT |
 | `call-bind-apply-helpers` | 1.0.2 | MIT |
 | `call-bound` | 1.0.4 | MIT |
 | `caniuse-lite` | 1.0.30001809 | CC-BY-4.0 |
 | `chai` | 6.3.0 | MIT |
-| `chardet` | 2.2.0 | MIT |
+| `character-entities` | 2.0.2 | MIT |
 | `chokidar` | 6.0.0 | MIT |
 | `chokidar` | 6.0.1 | MIT |
 | `chokidar` | 5.0.0 | MIT |
@@ -255,7 +251,6 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `cli-truncate` | 6.2.0 | MIT |
 | `cli-width` | 4.1.0 | ISC |
 | `cliui` | 9.0.1 | ISC |
-| `clsx` | 2.1.1 | MIT |
 | `colorjs.io` | 0.7.1 | MIT |
 | `commander` | 15.1.0 | MIT |
 | `configstore` | 8.0.0 | BSD-2-Clause |
@@ -265,7 +260,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `create-nodefony` | 10.0.3 | Apache-2.0 |
 | `csp_evaluator` | 1.1.8 | Apache-2.0 |
 | `css-select` | 7.0.0 | BSD-2-Clause |
-| `css-what` | 8.0.0 | BSD-2-Clause |
+| `css-what` | 8.1.0 | BSD-2-Clause |
 | `csstype` | 3.2.4 | MIT |
 | `data-urls` | 8.0.0 | MIT |
 | `debug` | 4.4.3 | MIT |
@@ -273,12 +268,12 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `depd` | 2.0.0 | MIT |
 | `detect-libc` | 2.1.2 | Apache-2.0 |
 | `devalue` | 6.0.4 | MIT |
-| `devtools-protocol` | 0.0.1766765 | BSD-3-Clause |
-| `devtools-protocol` | 0.0.1734725 | BSD-3-Clause |
-| `dom-serializer` | 3.1.1 | MIT |
+| `devtools-protocol` | 0.0.1774225 | BSD-3-Clause |
+| `devtools-protocol` | 0.0.1756183 | BSD-3-Clause |
+| `dom-serializer` | 3.2.0 | MIT |
 | `domelementtype` | 3.0.0 | BSD-2-Clause |
 | `domhandler` | 6.0.1 | BSD-2-Clause |
-| `domutils` | 4.0.2 | BSD-2-Clause |
+| `domutils` | 4.1.2 | BSD-2-Clause |
 | `dot-prop` | 10.2.0 | MIT |
 | `drizzle-orm` | 0.45.4 | Apache-2.0 |
 | `dts-resolver` | 3.0.0 | MIT |
@@ -291,14 +286,14 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `encodeurl` | 2.0.0 | MIT |
 | `enquirer` | 2.4.1 | MIT |
 | `entities` | 7.0.1 | BSD-2-Clause |
-| `entities` | 8.1.0 | BSD-2-Clause |
 | `entities` | 9.0.0 | BSD-2-Clause |
+| `entities` | 8.1.0 | BSD-2-Clause |
 | `environment` | 1.1.0 | MIT |
 | `es-define-property` | 1.0.1 | MIT |
 | `es-errors` | 1.3.0 | MIT |
 | `es-module-lexer` | 2.3.2 | MIT |
 | `es-object-atoms` | 1.1.2 | MIT |
-| `es-toolkit` | 1.50.0 | MIT |
+| `es-toolkit` | 1.54.0 | MIT |
 | `esbuild` | 0.28.2 | MIT |
 | `escalade` | 3.2.0 | MIT |
 | `escape-html` | 1.0.3 | MIT |
@@ -307,7 +302,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `esrap` | 2.4.2 | MIT |
 | `estree-walker` | 2.0.2 | MIT |
 | `estree-walker` | 3.0.3 | MIT |
-| `eta` | 4.6.1 | MIT |
+| `eta` | 4.6.2 | MIT |
 | `etag` | 1.8.1 | MIT |
 | `eventemitter3` | 5.0.4 | MIT |
 | `eventemitter3` | 4.0.7 | MIT |
@@ -365,15 +360,15 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `js-library-detector` | 6.7.0 | MIT |
 | `js-tiktoken` | 1.0.21 | MIT |
 | `js-tokens` | 10.0.0 | MIT |
-| `jsdom` | 31.1.0 | MIT |
+| `jsdom` | 31.3.0 | MIT |
 | `jsesc` | 3.1.0 | MIT |
 | `json-schema-traverse` | 1.0.0 | MIT |
 | `json5` | 2.2.3 | MIT |
 | `jsonc-parser` | 3.3.1 | MIT |
 | `kareem` | 3.4.1 | Apache-2.0 |
-| `langchain` | 1.6.11 | MIT |
+| `langchain` | 1.6.16 | MIT |
 | `langsmith` | 0.14.1 | MIT |
-| `lighthouse` | 13.8.0 | Apache-2.0 |
+| `lighthouse` | 13.9.1 | Apache-2.0 |
 | `lighthouse-logger` | 2.0.2 | Apache-2.0 |
 | `lighthouse-stack-packs` | 1.12.3 | Apache-2.0 |
 | `lightningcss` | 1.33.0 | MPL-2.0 |
@@ -396,9 +391,9 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `mimic-function` | 5.0.1 | MIT |
 | `mitt` | 3.0.1 | MIT |
 | `modern-tar` | 0.8.7 | MIT |
-| `mongodb` | 7.9.1 | Apache-2.0 |
+| `mongodb` | 7.10.1 | Apache-2.0 |
 | `mongodb-connection-string-url` | 7.0.2 | Apache-2.0 |
-| `mongoose` | 9.13.4 | MIT |
+| `mongoose` | 9.14.1 | MIT |
 | `mpath` | 0.9.0 | MIT |
 | `mquery` | 6.0.1 | MIT |
 | `mrmime` | 2.0.1 | MIT |
@@ -408,7 +403,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `mustache` | 4.2.0 | MIT |
 | `mute-stream` | 4.0.0 | ISC |
 | `mute-stream` | 3.0.0 | ISC |
-| `mysql2` | 3.26.6 | MIT |
+| `mysql2` | 3.27.0 | MIT |
 | `nanoid` | 3.3.20 | MIT |
 | `node-addon-api` | 7.1.1 | MIT |
 | `node-addon-api` | 8.9.2 | MIT |
@@ -416,7 +411,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `node-gyp-build-optional-packages` | 5.2.2 | MIT |
 | `node-releases` | 2.0.53 | MIT |
 | `nodefony` | 10.0.3 | Apache-2.0 |
-| `nodemailer` | 10.6.6 | MIT-0 |
+| `nodemailer` | 11.4.1 | MIT-0 |
 | `nth-check` | 3.0.1 | BSD-2-Clause |
 | `object-inspect` | 1.13.4 | MIT |
 | `obug` | 3.0.0 | MIT |
@@ -426,7 +421,6 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `onetime` | 7.0.0 | MIT |
 | `ordered-binary` | 1.6.3 | MIT |
 | `oxc-parser` | 0.158.0 | MIT |
-| `oxc-parser` | 0.124.0 | MIT |
 | `oxc-resolver` | 11.24.2 | MIT |
 | `p-finally` | 1.0.0 | MIT |
 | `p-queue` | 9.3.5 | MIT |
@@ -451,10 +445,9 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `picocolors` | 1.1.1 | ISC |
 | `picomatch` | 4.0.7 | MIT |
 | `piscina` | 5.3.2 | MIT |
-| `playwright` | 1.65.2 | Apache-2.0 |
-| `playwright-core` | 1.65.2 | Apache-2.0 |
-| `postcss` | 8.5.32 | MIT |
-| `postcss` | 8.5.34 | MIT |
+| `playwright` | 1.66.1 | Apache-2.0 |
+| `playwright-core` | 1.66.1 | Apache-2.0 |
+| `postcss` | 8.5.35 | MIT |
 | `postcss-media-query-parser` | 0.2.3 | MIT |
 | `postcss-safe-parser` | 7.1.0 | MIT |
 | `postgres-array` | 2.0.0 | MIT |
@@ -463,7 +456,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `postgres-interval` | 1.2.0 | MIT |
 | `proxy-agent-negotiate` | 1.1.0 | MIT |
 | `punycode` | 2.3.1 | MIT |
-| `puppeteer-core` | 26.1.0 | Apache-2.0 |
+| `puppeteer-core` | 26.3.0 | Apache-2.0 |
 | `pvtsutils` | 1.3.6 | MIT |
 | `pvutils` | 1.2.0 | MIT |
 | `qs` | 6.17.2 | BSD-3-Clause |
@@ -476,7 +469,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `resolve-pkg-maps` | 1.0.0 | MIT |
 | `restore-cursor` | 5.1.0 | MIT |
 | `robots-parser` | 3.0.1 | MIT |
-| `rolldown` | 1.4.0 | MIT |
+| `rolldown` | 1.6.0 | MIT |
 | `rolldown-plugin-dts` | 0.30.1 | MIT |
 | `rxjs` | 7.8.2 | Apache-2.0 |
 | `safer-buffer` | 2.1.2 | MIT |
@@ -503,7 +496,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `source-map-js` | 1.3.0 | BSD-3-Clause |
 | `source-map-support` | 0.5.21 | MIT |
 | `sparse-bitfield` | 3.0.3 | MIT |
-| `speedline-core` | 1.4.3 | MIT |
+| `speedline-core` | 1.5.0 | MIT |
 | `split2` | 4.2.0 | ISC |
 | `sql-escaper` | 1.10.2 | MIT |
 | `statuses` | 2.0.2 | MIT |
@@ -516,7 +509,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `stubborn-fs` | 2.0.0 | MIT |
 | `stubborn-utils` | 1.0.2 | MIT |
 | `supports-color` | 8.1.1 | MIT |
-| `svelte` | 5.60.2 | MIT |
+| `svelte` | 5.63.1 | MIT |
 | `sync-child-process` | 1.0.2 | MIT |
 | `sync-message-port` | 1.2.0 | MIT |
 | `tagged-tag` | 1.0.0 | MIT |
@@ -525,16 +518,16 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `tinyexec` | 1.4.0 | MIT |
 | `tinyglobby` | 0.2.17 | MIT |
 | `tinyrainbow` | 3.2.0 | MIT |
-| `tldts` | 7.6.6 | MIT |
-| `tldts-core` | 7.6.6 | MIT |
-| `tldts-icann` | 7.6.6 | MIT |
+| `tldts` | 7.6.9 | MIT |
+| `tldts-core` | 7.6.9 | MIT |
+| `tldts-icann` | 7.6.9 | MIT |
 | `toidentifier` | 1.0.1 | MIT |
-| `tough-cookie` | 6.1.0 | BSD-3-Clause |
+| `tough-cookie` | 6.1.1 | BSD-3-Clause |
 | `tr46` | 7.0.0 | MIT |
 | `tr46` | 5.1.1 | MIT |
 | `tslib` | 2.9.1 | 0BSD |
 | `tslib` | 1.14.1 | 0BSD |
-| `tsx` | 4.23.15 | MIT |
+| `tsx` | 4.23.18 | MIT |
 | `tsyringe` | 4.10.0 | MIT |
 | `type-fest` | 5.10.0 | (MIT OR CC0-1.0) |
 | `typed-query-selector` | 2.12.4 | MIT |
@@ -544,9 +537,9 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `update-browserslist-db` | 1.3.0 | MIT |
 | `varint` | 6.0.0 | MIT |
 | `verkit` | 0.5.0 | MIT |
-| `vite` | 8.4.2 | MIT |
+| `vite` | 8.4.6 | MIT |
 | `vitest` | 5.1.2 | MIT |
-| `vue` | 3.5.47 | MIT |
+| `vue` | 3.5.48 | MIT |
 | `w3c-xmlserializer` | 6.0.0 | MIT |
 | `weak-lru-cache` | 1.2.3 | MIT |
 | `webdriver-bidi-protocol` | 1.0.2 | Apache-2.0 |
@@ -555,13 +548,13 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `whatwg-fetch` | 3.6.20 | MIT |
 | `whatwg-mimetype` | 5.0.0 | MIT |
 | `whatwg-url` | 17.3.0 | MIT |
-| `whatwg-url` | 17.3.1 | MIT |
+| `whatwg-url` | 17.3.2 | MIT |
 | `whatwg-url` | 14.2.0 | MIT |
 | `when-exit` | 2.1.5 | MIT |
 | `why-is-node-running` | 3.2.1 | MIT |
 | `wrap-ansi` | 9.0.2 | MIT |
 | `wrap-ansi` | 10.0.2 | MIT |
-| `ws` | 8.23.2 | MIT |
+| `ws` | 8.23.4 | MIT |
 | `xdg-basedir` | 5.1.0 | MIT |
 | `xml-name-validator` | 5.0.0 | Apache-2.0 |
 | `xml2js` | 0.6.2 | MIT |

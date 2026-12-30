@@ -97,7 +97,8 @@ Mailpit, `http://localhost:8025`.
 - **Des identifiants sur `smtp://` imposent le chiffrement** : `requireTLS=true` est posé si
   l'URL ne le règle pas — sinon un tiers qui retire STARTTLS de la réponse du serveur
   (RFC 3207 §6) recevrait le mot de passe en clair. `requireTLS=false` ou
-  `tls.rejectUnauthorized=false` écrits dans l'URL sont gardés, mais avertis au démarrage.
+  `tls.rejectUnauthorized=false` écrits dans l'URL (`no`, `off` et `0` se lisent pareil) sont
+  gardés, mais avertis au démarrage. Une valeur illisible garde le chiffrement.
   Sans identifiants (Mailpit), rien n'est imposé.
 - **Le journal ne porte que des codes** : identifiant du message, code `nodemailer`, code SMTP —
   jamais une adresse, un corps ni la réponse du serveur.

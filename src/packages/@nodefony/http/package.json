@@ -87,7 +87,7 @@
     "@types/websocket": "1.0.10",
     "@vitest/coverage-v8": "5.1.2",
     "nodefony": "^10.0.3",
-    "tsx": "4.23.16",
+    "tsx": "4.23.18",
     "vitest": "5.1.2"
   },
   "license": "Apache-2.0",

@@ -52,9 +52,6 @@ const CONTENT_TYPE = new RegExp(
 /** `Content-ID` sans chevrons : ASCII visible hors espace, `<` et `>` (RFC 2392). */
 const CONTENT_ID = /^[\x21-\x3b\x3d\x3f-\x7e]{1,255}$/;
 
-/** Base64 standard, rembourrage compris (RFC 4648 §4). */
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
-
 function invalid(field: string, why: string): NotificationError {
   return new NotificationError(
     `courriel : ${field} ${why}`,
@@ -105,9 +102,15 @@ function checkHead(entry: Record<string, unknown>, field: string): void {
   }
 }
 
-/** Octets d'une chaîne base64 valide, sans la décoder. */
+/**
+ * Octets annoncés par la LONGUEUR d'une chaîne base64 (RFC 4648 §4), sans la
+ * lire : borne la taille avant tout décodage. Le contenu se juge au décodage —
+ * `Buffer.from` saute ce qui n'est pas du base64, donc rend moins d'octets
+ * qu'annoncé ({@link resolveAttachments}). Une regex relisait toute la pièce à
+ * chaque essai : dix fois le prix du décodage sur 256 Kio.
+ */
 function base64Bytes(value: string): number | null {
-  if (value.length % 4 !== 0 || !BASE64.test(value)) return null;
+  if (value.length % 4 !== 0) return null;
   const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
   return (value.length / 4) * 3 - padding;
 }
@@ -367,6 +370,12 @@ export async function resolveAttachments(
     const stored = attachments[i];
     if (stored === undefined || !("base64" in stored)) continue;
     const content = Buffer.from(stored.base64, "base64");
+    if (content.byteLength !== base64Bytes(stored.base64)) {
+      return {
+        outcome: "failed",
+        reason: `pièce ${i} : les octets rangés ne sont pas du base64`,
+      };
+    }
     total += content.byteLength;
     resolved[i] = envelopeAttachment(stored, content);
   }
