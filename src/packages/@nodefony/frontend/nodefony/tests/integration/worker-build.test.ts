@@ -34,8 +34,18 @@ describe("@nodefony/frontend — Workers construits en module ES (#1201)", () =>
   );
   writeFileSync(
     path.join(root, "src", "main.ts"),
-    'const worker = new Worker(new URL("./compute.worker.ts", import.meta.url), { type: "module" });\nworker.postMessage("go");\n',
+    'const worker = new Worker(new URL("./compute.worker.ts", import.meta.url), { type: "module" });\nworker.postMessage("go");\nconsole.log(new URL("./tiny.wasm", import.meta.url).href, new URL("./tiny.worklet.js", import.meta.url).href, new URL("./tiny.png", import.meta.url).href);\n',
   );
+  // Trois fichiers sous le seuil d'incorporation de Vite (4 Ko).
+  writeFileSync(
+    path.join(root, "src", "tiny.wasm"),
+    new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]),
+  );
+  writeFileSync(
+    path.join(root, "src", "tiny.worklet.js"),
+    'registerProcessor("tiny", class extends AudioWorkletProcessor {});\n',
+  );
+  writeFileSync(path.join(root, "src", "tiny.png"), new Uint8Array([1, 2, 3]));
   // `await` de premier niveau : ce qu'un chargement WebAssembly impose.
   writeFileSync(
     path.join(root, "src", "compute.worker.ts"),
@@ -71,5 +81,13 @@ describe("@nodefony/frontend — Workers construits en module ES (#1201)", () =>
       assets.some((file) => /^compute\.worker-.*\.js$/u.test(file)),
       `fichier du Worker parmi ${assets.join(", ")}`,
     ).to.equal(true);
+
+    // Un `.wasm` ou un script recopié en `data:` est refusé par la CSP, en
+    // production seulement ; une image reste incorporée (défaut de Vite).
+    expect(assets.some((file) => /^tiny-.*\.wasm$/u.test(file))).to.equal(true);
+    expect(
+      assets.some((file) => /^tiny\.worklet-.*\.js$/u.test(file)),
+    ).to.equal(true);
+    expect(assets.some((file) => file.endsWith(".png"))).to.equal(false);
   });
 });

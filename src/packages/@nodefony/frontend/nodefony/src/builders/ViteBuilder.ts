@@ -8,6 +8,7 @@ import type {
 import type { IFrontPreset } from "../../interfaces/IFrontPreset";
 import { builtinPresets } from "../presets";
 import {
+  assetsInlineLimit,
   composePresets,
   loadVitePlugins,
   VITE_WORKER_FORMAT,
@@ -102,6 +103,7 @@ export class ViteBuilder implements IFrontBuilder {
       build: {
         outDir,
         manifest: true,
+        assetsInlineLimit,
         // `rolldownOptions` : le nom de Vite 8 (`rollupOptions` n'en est plus
         // qu'un alias). Le rapport de build n'est écrit que par `vite.build` —
         // le serveur de développement l'ignore (cf buildReportDevtools).

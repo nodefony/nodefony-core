@@ -39,6 +39,25 @@ export function toPortablePath(p: string): string {
  */
 export const VITE_WORKER_FORMAT = "es";
 
+/** Ce que le navigateur EXÉCUTE quand on le désigne par URL. */
+const EXECUTABLE_ASSET = /\.(?:wasm|[cm]?js)$/u;
+
+/**
+ * Règle d'incorporation des assets au build (`build.assetsInlineLimit`).
+ *
+ * Sous 4 Ko, Vite recopie un fichier désigné par `new URL(…, import.meta.url)`
+ * en `data:`. Pour un `.wasm` lu par `fetch`, `connect-src 'self'` le refuse ;
+ * pour un script d'AudioWorklet, une politique sans `'strict-dynamic'` aussi. Le
+ * serveur de développement n'incorpore rien : le défaut n'apparaît qu'en
+ * production. Ces fichiers restent donc des fichiers.
+ *
+ * @param file - chemin de l'asset
+ * @returns `false` pour ne jamais incorporer, `undefined` pour le défaut de Vite
+ */
+export function assetsInlineLimit(file: string): false | undefined {
+  return EXECUTABLE_ASSET.test(file) ? false : undefined;
+}
+
 /**
  * Ce que les presets d'un lot d'entrées apportent à une configuration Vite,
  * en données. Source UNIQUE du build en processus (`ViteBuilder`) et du
