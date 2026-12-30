@@ -7,7 +7,7 @@ audience: [developer, devops]
 tags: [montée de version, upgrade, npm, AGENTS.md, skills, lockstep, beta]
 version: "doc"
 status: stable
-updated: 2026-12-03
+updated: 2026-12-30
 source: "docs/guides/montee-de-version.md"
 navTitle: Monter de version
 related: docs/guides/compatibilite.md, src/nodefony/src/cli/upgrade.ts, src/nodefony/src/kernel/checks/freshness.ts
@@ -296,6 +296,11 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   ```ts
   import { runScaffold } from "nodefony/cli"; // et non plus "nodefony"
   ```
+
+- **Deux API ont été retirées en 10.1.0 sans dépréciation** : l'art ASCII des commandes
+  (`Cli.asciify()` et ce qui l'entoure) et l'export `redis` de `@nodefony/redis`. La raison et le
+  geste à faire sont dans [les exceptions à la politique de
+  compatibilité](compatibilite.md#exceptions).
 
 ## 🧪 Tests & couverture
 

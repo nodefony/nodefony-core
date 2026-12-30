@@ -44,8 +44,9 @@ eux.
 - **Une réponse motivée.** Une proposition refusée l'est avec la raison, pas par silence.
 - **Une décision tracée.** Si elle engage l'architecture, elle devient un ADR — donc lisible, et
   contestable sur ses arguments.
-- **Une rupture annoncée.** La surface publique (`exports`) ne casse pas en mineure ni en patch ;
-  le cycle de dépréciation est écrit et il est tenu.
+- **Une rupture annoncée.** La surface publique (`exports`) ne casse pas en mineure ni en patch, et
+  le cycle de dépréciation est écrit. Deux retraits y ont dérogé, en 10.1.0 : ils sont nommés, avec
+  leur raison et leur migration, dans [les exceptions](docs/guides/compatibilite.md#exceptions).
 - **Un correctif de portabilité prioritaire.** Le framework vise linux, macOS et Windows à parité,
   et Windows est l'angle mort structurel d'un projet développé sur macOS.
 
