@@ -192,7 +192,11 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     à faire). Le mélangeur la dit figée à 2 s, cause `hidden` (`IMixer.cause`). Au banc, une
     fenêtre en plein écran devant celle de Safari suffit : 0 image/s, 6 passages sur 6 le
     2026-12-30 — lire `cachee`, `videos[].arretee` et `faults` du banc `incrust` avant de
-    soupçonner le mélangeur.
+    soupçonner le mélangeur (`run.mjs --safari --devant` tient la fenêtre devant).
+  - **Page cachée, le mélangeur ne tient sa cadence que dans son Worker** : 25 sorties/s cachée
+    comme visible (Safari 27.2, la page jouant du son, banc `cachee`, 2026-12-30). Rendu sur
+    place (`worker: false`, ou Worker refusé : `inWorker` faux), le minuteur de la page est bridé :
+    1 sortie/s.
   - **En passage direct, l'antenne quittée garde sa dernière image** (jamais envoyée au GPU : un
     AUTO de retour part d'elle, pas du noir) — jusqu'à l'image suivante de cette source (une par
     seconde hors de l'image), qui rafraîchit sa texture et la libère. Avant le 2026-12-30 elle

@@ -9,6 +9,10 @@
  *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
  *                   `safaridriver --enable`, et « Autoriser l'automatisation
  *                   à distance » dans Safari) ; défaut : Chrome
+ *   --devant        Safari : sa fenêtre passe devant, et y repasse si une autre
+ *                   application la recouvre (recouverte, la page est cachée
+ *                   et ses vidéos muettes s'arrêtent) ; à la fin, la place
+ *                   est rendue à l'application qui était devant
  *   --firefox       Firefox par WebDriver BiDi, profil jetable ; sa fenêtre doit
  *                   rester visible (recouverte, il cesse de donner les images)
  *   --q <a,b>       les variantes, séparées par des virgules (chacune une
@@ -105,6 +109,8 @@ const BENCHES = {
   },
   // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
   incrust: { q: "worker=1,worker=0", timeoutS: 75 },
+  // Le mélangeur page CACHÉE (Safari : la fenêtre réduite par le lanceur).
+  cachee: { q: "worker=1,worker=0", timeoutS: 60 },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.
@@ -115,6 +121,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     safari: { type: "boolean", default: false },
+    devant: { type: "boolean", default: false },
     firefox: { type: "boolean", default: false },
     q: { type: "string" },
     fois: { type: "string" },
@@ -474,23 +481,66 @@ function threadShares(events, seconds) {
 
 // ── Safari (WebDriver) ───────────────────────────────────────────────────
 async function safari() {
-  const port = 4479 + Math.floor(Math.random() * 400);
-  const root = `http://localhost:${port}`;
-  const call = async (method, path, body) => {
-    const r = await fetch(root + path, {
+  let port = 0;
+  let driver = null;
+  /** Délai de CHAQUE appel à safaridriver (ms) : sans lui, un pilote qui ne répond plus bloquait le lanceur sans fin (5 minutes le 2026-12-30). */
+  const CALL_MS = 20_000;
+  const call = async (method, path, body, ms = CALL_MS) => {
+    const r = await fetch(`http://localhost:${port}${path}`, {
       method,
       headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(ms),
     });
     const j = await r.json();
     if (j.value?.error)
       throw new Error(`${j.value.error} : ${j.value.message}`);
     return j.value;
   };
-  const driver = spawn("safaridriver", ["-p", String(port)], {
-    stdio: "ignore",
-  });
+  const stopDriver = () => {
+    driver?.kill("SIGKILL");
+    driver = null;
+  };
+  /** Un pilote neuf (le premier, ou après un pilote qui ne répond plus). */
+  const startDriver = async () => {
+    stopDriver();
+    port = 4479 + Math.floor(Math.random() * 400);
+    driver = spawn("safaridriver", ["-p", String(port)], { stdio: "ignore" });
+    await wait(1500);
+  };
+  // Interrompu (Ctrl-C, `kill`) : le pilote rendu, puis la sortie — ce qui
+  // tient le lanceur (un verrou, un `trap`) est libéré aussitôt.
+  const interrupted = () => {
+    stopDriver();
+    process.exit(130);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
   let session = null;
+  /** `--devant` : l'application qui était devant, à qui rendre la place. */
+  let previous = null;
+  const frontApp = () => {
+    try {
+      const asn = execFileSync("lsappinfo", ["front"]).toString().trim();
+      const info = execFileSync("lsappinfo", [
+        "info",
+        "-only",
+        "bundleid",
+        asn,
+      ]);
+      return /="([^"]+)"/.exec(info.toString())?.[1] ?? null;
+    } catch {
+      return null;
+    }
+  };
+  /** `--devant` : Safari repasse devant (aucune autorisation requise pour `open`). */
+  const toFront = () => {
+    try {
+      execFileSync("open", ["-a", "Safari"]);
+    } catch {
+      // Sans effet : le résultat dira la page cachée (`cachee`).
+    }
+  };
   const open = async () => {
     const s = await call("POST", "/session", {
       capabilities: { alwaysMatch: { browserName: "safari" } },
@@ -507,18 +557,21 @@ async function safari() {
   const evaluate = (script) =>
     call("POST", `${session}/execute/sync`, { script, args: [] });
   const close = async () => {
-    if (session !== null) await call("DELETE", session).catch(() => undefined);
+    if (session !== null)
+      await call("DELETE", session, undefined, 5000).catch(() => undefined);
     session = null;
   };
   try {
-    await wait(1500);
+    if (values.devant) previous = frontApp();
+    await startDriver();
+    let named = false;
     // Une session (une fenêtre) par variante : Safari garde la page quittée
     // en cache, ses vidéos et ses décodeurs avec, et la suivante cale.
     for (const q of variants) {
-      const caps = await open();
-      if (q === variants[0])
-        console.log(`navigateur : Safari ${caps.browserVersion}`);
       try {
+        const caps = await open();
+        if (!named) console.log(`navigateur : Safari ${caps.browserVersion}`);
+        named = true;
         await call("POST", `${session}/url`, { url: pageUrl(q, true) });
         for (
           let i = 0;
@@ -526,6 +579,12 @@ async function safari() {
           i++
         )
           await wait(250);
+        const hiddenNow = () =>
+          evaluate("return document.visibilityState === 'hidden'");
+        if (values.devant && (await hiddenNow())) {
+          toFront();
+          await wait(1000);
+        }
         const go = Object.values(
           await call("POST", `${session}/element`, {
             using: "css selector",
@@ -534,11 +593,26 @@ async function safari() {
         )[0];
         await call("POST", `${session}/element/${go}/click`, {});
         let state = null;
+        let minimized = false;
+        let fronted = 0;
         for (let i = 0; i < limitS(q) * 2; i++) {
           await wait(500);
           state = await evaluate("return globalThis.R");
           if (state?.done) break;
+          // La page demande à être cachée : la fenêtre réduite.
+          if (state?.hide === true && !minimized) {
+            minimized = true;
+            await call("POST", `${session}/window/minimize`, {});
+            console.log("fenêtre réduite : la page du banc est cachée");
+          }
+          // `--devant` : une autre application est repassée devant.
+          if (values.devant && !minimized && (await hiddenNow())) {
+            fronted++;
+            toFront();
+          }
         }
+        if (fronted > 0)
+          console.log(`Safari recouvert, repassé devant ${fronted} fois`);
         if (!bench.threads) {
           show(
             q,
@@ -569,13 +643,25 @@ async function safari() {
         });
       } catch (e) {
         show(q, `la page est tombée (${e.message})`);
+        // Un appel sans réponse ou refusé : la session est rendue (5 s au
+        // plus), et la variante suivante part d'un pilote neuf.
+        await close();
+        await startDriver();
       } finally {
         await close();
       }
     }
   } finally {
     await close();
-    driver.kill();
+    stopDriver();
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+    if (previous !== null)
+      try {
+        execFileSync("open", ["-b", previous]);
+      } catch {
+        // L'application d'avant n'est plus là : rien à rendre.
+      }
   }
 }
 
