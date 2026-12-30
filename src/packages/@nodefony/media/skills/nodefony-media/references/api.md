@@ -1772,7 +1772,9 @@ null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `p
   français par défaut), `canvasRenderer` (`(video, canvas) => { stop() } | null` : le canvas est
   montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `setTextTrack(idOrLang | null)`,
   `textTracks` (ceux de la `<video>` : les sous-titres d'un fichier y sont posés), `seekToLive()`, `suspend()`,
-  `reload()`, `toggleFullscreen()` (l'élément entier ; iPhone : la `<video>` seule).
+  `reload()`, `toggleFullscreen()` (l'élément entier ; sans l'API ou refusé — iPhone — il remplit
+  lui-même la fenêtre, `data-fill`, avec ses commandes), `fullscreen` (vrai dans les deux cas ;
+  `fullscreenchange` bulle dans les deux cas).
 - **Événements** : ceux de la `<video>` (`NODEFONY_PLAYER_MEDIA_EVENTS` : `play`, `pause`,
   `playing`, `waiting`, `timeupdate`, `volumechange`, `ended`…) relayés tels quels, SANS bulle ;
   `statechange` (`CustomEvent<IPlayerState>`), `retry`, `firstframe` en `bubbles` + `composed` ;

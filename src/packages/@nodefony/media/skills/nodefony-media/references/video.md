@@ -29,7 +29,9 @@
 - Ce que l'élément reçoit décide du `transport` déclaré à la lib : adresse `blob:` → `"mse"` ;
   adresse du manifeste → `"native"`.
 - **iPhone, plein écran** : seule la `<video>` y passe (`webkitEnterFullscreen`) — sans le canvas
-  du désentrelaceur ni les commandes. Pour les garder : un plein écran CSS (l'élément en
+  du désentrelaceur ni les commandes, et l'appel **lève** tant que les métadonnées ne sont pas là
+  (constaté : un `catch` vide, et le bouton semble mort). `<nodefony-player>` remplit donc la
+  fenêtre lui-même (`toggleFullscreen()`). À la main : un plein écran CSS (l'élément en
   `position: fixed` sur toute la fenêtre) ; il reste enfermé dans son ancêtre si celui-ci porte un
   `transform` — une animation d'entrée suffit. L'image dans l'image ne prend aussi que la
   `<video>`, et Safari n'a pas Document Picture-in-Picture. **C**

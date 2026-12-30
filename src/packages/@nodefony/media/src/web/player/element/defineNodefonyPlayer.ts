@@ -158,6 +158,8 @@ export interface INodefonyPlayerElement extends HTMLElement {
   /** En direct, pause longue : cesse de charger, la dernière image reste ; `reload()` reprend. */
   suspend(): void;
   reload(): void;
+  /** L'élément remplit l'écran, par le navigateur ou par lui-même. */
+  readonly fullscreen: boolean;
   toggleFullscreen(): Promise<void>;
   addEventListener<K extends keyof INodefonyPlayerEventMap>(
     type: K,
@@ -390,6 +392,7 @@ export function defineNodefonyPlayer(
 
     disconnectedCallback(): void {
       document.removeEventListener("fullscreenchange", this.#onFullscreen);
+      if (this.#filling) this.#fill(false);
       this.#stopCanvas();
       this.#teardown();
       this.#release();
@@ -608,21 +611,55 @@ export function defineNodefonyPlayer(
       if (this.#player === null) this.#rebuild();
       else this.#player.reload();
     }
+    get fullscreen(): boolean {
+      return this.#filling || document.fullscreenElement === this;
+    }
     async toggleFullscreen(): Promise<void> {
+      if (this.#filling) {
+        this.#fill(false);
+        return;
+      }
       if (document.fullscreenElement === this) {
         await document.exitFullscreen();
         return;
       }
-      const video: HTMLVideoElement & { webkitEnterFullscreen?: () => void } =
-        this.#parts.video;
-      if (typeof this.requestFullscreen === "function")
-        await this.requestFullscreen();
-      // iPhone : seule la `<video>` passe en plein écran — sans le canvas ni
-      // les commandes (piège documenté, ADR « Le lecteur parfait »).
-      else video.webkitEnterFullscreen?.();
+      // iPhone : l'API n'existe que pour la `<video>` nue, qui perdrait le
+      // canvas, les sous-titres et les commandes, et que Safari refuse tant
+      // qu'elle n'est pas chargée. L'élément remplit alors la fenêtre lui-même.
+      try {
+        if (document.fullscreenEnabled) {
+          await this.requestFullscreen();
+          return;
+        }
+      } catch {
+        // Refusé (cadre sans autorisation, pas de geste) : le repli.
+      }
+      if (this.isConnected) this.#fill(true);
     }
 
     // ── Interne ──
+
+    /** L'élément remplit la fenêtre sans l'API plein écran. */
+    #filling = false;
+
+    /**
+     * Remplit la fenêtre, ou la rend. `popover` le met dans la couche du
+     * dessus (HTML, « top layer ») : ni un ancêtre `transform`, ni un
+     * `z-index` de la page ne l'enferment. Sans lui, `position: fixed` seul.
+     */
+    #fill(on: boolean): void {
+      this.#filling = on;
+      this.toggleAttribute("data-fill", on);
+      if (typeof this.showPopover === "function") {
+        if (on) {
+          this.setAttribute("popover", "manual");
+          this.showPopover();
+        } else this.removeAttribute("popover");
+      }
+      // Le même nom que le navigateur : la page n'écoute qu'un événement.
+      this.dispatchEvent(new Event("fullscreenchange", { bubbles: true, composed: true })); // prettier-ignore
+      this.#render();
+    }
 
     #queueRebuild(): void {
       if (this.#rebuildQueued) return;
@@ -796,7 +833,7 @@ export function defineNodefonyPlayer(
       p.mute.setAttribute("aria-label", video.muted ? l.unmute : l.mute);
       p.mute.toggleAttribute("data-on", video.muted);
       // Plein écran.
-      const full = document.fullscreenElement === this;
+      const full = this.fullscreen;
       p.fullscreen.setAttribute(
         "aria-label",
         full ? l.exitFullscreen : l.fullscreen,
@@ -877,7 +914,7 @@ export function defineNodefonyPlayer(
         zone,
         live: this.live,
         controls: this.controls || this.#slotted() !== null,
-        fullscreen: document.fullscreenElement === this,
+        fullscreen: this.fullscreen,
       });
       if (action === null) return;
       e.preventDefault();
@@ -921,7 +958,7 @@ export function defineNodefonyPlayer(
           this.toggleFullscreen().catch(() => undefined);
           return;
         case "exit-fullscreen":
-          document.exitFullscreen().catch(() => undefined);
+          this.toggleFullscreen().catch(() => undefined);
           return;
         case "next-audio": {
           const state = this.state;

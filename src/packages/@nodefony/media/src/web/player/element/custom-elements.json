@@ -204,6 +204,13 @@
               "name": "reload"
             },
             {
+              "kind": "field",
+              "name": "fullscreen",
+              "readonly": true,
+              "type": { "text": "boolean" },
+              "description": "L'élément remplit l'écran, par le navigateur ou par lui-même (attribut data-fill)."
+            },
+            {
               "kind": "method",
               "name": "toggleFullscreen",
               "return": {

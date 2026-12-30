@@ -85,6 +85,7 @@ export const STYLE = `:host{display:block;position:relative;background:#000;colo
 :host([hidden]),[hidden]{display:none!important}
 :host(:focus-visible){outline:3px solid #6cf;outline-offset:2px}
 :host([data-idle]){cursor:none}
+:host([data-fill]){position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;max-height:none!important;margin:0!important;border:0!important;border-radius:0!important;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)!important;box-sizing:border-box!important;aspect-ratio:auto!important;z-index:2147483647}
 [part=screen],video{position:absolute;inset:0;width:100%;height:100%}
 [part=screen]{container-type:size}
 video{object-fit:contain}

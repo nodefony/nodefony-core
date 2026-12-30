@@ -665,6 +665,42 @@ describe.skipIf(!runnable)(
       expect(r.unknown).toBe(false);
     });
 
+    it("plein écran sans l'API (iPhone) ou refusé : l'élément remplit la fenêtre, même dans un ancêtre transformé, et Retour en sort", async () => {
+      const r = await run<{
+        filled: boolean[];
+        label: string[];
+        events: number;
+        size: boolean;
+        left: boolean;
+      }>(`
+        document.body.innerHTML = '<div style="transform:translateX(40px);width:300px"><nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted></nodefony-player></div>';
+        const p = document.getElementById("p");
+        const button = p.shadowRoot.querySelector("[part=fullscreen]");
+        let events = 0;
+        document.addEventListener("fullscreenchange", () => events++);
+        const filled = [], label = [];
+        Object.defineProperty(document, "fullscreenEnabled", { value: false, configurable: true });
+        await p.toggleFullscreen();
+        const box = p.getBoundingClientRect();
+        const size = box.left === 0 && box.top === 0 && Math.abs(box.width - innerWidth) < 20 && Math.abs(box.height - innerHeight) < 20;
+        filled.push(p.fullscreen); label.push(button.getAttribute("aria-label"));
+        p.focus(); eb.press("Escape");
+        filled.push(p.fullscreen); label.push(button.getAttribute("aria-label"));
+        delete document.fullscreenEnabled;
+        p.requestFullscreen = () => Promise.reject(new TypeError("refus"));
+        await p.toggleFullscreen();
+        filled.push(p.fullscreen);
+        await p.toggleFullscreen();
+        filled.push(p.fullscreen);
+        return { filled, label, events, size, left: p.hasAttribute("popover") || p.hasAttribute("data-fill") };
+      `);
+      expect(r.filled).toEqual([true, false, true, false]);
+      expect(r.label).toEqual(["Quitter le plein écran", "Plein écran"]);
+      expect(r.events).toBe(4);
+      expect(r.size).toBe(true);
+      expect(r.left).toBe(false);
+    });
+
     it("direct : « Direct » affiché, pas de barre de position, gauche et droite laissées à l'application", async () => {
       const r = await run<{
         time: string;
