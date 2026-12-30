@@ -634,7 +634,12 @@ export async function openContainerSource(
   try {
     const early = failed();
     if (early !== null) throw early;
-    await loadWorklet(ctx, CONTAINER_PROCESSOR, containerWorkletSource);
+    await loadWorklet(
+      ctx,
+      CONTAINER_PROCESSOR,
+      containerWorkletSource,
+      () => new URL("./container.processor.ts", import.meta.url),
+    );
   } catch (e) {
     fail(new ContainerSourceError("unsupported", { cause: e }));
     await demuxer.close();

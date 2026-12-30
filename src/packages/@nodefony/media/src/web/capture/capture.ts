@@ -1089,7 +1089,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           rewind: !("segment" in target) && target.writeAt !== undefined,
           text: options.text ?? null,
         };
-        await loadWorklet(ctx, CAPTURE_PROCESSOR, captureWorkletSource);
+        await loadWorklet(
+          ctx,
+          CAPTURE_PROCESSOR,
+          captureWorkletSource,
+          () => new URL("./capture.processor.ts", import.meta.url),
+        );
         // Le Worker d'abord ; sur place s'il ne démarre pas.
         engine =
           options.worker !== false && typeof Worker !== "undefined"

@@ -807,6 +807,47 @@ describe("chargeur de processeurs", () => {
     );
     expect(context.modules).toHaveLength(2);
   });
+
+  const BUILT = "https://app.test/assets/a.processor.js";
+
+  it("le fichier bâti d'abord, seul : le texte n'est pas fabriqué", async () => {
+    const context = new FakeContext();
+    let built = 0;
+    const source = () => String(++built);
+    await loadWorklet(context.ctx, "a", source, () => new URL(BUILT));
+    expect(context.modules).toEqual([BUILT]);
+    expect(built).toBe(0);
+  });
+
+  it("fichier refusé ou absent : le texte prend le relais, un seul chargement gardé", async () => {
+    const context = new FakeContext();
+    context.refuse = true;
+    const file = () => new URL(BUILT);
+    const first = loadWorklet(context.ctx, "a", () => "", file);
+    context.refuse = false;
+    await first;
+    expect(context.modules).toEqual([BUILT, expect.stringMatching(/^blob:/)]);
+    expect(loadWorklet(context.ctx, "a", () => "", file)).toBe(first);
+  });
+
+  it.each([
+    ["source recopiée sans être compilée", "https://app.test/a.processor.ts"],
+    ["incorporé en data:", "data:text/javascript;base64,YS5qcw=="],
+    ["module lu du disque (Node)", "file:///lib/a.processor.js"],
+    ["pas d'import.meta.url (script classique)", "./a.processor.js"],
+  ])(
+    "pas bâti ou pas servi — %s : le texte, sans essai perdu",
+    async (_, url) => {
+      const context = new FakeContext();
+      await loadWorklet(
+        context.ctx,
+        "a",
+        () => "",
+        () => new URL(url),
+      );
+      expect(context.modules).toEqual([expect.stringMatching(/^blob:/)]);
+    },
+  );
 });
 
 describe("LoudnessTap — relevés du processeur d'intensité", () => {

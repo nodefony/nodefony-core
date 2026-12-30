@@ -58,7 +58,12 @@ export async function createPeakBank(
 ): Promise<IPeakBank> {
   if (typeof AudioWorkletNode === "undefined" || !("audioWorklet" in ctx))
     throw new Error("AudioWorklet indisponible (contexte non sécurisé ?)");
-  await loadWorklet(ctx, LEVELS_PROCESSOR, levelsWorkletSource);
+  await loadWorklet(
+    ctx,
+    LEVELS_PROCESSOR,
+    levelsWorkletSource,
+    () => new URL("../worklets/levels.processor.ts", import.meta.url),
+  );
   const blocks: IBlock[] = [];
   let size = 0;
 

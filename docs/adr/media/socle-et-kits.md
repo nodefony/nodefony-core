@@ -226,7 +226,9 @@ Relevé par la session du core, en lecture seule, avec un essai jetable ; rien n
   entrée du build, son URL réécrite en `.js`. Quatre sont concernés : `encode`, `waveform`, `wake`,
   `mixer`.
 - **AudioWorklets en `blob:`** : devraient passer sur une page rendue, pas sur un document servi en
-  statique. Déduit de la norme et de la configuration, **non essayé**.
+  statique. Déduit de la norme et de la configuration, **non essayé**. Depuis le 2026-12-30, chaque
+  processeur existe aussi en fichier, pris d'abord : essayé dans Chrome sous `script-src 'self'`
+  (`MIGRATION.md`, « Les cinq processeurs »).
 - **CSP** : une application générée n'autorise pas `media-src blob:` ; le module serveur doit le déclarer.
 - **Les sources d'une application** se déclarent dans son front (`frontend/src/media/sources.ts`), par la
   table de `createSources` ; un relais éventuel est un contrôleur ordinaire de l'application.

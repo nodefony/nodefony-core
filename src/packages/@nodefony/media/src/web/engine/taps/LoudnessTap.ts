@@ -28,7 +28,12 @@ export interface ILoudnessTap extends ITap {
 
 /** Charge le processeur dans ce contexte, une seule fois. */
 export function loadLoudnessWorklet(ctx: BaseAudioContext): Promise<void> {
-  return loadWorklet(ctx, LOUDNESS_PROCESSOR, loudnessWorkletSource);
+  return loadWorklet(
+    ctx,
+    LOUDNESS_PROCESSOR,
+    loudnessWorkletSource,
+    () => new URL("../worklets/loudness.processor.ts", import.meta.url),
+  );
 }
 
 const isMessage = (data: unknown): data is ILoudnessMessage =>

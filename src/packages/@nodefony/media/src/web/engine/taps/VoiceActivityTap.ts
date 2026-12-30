@@ -25,7 +25,12 @@ export interface IVoiceActivityTap extends ITap {
 
 /** Charge le processeur dans ce contexte, une seule fois. */
 export function loadVoiceActivityWorklet(ctx: BaseAudioContext): Promise<void> {
-  return loadWorklet(ctx, VOICE_ACTIVITY_PROCESSOR, voiceActivityWorkletSource);
+  return loadWorklet(
+    ctx,
+    VOICE_ACTIVITY_PROCESSOR,
+    voiceActivityWorkletSource,
+    () => new URL("../worklets/voiceActivity.processor.ts", import.meta.url),
+  );
 }
 
 const isMessage = (data: unknown): data is IVoiceActivityMessage =>
