@@ -41,6 +41,10 @@ const git = (cwd: string, ...args: string[]): string =>
     { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
 
+// Chaque cas lance git plusieurs fois : une seconde au calme, plus de 20 s sur un
+// Windows chargé (#1409).
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 describe("#196 — restaurer un fichier de migration seulement si git le constate", () => {
   let root: string;
   let sources: IMigrationSource[];
