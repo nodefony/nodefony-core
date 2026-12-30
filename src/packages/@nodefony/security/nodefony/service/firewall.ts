@@ -237,9 +237,6 @@ class Firewall extends Service implements IFirewall {
   // Fragments CSP déclarés par module (origines Vite dev…) — null tant qu'aucun
   // module n'en enregistre. Mergés dans le CSP de base au (dé)enregistrement.
   #cspFragments: Map<string, CspFragment> | null = null;
-  // Politique déjà composée (base + fragments enregistrés) — null tant qu'aucun
-  // fragment n'est fusionné. Un ajout ne fusionne que le NOUVEAU fragment dessus.
-  #cspMerged: string | null = null;
   // Politique de BASE : celle de la config, complétée de `frame-ancestors`
   // dérivé de `http.securityHeaders.frameOptions` (ADR-0024 §C5). Recomposée au
   // démarrage et quand le noyau HTTP signale une édition de ses en-têtes.
@@ -490,7 +487,6 @@ class Firewall extends Service implements IFirewall {
           }),
         );
       }
-      this.#cspMerged = null;
       // Contributions reçues avant la composition (`registerCspOrigins` appelé
       // plus tôt dans `onBoot`) : fusionnées maintenant, une fois.
       if (this.#cspFragments !== null && this.#cspFragments.size > 0) {
@@ -1565,30 +1561,18 @@ class Firewall extends Service implements IFirewall {
     }
     this.#warnInertScriptSources(moduleName, fragment);
     const previous = fragments.get(moduleName);
-    if (
-      previous !== undefined ||
-      (this.#cspMerged === null && fragments.size > 0)
-    ) {
-      // Remplacement (les anciennes sources du module doivent disparaître), ou
-      // politique composée perdue (config reposée) → recomposition depuis la
-      // base. Un fragment refusé laisse l'état intact.
-      fragments.set(moduleName, fragment);
-      try {
-        this.#rebuildSecurityHeaders();
-      } catch (error) {
-        if (previous === undefined) fragments.delete(moduleName);
-        else fragments.set(moduleName, previous);
-        throw error;
-      }
-      return;
-    }
-    // Ajout : seul le NOUVEAU fragment est fusionné (donc validé), une seule
-    // fois, sur la politique déjà composée. Rangé APRÈS la fusion : un fragment
-    // refusé n'empoisonne pas les recompositions suivantes.
-    const csp = mergeCspFragments(this.#cspMerged ?? this.#cspBase, [fragment]);
+    // Toujours depuis la base, avec TOUS les fragments : une directive ajoutée
+    // hérite de son repli tel que les autres modules l'ont complété. Fusionner
+    // sur la politique déjà composée figerait cet héritage au premier arrivé.
+    // Un fragment refusé laisse l'état intact.
     fragments.set(moduleName, fragment);
-    this.#cspMerged = csp;
-    this.#installSecurityHeaders({ ...config.headers, csp });
+    try {
+      this.#rebuildSecurityHeaders();
+    } catch (error) {
+      if (previous === undefined) fragments.delete(moduleName);
+      else fragments.set(moduleName, previous);
+      throw error;
+    }
   }
 
   /**
@@ -1747,7 +1731,6 @@ class Firewall extends Service implements IFirewall {
       this.#cspFragments && this.#cspFragments.size > 0
         ? mergeCspFragments(base, this.#cspFragments.values())
         : base;
-    this.#cspMerged = csp === base ? null : csp;
     this.#installSecurityHeaders({ ...headers, csp });
   }
 

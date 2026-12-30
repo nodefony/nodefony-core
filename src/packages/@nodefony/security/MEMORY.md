@@ -481,7 +481,10 @@ apiKeys.enabled` (keystore JWT seulement si jwt) ; `isEnabled()`=capacité JWT (
   Défaut `img-src 'self' data: blob:` — **0 hôte tiers** (ADR-0024 §C4) : avatars déclarés par le fournisseur
   OAuth CONFIGURÉ (`registerOAuthProvider(…, { imageSources })` → `OAuth2Service.#build`, contributeur `oauth2`),
   Gravatar par Studio via `@Csp` sur SES pages seulement, socket d'une autre origine par realtime
-  (`realtime.publicOrigin`). App : `headers.cspSources` = contributions NOMMÉES (pas par directive : `extend`
+  (`realtime.publicOrigin`). Directive ABSENTE de la base = créée avec les sources de son REPLI
+  (`csp.ts#FALLBACKS`, CSP3) + les ajouts, sinon `script-src-elem` perd le nonce ; `'none'` seul = durcit, 0 héritage ;
+  `'unsafe-inline'` demandé = sans nonce/empreinte/`'strict-dynamic'` hérités. `registerCspOrigins` recompose
+  TOUJOURS depuis la base (l'héritage se lit après toutes les additions). App : `headers.cspSources` = contributions NOMMÉES (pas par directive : `extend`
   fusionne les tableaux case par case), validées une fois (`#validatedAppCspSources`), fusionnées dans `#composeCspBase`.
 - **Rapports de violation (ADR-0024 §C7)** : `headers.cspReport` (`true` défaut · URL app · `false`), lu par
   `Firewall.#validatedCspReportUrl` (URL invalide = RETIRÉE + ERROR, `csp.ts#reportUrlProblem`). `#composeCspBase`

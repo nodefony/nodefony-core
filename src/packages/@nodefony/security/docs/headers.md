@@ -803,9 +803,24 @@ première occurrence (W3C CSP Level 3 §3, rationnel documenté `csp.ts#CspFragm
 et simplement jetée — une extension silencieusement sans effet, le pire des deux mondes.
 
 Le merge fusionne donc les sources **dans une seule directive**, dédoublonnées, base d'abord ; une
-directive absente est ajoutée en fin. La fonction est **pure et déterministe** (`parseCsp()`
-`csp.ts#parseCsp` → `serializeCsp()` `csp.ts#serializeCsp`), ce qui rend l'en-tête stable d'une requête à l'autre et
-les tests fiables.
+directive absente est ajoutée en fin.
+
+**Une directive ajoutée garde ce que son repli autorisait.** Une directive absente n'est pas vide :
+le navigateur lui applique celle dont elle se replie (`script-src-elem` → `script-src` →
+`default-src`, W3C CSP Level 3 § « Get fetch directive fallback list »). L'écrire coupe ce repli :
+`@Csp({ "script-src-elem": ["https://cdn.example.com"] })` sans le nonce de `script-src` bloquerait
+les scripts signés de la page. Le merge part donc des sources du repli, puis ajoute les tiennes :
+`{ "frame-src": ["https://www.youtube.com"] }` sur `default-src 'self'` donne
+`frame-src 'self' https://www.youtube.com`. Trois précisions :
+
+- `["'none'"]` seul durcit : rien n'est hérité ;
+- `'unsafe-inline'` demandé n'hérite ni du nonce, ni des empreintes, ni de `'strict-dynamic'` — le
+  navigateur l'ignorerait à côté d'eux ;
+- la directive déjà écrite dans la politique de base est complétée telle quelle, sans héritage : pour
+  que ton `script-src-elem` porte le nonce, écris-le.
+  La fonction est **pure et déterministe** (`parseCsp()`
+  `csp.ts#parseCsp` → `serializeCsp()` `csp.ts#serializeCsp`), ce qui rend l'en-tête stable d'une requête à l'autre et
+  les tests fiables.
 
 **Coût** : le merge d'un module est payé **une fois**, au (dés)enregistrement
 (`Firewall.#rebuildSecurityHeaders()`, `firewall.ts#Firewall.#rebuildSecurityHeaders`), jamais par requête. Le merge d'une route

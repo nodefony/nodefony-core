@@ -206,6 +206,15 @@ describe("CSP red-team — B2 au pare-feu : le travail est fait UNE fois", () =>
     assert.deepEqual(connect, ["'self'", "wss://b.example"]);
   });
 
+  it("une directive ajoutée suit son repli, même complété par un module arrivé APRÈS", () => {
+    const fw = firewall();
+    fw.registerCspOrigins("a", { "script-src-elem": ["https://a.example"] });
+    fw.registerCspOrigins("b", { "script-src": ["https://b.example"] });
+    const elem = directivesOf(cspOf(fw)).get("script-src-elem") ?? [];
+    assert.ok(elem.includes("https://a.example"), elem.join(" "));
+    assert.ok(elem.includes("https://b.example"), elem.join(" "));
+  });
+
   it("une contribution reçue AVANT onBoot est reprise par la composition, l'ordre des écouteurs ne décide de rien", () => {
     const container = new Container();
     const kernel = new EventEmitter();
@@ -306,7 +315,10 @@ describe("CSP — une seule écriture de l'en-tête par réponse", () => {
     it(`${label}, route @Csp : une écriture, qui porte la directive de la route`, () => {
       const w = writes(options, route);
       assert.equal(w.count, 1);
-      assert.ok(w.value.includes("frame-src https://www.youtube.com"), w.value);
+      assert.ok(
+        w.value.includes("frame-src 'self' https://www.youtube.com"),
+        w.value,
+      );
     });
   }
 });
