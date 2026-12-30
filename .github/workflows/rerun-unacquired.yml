@@ -5,10 +5,11 @@ name: Relance des jobs jamais attribués
 # du 1er oct. au 1er déc. : plus de 200 jobs macOS dans ce cas. L'agrégateur du
 # workflow rougit, et la branche affiche un rouge qui ne dit rien du code (#1050).
 #
-# Ce workflow relance le run — deux fois au plus — quand TOUS ses jobs en échec
-# sont des jobs jamais attribués ou les agrégateurs qui en dépendent. Un vrai
-# rouge interdit la relance : elle masquerait un test instable. La règle vit
-# dans `scripts/ci/rerun-unacquired.mjs`, éprouvée par son test.
+# Ce workflow relance les jobs jamais attribués, et eux seuls : un vrai rouge
+# reste rouge. Il passe à la fin de chaque run surveillé ET toutes les
+# demi-heures, parce qu'une relance immédiate retombe dans la même pénurie
+# (#1409). La règle vit dans `scripts/ci/rerun-unacquired.mjs`, éprouvée par
+# son test.
 #
 # La liste ci-dessous nomme chaque workflow qui vise macOS ; la garde
 # `scripts/ci/rerun-unacquired.test.mjs` refuse qu'un workflow macOS en manque.
@@ -20,18 +21,27 @@ on:
       - "Preuves e2e autonomes"
       - "Charge et mémoire (pipeline)"
     types: [completed]
+  schedule:
+    - cron: "23,53 * * * *"
 
-# `actions: write` pour relancer ; rien d'autre. Ce workflow ne lit que le code
-# de la branche par défaut (jamais celui d'une PR) et n'installe aucune
-# dépendance : le script n'utilise que Node.
+# `actions: write` pour relancer, `pull-requests: read` pour laisser une PR
+# fermée. Ce workflow ne lit que le code de la branche par défaut (jamais celui
+# d'une PR) et n'installe aucune dépendance : le script n'utilise que Node.
 permissions:
   actions: write
   contents: read
+  pull-requests: read
+
+# Un passage à la fois : deux relances simultanées du même run se refuseraient.
+concurrency:
+  group: rerun-unacquired
+  cancel-in-progress: false
 
 jobs:
   rerun:
     name: Relancer les jobs jamais attribués
     if: >-
+      github.event_name == 'schedule' ||
       github.event.workflow_run.conclusion == 'failure' ||
       github.event.workflow_run.conclusion == 'cancelled'
     runs-on: ubuntu-latest
@@ -52,6 +62,4 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          NF_RUN_ID: ${{ github.event.workflow_run.id }}
-          NF_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: node scripts/ci/rerun-unacquired.mjs

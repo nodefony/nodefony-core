@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-21",
+  "generatedAt": "2026-12-30",
   "count": 46,
   "repoScripts": [
     {
@@ -2716,11 +2716,16 @@
     {
       "path": "scripts/ci/rerun-unacquired.mjs",
       "test": false,
-      "purpose": "Relance un run de CI dont seuls des jobs JAMAIS ATTRIBUÉS ont échoué (#1050).",
+      "purpose": "Relance les jobs de CI JAMAIS ATTRIBUÉS, et eux seuls (#1050, #1409).",
       "usage": [
-        "GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt NF_RUN_ID=<run> NF_RUN_ATTEMPT=<n> node scripts/ci/rerun-unacquired.mjs"
+        "GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt node scripts/ci/rerun-unacquired.mjs [--dry-run]"
       ],
-      "options": [],
+      "options": [
+        {
+          "flag": "--dry-run",
+          "help": "rend les décisions sans rien relancer"
+        }
+      ],
       "env": [
         {
           "name": "GITHUB_REPOSITORY",
@@ -2728,14 +2733,6 @@
         },
         {
           "name": "GITHUB_TOKEN",
-          "help": ""
-        },
-        {
-          "name": "NF_RUN_ATTEMPT",
-          "help": ""
-        },
-        {
-          "name": "NF_RUN_ID",
           "help": ""
         }
       ],
@@ -2750,7 +2747,7 @@
     {
       "path": "scripts/ci/rerun-unacquired.test.mjs",
       "test": true,
-      "purpose": "Gate — relance des jobs macOS jamais attribués (#1050).",
+      "purpose": "Gate — relance des jobs macOS jamais attribués (#1050, #1409).",
       "usage": [],
       "options": [],
       "env": [],

@@ -1,27 +1,44 @@
 /**
- * Relance un run de CI dont seuls des jobs JAMAIS ATTRIBUÉS ont échoué (#1050).
+ * Relance les jobs de CI JAMAIS ATTRIBUÉS, et eux seuls (#1050, #1409).
  *
  * GitHub manque de machines macOS arm64 : un job peut rester en file, puis être
  * abandonné sans avoir tourné, avec l'annotation « The job was not acquired by
  * Runner of type hosted even after multiple attempts ». L'agrégateur du
  * workflow rougit alors, et la branche affiche un rouge qui ne dit rien du code.
  *
- * Règle : on relance (`rerun-failed-jobs`, qui reprend les annulés et leurs
- * dépendants) quand TOUS les jobs en échec sont des jobs jamais attribués ou
- * des agrégateurs qui en dépendent — et deux fois au plus. Un VRAI rouge dans
- * le run interdit la relance : elle masquerait un test instable. Un agrégateur
- * n'est jamais assoupli : une cible non exercée reste un échec tant qu'elle n'a
- * pas tourné.
+ * Règle :
+ * - un VRAI rouge n'est jamais relancé (cela masquerait un test instable), mais il
+ *   n'empêche plus de relancer les autres : les jobs jamais attribués repartent
+ *   alors UN PAR UN — GitHub refuse toute relance d'un run en cours, et la fin de
+ *   chaque relance rappelle ce script ;
+ * - sans vrai rouge, tous repartent d'un coup (`rerun-failed-jobs`) ;
+ * - un job attend 45 minutes après son abandon : relancer aussitôt épuise les
+ *   essais dans la même pénurie. Quatre essais au plus ;
+ * - un run remplacé par un plus récent, ou dont la PR est fermée, est laissé : sur
+ *   une PR, le relancer ANNULERAIT le run du dernier commit (même groupe de
+ *   concurrence).
  *
- * Lancé par `.github/workflows/rerun-unacquired.yml` (événement `workflow_run`),
- * sans dépendance : il ne s'exécute qu'avec Node et le jeton du workflow.
+ * Un agrégateur n'est jamais assoupli : une cible non exercée reste un échec
+ * tant qu'elle n'a pas tourné.
  *
- * @usage    GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt NF_RUN_ID=<run> NF_RUN_ATTEMPT=<n> node scripts/ci/rerun-unacquired.mjs
+ * Lancé par `.github/workflows/rerun-unacquired.yml` (fin d'un run surveillé, et
+ * toutes les demi-heures), sans dépendance : Node et le jeton du workflow.
+ *
+ * @usage    GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt node scripts/ci/rerun-unacquired.mjs [--dry-run]
+ * @option   --dry-run  rend les décisions sans rien relancer
  */
 import { pathToFileURL } from "node:url";
 
 /** Marque, dans les annotations d'un job, d'un abandon faute de runner. */
 export const UNACQUIRED_MARK = "was not acquired by Runner";
+
+/** Workflows surveillés : la liste de `rerun-unacquired.yml`, tenue par son test. */
+export const WATCHED = new Set([
+  "nodefony-core",
+  "Code généré (3 systèmes)",
+  "Preuves e2e autonomes",
+  "Charge et mémoire (pipeline)",
+]);
 
 /**
  * Jobs qui ne font que réunir les verdicts des autres (`if: always()` + `needs`).
@@ -30,8 +47,14 @@ export const UNACQUIRED_MARK = "was not acquired by Runner";
  */
 export const AGGREGATORS = new Set(["ci-ok", "Trois moteurs exercés"]);
 
-/** Tentative au-delà de laquelle on ne relance plus : deux relances au plus. */
-export const MAX_ATTEMPT = 3;
+/** Essais d'un même job, le premier compris. */
+export const MAX_TRIES = 4;
+
+/** Attente après un abandon, avant de redemander une machine. */
+export const COOLDOWN_MS = 45 * 60_000;
+
+/** Âge au-delà duquel un run n'est plus regardé. */
+const LOOKBACK_MS = 24 * 3_600_000;
 
 /** Résultats qui ne demandent rien ; tout autre, même inconnu, est un échec. */
 const PASSED = new Set(["success", "skipped", "neutral"]);
@@ -40,39 +63,123 @@ const PASSED = new Set(["success", "skipped", "neutral"]);
 const isFailed = (conclusion) => conclusion !== null && !PASSED.has(conclusion);
 
 /**
- * Dit si un run doit être relancé, et pourquoi.
- *
- * @param {{ attempt: number, jobs: Array<{ name: string, conclusion: string | null, unacquired: boolean }> }} run
- *   - la tentative terminée, et ses jobs avec leur verdict
- * @returns {{ rerun: boolean, reason: string, unacquired: string[], realFailures: string[] }}
+ * Un job, tentative par tentative, tel que GitHub le rend.
+ * @typedef {{ id: number, name: string, attempt: number, conclusion: string | null, completedAt: string | null, unacquired: boolean }} JobRecord
  */
-export function decideRerun({ attempt, jobs }) {
-  const failed = jobs.filter((job) => isFailed(job.conclusion));
-  const unacquired = failed
-    .filter((job) => job.unacquired)
-    .map((job) => job.name);
-  const realFailures = failed
-    .filter((job) => !job.unacquired && !AGGREGATORS.has(job.name))
-    .map((job) => job.name);
-  const verdict = (rerun, reason) => ({
-    rerun,
-    reason,
-    unacquired,
-    realFailures,
-  });
 
-  if (unacquired.length === 0)
-    return verdict(false, "aucun job jamais attribué");
-  if (realFailures.length > 0) {
-    return verdict(
-      false,
-      `vrai rouge dans le run : ${realFailures.join(", ")}`,
-    );
+/**
+ * L'état d'un job à la dernière tentative, et ses abandons depuis la première.
+ * @typedef {{ id: number, name: string, conclusion: string | null, unacquired: boolean, tries: number, abandonedAt: number }} JobState
+ */
+
+/**
+ * Réduit les jobs de toutes les tentatives à l'état de la dernière.
+ *
+ * GitHub RECOPIE dans chaque tentative les jobs qu'il n'a pas relancés, sous un
+ * nouvel identifiant mais avec leurs dates d'origine : un abandon se compte donc
+ * par date de fin DISTINCTE, sans quoi une relance d'un voisin userait les essais.
+ *
+ * @param {JobRecord[]} records - jobs de toutes les tentatives d'un run
+ * @returns {JobState[]}
+ */
+export function foldAttempts(records) {
+  /** @type {Map<string, { last: JobRecord, abandons: Set<string> }>} */
+  const byName = new Map();
+  for (const record of records) {
+    let entry = byName.get(record.name);
+    if (entry === undefined) {
+      entry = { last: record, abandons: new Set() };
+      byName.set(record.name, entry);
+    } else if (record.attempt > entry.last.attempt) {
+      entry.last = record;
+    }
+    if (record.unacquired && record.completedAt !== null) {
+      entry.abandons.add(record.completedAt);
+    }
   }
-  if (attempt >= MAX_ATTEMPT) {
-    return verdict(false, `déjà relancé ${attempt - 1} fois, le rouge reste`);
+  return [...byName.values()].map(({ last, abandons }) => ({
+    id: last.id,
+    name: last.name,
+    conclusion: last.conclusion,
+    // La copie d'un abandon en reste un, même si GitHub ne recopie pas l'annotation.
+    unacquired:
+      last.unacquired ||
+      (last.completedAt !== null && abandons.has(last.completedAt)),
+    tries: abandons.size,
+    abandonedAt: last.completedAt === null ? 0 : Date.parse(last.completedAt),
+  }));
+}
+
+/**
+ * Dit ce qu'il faut relancer dans un run terminé, et pourquoi — PURE.
+ *
+ * @param {{ jobs: JobState[], now: number }} run - état des jobs, et l'heure (ms)
+ * @returns {{ action: "none" | "run" | "job", jobId: number | null, reason: string }}
+ *   `run` : tous les jobs en échec ; `job` : celui de `jobId` seul
+ */
+export function decideRerun({ jobs, now }) {
+  const none = (reason) =>
+    /** @type {const} */ ({ action: "none", jobId: null, reason });
+  const failed = jobs.filter((job) => isFailed(job.conclusion));
+  const unacquired = failed.filter((job) => job.unacquired);
+  if (unacquired.length === 0) return none("aucun job jamais attribué");
+
+  const open = unacquired.filter((job) => job.tries < MAX_TRIES);
+  if (open.length === 0) {
+    return none(`${MAX_TRIES} essais faits, aucune machine : le rouge reste`);
   }
-  return verdict(true, `jobs jamais attribués : ${unacquired.join(", ")}`);
+  const due = open
+    .filter((job) => now - job.abandonedAt >= COOLDOWN_MS)
+    .sort((a, b) => a.abandonedAt - b.abandonedAt);
+  const [first] = due;
+  if (first === undefined) return none("abandon trop récent, on attend");
+
+  const realFailures = failed.filter(
+    (job) => !job.unacquired && !AGGREGATORS.has(job.name),
+  );
+  if (realFailures.length === 0 && due.length === unacquired.length) {
+    return {
+      action: "run",
+      jobId: null,
+      reason: `jamais attribués : ${due.map((job) => job.name).join(", ")}`,
+    };
+  }
+  const kept = realFailures.map((job) => job.name).join(", ");
+  return {
+    action: "job",
+    jobId: first.id,
+    reason: `jamais attribué : ${first.name}${kept ? ` — vrai rouge laissé tel quel : ${kept}` : ""}`,
+  };
+}
+
+/**
+ * Un run, réduit à ce que la décision lit.
+ * @typedef {{ id: number, name: string, event: string, status: string, conclusion: string | null, head_branch: string | null, head_repository: { full_name: string, owner: { login: string } } | null }} WorkflowRun
+ */
+
+/**
+ * Garde les runs surveillés en échec qu'aucun run plus récent ne remplace
+ * (même workflow, même événement, même branche) — PURE.
+ *
+ * @param {WorkflowRun[]} runs - runs récents, ceux en cours compris
+ * @returns {WorkflowRun[]}
+ */
+export function selectRuns(runs) {
+  /** @type {Map<string, WorkflowRun>} */
+  const latest = new Map();
+  for (const run of runs) {
+    if (!WATCHED.has(run.name)) continue;
+    const key = JSON.stringify([
+      run.name,
+      run.event,
+      run.head_repository?.full_name ?? "",
+      run.head_branch,
+    ]);
+    const known = latest.get(key);
+    if (known === undefined || run.id > known.id) latest.set(key, run);
+  }
+  // Un run en cours n'a pas de conclusion : il n'est jamais « en échec ».
+  return [...latest.values()].filter((run) => isFailed(run.conclusion));
 }
 
 /**
@@ -142,69 +249,126 @@ export async function api(
 }
 
 /**
- * Lit les jobs d'une tentative (paginés), et marque ceux abandonnés faute de runner.
+ * Lit une liste paginée de l'API jusqu'au bout.
+ *
+ * @param {string} route - chemin avec sa requête, sans `per_page` ni `page`
+ * @param {string} key - champ du corps qui porte la liste
+ * @param {string} token - jeton du workflow
+ * @returns {Promise<unknown[]>}
+ */
+async function readAll(route, key, token) {
+  const items = [];
+  for (let page = 1; ; page += 1) {
+    const body = /** @type {Record<string, unknown[]>} */ (
+      await api(`${route}&per_page=100&page=${page}`, { token })
+    );
+    items.push(...body[key]);
+    if (body[key].length < 100) return items;
+  }
+}
+
+/**
+ * Lit les jobs de toutes les tentatives, et marque ceux abandonnés faute de runner.
  *
  * Seuls les jobs en échec SANS runner coûtent un appel d'annotations : un job qui
  * a tourné n'a pas pu être « jamais attribué ».
  *
  * @param {string} repo - `propriétaire/dépôt`
- * @param {string} runId - identifiant du run
- * @param {number} attempt - tentative terminée
+ * @param {number} runId - identifiant du run
  * @param {string} token - jeton du workflow
+ * @returns {Promise<JobRecord[]>}
  */
-export async function readJobs(repo, runId, attempt, token) {
-  const jobs = [];
-  for (let page = 1; ; page += 1) {
-    const body =
-      /** @type {{ jobs: Array<{ id: number, name: string, conclusion: string | null, runner_name: string | null }> }} */ (
-        await api(
-          `/repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
-          { token },
-        )
+async function readJobs(repo, runId, token) {
+  const jobs =
+    /** @type {Array<{ id: number, name: string, run_attempt: number, conclusion: string | null, completed_at: string | null, runner_name: string | null }>} */ (
+      await readAll(
+        `/repos/${repo}/actions/runs/${runId}/jobs?filter=all`,
+        "jobs",
+        token,
+      )
+    );
+  const records = [];
+  for (const job of jobs) {
+    let unacquired = false;
+    if (isFailed(job.conclusion) && !job.runner_name) {
+      const annotations = /** @type {Array<{ message?: string }>} */ (
+        await api(`/repos/${repo}/check-runs/${job.id}/annotations`, { token })
       );
-    for (const job of body.jobs) {
-      let unacquired = false;
-      if (isFailed(job.conclusion) && !job.runner_name) {
-        const annotations = /** @type {Array<{ message?: string }>} */ (
-          await api(`/repos/${repo}/check-runs/${job.id}/annotations`, {
-            token,
-          })
-        );
-        unacquired = isUnacquired(annotations);
-      }
-      jobs.push({ name: job.name, conclusion: job.conclusion, unacquired });
+      unacquired = isUnacquired(annotations);
     }
-    if (body.jobs.length < 100) return jobs;
+    records.push({
+      id: job.id,
+      name: job.name,
+      attempt: job.run_attempt,
+      conclusion: job.conclusion,
+      completedAt: job.completed_at,
+      unacquired,
+    });
   }
+  return records;
 }
 
-/** Point d'entrée du workflow : lit le run, décide, relance s'il le faut. */
+/** Dit si la PR d'un run est encore ouverte ; vrai pour tout autre événement. */
+async function isStillWanted(repo, run, token) {
+  if (run.event !== "pull_request") return true;
+  if (run.head_repository === null) return false;
+  const head = encodeURIComponent(
+    `${run.head_repository.owner.login}:${run.head_branch}`,
+  );
+  const pulls = /** @type {unknown[]} */ (
+    await api(`/repos/${repo}/pulls?state=open&head=${head}`, { token })
+  );
+  return pulls.length > 0;
+}
+
+/** Point d'entrée du workflow : regarde les runs récents, relance ce qui le doit. */
 async function main() {
   // Lecture directe, variable par variable : l'inventaire `.ai/ENV.md` ne voit
   // pas une variable lue par déstructuration.
   const token = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
-  const runId = process.env.NF_RUN_ID;
-  const attempt = Number(process.env.NF_RUN_ATTEMPT);
-  if (!token || !repo || !runId || !Number.isInteger(attempt) || attempt < 1) {
-    throw new Error(
-      "GITHUB_TOKEN, GITHUB_REPOSITORY, NF_RUN_ID et NF_RUN_ATTEMPT sont requis",
-    );
+  if (!token || !repo) {
+    throw new Error("GITHUB_TOKEN et GITHUB_REPOSITORY sont requis");
   }
-  const decision = decideRerun({
-    attempt,
-    jobs: await readJobs(repo, runId, attempt, token),
-  });
-  if (decision.rerun) {
-    await api(`/repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`, {
-      method: "POST",
+  const dryRun = process.argv.includes("--dry-run");
+  const now = Date.now();
+  const since = new Date(now - LOOKBACK_MS).toISOString();
+  const runs = /** @type {WorkflowRun[]} */ (
+    await readAll(
+      `/repos/${repo}/actions/runs?created=${encodeURIComponent(`>=${since}`)}`,
+      "workflow_runs",
       token,
-    });
-    console.log(
-      `::notice::run ${runId} relancé (tentative ${attempt + 1}) — ${decision.reason}`,
-    );
-  } else {
-    console.log(`::notice::run ${runId} non relancé — ${decision.reason}`);
+    )
+  );
+  for (const run of selectRuns(runs)) {
+    // Un run qui échoue à se relancer ne prive pas les suivants de leur tour.
+    try {
+      if (!(await isStillWanted(repo, run, token))) {
+        console.log(`::notice::run ${run.id} laissé — sa PR est fermée`);
+        continue;
+      }
+      const jobs = foldAttempts(await readJobs(repo, run.id, token));
+      const { action, jobId, reason } = decideRerun({ jobs, now });
+      if (action !== "none" && !dryRun) {
+        const target =
+          action === "run"
+            ? `runs/${run.id}/rerun-failed-jobs`
+            : `jobs/${jobId}/rerun`;
+        await api(`/repos/${repo}/actions/${target}`, {
+          method: "POST",
+          token,
+        });
+      }
+      const verdict = action === "none" ? "laissé" : `relancé (${action})`;
+      console.log(
+        `::notice::run ${run.id} ${run.name} ${verdict}${dryRun ? " [à blanc]" : ""} — ${reason}`,
+      );
+    } catch (error) {
+      process.exitCode = 1;
+      console.log(
+        `::error::run ${run.id} — ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }
 

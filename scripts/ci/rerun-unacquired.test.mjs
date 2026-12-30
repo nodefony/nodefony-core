@@ -1,8 +1,8 @@
 /**
- * Gate — relance des jobs macOS jamais attribués (#1050).
+ * Gate — relance des jobs macOS jamais attribués (#1050, #1409).
  *
  * Deux choses à tenir : la DÉCISION (relancer seulement un rouge de décor, jamais
- * un vrai rouge, deux fois au plus) et la COUVERTURE (tout workflow qui vise
+ * un vrai rouge, à essais espacés et comptés) et la COUVERTURE (tout workflow qui vise
  * macOS est surveillé, et la liste des agrégateurs suit les workflows — un
  * agrégateur oublié ferait passer son échec pour un vrai rouge, et plus rien ne
  * serait relancé dans ce workflow, sans un mot).
@@ -13,11 +13,15 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
   AGGREGATORS,
-  MAX_ATTEMPT,
+  COOLDOWN_MS,
+  MAX_TRIES,
   UNACQUIRED_MARK,
+  WATCHED,
   api,
   decideRerun,
+  foldAttempts,
   isUnacquired,
+  selectRuns,
 } from "./rerun-unacquired.mjs";
 
 const DIR = path.join(import.meta.dirname, "..", "..", ".github", "workflows");
@@ -35,78 +39,184 @@ const watched = new Set(
     ?.workflows ?? [],
 );
 
-const unacquired = (name) => ({
+const NOW = Date.parse("2026-01-01T12:00:00Z");
+const MAC = "Tests unit (macos-latest / Node 24.x)";
+const MAC_2 = "Tests unit (macos-latest / Node 26.x)";
+const WINDOWS = "Tests unit (windows-latest / Node 26.x)";
+
+/** Job abandonné faute de machine ; assez ancien pour repartir, sauf mention. */
+const unacquired = (name, over = {}) => ({
+  id: 1,
   name,
   conclusion: "cancelled",
   unacquired: true,
+  tries: 1,
+  abandonedAt: NOW - COOLDOWN_MS,
+  ...over,
 });
-const failed = (name) => ({ name, conclusion: "failure", unacquired: false });
-const ok = (name) => ({ name, conclusion: "success", unacquired: false });
+const ran = (name, conclusion) => ({
+  id: 9,
+  name,
+  conclusion,
+  unacquired: false,
+  tries: 0,
+  abandonedAt: NOW - COOLDOWN_MS,
+});
+const failed = (name) => ran(name, "failure");
+const ok = (name) => ran(name, "success");
+const decide = (...jobs) => decideRerun({ jobs, now: NOW });
 
 describe("relance — la décision", () => {
-  it("relance un run dont seuls un job jamais attribué et son agrégateur ont échoué", () => {
-    const d = decideRerun({
-      attempt: 1,
-      jobs: [
-        ok("Code généré (ubuntu-latest / Node 24.x)"),
-        unacquired("Code généré (macos-latest / Node 24.x)"),
-        failed("Trois moteurs exercés"),
-      ],
-    });
-    expect(d.rerun).toBe(true);
-    expect(d.unacquired).toEqual(["Code généré (macos-latest / Node 24.x)"]);
+  it("sans vrai rouge, relance d'un coup tous les jobs jamais attribués", () => {
+    const d = decide(
+      ok("Code généré (ubuntu-latest / Node 24.x)"),
+      unacquired(MAC),
+      unacquired(MAC_2),
+      failed("Trois moteurs exercés"),
+    );
+    expect(d.action).toBe("run");
+    expect(d.reason).toContain(MAC);
+    expect(d.reason).toContain(MAC_2);
   });
 
-  it("ne relance PAS un run qui porte aussi un vrai rouge", () => {
-    const d = decideRerun({
-      attempt: 1,
-      jobs: [
-        unacquired("Tests unit (macos-latest / Node 24.x)"),
-        failed("Tests unit (ubuntu-latest / Node 24.x)"),
-        failed("ci-ok"),
-      ],
-    });
-    expect(d.rerun).toBe(false);
-    expect(d.realFailures).toEqual(["Tests unit (ubuntu-latest / Node 24.x)"]);
+  it("à côté d'un vrai rouge, relance UN job jamais attribué — le plus ancien —, jamais le run (#1409)", () => {
+    const d = decide(
+      unacquired(MAC, { id: 11 }),
+      unacquired(MAC_2, { id: 12, abandonedAt: NOW - 2 * COOLDOWN_MS }),
+      failed(WINDOWS),
+      failed("ci-ok"),
+    );
+    expect(d).toMatchObject({ action: "job", jobId: 12 });
+    expect(d.reason).toContain(`vrai rouge laissé tel quel : ${WINDOWS}`);
   });
 
   it("relance un job rendu `abandoned`, et tient un résultat inconnu pour un rouge (#1388)", () => {
-    const abandoned = {
-      ...unacquired("Tests unit (macos-latest / Node 24.x)"),
-      conclusion: "abandoned",
-    };
-    expect(
-      decideRerun({ attempt: 1, jobs: [abandoned, failed("ci-ok")] }).rerun,
-    ).toBe(true);
-    const unknown = { name: "x", conclusion: "inconnu", unacquired: false };
-    expect(
-      decideRerun({ attempt: 1, jobs: [abandoned, unknown] }).realFailures,
-    ).toEqual(["x"]);
+    const abandoned = unacquired(MAC, { conclusion: "abandoned" });
+    expect(decide(abandoned, failed("ci-ok")).action).toBe("run");
+    expect(decide(abandoned, ran("x", "inconnu")).action).toBe("job");
   });
 
   it("ne relance PAS un job annulé pour une autre raison (main, concurrence)", () => {
-    const cancelled = {
-      name: "Filet CLI (macos-latest / Node 26.x)",
-      conclusion: "cancelled",
-      unacquired: false,
-    };
-    expect(
-      decideRerun({ attempt: 1, jobs: [cancelled, failed("ci-ok")] }).rerun,
-    ).toBe(false);
+    expect(decide(ran(MAC, "cancelled"), failed("ci-ok")).action).toBe("none");
   });
 
   it("ne relance PAS un run sans job jamais attribué", () => {
-    expect(decideRerun({ attempt: 1, jobs: [failed("ci-ok")] }).rerun).toBe(
-      false,
+    expect(decide(failed("ci-ok")).action).toBe("none");
+  });
+
+  it("attend 45 minutes après l'abandon", () => {
+    const at = (abandonedAt) => decide(unacquired(MAC, { abandonedAt })).action;
+    expect(COOLDOWN_MS).toBe(45 * 60_000);
+    expect(at(NOW - COOLDOWN_MS + 1)).toBe("none");
+    expect(at(NOW - COOLDOWN_MS)).toBe("run");
+  });
+
+  it("un abandon récent ne repart pas avec les anciens", () => {
+    const d = decide(
+      unacquired(MAC, { id: 11 }),
+      unacquired(MAC_2, { id: 12, abandonedAt: NOW }),
     );
+    expect(d).toMatchObject({ action: "job", jobId: 11 });
   });
 
-  it(`s'arrête après deux relances (tentative ${MAX_ATTEMPT})`, () => {
-    const jobs = [unacquired("Code généré (macos-latest / Node 24.x)")];
-    expect(decideRerun({ attempt: MAX_ATTEMPT - 1, jobs }).rerun).toBe(true);
-    expect(decideRerun({ attempt: MAX_ATTEMPT, jobs }).rerun).toBe(false);
+  it(`s'arrête après ${MAX_TRIES} essais, sans priver les autres jobs`, () => {
+    const spent = unacquired(MAC, { id: 11, tries: MAX_TRIES });
+    expect(decide(unacquired(MAC, { tries: MAX_TRIES - 1 })).action).toBe(
+      "run",
+    );
+    expect(decide(spent).action).toBe("none");
+    expect(decide(spent, unacquired(MAC_2, { id: 12 }))).toMatchObject({
+      action: "job",
+      jobId: 12,
+    });
+  });
+});
+
+describe("relance — les tentatives d'un run", () => {
+  const record = (over) => ({
+    id: 1,
+    name: MAC,
+    attempt: 1,
+    conclusion: "cancelled",
+    completedAt: "2026-01-01T10:00:00Z",
+    unacquired: true,
+    ...over,
   });
 
+  it("une copie d'un abandon garde sa date : elle n'use pas un essai, et reste un abandon", () => {
+    const [job] = foldAttempts([
+      record({}),
+      record({ id: 2, attempt: 2, unacquired: false }),
+    ]);
+    expect(job).toMatchObject({ id: 2, tries: 1, unacquired: true });
+  });
+
+  it("deux abandons distincts comptent deux essais, quel que soit l'ordre reçu", () => {
+    const later = "2026-01-01T11:00:00Z";
+    const [job] = foldAttempts([
+      record({ id: 2, attempt: 2, completedAt: later }),
+      record({}),
+    ]);
+    expect(job).toMatchObject({
+      id: 2,
+      tries: 2,
+      abandonedAt: Date.parse(later),
+    });
+  });
+
+  it("un job enfin passé n'est plus un abandon", () => {
+    const [job] = foldAttempts([
+      record({}),
+      record({
+        id: 2,
+        attempt: 2,
+        conclusion: "success",
+        completedAt: "2026-01-01T11:00:00Z",
+        unacquired: false,
+      }),
+    ]);
+    expect(job).toMatchObject({ conclusion: "success", unacquired: false });
+  });
+});
+
+describe("relance — les runs regardés", () => {
+  const run = (over) => ({
+    id: 1,
+    name: "nodefony-core",
+    event: "pull_request",
+    status: "completed",
+    conclusion: "failure",
+    head_branch: "fix/x",
+    head_repository: { full_name: "org/depot", owner: { login: "org" } },
+    ...over,
+  });
+  const ids = (...runs) => selectRuns(runs).map(({ id }) => id);
+
+  it("laisse un run remplacé, même par un run EN COURS : le relancer annulerait le nouveau", () => {
+    const newer = run({ id: 2, status: "in_progress", conclusion: null });
+    expect(ids(newer, run({}))).toEqual([]);
+    expect(ids(run({}), newer)).toEqual([]);
+  });
+
+  it("ne confond ni les branches, ni les événements, ni les dépôts", () => {
+    const fork = { full_name: "autre/depot", owner: { login: "autre" } };
+    expect(
+      ids(
+        run({}),
+        run({ id: 2, head_branch: "fix/y" }),
+        run({ id: 3, event: "schedule" }),
+        run({ id: 4, head_repository: fork }),
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  });
+
+  it("ignore un run vert, et un workflow non surveillé", () => {
+    expect(ids(run({ conclusion: "success" }))).toEqual([]);
+    expect(ids(run({ name: "Autre" }))).toEqual([]);
+  });
+});
+
+describe("relance — l'annotation d'un abandon", () => {
   it("reconnaît l'annotation d'un abandon faute de runner, et elle seule", () => {
     const real =
       "The job was not acquired by Runner of type hosted even after multiple attempts";
@@ -177,6 +287,16 @@ describe("relance — la couverture des workflows", () => {
       .map(({ wf }) => wf.name);
     expect(macos.length).toBeGreaterThan(0);
     expect(macos.filter((name) => !watched.has(name))).toEqual([]);
+  });
+
+  it("le script regarde les workflows qui le déclenchent, ni plus ni moins", () => {
+    expect(WATCHED).toEqual(watched);
+  });
+
+  it("le passage périodique existe : sans lui, un abandon récent ne repartirait jamais", () => {
+    const { wf } = workflows.find((w) => w.file === RERUN_FILE);
+    expect(wf.on.schedule).toHaveLength(1);
+    expect(wf.jobs.rerun.if).toContain("github.event_name == 'schedule'");
   });
 
   it("tout workflow surveillé existe sous ce nom", () => {
