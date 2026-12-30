@@ -45,21 +45,22 @@ description: >
 
 **Ordre de lecture selon la tâche** — ne lis que ta ligne :
 
-| Tâche                                              | Lire, dans l'ordre                                                                                          |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »                          |
-| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                                              |
-| désentrelacer une vidéo dans le navigateur         | `references/lecteur.md` « Au client », puis `references/api.md` « `@nodefony/media/web/video` »             |
-| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                              |
-| relire un enregistrement TS (serveur et lecteur)   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `@nodefony/media/server` » |
-| servir un direct en HLS (régie, diffusion)         | `references/lecteur.md` « Servir un direct », § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7                  |
-| écrire un manifeste, réparer un segment d'entrée   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `@nodefony/media/format` » |
-| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou `references/lecteur.md` (flux) ; puis le script du § 7 qui constate                     |
-| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                                      |
-| un guide, un menu par-dessus le lecteur (TV, PC)   | `references/lecteur.md` « Par-dessus le lecteur »                                                           |
-| lire les pistes d'un MP4, écrire un MP4 fragmenté  | § 3 « Les conteneurs », § 5 « Conteneurs », puis `references/api.md` « Les conteneurs »                     |
-| des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                    |
-| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                          |
+| Tâche                                                                                  | Lire, dans l'ordre                                                                                          |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| un lecteur vidéo HLS dans une page                                                     | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »                          |
+| le son d'un lecteur (vidéo ou radio) : vumètre                                         | § 4, § 5, puis `references/api.md` « Lecteur »                                                              |
+| désentrelacer une vidéo dans le navigateur                                             | `references/lecteur.md` « Au client », puis `references/api.md` « `@nodefony/media/web/video` »             |
+| une console, une écoute de contrôle, un mix-minus                                      | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                              |
+| relire un enregistrement TS (serveur et lecteur)                                       | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `@nodefony/media/server` » |
+| servir un direct en HLS (régie, diffusion)                                             | `references/lecteur.md` « Servir un direct », § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7                  |
+| recevoir la télévision (box, clé TNT, IPTV), changer de box, un zap lent à l'ouverture | [`references/reception.md`](references/reception.md), en entier, **avant toute recherche**                  |
+| écrire un manifeste, réparer un segment d'entrée                                       | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `@nodefony/media/format` » |
+| « pas de son », « image figée », « son en retard »                                     | § 5 (navigateur) ou `references/lecteur.md` (flux) ; puis le script du § 7 qui constate                     |
+| « direct en pause qui saute », « zap lent »                                            | § 6 « Lire », puis `references/video.md` « Le direct »                                                      |
+| un guide, un menu par-dessus le lecteur (TV, PC)                                       | `references/lecteur.md` « Par-dessus le lecteur »                                                           |
+| lire les pistes d'un MP4, écrire un MP4 fragmenté                                      | § 3 « Les conteneurs », § 5 « Conteneurs », puis `references/api.md` « Les conteneurs »                     |
+| des sous-titres : les montrer, les écrire                                              | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                    |
+| un chiffre de performance à annoncer                                                   | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                          |
 
 ## 2. Vingt-cinq entrées, deux natures
 
@@ -71,7 +72,7 @@ description: >
 | `@nodefony/media/format/mp4/demux`       | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                                                                              |
 | `@nodefony/media/format/mp4/mux`         | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)                                                                            |
 | `@nodefony/media/record`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                                                                                    |
-| `@nodefony/media/server`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                             |
+| `@nodefony/media/server`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur ; `createTsLive` : un direct TS reçu, découpé en HLS sans encodeur                          |
 | `@nodefony/media/web`                    | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                      |
 | `@nodefony/media/web/video`              | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                               |
 | `@nodefony/media/web/spatial`            | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (ITU-R BS.2127 : hauteur, étendue) ; diffuser une stéréo sur un ampli multicanal ; refus codés                              |
@@ -206,6 +207,7 @@ Et pour lire et servir — `@nodefony/media/web/player`, `…/player/element` (n
 | dire au serveur si ce navigateur décode le PAFF             | `await probePaff({ init, segment, mime })` → attribut `paff`                                                  |
 | servir un enregistrement TS en HLS, réparé pour Chrome      | `createHlsAssistant({ open, reencode? })` → `respond(id, fichier, query)` ou `handle(request)`                |
 | relayer le direct qu'un encodeur écrit (régie, diffusion)   | `createHlsLiveRelay({ open, reencode? })` → `respond(id, fichier, query)` ou `handle(request)`                |
+| servir une diffusion TV reçue en TS, sans ffmpeg            | `createRtpOrder(…)` puis `createTsLive({ video, sounds, onFile, onExpired, onEnd })`                          |
 
 - **Ne crée jamais ton propre `AudioContext`.** Un élément n'a qu'UNE
   `MediaElementAudioSourceNode` dans toute sa vie : un second contexte le rend muet pour le
@@ -559,8 +561,9 @@ qui n'est que **constaté** sur un flux réel : ne présente jamais le second co
 - **Ouvrir un fichier, indexer ses images clés** : à l'application. L'assistant
   (`@nodefony/media/server`) sert une VOD tirée d'un TS à partir des octets et de l'index qu'elle
   lui donne (`references/lecteur.md`).
-- **Le direct** : recevoir le signal (SRT, RTMP, WHIP, diffusion), le mettre en HLS, compter
-  les spectateurs : à l'application. La lib relaie ce que l'encodeur écrit
+- **Le direct** : recevoir le signal (SRT, RTMP, WHIP, diffusion) et compter les spectateurs : à
+  l'application. Un TS reçu en H.264 et AAC se découpe en HLS sans encodeur (`createTsLive`,
+  `references/reception.md`) ; pour le reste, la lib relaie ce que l'encodeur écrit
   (`createHlsLiveRelay`, `references/lecteur.md` « Servir un direct »). LL-HLS et une source distante : pas encore.
 - **H.265, AV1, MPEG-2 vidéo, les groupes de tranches (FMO)** dans le flux : `format/` (HLS,
   MPEG-TS, PAFF, désentrelacement) ne lit que du H.264 de diffusion ordinaire. Dans un MP4,

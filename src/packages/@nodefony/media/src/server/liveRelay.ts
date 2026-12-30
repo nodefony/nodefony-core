@@ -35,8 +35,10 @@ import {
   findEntry,
   isAdtsOnly,
   payloadAt,
+  pesTimes,
   pidOf,
   psiOf,
+  ptsGap,
   videoPidOf,
 } from "../format/mpegts";
 import {
@@ -242,30 +244,11 @@ const owned = (b: Uint8Array): Uint8Array<ArrayBuffer> =>
 /** Flux vidéo lu pour juger qu'une image est une IDR (sa première tranche). */
 const ENTRY_HEAD = 32 * 1024;
 
-/** Le PTS est un compteur de 33 bits à 90 kHz (ISO/IEC 13818-1 §2.4.3.7). */
-const PTS_WRAP = 2 ** 33;
 const PTS_PER_MS = 90;
 
-/** `a − b`, tour de compteur compris : au plus un demi-tour. */
-const ptsGap = (a: number, b: number): number => {
-  const turns = (a - b) / PTS_WRAP;
-  return (turns - Math.round(turns)) * PTS_WRAP;
-};
-
 /** Le PTS du PES qui s'ouvre dans le paquet `i` ; `NaN` s'il n'en porte pas. */
-function ptsAt(ts: Uint8Array, i: number): number {
-  const p = payloadAt(ts, i);
-  if (p + 14 > i + TS_PACKET) return Number.NaN;
-  if (ts[p] !== 0 || ts[p + 1] !== 0 || ts[p + 2] !== 1) return Number.NaN;
-  if (((ts[p + 7] ?? 0) & 0x80) === 0) return Number.NaN; // PTS_DTS_flags
-  return (
-    (((ts[p + 9] ?? 0) >> 1) & 7) * 2 ** 30 +
-    (((ts[p + 10] ?? 0) << 22) |
-      (((ts[p + 11] ?? 0) >> 1) << 15) |
-      ((ts[p + 12] ?? 0) << 7) |
-      ((ts[p + 13] ?? 0) >> 1))
-  );
-}
+const ptsAt = (ts: Uint8Array, i: number): number =>
+  pesTimes(ts, i)?.pts ?? Number.NaN;
 
 /**
  * Le segment d'ARRIVÉE d'un direct (`entry=1`) : la vidéo commence à l'image

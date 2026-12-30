@@ -29,6 +29,17 @@ export type {
   IHlsLiveRelayOptions,
   ILiveSource,
 } from "./liveRelay";
+export { createTsLive } from "./tsLive";
+export type {
+  ITsLive,
+  ITsLiveNames,
+  ITsLiveOptions,
+  ITsLiveSound,
+  ITsLiveSoundLayout,
+} from "./tsLive";
+export type { ITsStream } from "../format/mpegts";
+export { createRtpOrder } from "./rtp";
+export type { IRtpOrderOptions } from "./rtp";
 export { fileByteSink, fileByteSource } from "./fileSource";
 export type { IFileHandle } from "./fileSource";
 export type { IByteSink, IByteSource } from "../format/core/types";

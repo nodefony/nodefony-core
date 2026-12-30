@@ -761,6 +761,13 @@ sources l'alimentent, et il doit les tenir toutes les deux :
   cahier des charges. Bien encodé, il ne demande **aucun** rattrapage : le
   serveur le copie.
 
+**Depuis le 2026-12-30**, une diffusion en TS (H.264, AAC en ADTS) n'a plus besoin
+d'encodeur : `createTsLive` (`server/tsLive.ts`) la découpe, à partir des paquets
+que l'application reçoit. Pourquoi : lancer un encodeur par ouverture coûtait
+3,3 à 6 s sur une petite carte ARM, le découpeur est prêt en 0,7 à 1,5 s. Limites :
+ni HEVC, ni autre son que l'AAC ; `onEnd` le dit et l'application passe à son
+encodeur, numérotation gardée.
+
 **La chaîne complète** — la lib ne reçoit rien elle-même (elle ne lance aucun
 processus) :
 
@@ -1307,11 +1314,11 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 
 ## Les entrées [décidé]
 
-| Entrée publique                      | Contenu                                                                             | Budget (b)                |
-| ------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------- |
-| `@nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                   |
-| `@nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur  |
-| `@nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 12 Ko (11,45 Ko mesuré) |
+| Entrée publique                      | Contenu                                                                                           | Budget (b)                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------- |
+| `@nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types               | ≤ 10 Ko                   |
+| `@nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                                | ≤ 8 Ko en plus du moteur  |
+| `@nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay`, `createTsLive` : l'assistant serveur (d) | ≤ 15 Ko (14,79 Ko mesuré) |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait

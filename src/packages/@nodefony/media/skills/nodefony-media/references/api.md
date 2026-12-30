@@ -1869,6 +1869,8 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                                                         |
 | `fileByteSource`, `fileByteSink`, `IFileHandle`, `IByteSource`, `IByteSink`                                                                                | un `FileHandle` de `node:fs/promises` en source ou en cible d'octets (conteneurs, VOD) |
 | `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                | relayer le direct qu'un encodeur écrit                                                 |
+| `createTsLive`, `ITsLive`, `ITsLiveOptions`, `ITsLiveNames`, `ITsLiveSound`, `ITsLiveSoundLayout`, `ITsStream`                                             | découper en HLS un direct TS reçu, sans encodeur                                       |
+| `createRtpOrder`, `IRtpOrderOptions`                                                                                                                       | remettre dans l'ordre les paquets RTP d'une réception                                  |
 | `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                      | les mêmes gestes, sans le relais                                                       |
 
 `createHlsAssistant(options)` → `IHlsAssistant` :
@@ -1914,6 +1916,35 @@ nombre : une VOD est un fichier) — `await fileByteSource(handle)` en donne une
 | fichier, source ou segment inconnu                                  | `404`, JSON `{ error }`                                                                            |
 | source illisible (`open` qui lève, ni PAT ni PMT, lecture en échec) | `502`, JSON `{ error }`                                                                            |
 | `handle` : identifiant mal encodé (`%` mal formé)                   | `400`, JSON `{ error }`                                                                            |
+
+### Un direct TS découpé en HLS — `createTsLive(options)` → `ITsLive`
+
+Une diffusion reçue (box, clé TNT, IPTV : `references/reception.md`) découpée au fil de l'eau : les
+paquets de la vidéo sont copiés tels quels, l'AAC est recousu trame par trame, chaque piste a sa
+liste et ses segments. Ni réseau, ni fichier, ni processus : l'application pousse des paquets, et
+écrit ce qui sort. Le manifeste principal est à elle (`masterPlaylist`).
+
+| Option (`ITsLiveOptions`)                           | Sens                                                                                                                                                       | Défaut            |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `video`                                             | `ITsLiveNames` = `{ list, segment(n) }` : les noms de ses fichiers                                                                                         | —                 |
+| `sounds(streams)`                                   | choisit les pistes de son parmi les `ITsStream` (`{ type, pid, lang? }`) en AAC ADTS du programme → `ITsLiveSound[]` (`{ pid, names }`) ; appelée une fois | —                 |
+| `onFile(name, content)`                             | un fichier à écrire : le segment, **puis** la liste qui le nomme — les écrire dans cet ordre                                                               | —                 |
+| `onExpired(name)`                                   | un segment sorti de la liste depuis `keep` segments : à effacer                                                                                            | —                 |
+| `onEnd(raison)`                                     | `unsupported` (pas de H.264 ni d'AAC ADTS) ou `changed` (d'autres pistes) : plus rien ne sort, en ouvrir un autre ou passer à un encodeur                  | —                 |
+| `onLayout?(pid, { sampleRate, channels })`          | la première trame d'une piste ; mono à 24 kHz ou moins : sans doute du HE-AAC v2                                                                           | —                 |
+| `onDamage?()`                                       | une image ou du son abîmé à la réception, écarté entier                                                                                                    | —                 |
+| `startNumber`                                       | numéro du premier segment ; au-delà de 0, une discontinuité l'annonce (relance)                                                                            | `0`               |
+| `firstSegmentMs`, `startSegmentMs`, `startSegments` | un premier segment minuscule, puis des courts : le décodeur se réveille plus tôt                                                                           | `120`, `400`, `4` |
+| `segmentMs`                                         | durée visée ensuite, coupée sur une image clé                                                                                                              | `1000`            |
+| `soundLeadMs`                                       | son gardé d'avant la première image                                                                                                                        | `500`             |
+| `listSize`, `keep`                                  | segments listés ; gardés après leur sortie                                                                                                                 | `10`, `3`         |
+| `now`                                               | l'heure du premier échantillon (`EXT-X-PROGRAM-DATE-TIME`)                                                                                                 | `Date.now`        |
+
+`push(ts)` : des paquets de 188 octets entiers, dans l'ordre, **gardés sans copie** jusqu'au segment —
+ne pas réutiliser le tampon. Seul le premier programme de la PAT est lu.
+
+`createRtpOrder({ onPayload, onLoss? })` → une fonction à appeler par paquet RTP (RFC 3550) : charge
+utile dans l'ordre, doublons ignorés, 32 paquets d'attente avant de déclarer une perte.
 
 ### Le relais du direct — `createHlsLiveRelay(options)` → `IHlsLiveRelay`
 

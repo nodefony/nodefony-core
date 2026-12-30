@@ -16,13 +16,32 @@ export const TS_PACKET = 188;
 /** Taille d'un paquet M2TS (Blu-ray, AVCHD — hors ISO/IEC 13818-1) : 4 octets d'horodatage, puis un paquet TS. */
 export const M2TS_PACKET = 192;
 
-/** Deux octets, poids fort d'abord. */
-const u16 = (b: Uint8Array, i: number): number =>
+/** L'octet `i`, 0 au-delà de la fin. @internal */
+export const u8 = (b: Uint8Array, i: number): number => b[i] ?? 0;
+
+/** Deux octets, poids fort d'abord. @internal */
+export const u16 = (b: Uint8Array, i: number): number =>
   ((b[i] ?? 0) << 8) | (b[i + 1] ?? 0);
 
 /** PID (13 bits) du paquet TS qui commence à `i`. */
 export const pidOf = (p: Uint8Array, i: number): number =>
   u16(p, i + 1) & 0x1fff;
+
+/**
+ * Le PID de la PMT du premier programme de la PAT qui s'ouvre au début du
+ * paquet `p` (§2.4.4.3) ; −1 : aucun.
+ * @internal
+ */
+export function pmtPidOf(p: Uint8Array): number {
+  // Section PAT : pointer_field, puis 8 octets d'en-tête ; 1er programme non nul.
+  const sec = 5 + u8(p, 4);
+  const len = u16(p, sec + 1) & 0xfff;
+  // Une longueur de section qui ment ne fait rien lire hors du paquet.
+  const end = Math.min(sec + 3 + len - 4, TS_PACKET);
+  for (let at = sec + 8; at + 4 <= end; at += 4)
+    if (u16(p, at) !== 0) return u16(p, at + 2) & 0x1fff;
+  return -1;
+}
 
 /**
  * La PAT et la PMT d'un début de flux TS (paquets de 188 octets), à remettre
@@ -43,17 +62,7 @@ export function psiOf(ts: Uint8Array): Uint8Array<ArrayBuffer> | null {
     if (((ts[i + 1] ?? 0) & 0x40) === 0) continue;
     if (pid === 0 && pat === null) {
       pat = ts.subarray(i, i + TS_PACKET);
-      // Section PAT : pointer_field, puis 8 octets d'en-tête ; 1er programme non nul.
-      const sec = i + 5 + (ts[i + 4] ?? 0);
-      const len = u16(ts, sec + 1) & 0xfff;
-      // Une longueur de section qui ment ne fait rien lire hors du paquet.
-      const end = Math.min(sec + 3 + len - 4, i + TS_PACKET);
-      for (let p = sec + 8; p + 4 <= end; p += 4) {
-        if (u16(ts, p) !== 0) {
-          pmtPid = u16(ts, p + 2) & 0x1fff;
-          break;
-        }
-      }
+      pmtPid = pmtPidOf(pat);
     } else if (pat !== null && pid === pmtPid) {
       const out = new Uint8Array(TS_PACKET * 2);
       out.set(pat);
@@ -88,9 +97,38 @@ export function isAdtsOnly(psi: Uint8Array): boolean {
   return streams.length > 0 && streams.every((s) => s.type === STREAM_ADTS);
 }
 
-/** Les flux que la PMT déclare (§2.4.4.8), dans son ordre. */
-function streamsOf(psi: Uint8Array): { type: number; pid: number }[] {
-  const streams: { type: number; pid: number }[] = [];
+/** Un flux déclaré par la PMT (ISO/IEC 13818-1 §2.4.4.8). */
+export interface ITsStream {
+  /** `stream_type` (tableau 2-34) : 0x1b H.264, 0x0f AAC en ADTS. */
+  readonly type: number;
+  readonly pid: number;
+  /** Code de langue ISO 639-2 de son descripteur (§2.6.18), en minuscules ; `null` : pas dite. */
+  readonly lang: string | null;
+}
+
+/** `descriptor_tag` du descripteur de langue (§2.6.18). */
+const LANGUAGE_TAG = 0x0a;
+
+/** La langue déclarée entre `from` et `to` (les descripteurs d'un flux). */
+function languageOf(b: Uint8Array, from: number, to: number): string | null {
+  for (let d = from; d + 5 <= to; d += 2 + (b[d + 1] ?? 0)) {
+    if (b[d] !== LANGUAGE_TAG) continue;
+    const code = String.fromCharCode(
+      b[d + 2] ?? 0,
+      b[d + 3] ?? 0,
+      b[d + 4] ?? 0,
+    ).toLowerCase();
+    return /^[a-z]{3}$/.test(code) ? code : null;
+  }
+  return null;
+}
+
+/**
+ * Les flux que la PMT de {@link psiOf} déclare (§2.4.4.8), dans son ordre.
+ * @internal
+ */
+export function streamsOf(psi: Uint8Array): ITsStream[] {
+  const streams: ITsStream[] = [];
   const i = TS_PACKET; // 2e paquet : la PMT
   if (psi[i] !== 0x47) return streams;
   const sec = i + 5 + (psi[i + 4] ?? 0);
@@ -98,8 +136,13 @@ function streamsOf(psi: Uint8Array): { type: number; pid: number }[] {
   const end = Math.min(sec + 3 + len - 4, i + TS_PACKET);
   const infoLen = u16(psi, sec + 10) & 0xfff;
   for (let p = sec + 12 + infoLen; p + 5 <= end;) {
-    streams.push({ type: psi[p] ?? 0, pid: u16(psi, p + 1) & 0x1fff });
-    p += 5 + (u16(psi, p + 3) & 0xfff);
+    const next = p + 5 + (u16(psi, p + 3) & 0xfff);
+    streams.push({
+      type: psi[p] ?? 0,
+      pid: u16(psi, p + 1) & 0x1fff,
+      lang: languageOf(psi, p + 5, Math.min(next, end)),
+    });
+    p = next;
   }
   return streams;
 }
@@ -114,6 +157,46 @@ export function payloadAt(ts: Uint8Array, i: number): number {
   if ((afc & 1) === 0) return i + TS_PACKET;
   return i + 4 + ((afc & 2) !== 0 ? 1 + (ts[i + 4] ?? 0) : 0);
 }
+
+/** Une date de 33 bits écrite sur 5 octets à `p` (§2.4.3.7). */
+const stampAt = (b: Uint8Array, p: number): number =>
+  (((b[p] ?? 0) >> 1) & 7) * 2 ** 30 +
+  (((b[p + 1] ?? 0) << 22) |
+    (((b[p + 2] ?? 0) >> 1) << 15) |
+    ((b[p + 3] ?? 0) << 7) |
+    ((b[p + 4] ?? 0) >> 1));
+
+/**
+ * Les dates du PES qui s'ouvre dans le paquet `i` (§2.4.3.7) ; `dts` vaut
+ * `pts` s'il n'est pas écrit. `null` : pas un début de PES, ou sans date.
+ * @internal
+ */
+export function pesTimes(
+  ts: Uint8Array,
+  i: number,
+): { pts: number; dts: number } | null {
+  const p = payloadAt(ts, i);
+  const end = i + TS_PACKET;
+  if (p + 14 > end) return null;
+  if (ts[p] !== 0 || ts[p + 1] !== 0 || ts[p + 2] !== 1) return null;
+  const flags = (ts[p + 7] ?? 0) >> 6; // PTS_DTS_flags
+  if ((flags & 2) === 0) return null;
+  const pts = stampAt(ts, p + 9);
+  const dts = flags === 3 && p + 19 <= end ? stampAt(ts, p + 14) : pts;
+  return { pts, dts };
+}
+
+/** Le PTS est un compteur de 33 bits à 90 kHz (§2.4.3.7). */
+const PTS_WRAP = 2 ** 33;
+
+/**
+ * `a − b` en unités de 90 kHz, tour de compteur compris : au plus un demi-tour.
+ * @internal
+ */
+export const ptsGap = (a: number, b: number): number => {
+  const turns = (a - b) / PTS_WRAP;
+  return (turns - Math.round(turns)) * PTS_WRAP;
+};
 
 /** Un flux élémentaire, et où chacun de ses octets se trouve dans le TS. */
 export interface IElementaryStreamMap {
