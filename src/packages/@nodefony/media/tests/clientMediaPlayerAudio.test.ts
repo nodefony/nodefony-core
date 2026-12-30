@@ -9,9 +9,11 @@ import { createPlayerAudio } from "../src/web/console/PlayerAudio";
 import type { IPlayerAudio } from "../src/web/console/PlayerAudio";
 import {
   asAudioContext,
+  asAudioNode,
   asElement,
   fakeAudioContext,
   fakeElement,
+  fakeNode,
   fakeWorkletNodeClass,
   recordingBus,
 } from "./fixtures/fakeAudioContext";
@@ -659,5 +661,40 @@ describe("lecteur — fin de vie", () => {
     const { tv, bus } = bench();
     await expect(tv.close()).resolves.toBeUndefined();
     expect(bus.events).toEqual([]);
+  });
+});
+
+describe("lecteur — le son décodé à côté de l'élément (WebKit)", () => {
+  it("lui seul entre dans la tranche, au volume et au muet de l'élément ; le départ débranche tout", async () => {
+    const { ctx, tv } = bench();
+    await tv.engine.session.unlock();
+    const video = Object.assign(new EventTarget(), fakeElement(), {
+      muted: false,
+      volume: 0.5,
+    });
+    const sound = fakeNode("decoded");
+    const other = fakeNode("decoded");
+    const attach = (node: IFakeNode) =>
+      tv.attach(asElement(video), "mse", asAudioNode(node));
+    attach(sound);
+    expect(tv.active).toBe(true);
+    const level = sound.to[0];
+    expect(level?.gain.value).toBe(0.5);
+    expect(level?.to).toHaveLength(1);
+    video.muted = true;
+    video.dispatchEvent(new Event("volumechange"));
+    expect(level?.gain.value).toBe(0);
+    // L'élément reste tiré (son image avance), mais à zéro.
+    const source = ctx.nodes.find((n) => n.type === "element");
+    expect(source?.to[0]?.gain.value).toBe(0);
+    // Un second branchement remplace le premier.
+    attach(other);
+    expect(sound.to).toHaveLength(0);
+    tv.detach();
+    expect(other.to).toHaveLength(0);
+    expect(tv.active).toBe(false);
+    video.muted = false;
+    video.dispatchEvent(new Event("volumechange"));
+    expect(level?.gain.value).toBe(0);
   });
 });

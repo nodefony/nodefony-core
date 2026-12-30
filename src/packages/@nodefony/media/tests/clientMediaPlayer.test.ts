@@ -13,6 +13,7 @@ import {
   createPlayer,
   entryUrl,
   forgetPaffProbes,
+  hlsAudioRelay,
   manifestUrl,
   probePaff,
   withQuery,
@@ -178,6 +179,7 @@ class FakeHls {
     MANIFEST_PARSED: "hlsManifestParsed",
     LEVEL_LOADED: "hlsLevelLoaded",
     LEVEL_UPDATED: "hlsLevelUpdated",
+    BUFFER_APPENDING: "hlsBufferAppending",
     BUFFER_APPENDED: "hlsBufferAppended",
     BUFFER_FLUSHING: "hlsBufferFlushing",
     BUFFER_FLUSHED: "hlsBufferFlushed",
@@ -231,6 +233,12 @@ class FakeHls {
   }
   on(event: string, run: Handler): void {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), run]);
+  }
+  off(event: string, run: Handler): void {
+    this.handlers.set(
+      event,
+      (this.handlers.get(event) ?? []).filter((h) => h !== run),
+    );
   }
   emit(event: string, data: unknown): void {
     for (const run of this.handlers.get(event) ?? []) run(event, data);
@@ -430,6 +438,68 @@ describe("player — choix du moteur", () => {
     expect(detached).toBe(1);
     r.player.destroy();
     expect(detached).toBe(2);
+  });
+
+  it("`hlsAudioRelay` : une cible branchée en cours de lecture reçoit l'initialisation, ce qui est gardé, puis la suite", async () => {
+    const relay = hlsAudioRelay();
+    const r = await rig({ hlsAttach: relay.attach });
+    const box = (kind: string, n: number) =>
+      Uint8Array.from([
+        0,
+        0,
+        0,
+        9,
+        ...Array.from(kind, (c) => c.charCodeAt(0)),
+        n,
+      ]);
+    const send = (kind: string, n: number, type = "audio") =>
+      lastHls().emit(FakeHls.Events.BUFFER_APPENDING, {
+        type,
+        data: box(kind, n),
+        offset: 2,
+      });
+    send("ftyp", 0);
+    send("moof", 99, "video");
+    for (let i = 1; i <= 60; i++) send("moof", i);
+    const targets: { got: (number | undefined)[]; closed: boolean }[] = [];
+    const make = () => {
+      const t = { got: [] as (number | undefined)[], closed: false };
+      targets.push(t);
+      return {
+        append: (b: Uint8Array, offset?: number) => {
+          expect(offset).toBe(2);
+          t.got.push(b[8]);
+        },
+        flush: () => t.got.push(-1),
+        close: () => {
+          t.closed = true;
+        },
+      };
+    };
+    r.video.playbackRate = 1.05;
+    const stop = relay.connect(make);
+    // L'initialisation, partie de la mémoire bornée, est tenue à part.
+    expect(targets[0]?.got).toEqual([
+      0,
+      ...Array.from({ length: 40 }, (_, i) => 21 + i),
+    ]);
+    // La cible ne suit pas une vitesse ≠ 1.
+    expect(lastHls().config["maxLiveSyncPlaybackRate"]).toBe(1);
+    expect(r.video.playbackRate).toBe(1);
+    send("moof", 61);
+    expect(targets[0]?.got.at(-1)).toBe(61);
+    // Un nouveau chargement : une cible neuve, sans les dates d'avant.
+    r.player.reload();
+    await Promise.resolve();
+    expect(targets.map((t) => t.closed)).toEqual([true, false]);
+    expect(targets[1]?.got).toEqual([]);
+    send("ftyp", 7);
+    expect(targets[1]?.got).toEqual([7]);
+    stop();
+    expect(targets[1]?.closed).toBe(true);
+    send("moof", 8);
+    expect(targets).toHaveLength(2);
+    expect(targets[1]?.got).toEqual([7]);
   });
 
   it("`autoplay: false` ne lance pas la lecture", async () => {

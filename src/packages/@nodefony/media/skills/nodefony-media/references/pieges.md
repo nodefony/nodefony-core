@@ -139,6 +139,14 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     −180 dB en pause ; prise Safari TV seule −30 à −36 dB, −91 dB en pause. Le choisir par
     réglage de l'application (WebKit), pas par défaut partout : dans Chrome, l'horloge d'une
     `<video>` MSE muette fait des marches d'une image (40 ms) que le pont doit rattraper.
+    **Un panneau de son ouvert en cours de lecture** (2026-12-30) : `hlsAudioRelay` garde
+    l'initialisation et les derniers ajouts, et `createPlayerAudio.attach(video, "mse", sound)`
+    met ce son dans la tranche. Mesuré dans Safari 27.2 : barres vivantes, 0 image perdue sur
+    20 s, son retrouvé après un changement de chaîne. Contrôle : `scripts/playerSoundSafari.mjs`.
+  - **Panneau dans un lecteur de téléphone** : ouvert DANS le lecteur, il est coupé et son bouton
+    de fermeture part avec le défilement. Une feuille en bas de l'écran, dans la couche du dessus
+    (`popover="manual"`), en-tête hors de la zone qui défile, et le ✕ en `flex: none` : à 320 px,
+    une mesure trop large le poussait dehors. Contrôle : `scripts/phoneLayout.mjs`.
   - **Safari 27, `texImage2D(video)` peut livrer une image VIDE alors que `readyState` vaut 4** (HLS
     natif, surtout quand la page se recharge et que la vidéo reste en pause). La prendre donne du
     noir, et une taille impossible à mesurer : le canvas restait à la taille annoncée, d'où une

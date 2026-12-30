@@ -52,7 +52,16 @@ export interface IPlayerAudio {
   /** Le son d'un élément traverse la tranche. */
   readonly active: boolean;
   /** Branche le `<video>` (source `music`). Lève `MediaRouteError` (cf le moteur). */
-  attach(video: HTMLMediaElement, transport: MediaTransport): void;
+  /**
+   * `sound` : le son de l'élément, décodé à côté (`openLiveAudio`) — sous
+   * WebKit, celui d'une `<video>` MSE n'entre pas dans Web Audio (silence).
+   * L'élément est alors tu, son volume et son muet suivis.
+   */
+  attach(
+    video: HTMLMediaElement,
+    transport: MediaTransport,
+    sound?: AudioNode,
+  ): void;
   detach(): void;
   release(): Promise<void>;
   close(): Promise<void>;
@@ -99,6 +108,38 @@ export function createPlayerAudio(
   let loudnessStatus: LoudnessStatus = "off";
   let watching = false;
   let wasActive = false;
+  /** Débranche le son décodé à côté de l'élément. */
+  let unside: (() => void) | null = null;
+  const dropSide = () => {
+    unside?.();
+    unside = null;
+  };
+  /** Le son `sound` dans la tranche, à la place de celui de l'élément. */
+  const beside = (
+    ctx: AudioContext,
+    video: HTMLMediaElement,
+    sound: AudioNode,
+    into: AudioNode,
+  ): AudioNode => {
+    // L'élément, tiré mais tu : non branché, son image n'avancerait plus.
+    const hush = ctx.createGain();
+    hush.gain.value = 0;
+    hush.connect(ctx.destination);
+    const level = ctx.createGain();
+    const follow = () => {
+      level.gain.value = video.muted ? 0 : video.volume;
+    };
+    follow();
+    video.addEventListener("volumechange", follow);
+    sound.connect(level).connect(into);
+    unside = () => {
+      video.removeEventListener("volumechange", follow);
+      sound.disconnect(level);
+      level.disconnect();
+      hush.disconnect();
+    };
+    return hush;
+  };
   const isActive = () => engine.attached !== null && strip !== null;
   const changed = () => {
     const now = isActive();
@@ -202,7 +243,7 @@ export function createPlayerAudio(
     get active() {
       return isActive();
     },
-    attach(video, transport) {
+    attach(video, transport, sound) {
       const source = { kind: "music", transport } as const;
       const refusal = engine.refusal(video, source);
       const ctx = engine.session.context;
@@ -211,25 +252,33 @@ export function createPlayerAudio(
           refusal ?? new MediaRouteError("not-running", "contexte audio absent")
         );
       const s = ensureStrip(ctx);
-      engine.attach(video, source, s.input);
+      dropSide();
+      engine.attach(
+        video,
+        source,
+        sound === undefined ? s.input : beside(ctx, video, sound, s.input),
+      );
       s.apply(wanted);
       syncLoudness();
       changed();
     },
     detach() {
       closeMeters();
+      dropSide();
       engine.detach();
       syncLoudness();
       changed();
     },
     async release() {
       closeMeters();
+      dropSide();
       dropLoudness();
       await engine.release();
       changed();
     },
     async close() {
       closeMeters();
+      dropSide();
       // Un relevé resté en file dans le port ne doit plus rien publier.
       dropLoudness();
       strip = null;

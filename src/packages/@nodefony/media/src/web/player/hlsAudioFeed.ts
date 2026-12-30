@@ -47,6 +47,91 @@ const feed =
     };
   };
 
+/** Ajouts gardés pour une cible qui arrive en cours de route : ~40 s à un segment par seconde. */
+const KEPT = 40;
+
+/** Une cible, et sa fin. */
+export interface IAudioRelayTarget extends IAudioAppendTarget {
+  close(): unknown;
+}
+
+export interface IHlsAudioRelay {
+  /** Le branchement : `createPlayer(el, { hlsAttach: relay.attach })`. */
+  readonly attach: HlsAttach;
+  /**
+   * Une cible NEUVE par instance hls.js (ses dates repartent de zéro) :
+   * maintenant, avec l'initialisation et ce qui est gardé, puis à chaque
+   * chargement. Rend l'arrêt.
+   */
+  connect(make: () => IAudioRelayTarget): () => void;
+}
+
+/**
+ * Le même son, pour une cible branchée EN COURS de lecture (un panneau qu'on
+ * ouvre) : elle a manqué l'initialisation. Les derniers ajouts sont donc
+ * recopiés et rejoués. La cible ne suit pas une vitesse ≠ 1 : tant qu'elle est
+ * là, hls.js ne rattrape plus le direct en accélérant.
+ */
+export function hlsAudioRelay(): IHlsAudioRelay {
+  type Op = (target: IAudioAppendTarget) => void;
+  /** Une initialisation commence par `ftyp` (W3C, « ISO BMFF Byte Stream Format », §3). */
+  const isInit = (b: Uint8Array): boolean =>
+    String.fromCharCode(...b.subarray(4, 8)) === "ftyp";
+  let init: Op | null = null;
+  let kept: { readonly op: Op; readonly init: boolean }[] = [];
+  let make: (() => IAudioRelayTarget) | null = null;
+  let target: IAudioRelayTarget | null = null;
+  let steady: (() => void) | null = null;
+  const keep = (op: Op, first: boolean): void => {
+    kept.push({ op, init: first });
+    if (kept.length > KEPT) {
+      const old = kept.shift();
+      if (old?.init === true) init = old.op;
+    }
+    if (target !== null) op(target);
+  };
+  const open = (): void => {
+    target?.close();
+    target = make?.() ?? null;
+    if (target === null) return;
+    steady?.();
+    init?.(target);
+    for (const k of kept) k.op(target);
+  };
+  return {
+    attach(hls, Hls) {
+      init = null;
+      kept = [];
+      steady = () => {
+        hls.config.maxLiveSyncPlaybackRate = 1;
+        if (hls.media !== null && hls.media.playbackRate > 1)
+          hls.media.playbackRate = 1;
+      };
+      open();
+      const off = hlsAudioFeed({
+        append(bytes, offsetS) {
+          const copy = bytes.slice();
+          keep((t) => t.append(copy, offsetS), isInit(copy));
+        },
+        flush: (from, to) => keep((t) => t.flush(from, to), false),
+      })(hls, Hls);
+      return () => {
+        off?.();
+        steady = null;
+      };
+    },
+    connect(next) {
+      make = next;
+      open();
+      return () => {
+        if (make !== next) return;
+        make = null;
+        open();
+      };
+    },
+  };
+}
+
 /** Le branchement : `createPlayer(el, { hlsAttach: hlsAudioFeed(cible) })`. */
 export const hlsAudioFeed = feed(carriesAudio);
 /** Le même pour l'image (`openLiveVideo`) : la cible ne garde que la piste vidéo. */
