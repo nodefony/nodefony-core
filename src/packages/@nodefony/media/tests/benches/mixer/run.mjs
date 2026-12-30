@@ -9,6 +9,8 @@
  *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
  *                   `safaridriver --enable`, et « Autoriser l'automatisation
  *                   à distance » dans Safari) ; défaut : Chrome
+ *   --firefox       Firefox par WebDriver BiDi, profil jetable ; sa fenêtre doit
+ *                   rester visible (recouverte, il cesse de donner les images)
  *   --q <a,b>       les variantes, séparées par des virgules (chacune une
  *                   requête : `worker=0&rec=1`) ; défaut : celles du banc
  *   --fois <n>      rejoue la suite des variantes n fois, et rend le bilan
@@ -35,6 +37,7 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, loadavg, tmpdir } from "node:os";
@@ -101,7 +104,7 @@ const BENCHES = {
     timeoutS: 40,
   },
   // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
-  incrust: { q: "worker=1,worker=0", timeoutS: 40 },
+  incrust: { q: "worker=1,worker=0", timeoutS: 75 },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.
@@ -112,6 +115,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     safari: { type: "boolean", default: false },
+    firefox: { type: "boolean", default: false },
     q: { type: "string" },
     fois: { type: "string" },
     chrome: { type: "string" },
@@ -571,8 +575,91 @@ async function safari() {
   }
 }
 
+// ── Firefox (WebDriver BiDi) ─────────────────────────────────────────────
+async function firefox() {
+  const port = 9600 + Math.floor(Math.random() * 90);
+  const profile = mkdtempSync(join(tmpdir(), "nodefony-mixer-ff-"));
+  writeFileSync(
+    join(profile, "user.js"),
+    [
+      'user_pref("media.autoplay.default", 0);',
+      'user_pref("browser.shell.checkDefaultBrowser", false);',
+      'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
+      'user_pref("browser.aboutwelcome.enabled", false);',
+    ].join("\n"),
+  );
+  const proc = spawn(
+    "/Applications/Firefox.app/Contents/MacOS/firefox",
+    [
+      "--remote-debugging-port",
+      String(port),
+      "--profile",
+      profile,
+      "--no-remote",
+      "--new-instance",
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  try {
+    let ws = null;
+    for (let i = 0; i < 60 && ws === null; i++) {
+      await wait(500);
+      ws = await new Promise((resolve) => {
+        const w = new WebSocket(`ws://127.0.0.1:${port}/session`);
+        w.addEventListener("open", () => resolve(w));
+        w.addEventListener("error", () => resolve(null));
+      });
+    }
+    if (ws === null) throw new Error("Firefox n'ouvre pas son port");
+    let id = 0;
+    const pending = new Map();
+    ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      pending.get(m.id)?.(m);
+      pending.delete(m.id);
+    });
+    const send = (method, params) =>
+      new Promise((resolve) => {
+        const i = ++id;
+        pending.set(i, resolve);
+        ws.send(JSON.stringify({ id: i, method, params }));
+      });
+    const session = await send("session.new", { capabilities: {} });
+    console.log(
+      `navigateur : Firefox ${session.result?.capabilities?.browserVersion}`,
+    );
+    const tree = await send("browsingContext.getTree", {});
+    const context = tree.result.contexts[0].context;
+    for (const q of variants) {
+      await send("browsingContext.navigate", {
+        context,
+        url: pageUrl(q, false),
+        wait: "complete",
+      });
+      let state = null;
+      for (let i = 0; i < limitS(q) * 2; i++) {
+        await wait(500);
+        const r = await send("script.evaluate", {
+          expression: "JSON.stringify(globalThis.R ?? null)",
+          target: { context },
+          awaitPromise: false,
+        });
+        state = JSON.parse(r.result?.result?.value ?? "null");
+        if (state?.done) break;
+      }
+      show(q, state?.done ? (state.error ?? state.result) : "délai dépassé");
+    }
+    ws.close();
+  } finally {
+    proc.kill();
+    await wait(1000);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
 try {
-  await (values.safari ? safari() : chrome());
+  await (values.safari ? safari() : values.firefox ? firefox() : chrome());
 } finally {
   server.close();
 }

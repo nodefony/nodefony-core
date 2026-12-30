@@ -6,6 +6,7 @@ commande, dans un **vrai navigateur affiché** (le GPU de la machine) :
 ```sh
 node frontend/src/tests/benches/mixer/run.mjs <banc>            # Chrome
 node frontend/src/tests/benches/mixer/run.mjs <banc> --safari   # Safari (safaridriver)
+node frontend/src/tests/benches/mixer/run.mjs <banc> --firefox  # Firefox (WebDriver BiDi)
 node frontend/src/tests/benches/mixer/run.mjs mixer --q "worker=1&rec=1"
 node frontend/src/tests/benches/mixer/run.mjs decompte --fois 5  # 5 passages, bilan verts / total
 ```
@@ -40,6 +41,10 @@ d'images ».
   (le coût par fil de la page réelle). La leçon des vumètres : le banc isolé a menti.
 - **Chrome** est lancé en fenêtre, avec un profil jetable, sans mise en veille des vidéos ni des
   minuteurs en arrière-plan.
+- **Firefox** : sa fenêtre doit rester visible. Recouverte, il ne donne plus aucune image des
+  vidéos (`videos[].montrees` à 0) : le passage ne dit alors rien du mélangeur.
+- **Une cadence se mesure sur de vraies vidéos** : un canvas repeint par un minuteur de la page
+  ne tient pas 25 images/s, sans que le mélangeur y soit pour rien.
 - **Safari** : une fois, `safaridriver --enable`, puis « Autoriser l'automatisation à distance »
   (menu Développement). Safari exige un clic pour lire une vidéo : `run.mjs` clique le bouton
   `go` de la page.
@@ -55,6 +60,19 @@ d'images ».
 - **`mixer` avec prise, machine chargée** (charge 6 sur 12 cœurs, un autre navigateur ouvert) :
   Safari 5 images sautées sur 250, Chrome aucune. Les chiffres de l'ADR (0 sautée) ont été pris
   machine calme : rejouer au calme avant de conclure. **C**
+
+## L'incrustation (2026-12-30, Mac Intel, deux vidéos 1080p, un passage sauf mention)
+
+| Navigateur                | Sans            | Avec            | Un dessin avec |
+| ------------------------- | --------------- | --------------- | -------------- |
+| Chrome 159                | 24,0 à 24,7 i/s | 23,3 à 24,2 i/s | 0,5 ms         |
+| Safari 27.2 (4 variantes) | 25 i/s          | 24,5 à 25 i/s   | 1 ms           |
+| Firefox 162               | 19,5 à 24,5 i/s | 15 i/s          | 27 ms          |
+
+Les pixels sont justes dans les trois. Dans Firefox, deux images 1080p vivantes à l'antenne ne
+tiennent pas 25 images/s ; que ce soit l'envoi de l'image à la carte graphique (`texImage2D`) est
+une hypothèse, pas mesurée. Un passage de Safari a rendu 0 image, une fois, avant que le banc ne
+compte ce que montrent les vidéos : pas revu en 4 variantes, cause inconnue.
 
 ## Comment c'est fait
 

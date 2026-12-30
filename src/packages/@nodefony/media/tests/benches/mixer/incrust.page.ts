@@ -4,15 +4,20 @@
 // plein écran — et la cadence, sans et avec elle.
 //
 // Requête : worker=0 (rendu dans la page).
-import { createMixer, fromTrack } from "#media/web/mixer";
+import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
 import type { InsetCorner } from "#media/switcher";
-import { query, stageCanvas, start, wait } from "./page";
+import { playVideos, query, stageCanvas, start, wait } from "./page";
 
 const W = 1920;
 const H = 1080;
 
 start(async () => {
-  // Des aplats, pas la mire : elle contient toutes les couleurs.
+  // La cadence se mesure sur de vraies vidéos : un canvas repeint par un
+  // minuteur de la page ne tient pas 25 images/s, même sans incrustation.
+  const [film, petit] = await playVideos("a.mp4", "b.mp4");
+  if (film === undefined || petit === undefined)
+    throw new Error("vidéos de test absentes");
+  // Les pixels, sur des aplats, pas la mire : elle contient toutes les couleurs.
   const tvScene = stageCanvas(W, H);
   const scene = stageCanvas(640, 360);
   const tvCtx = tvScene.getContext("2d");
@@ -101,7 +106,6 @@ start(async () => {
   const fps: Record<string, number> = {};
   const all = [middle.tl, middle.tr, middle.bl, middle.br] as const;
   seen.sans = await at(...all);
-  fps.sans = await rate(4000);
   const order = ["tl", "tr", "bl", "br"] as const;
   for (const corner of order) {
     mixer.setInset({ id: "cam", corner, size: 0.3 });
@@ -115,9 +119,6 @@ start(async () => {
     [x.r, H - 43 - 324 + 10],
     [x.r, H - 43 - 324 - 10],
   );
-  const before = await mixer.stats();
-  fps.avec = await rate(4000);
-  const after = await mixer.stats();
   const repos = mixer.resting("cam");
   // Au noir complet, plus rien ne sort (rien ne change) : la dernière image lue.
   mixer.fadeToBlack();
@@ -135,9 +136,40 @@ start(async () => {
   mixer.cut();
   await wait(400);
   seen.retour = await at(...all);
+  // La cadence, sur les vidéos.
+  clearInterval(painting);
+  mixer.remove("cam");
+  mixer.add("film", fromVideo(film));
+  mixer.add("petit", fromVideo(petit));
+  mixer.setPreview("film");
+  mixer.cut();
+  mixer.remove("tv");
+  await wait(1500);
+  // Ce que le navigateur montre des vidéos : si lui s'arrête, le mélangeur n'y est pour rien.
+  const shown = [0, 0];
+  [film, petit].forEach((v, i) => {
+    const count = (): void => {
+      shown[i] = (shown[i] ?? 0) + 1;
+      v.requestVideoFrameCallback(count);
+    };
+    v.requestVideoFrameCallback(count);
+  });
+  const played = performance.now();
+  fps.sans = await rate(6000);
+  const alone = await mixer.stats();
+  mixer.setInset({ id: "petit", corner: "br", size: 0.3 });
+  await wait(1000);
+  const before = await mixer.stats();
+  fps.avec = await rate(6000);
+  const after = await mixer.stats();
+  const span = (performance.now() - played) / 1000;
+  const videos = [film, petit].map((v, i) => ({
+    montrees: Math.round(((shown[i] ?? 0) / span) * 10) / 10,
+    arretee: v.paused,
+    a: Math.round(v.currentTime * 10) / 10,
+  }));
   const inWorker = mixer.inWorker;
   mixer.close();
-  clearInterval(painting);
 
   const expected: Readonly<Record<string, string>> = {
     sans: "tv tv tv tv",
@@ -156,12 +188,14 @@ start(async () => {
       wrong.length === 0 &&
       tombee &&
       !repos &&
-      (fps.avec ?? 0) > 24 &&
-      (fps.avec ?? 0) < 26,
+      // Ce qu'elle coûte : la cadence avec elle contre la cadence sans.
+      (fps.avec ?? 0) > (fps.sans ?? 0) - 1.5 &&
+      (fps.sans ?? 0) > 20,
     inWorker,
     wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
     fps,
-    drawMs: after?.drawMs ?? null,
+    drawMs: { sans: alone?.drawMs ?? null, avec: after?.drawMs ?? null },
+    videos,
     direct: (after?.direct ?? 0) - (before?.direct ?? 0),
   };
 });
