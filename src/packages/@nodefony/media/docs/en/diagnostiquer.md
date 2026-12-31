@@ -3,7 +3,7 @@ title: "Troubleshooting"
 description: "Start from what you see or hear, measure each step, and find out whether the file, the server or the page is at fault."
 lang: en
 translationOf: ../diagnostiquer.md
-sourceHash: deecc4d55e77
+sourceHash: 730e63be1518
 module: "@nodefony/media"
 topic: media-diagnostiquer
 audience: [developer]
@@ -23,11 +23,11 @@ source: "skill/scripts"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Symptom | What you see or hear, not what you suspect. |
-| CORS | The permission another site gives your page to read its files. |
-| CSP | The list of what your own page is allowed to load. |
+| Term    | Meaning                                                        |
+| ------- | -------------------------------------------------------------- |
+| Symptom | What you see or hear, not what you suspect.                    |
+| CORS    | The permission another site gives your page to read its files. |
+| CSP     | The list of what your own page is allowed to load.             |
 
 ## What makes a good diagnosis?
 
@@ -53,21 +53,21 @@ node $S/hls-check.mjs https://example.org/live/index.m3u8 --live 2 --origin http
 node $S/levels.mjs take.mp4
 ```
 
-| Tool | What it tells you | What it needs |
-| --- | --- | --- |
-| `probe.mjs` | What the file contains, and what will trouble a browser | ffmpeg, ffprobe |
-| `decode-check.mjs` | Whether a segment really decodes | ffmpeg, ffprobe |
-| `hls-check.mjs` | Whether the server serves correct HLS, access permissions included | nothing |
-| `levels.mjs` | The loudness and the peaks | ffmpeg |
+| Tool               | What it tells you                                                  | What it needs   |
+| ------------------ | ------------------------------------------------------------------ | --------------- |
+| `probe.mjs`        | What the file contains, and what will trouble a browser            | ffmpeg, ffprobe |
+| `decode-check.mjs` | Whether a segment really decodes                                   | ffmpeg, ffprobe |
+| `hls-check.mjs`    | Whether the server serves correct HLS, access permissions included | nothing         |
+| `levels.mjs`       | The loudness and the peaks                                         | ffmpeg          |
 
 The exit code: `0` measured (read `warnings` anyway), `1` fault found, `2` wrong call or missing tool. If ffmpeg is not in your path, set `NF_FFMPEG_PATH` and `NF_FFPROBE_PATH`.
 
 ### No sound
 
-| Check | What to do |
-| --- | --- |
-| Is the sound unlocked? | If not, call `unlock()` inside a click. |
-| Is the connection refused? | If so, read `reason`, below. |
+| Check                                | What to do                                                           |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| Is the sound unlocked?               | If not, call `unlock()` inside a click.                              |
+| Is the connection refused?           | If so, read `reason`, below.                                         |
 | Is the channel strip's meter moving? | Yes: look after the strip (fader, mute, output). No: look before it. |
 
 ```ts
@@ -88,22 +88,22 @@ export async function diagnose(video: HTMLVideoElement): Promise<string> {
 }
 ```
 
-| `reason` | Fix |
-| --- | --- |
-| `not-cors` | Allow your page on the video's server, and put `crossorigin` on the tag. |
-| `native-hls` | Native HLS keeps its sound to itself: the console cannot take it. |
-| `not-ready` | Wait for the first frame before connecting. |
+| `reason`     | Fix                                                                      |
+| ------------ | ------------------------------------------------------------------------ |
+| `not-cors`   | Allow your page on the video's server, and put `crossorigin` on the tag. |
+| `native-hls` | Native HLS keeps its sound to itself: the console cannot take it.        |
+| `not-ready`  | Wait for the first frame before connecting.                              |
 
 ### Black screen, frozen picture, live stream cut off
 
-| Symptom | First step |
-| --- | --- |
-| Black screen right from the start | `probe.mjs` on the source, then the CSP messages in the console. |
-| The picture freezes and so does the sound | The audio context is suspended: `unlock()` inside a click. |
-| The picture freezes, page in the background | Normal: the browser is saving power. |
-| The live stream closes during a pause | The page no longer requests anything: `touch`, see [Serving a live stream](servir-un-direct.md). |
-| Startup is slow | Read `player.state?.timeline`, below. |
-| The LUFS measurement does not start | It needs HTTPS (or `localhost`), and a CSP that lets its module load. |
+| Symptom                                     | First step                                                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Black screen right from the start           | `probe.mjs` on the source, then the CSP messages in the console.                                 |
+| The picture freezes and so does the sound   | The audio context is suspended: `unlock()` inside a click.                                       |
+| The picture freezes, page in the background | Normal: the browser is saving power.                                                             |
+| The live stream closes during a pause       | The page no longer requests anything: `touch`, see [Serving a live stream](servir-un-direct.md). |
+| Startup is slow                             | Read `player.state?.timeline`, below.                                                            |
+| The LUFS measurement does not start         | It needs HTTPS (or `localhost`), and a CSP that lets its module load.                            |
 
 `timeline` gives four times since the start, in milliseconds: `manifestMs`, `segmentMs`, `bufferedMs`, `firstFrameMs`. The largest jump between two of them points to the culprit: the server before `segmentMs`, decoding after `bufferedMs`.
 

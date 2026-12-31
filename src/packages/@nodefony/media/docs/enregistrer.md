@@ -23,21 +23,21 @@ source: "web/capture"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Prise | Un enregistrement, du départ à l'arrêt. |
-| MP4 | Le format du fichier : tous les lecteurs l'ouvrent. |
-| Master | Ce qui part : c'est lui qu'on enregistre. |
-| Débit | La quantité de données par seconde : plus haut, plus fidèle et plus lourd. |
+| Terme  | Sens                                                                       |
+| ------ | -------------------------------------------------------------------------- |
+| Prise  | Un enregistrement, du départ à l'arrêt.                                    |
+| MP4    | Le format du fichier : tous les lecteurs l'ouvrent.                        |
+| Master | Ce qui part : c'est lui qu'on enregistre.                                  |
+| Débit  | La quantité de données par seconde : plus haut, plus fidèle et plus lourd. |
 
 ## Qu'est-ce qui s'enregistre ?
 
 Deux boutons, deux besoins.
 
-| Bouton | Où | Ce qu'il garde |
-| --- | --- | --- |
-| REC MP4 | Sous le master image. | L'image de l'antenne et le son du master, en stéréo. Sans image à l'antenne : le son seul. |
-| Enregistrer le master | Page Sorties. | Le son du master, en stéréo. |
+| Bouton                | Où                    | Ce qu'il garde                                                                             |
+| --------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
+| REC MP4               | Sous le master image. | L'image de l'antenne et le son du master, en stéréo. Sans image à l'antenne : le son seul. |
+| Enregistrer le master | Page Sorties.         | Le son du master, en stéréo.                                                               |
 
 ![La console entière : les tranches à gauche, le master image au milieu, les bus puis la tranche master à droite.](images/console-1600.webp "REC MP4 est sous le levier, avec sa qualité.")
 

@@ -3,7 +3,7 @@ title: "Processing the sound"
 description: "What a channel strip can correct, and how to insert a compressor and a limiter."
 lang: en
 translationOf: ../traiter-le-son.md
-sourceHash: 53db4294b444
+sourceHash: 9c750ea7d7a5
 module: "@nodefony/media"
 topic: media-traiter-le-son
 audience: [developer]
@@ -23,13 +23,13 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Low cut | A filter that removes useless lows: rumble, bumps, wind. |
-| Equalizer | Three tone settings: low, mid, high. |
-| Insert | A processor in the signal path: compressor, limiter, or your own. |
-| Compressor | It turns the sound down when it goes above a threshold. |
-| Limiter | A ceiling the sound does not go above. |
+| Term       | Meaning                                                           |
+| ---------- | ----------------------------------------------------------------- |
+| Low cut    | A filter that removes useless lows: rumble, bumps, wind.          |
+| Equalizer  | Three tone settings: low, mid, high.                              |
+| Insert     | A processor in the signal path: compressor, limiter, or your own. |
+| Compressor | It turns the sound down when it goes above a threshold.           |
+| Limiter    | A ceiling the sound does not go above.                            |
 
 ## What can be processed?
 
@@ -50,10 +50,10 @@ source: "web/console"
 
 The source kind decides what is allowed:
 
-| Kind | Allowed |
-| --- | --- |
-| `voice` | Everything, plus placement in space. |
-| `music` | Everything, plus automatic ducking under a voice. |
+| Kind        | Allowed                                                         |
+| ----------- | --------------------------------------------------------------- |
+| `voice`     | Everything, plus placement in space.                            |
+| `music`     | Everything, plus automatic ducking under a voice.               |
 | `broadcast` | The fader and the mute only: a received program is not altered. |
 
 ![The equalizer window of a channel strip: the response curve and its three bands.](../images/eq-n-1600.webp "The curve shows what the ear will hear. Here: low −6 dB, mid +4 dB at 2 kHz, high +2 dB.")

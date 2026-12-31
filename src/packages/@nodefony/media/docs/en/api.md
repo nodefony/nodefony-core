@@ -3,7 +3,7 @@ title: "The entry map"
 description: "Every public entry point of the library, where it runs, and a short example to copy."
 lang: en
 translationOf: ../api.md
-sourceHash: 6b683c81c7d4
+sourceHash: 281634af3c40
 module: "@nodefony/media"
 topic: media-api
 audience: [developer]
@@ -23,25 +23,25 @@ source: "nodefony"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
+| Term        | Meaning                                              |
+| ----------- | ---------------------------------------------------- |
 | Entry point | A public import path, such as `@nodefony/media/web`. |
-| Anywhere | Works in the page and on the server. |
+| Anywhere    | Works in the page and on the server.                 |
 
 ## What is an entry point?
 
 The library is split into small doors, so that your page only loads what it uses. The full signatures are in the installed types: your editor displays them.
 
-| You want to… | Entry point | Where |
-| --- | --- | --- |
-| Mix sound | `/web` | page |
-| Play a video | `/web/player/element` | page |
-| Open a microphone, a camera, a file | `/web/sources` | page |
-| Mix pictures | `/web/mixer` | page |
-| Record | `/web/capture` | page |
-| Serve a live stream or a recording | `@nodefony/media` | server |
-| Read or write an MP4 | `/format/mp4/demux`, `/format/mp4/mux` | anywhere |
-| Load your own WebAssembly | `/runtime`, see [Settings and WebAssembly](reglages-et-webassembly.md) | page |
+| You want to…                        | Entry point                                                            | Where    |
+| ----------------------------------- | ---------------------------------------------------------------------- | -------- |
+| Mix sound                           | `/web`                                                                 | page     |
+| Play a video                        | `/web/player/element`                                                  | page     |
+| Open a microphone, a camera, a file | `/web/sources`                                                         | page     |
+| Mix pictures                        | `/web/mixer`                                                           | page     |
+| Record                              | `/web/capture`                                                         | page     |
+| Serve a live stream or a recording  | `@nodefony/media`                                                      | server   |
+| Read or write an MP4                | `/format/mp4/demux`, `/format/mp4/mux`                                 | anywhere |
+| Load your own WebAssembly           | `/runtime`, see [Settings and WebAssembly](reglages-et-webassembly.md) | page     |
 
 ## How the library does it: pay for what you use
 
@@ -71,7 +71,8 @@ Place a sound around the listener. See [Placing a sound](placer-un-son.md).
 import { createConsole, type IAudioGraph } from "@nodefony/media/web";
 import { consolePlacement } from "@nodefony/media/web/spatial";
 
-export const desk = (graph: IAudioGraph) => createConsole(graph, { spatial: consolePlacement });
+export const desk = (graph: IAudioGraph) =>
+  createConsole(graph, { spatial: consolePlacement });
 ```
 
 ### `@nodefony/media/web/spatial/ku100`
@@ -79,7 +80,8 @@ export const desk = (graph: IAudioGraph) => createConsole(graph, { spatial: cons
 The headphone filters, to load only for [binaural](binaural.md) listening.
 
 ```ts
-export const loadDecoder = async () => (await import("@nodefony/media/web/spatial/ku100")).KU100;
+export const loadDecoder = async () =>
+  (await import("@nodefony/media/web/spatial/ku100")).KU100;
 ```
 
 ### `@nodefony/media/web/spatial/ui`
@@ -92,7 +94,12 @@ import { createPlacementController } from "@nodefony/media/web/spatial/ui";
 export const map = (canvas: HTMLCanvasElement) =>
   createPlacementController(
     { canvas },
-    { mode: { mode: "binaural" }, sources: [], selected: "", onPlace: (id, patch) => console.info(id, patch) },
+    {
+      mode: { mode: "binaural" },
+      sources: [],
+      selected: "",
+      onPlace: (id, patch) => console.info(id, patch),
+    },
   );
 ```
 
@@ -123,7 +130,8 @@ The same player without the tag, on your own `<video>`.
 ```ts
 import { createPlayer } from "@nodefony/media/web/player";
 
-export const play = (video: HTMLVideoElement, url: string) => createPlayer(video, { source: { url, live: false } });
+export const play = (video: HTMLVideoElement, url: string) =>
+  createPlayer(video, { source: { url, live: false } });
 ```
 
 ### `@nodefony/media/web/video`
@@ -133,7 +141,8 @@ Deinterlace broadcast video.
 ```ts
 import { deinterlace } from "@nodefony/media/web/video";
 
-export const smooth = (video: HTMLVideoElement, canvas: HTMLCanvasElement) => deinterlace(video, canvas);
+export const smooth = (video: HTMLVideoElement, canvas: HTMLCanvasElement) =>
+  deinterlace(video, canvas);
 ```
 
 ### `@nodefony/media/web/mixer`
@@ -187,7 +196,8 @@ Follow the sound of a live stream played by a tag, to feed it to the audio graph
 ```ts
 import { openLiveAudio } from "@nodefony/media/web/container/live";
 
-export const follow = (element: HTMLVideoElement, context: AudioContext) => openLiveAudio({ context, element });
+export const follow = (element: HTMLVideoElement, context: AudioContext) =>
+  openLiveAudio({ context, element });
 ```
 
 ### `@nodefony/media/web/container/waveform`
@@ -207,7 +217,8 @@ A clock shared by sound and picture, and its display in hours, minutes, seconds,
 ```ts
 import { createRegie, timecodeOf } from "@nodefony/media/web/clock";
 
-export const clock = (context: AudioContext) => timecodeOf(createRegie(context).now(), 25);
+export const clock = (context: AudioContext) =>
+  timecodeOf(createRegie(context).now(), 25);
 ```
 
 ## On the server
@@ -219,7 +230,8 @@ The two services: [serving a live stream](servir-un-direct.md), [playing back re
 ```ts
 import type { IMediaLive } from "@nodefony/media";
 
-export const audience = (live: IMediaLive) => live.lives().map((l) => l.present);
+export const audience = (live: IMediaLive) =>
+  live.lives().map((l) => l.present);
 ```
 
 ### `@nodefony/media/server`
@@ -230,7 +242,8 @@ The same building blocks without Nodefony: HLS assistant and relay, writing a li
 import { open } from "node:fs/promises";
 import { fileByteSource } from "@nodefony/media/server";
 
-export const bytes = async (path: string) => fileByteSource(await open(path, "r"));
+export const bytes = async (path: string) =>
+  fileByteSource(await open(path, "r"));
 ```
 
 ## Anywhere
@@ -253,7 +266,14 @@ Segment an MPEG-TS and write HLS playlists.
 ```ts
 import { planSegments, vodPlaylist } from "@nodefony/media/format";
 
-const cuts = planSegments([{ ms: 0, offsetBytes: 0 }, { ms: 6000, offsetBytes: 940_000 }], 1_880_000, 6000);
+const cuts = planSegments(
+  [
+    { ms: 0, offsetBytes: 0 },
+    { ms: 6000, offsetBytes: 940_000 },
+  ],
+  1_880_000,
+  6000,
+);
 vodPlaylist(cuts, (n) => `${n}.ts`);
 ```
 
@@ -275,7 +295,8 @@ Read an MP4: tracks, duration, samples. See [Formats and standards](formats-et-n
 import type { IByteSource } from "@nodefony/media/format/core";
 import { Mp4Demuxer } from "@nodefony/media/format/mp4/demux";
 
-export const duration = async (source: IByteSource) => (await new Mp4Demuxer(source).open()).durationS;
+export const duration = async (source: IByteSource) =>
+  (await new Mp4Demuxer(source).open()).durationS;
 ```
 
 ### `@nodefony/media/format/mp4/mux`

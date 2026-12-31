@@ -3,7 +3,7 @@ title: "Sources"
 description: "Open a microphone, a camera, a radio, a file or a shared screen the same way, and swap one for another."
 lang: en
 translationOf: ../sources.md
-sourceHash: fd0f9d962810
+sourceHash: c6abedff1be9
 module: "@nodefony/media"
 topic: media-sources
 audience: [developer]
@@ -23,13 +23,13 @@ source: "web/sources"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Source | Whatever brings in sound, a picture, or both. |
-| Driver | What knows how to open one type of source. |
-| Registry | The object that opens sources and knows who is using them. |
-| Channel strip | The console channel the source feeds. |
-| Gesture | A click or a key press: the browser requires one for a microphone or for sound. |
+| Term          | Meaning                                                                         |
+| ------------- | ------------------------------------------------------------------------------- |
+| Source        | Whatever brings in sound, a picture, or both.                                   |
+| Driver        | What knows how to open one type of source.                                      |
+| Registry      | The object that opens sources and knows who is using them.                      |
+| Channel strip | The console channel the source feeds.                                           |
+| Gesture       | A click or a key press: the browser requires one for a microphone or for sound. |
 
 ## What is a source?
 
@@ -57,27 +57,38 @@ flowchart LR
 
 ## How the library does it: one driver per type
 
-| Driver | Opens | Tested |
-| --- | --- | --- |
-| `micDriver` | A microphone, with no browser processing | Chrome; never Firefox |
-| `cameraDriver` | A camera and its microphone, 1280 × 720 at 25 frames per second | Chrome, Safari; never Firefox |
-| `shareDriver` | A screen, a window or a tab | Chrome; Safari refuses a window |
-| `httpStreamDriver` | A web radio | Chrome, Safari |
-| `hlsDriver` | An HLS stream, sound and picture | Chrome |
-| `fileDriver` | A local file, one source per audio track | Chrome |
-| `barsDriver`, `plugeDriver`, `noiseDriver` | Color bars, black level setup, noise | Chrome |
+| Driver                                     | Opens                                                           | Tested                          |
+| ------------------------------------------ | --------------------------------------------------------------- | ------------------------------- |
+| `micDriver`                                | A microphone, with no browser processing                        | Chrome; never Firefox           |
+| `cameraDriver`                             | A camera and its microphone, 1280 × 720 at 25 frames per second | Chrome, Safari; never Firefox   |
+| `shareDriver`                              | A screen, a window or a tab                                     | Chrome; Safari refuses a window |
+| `httpStreamDriver`                         | A web radio                                                     | Chrome, Safari                  |
+| `hlsDriver`                                | An HLS stream, sound and picture                                | Chrome                          |
+| `fileDriver`                               | A local file, one source per audio track                        | Chrome                          |
+| `barsDriver`, `plugeDriver`, `noiseDriver` | Color bars, black level setup, noise                            | Chrome                          |
 
 ### In code
 
 ```ts
 import type { IAudioGraph, IConsole } from "@nodefony/media/web";
-import { cameraDriver, createSources, isSourceError, micDriver, openStrip } from "@nodefony/media/web/sources";
+import {
+  cameraDriver,
+  createSources,
+  isSourceError,
+  micDriver,
+  openStrip,
+} from "@nodefony/media/web/sources";
 
-export async function wireMic(graph: IAudioGraph, desk: IConsole, button: HTMLButtonElement): Promise<void> {
+export async function wireMic(
+  graph: IAudioGraph,
+  desk: IConsole,
+  button: HTMLButtonElement,
+): Promise<void> {
   const sources = createSources(
     {
       context: graph.context,
-      element: (element, transport) => graph.elementNode({ element, transport }),
+      element: (element, transport) =>
+        graph.elementNode({ element, transport }),
       input: (input) => graph.inputNode(input),
     },
     { mic: micDriver("Microphones"), camera: cameraDriver("Cameras") },
@@ -102,7 +113,10 @@ The browser asks for access to the microphone. The channel strip opens closed (`
 ```ts
 import type { IConsoleSource, ISourceStrip } from "@nodefony/media/web/sources";
 
-export async function swap(strip: ISourceStrip, next: IConsoleSource): Promise<void> {
+export async function swap(
+  strip: ISourceStrip,
+  next: IConsoleSource,
+): Promise<void> {
   await strip.setInput({ source: next }, { closed: true });
 }
 ```
@@ -111,19 +125,19 @@ Between two sources of the same kind, the change is a 30 ms crossfade. Otherwise
 
 ### Know what state a source is in
 
-| `state.phase` | What is happening |
-| --- | --- |
-| `ready` | It is delivering. |
-| `waiting` | It is waiting: network, busy device. |
-| `lost` | Lost. A live stream or a device recovers by itself when it comes back. |
-| `closed` | Finished. A screen share stopped by the person ends up here. |
+| `state.phase` | What is happening                                                      |
+| ------------- | ---------------------------------------------------------------------- |
+| `ready`       | It is delivering.                                                      |
+| `waiting`     | It is waiting: network, busy device.                                   |
+| `lost`        | Lost. A live stream or a device recovers by itself when it comes back. |
+| `closed`      | Finished. A screen share stopped by the person ends up here.           |
 
-| `reason` for a refusal | What to say |
-| --- | --- |
-| `denied` | Access was denied, or there was no user gesture. |
-| `missing` | No device found. |
-| `busy` | Already open here: reuse that one. |
-| `unsupported` | This browser cannot do it. |
+| `reason` for a refusal | What to say                                      |
+| ---------------------- | ------------------------------------------------ |
+| `denied`               | Access was denied, or there was no user gesture. |
+| `missing`              | No device found.                                 |
+| `busy`                 | Already open here: reuse that one.               |
+| `unsupported`          | This browser cannot do it.                       |
 
 Other reasons exist (`limit`, `format`, `network`, `aborted`, `failed`) and the list may grow: keep a default message.
 

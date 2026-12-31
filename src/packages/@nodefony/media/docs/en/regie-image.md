@@ -3,7 +3,7 @@ title: "The vision mixer"
 navTitle: "Vision mixer"
 lang: en
 translationOf: ../regie-image.md
-sourceHash: 658075ee3293
+sourceHash: 4739f3084890
 description: "Keep one picture on program, another on preview, and switch between them with a cut or a transition."
 module: "@nodefony/media"
 topic: media-regie-image
@@ -27,13 +27,13 @@ source: "switcher"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Program | The picture that goes out. The screen reads **ANTENNE**. |
-| Preview | The prepared picture: the next one to go out. The screen reads **PRÊT**. |
-| Cut | Going from one picture to the other at once. |
-| Transition | The gradual change: mix, dip to black, wipe. |
-| T-bar | The control that moves a transition forward by hand. |
+| Term       | Meaning                                                                  |
+| ---------- | ------------------------------------------------------------------------ |
+| Program    | The picture that goes out. The screen reads **ANTENNE**.                 |
+| Preview    | The prepared picture: the next one to go out. The screen reads **PRÊT**. |
+| Cut        | Going from one picture to the other at once.                             |
+| Transition | The gradual change: mix, dip to black, wipe.                             |
+| T-bar      | The control that moves a transition forward by hand.                     |
 
 ## What is a vision mixer?
 
@@ -68,11 +68,11 @@ vision.setLever(1, (now += 1)); // at the end: camera-2 is on program
 
 `cut(now)` cuts, `auto(now)` starts the transition, `tick(now)` moves it forward on every frame. For the picture itself, `createMixer` from `@nodefony/media/web/mixer` carries this same state and draws the output into a canvas.
 
-| Transition | Button | What it does |
-| --- | --- | --- |
-| `mix` | MIX | A mix: the two pictures blend. |
-| `dip` | **NOIR** (dip to black) | The outgoing picture fades out, then the incoming one comes up. |
-| `wipe` | **VOLET** (wipe) | An edge crosses the screen from left to right and reveals the new picture. |
+| Transition | Button                  | What it does                                                               |
+| ---------- | ----------------------- | -------------------------------------------------------------------------- |
+| `mix`      | MIX                     | A mix: the two pictures blend.                                             |
+| `dip`      | **NOIR** (dip to black) | The outgoing picture fades out, then the incoming one comes up.            |
+| `wipe`     | **VOLET** (wipe)        | An edge crosses the screen from left to right and reveals the new picture. |
 
 The sound of a source can follow its picture: `afvGain(id)` gives its gain during the transition.
 

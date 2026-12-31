@@ -20,12 +20,12 @@ source: "generate"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
+| Terme          | Sens                                                                  |
+| -------------- | --------------------------------------------------------------------- |
 | Mire de barres | Une image fixe de couleurs connues, pour vérifier une chaîne d'image. |
-| PLUGE | Une image presque noire, pour régler la luminosité d'un écran. |
-| 75 % | Des barres aux trois quarts du niveau maximal. |
-| BT.709 | La norme des couleurs de la haute définition. |
+| PLUGE          | Une image presque noire, pour régler la luminosité d'un écran.        |
+| 75 %           | Des barres aux trois quarts du niveau maximal.                        |
+| BT.709         | La norme des couleurs de la haute définition.                         |
 
 ## Qu'est-ce qu'une mire ?
 

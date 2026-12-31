@@ -80,7 +80,19 @@ const round1 = (v) => Math.round(v * 10) / 10;
  * @property {{ lowDb: number, highDb: number }} at90 - écarts par bande, source à +90°
  */
 /** @type {IBinauralData} */
-const out = /** @type {IBinauralData} */ ({ step: 5, itd: [], ild: [], fc: [], front: [], up: [], back: [], rate: RATE, ir: {}, levelLeft: [], levelRight: [] });
+const out = /** @type {IBinauralData} */ ({
+  step: 5,
+  itd: [],
+  ild: [],
+  fc: [],
+  front: [],
+  up: [],
+  back: [],
+  rate: RATE,
+  ir: {},
+  levelLeft: [],
+  levelRight: [],
+});
 
 for (let azimuth = -180; azimuth <= 180; azimuth += out.step) {
   const { left, right } = ears(azimuth);
@@ -105,7 +117,9 @@ for (let azimuth = -180; azimuth <= 180; azimuth += out.step) {
     }
   }
   out.itd.push(delayUs);
-  out.ild.push(round1(10 * Math.log10(band(r, 0, RATE / 2) / band(l, 0, RATE / 2))));
+  out.ild.push(
+    round1(10 * Math.log10(band(r, 0, RATE / 2) / band(l, 0, RATE / 2))),
+  );
   // Niveau reçu par chaque oreille (toute la bande), rapporté plus bas à celui d'une source devant.
   out.levelLeft.push(10 * Math.log10(band(l, 0, RATE / 2)));
   out.levelRight.push(10 * Math.log10(band(r, 0, RATE / 2)));
@@ -120,12 +134,15 @@ for (let azimuth = -180; azimuth <= 180; azimuth += out.step) {
 for (let i = -6; i <= 12; i++) out.fc.push(Math.round(1000 * 2 ** (i / 3)));
 const spectrum = (h) => {
   const f = dft(h, 4096);
-  return out.fc.map((c) => round1(10 * Math.log10(band(f, c / 2 ** (1 / 6), c * 2 ** (1 / 6), true))));
+  return out.fc.map((c) =>
+    round1(10 * Math.log10(band(f, c / 2 ** (1 / 6), c * 2 ** (1 / 6), true))),
+  );
 };
 out.front = spectrum(ears(0, 0).right);
 // La carte fréquence × direction de l'oreille droite : un spectre par azimut, tous les 5°, rapporté plus bas au zéro des courbes.
 out.map = [];
-for (let azimuth = -180; azimuth <= 180; azimuth += out.step) out.map.push(spectrum(ears(azimuth, 0).right));
+for (let azimuth = -180; azimuth <= 180; azimuth += out.step)
+  out.map.push(spectrum(ears(azimuth, 0).right));
 out.up = spectrum(ears(0, 90).right);
 out.back = spectrum(ears(180, 0).right);
 
@@ -138,7 +155,10 @@ out.back = spectrum(ears(180, 0).right);
 const round5 = (v) => Math.round(v * 1e5) / 1e5;
 for (const azimuth of [0, 90]) {
   const e = ears(azimuth);
-  out.ir[azimuth] = { left: Array.from(e.left, round5), right: Array.from(e.right, round5) };
+  out.ir[azimuth] = {
+    left: Array.from(e.left, round5),
+    right: Array.from(e.right, round5),
+  };
 }
 
 // Écarts par bande cités sous le dessin 1 (source à +90°).
@@ -147,8 +167,15 @@ const sl = dft(side.left, 1024);
 const sr = dft(side.right, 1024);
 out.at90 = {
   lowDb: round1(10 * Math.log10(band(sr, 100, 1000) / band(sl, 100, 1000))),
-  highDb: round1(10 * Math.log10(band(sr, 4000, 16000) / band(sl, 4000, 16000))),
+  highDb: round1(
+    10 * Math.log10(band(sr, 4000, 16000) / band(sl, 4000, 16000)),
+  ),
 };
 
-await writeFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "binaural-data.json"), JSON.stringify(out) + "\n");
-console.log(`itd à +90° : ${out.itd[54]} µs ; ild à +90° : ${out.ild[54]} dB ; grave ${out.at90.lowDb} dB, aigu ${out.at90.highDb} dB`);
+await writeFile(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "binaural-data.json"),
+  JSON.stringify(out) + "\n",
+);
+console.log(
+  `itd à +90° : ${out.itd[54]} µs ; ild à +90° : ${out.ild[54]} dB ; grave ${out.at90.lowDb} dB, aigu ${out.at90.highDb} dB`,
+);

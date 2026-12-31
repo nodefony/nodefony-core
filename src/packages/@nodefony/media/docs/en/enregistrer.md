@@ -2,7 +2,7 @@
 title: "Recording"
 lang: en
 translationOf: ../enregistrer.md
-sourceHash: 38f6da62dd77
+sourceHash: 76e020056e37
 description: "Keep your mix: the sound alone, or the sound with the program picture."
 module: "@nodefony/media"
 topic: media-enregistrer
@@ -26,21 +26,21 @@ source: "web/capture"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Take | A recording, from start to stop. |
-| MP4 | The file format: every player opens it. |
-| Master | What goes out: it is what gets recorded. |
+| Term    | Meaning                                                             |
+| ------- | ------------------------------------------------------------------- |
+| Take    | A recording, from start to stop.                                    |
+| MP4     | The file format: every player opens it.                             |
+| Master  | What goes out: it is what gets recorded.                            |
 | Bitrate | The amount of data per second: higher is more faithful and heavier. |
 
 ## What gets recorded?
 
 Two buttons, two needs.
 
-| Button | Where | What it keeps |
-| --- | --- | --- |
-| REC MP4 | Under the picture master. | The program picture and the master sound, in stereo. With no picture on program: the sound alone. |
-| **Enregistrer le master** (record the master) | The **Sorties** (outputs) page. | The master sound, in stereo. |
+| Button                                        | Where                           | What it keeps                                                                                     |
+| --------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| REC MP4                                       | Under the picture master.       | The program picture and the master sound, in stereo. With no picture on program: the sound alone. |
+| **Enregistrer le master** (record the master) | The **Sorties** (outputs) page. | The master sound, in stereo.                                                                      |
 
 ![The whole console: channel strips on the left, the picture master in the middle, the buses and then the master strip on the right.](../images/console-1600.webp "REC MP4 is under the T-bar, with its quality setting.")
 

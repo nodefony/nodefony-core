@@ -20,25 +20,25 @@ source: "nodefony"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Entrée | Une adresse d'import publique, comme `@nodefony/media/web`. |
-| Partout | Marche dans la page et sur le serveur. |
+| Terme   | Sens                                                        |
+| ------- | ----------------------------------------------------------- |
+| Entrée  | Une adresse d'import publique, comme `@nodefony/media/web`. |
+| Partout | Marche dans la page et sur le serveur.                      |
 
 ## Qu'est-ce qu'une entrée ?
 
 La lib est coupée en petites portes, pour que ta page ne charge que ce dont elle se sert. Les signatures complètes sont dans les types installés : ton éditeur les affiche.
 
-| Tu veux… | Entrée | Où |
-| --- | --- | --- |
-| Mixer du son | `/web` | page |
-| Lire une vidéo | `/web/player/element` | page |
-| Ouvrir micro, caméra, fichier | `/web/sources` | page |
-| Mélanger des images | `/web/mixer` | page |
-| Enregistrer | `/web/capture` | page |
-| Servir un direct ou un enregistrement | `@nodefony/media` | serveur |
-| Lire ou écrire un MP4 | `/format/mp4/demux`, `/format/mp4/mux` | partout |
-| Charger du WebAssembly à toi | `/runtime`, voir [Réglages et WebAssembly](reglages-et-webassembly.md) | page |
+| Tu veux…                              | Entrée                                                                 | Où      |
+| ------------------------------------- | ---------------------------------------------------------------------- | ------- |
+| Mixer du son                          | `/web`                                                                 | page    |
+| Lire une vidéo                        | `/web/player/element`                                                  | page    |
+| Ouvrir micro, caméra, fichier         | `/web/sources`                                                         | page    |
+| Mélanger des images                   | `/web/mixer`                                                           | page    |
+| Enregistrer                           | `/web/capture`                                                         | page    |
+| Servir un direct ou un enregistrement | `@nodefony/media`                                                      | serveur |
+| Lire ou écrire un MP4                 | `/format/mp4/demux`, `/format/mp4/mux`                                 | partout |
+| Charger du WebAssembly à toi          | `/runtime`, voir [Réglages et WebAssembly](reglages-et-webassembly.md) | page    |
 
 ## La vision de la lib : payer ce qu'on emploie
 
@@ -68,7 +68,8 @@ Placer un son autour de l'auditeur. Voir [Placer un son](placer-un-son.md).
 import { createConsole, type IAudioGraph } from "@nodefony/media/web";
 import { consolePlacement } from "@nodefony/media/web/spatial";
 
-export const desk = (graph: IAudioGraph) => createConsole(graph, { spatial: consolePlacement });
+export const desk = (graph: IAudioGraph) =>
+  createConsole(graph, { spatial: consolePlacement });
 ```
 
 ### `@nodefony/media/web/spatial/ku100`
@@ -76,7 +77,8 @@ export const desk = (graph: IAudioGraph) => createConsole(graph, { spatial: cons
 Les filtres du casque, à charger seulement si on écoute en [binaural](binaural.md).
 
 ```ts
-export const loadDecoder = async () => (await import("@nodefony/media/web/spatial/ku100")).KU100;
+export const loadDecoder = async () =>
+  (await import("@nodefony/media/web/spatial/ku100")).KU100;
 ```
 
 ### `@nodefony/media/web/spatial/ui`
@@ -89,7 +91,12 @@ import { createPlacementController } from "@nodefony/media/web/spatial/ui";
 export const map = (canvas: HTMLCanvasElement) =>
   createPlacementController(
     { canvas },
-    { mode: { mode: "binaural" }, sources: [], selected: "", onPlace: (id, patch) => console.info(id, patch) },
+    {
+      mode: { mode: "binaural" },
+      sources: [],
+      selected: "",
+      onPlace: (id, patch) => console.info(id, patch),
+    },
   );
 ```
 
@@ -120,7 +127,8 @@ Le même lecteur sans la balise, sur ta propre `<video>`.
 ```ts
 import { createPlayer } from "@nodefony/media/web/player";
 
-export const play = (video: HTMLVideoElement, url: string) => createPlayer(video, { source: { url, live: false } });
+export const play = (video: HTMLVideoElement, url: string) =>
+  createPlayer(video, { source: { url, live: false } });
 ```
 
 ### `@nodefony/media/web/video`
@@ -130,7 +138,8 @@ Désentrelacer une image de diffusion.
 ```ts
 import { deinterlace } from "@nodefony/media/web/video";
 
-export const smooth = (video: HTMLVideoElement, canvas: HTMLCanvasElement) => deinterlace(video, canvas);
+export const smooth = (video: HTMLVideoElement, canvas: HTMLCanvasElement) =>
+  deinterlace(video, canvas);
 ```
 
 ### `@nodefony/media/web/mixer`
@@ -184,7 +193,8 @@ Suivre le son d'un direct lu par une balise, pour le passer au graphe audio.
 ```ts
 import { openLiveAudio } from "@nodefony/media/web/container/live";
 
-export const follow = (element: HTMLVideoElement, context: AudioContext) => openLiveAudio({ context, element });
+export const follow = (element: HTMLVideoElement, context: AudioContext) =>
+  openLiveAudio({ context, element });
 ```
 
 ### `@nodefony/media/web/container/waveform`
@@ -204,7 +214,8 @@ Une horloge commune au son et à l'image, et son affichage en heures, minutes, s
 ```ts
 import { createRegie, timecodeOf } from "@nodefony/media/web/clock";
 
-export const clock = (context: AudioContext) => timecodeOf(createRegie(context).now(), 25);
+export const clock = (context: AudioContext) =>
+  timecodeOf(createRegie(context).now(), 25);
 ```
 
 ## Sur le serveur
@@ -216,7 +227,8 @@ Les deux services : [servir un direct](servir-un-direct.md), [relire des enregis
 ```ts
 import type { IMediaLive } from "@nodefony/media";
 
-export const audience = (live: IMediaLive) => live.lives().map((l) => l.present);
+export const audience = (live: IMediaLive) =>
+  live.lives().map((l) => l.present);
 ```
 
 ### `@nodefony/media/server`
@@ -227,7 +239,8 @@ Les mêmes briques sans Nodefony : assistant et relais HLS, écriture d'un direc
 import { open } from "node:fs/promises";
 import { fileByteSource } from "@nodefony/media/server";
 
-export const bytes = async (path: string) => fileByteSource(await open(path, "r"));
+export const bytes = async (path: string) =>
+  fileByteSource(await open(path, "r"));
 ```
 
 ## Partout
@@ -250,7 +263,14 @@ Découper un MPEG-TS et écrire des manifestes HLS.
 ```ts
 import { planSegments, vodPlaylist } from "@nodefony/media/format";
 
-const cuts = planSegments([{ ms: 0, offsetBytes: 0 }, { ms: 6000, offsetBytes: 940_000 }], 1_880_000, 6000);
+const cuts = planSegments(
+  [
+    { ms: 0, offsetBytes: 0 },
+    { ms: 6000, offsetBytes: 940_000 },
+  ],
+  1_880_000,
+  6000,
+);
 vodPlaylist(cuts, (n) => `${n}.ts`);
 ```
 
@@ -272,7 +292,8 @@ Lire un MP4 : pistes, durée, échantillons. Voir [Formats et normes](formats-et
 import type { IByteSource } from "@nodefony/media/format/core";
 import { Mp4Demuxer } from "@nodefony/media/format/mp4/demux";
 
-export const duration = async (source: IByteSource) => (await new Mp4Demuxer(source).open()).durationS;
+export const duration = async (source: IByteSource) =>
+  (await new Mp4Demuxer(source).open()).durationS;
 ```
 
 ### `@nodefony/media/format/mp4/mux`

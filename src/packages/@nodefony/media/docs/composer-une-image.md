@@ -20,12 +20,12 @@ source: "switcher/layouts"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Composition | Une image faite de plusieurs sources, chacune dans sa case. |
-| Calque | Une source et sa place dans l'image. |
-| Incrustation | Une petite image posée dans un coin de l'antenne. |
-| Zone sûre | La marge à garder au bord de l'image : 3,5 % ici. |
+| Terme        | Sens                                                        |
+| ------------ | ----------------------------------------------------------- |
+| Composition  | Une image faite de plusieurs sources, chacune dans sa case. |
+| Calque       | Une source et sa place dans l'image.                        |
+| Incrustation | Une petite image posée dans un coin de l'antenne.           |
+| Zone sûre    | La marge à garder au bord de l'image : 3,5 % ici.           |
 
 ## Qu'est-ce qu'une composition ?
 
@@ -33,12 +33,12 @@ La lib calcule quatre dispositions. Le numéro d'une case est le rang de la sour
 
 ![Quatre cadres 16:9 : deux images côte à côte ; quatre en grille 2 × 2 ; une grande à gauche et deux petites en colonne ; une image plein cadre et une petite dans le coin en bas à droite.](images/compose-layouts.light.svg "Les cases sont celles que la lib calcule, dessinées telles quelles.")
 
-| Disposition | Ce qu'elle donne |
-| --- | --- |
-| `side` | Les sources côte à côte. |
-| `grid` | Une grille. Une case sans source reste noire. |
-| `main` | Une grande image, les autres en colonne. |
-| `corner` | Une image plein cadre, une petite dans un coin. |
+| Disposition | Ce qu'elle donne                                |
+| ----------- | ----------------------------------------------- |
+| `side`      | Les sources côte à côte.                        |
+| `grid`      | Une grille. Une case sans source reste noire.   |
+| `main`      | Une grande image, les autres en colonne.        |
+| `corner`    | Une image plein cadre, une petite dans un coin. |
 
 Une composition est une source comme une autre : tu la mets en PRÊT, puis à l'antenne par une coupe ou une transition.
 
@@ -51,7 +51,12 @@ import { layoutLayers } from "@nodefony/media/switcher";
 import type { IMixer } from "@nodefony/media/web/mixer";
 
 export function showFour(mixer: IMixer): boolean {
-  const layers = layoutLayers("grid", ["camera-1", "camera-2", "camera-3", null]);
+  const layers = layoutLayers("grid", [
+    "camera-1",
+    "camera-2",
+    "camera-3",
+    null,
+  ]);
   const refusal = mixer.compose("four", layers); // null : acceptée
   if (refusal !== null) return false; // la raison du refus, en un mot
   mixer.setPreview("four");

@@ -23,13 +23,13 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Tranche | La colonne d'une source, de son entrée à son fader. |
-| Gain | Le niveau d'entrée : il met la source au bon niveau avant tout le reste. |
-| Fader | Le niveau de la tranche dans le mélange. |
-| Bus | Un point où plusieurs tranches s'additionnent. |
-| Master | Le dernier bus : ce qui part. |
+| Terme   | Sens                                                                     |
+| ------- | ------------------------------------------------------------------------ |
+| Tranche | La colonne d'une source, de son entrée à son fader.                      |
+| Gain    | Le niveau d'entrée : il met la source au bon niveau avant tout le reste. |
+| Fader   | Le niveau de la tranche dans le mélange.                                 |
+| Bus     | Un point où plusieurs tranches s'additionnent.                           |
+| Master  | Le dernier bus : ce qui part.                                            |
 
 ## Qu'est-ce qu'une tranche ?
 
@@ -65,11 +65,11 @@ Ce que tu dois voir : quand la source joue, la crête d'entrée (4) bouge d'abor
 
 Le type de la source dit ce que tu as le droit de lui faire.
 
-| Type | Ce que c'est | Ce qui est permis |
-| --- | --- | --- |
-| `voice` | Un micro. | Tout. |
-| `music` | Une musique, un fichier. | Niveau, balance, coupe-bas, égaliseur, DUCK. |
-| `broadcast` | Un programme déjà mixé. | Le niveau seul : fader, mute, solo, envois. |
+| Type        | Ce que c'est             | Ce qui est permis                            |
+| ----------- | ------------------------ | -------------------------------------------- |
+| `voice`     | Un micro.                | Tout.                                        |
+| `music`     | Une musique, un fichier. | Niveau, balance, coupe-bas, égaliseur, DUCK. |
+| `broadcast` | Un programme déjà mixé.  | Le niveau seul : fader, mute, solo, envois.  |
 
 ## Pièges
 

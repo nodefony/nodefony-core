@@ -23,12 +23,12 @@ source: "web/sources"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Source | Ce qui entre dans une tranche : micro, caméra, fichier, écran partagé, signal d'essai. |
-| Crête | La plus haute valeur du son, à chaque instant. |
-| dBFS | Des décibels comptés sous le maximum : 0 dBFS est le plafond. |
-| Alignement | −18 dBFS : le niveau de travail. |
+| Terme      | Sens                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------- |
+| Source     | Ce qui entre dans une tranche : micro, caméra, fichier, écran partagé, signal d'essai. |
+| Crête      | La plus haute valeur du son, à chaque instant.                                         |
+| dBFS       | Des décibels comptés sous le maximum : 0 dBFS est le plafond.                          |
+| Alignement | −18 dBFS : le niveau de travail.                                                       |
 
 ## Qu'est-ce que tu fais, dans l'ordre ?
 

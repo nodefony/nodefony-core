@@ -3,7 +3,7 @@ title: "The signal path"
 description: "Where the sound is taken in the console, from the input of a channel strip to the outputs."
 lang: en
 translationOf: ../trajet-du-signal.md
-sourceHash: 5f537b41eea9
+sourceHash: 45d868128af9
 module: "@nodefony/media"
 topic: media-trajet-du-signal
 audience: [developer]
@@ -23,13 +23,13 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Bus | A point where several sounds add up: master, subgroup, auxiliary. |
-| Pre-fader | Taken before the fader: the fader does not affect it. |
+| Term       | Meaning                                                           |
+| ---------- | ----------------------------------------------------------------- |
+| Bus        | A point where several sounds add up: master, subgroup, auxiliary. |
+| Pre-fader  | Taken before the fader: the fader does not affect it.             |
 | Post-fader | Taken after the fader and the mute: it follows the channel strip. |
-| Send | A copy of the channel strip to an auxiliary, with its own level. |
-| Solo | A monitoring tap: it never changes what goes out. |
+| Send       | A copy of the channel strip to an auxiliary, with its own level.  |
+| Solo       | A monitoring tap: it never changes what goes out.                 |
 
 ## What is the signal path?
 

@@ -20,11 +20,11 @@ source: "skill/scripts"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Symptôme | Ce que tu vois ou entends, pas ce que tu supposes. |
-| CORS | L'accord qu'un autre site donne à ta page pour lire ses fichiers. |
-| CSP | La liste de ce que ta propre page a le droit de charger. |
+| Terme    | Sens                                                              |
+| -------- | ----------------------------------------------------------------- |
+| Symptôme | Ce que tu vois ou entends, pas ce que tu supposes.                |
+| CORS     | L'accord qu'un autre site donne à ta page pour lire ses fichiers. |
+| CSP      | La liste de ce que ta propre page a le droit de charger.          |
 
 ## Qu'est-ce qu'un bon diagnostic ?
 
@@ -50,21 +50,21 @@ node $S/hls-check.mjs https://example.org/live/index.m3u8 --live 2 --origin http
 node $S/levels.mjs prise.mp4
 ```
 
-| Outil | Il dit | Il lui faut |
-| --- | --- | --- |
-| `probe.mjs` | Ce que contient le fichier, et ce qui gênera un navigateur | ffmpeg, ffprobe |
-| `decode-check.mjs` | Si un morceau se décode vraiment | ffmpeg, ffprobe |
-| `hls-check.mjs` | Si le serveur sert un HLS correct, droits d'accès compris | rien |
-| `levels.mjs` | L'intensité et les crêtes | ffmpeg |
+| Outil              | Il dit                                                     | Il lui faut     |
+| ------------------ | ---------------------------------------------------------- | --------------- |
+| `probe.mjs`        | Ce que contient le fichier, et ce qui gênera un navigateur | ffmpeg, ffprobe |
+| `decode-check.mjs` | Si un morceau se décode vraiment                           | ffmpeg, ffprobe |
+| `hls-check.mjs`    | Si le serveur sert un HLS correct, droits d'accès compris  | rien            |
+| `levels.mjs`       | L'intensité et les crêtes                                  | ffmpeg          |
 
 Le code de sortie : `0` mesuré (lis quand même `warnings`), `1` défaut trouvé, `2` mauvais appel ou outil absent. Si ffmpeg n'est pas dans le chemin, donne `NF_FFMPEG_PATH` et `NF_FFPROBE_PATH`.
 
 ### Pas de son
 
-| Vérifie | Si c'est ça |
-| --- | --- |
-| Le son est-il débloqué ? | Appelle `unlock()` dans un clic. |
-| Le branchement est-il refusé ? | Lis `reason`, ci-dessous. |
+| Vérifie                               | Si c'est ça                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------------------- |
+| Le son est-il débloqué ?              | Appelle `unlock()` dans un clic.                                              |
+| Le branchement est-il refusé ?        | Lis `reason`, ci-dessous.                                                     |
 | Le vumètre de la tranche bouge-t-il ? | Oui : cherche après la tranche (fader, coupure, sortie). Non : cherche avant. |
 
 ```ts
@@ -85,22 +85,22 @@ export async function diagnose(video: HTMLVideoElement): Promise<string> {
 }
 ```
 
-| `reason` | Remède |
-| --- | --- |
-| `not-cors` | Autorise ta page sur le serveur de la vidéo, et mets `crossorigin` sur la balise. |
-| `native-hls` | Le HLS natif garde son son : la console ne peut pas le prendre. |
-| `not-ready` | Attends la première image avant de brancher. |
+| `reason`     | Remède                                                                            |
+| ------------ | --------------------------------------------------------------------------------- |
+| `not-cors`   | Autorise ta page sur le serveur de la vidéo, et mets `crossorigin` sur la balise. |
+| `native-hls` | Le HLS natif garde son son : la console ne peut pas le prendre.                   |
+| `not-ready`  | Attends la première image avant de brancher.                                      |
 
 ### Écran noir, image figée, direct coupé
 
-| Symptôme | Premier geste |
-| --- | --- |
-| Écran noir dès le départ | `probe.mjs` sur la source, puis les messages CSP de la console. |
-| L'image se fige et le son aussi | Le contexte audio est suspendu : `unlock()` dans un clic. |
-| L'image se fige, page en arrière-plan | Normal : le navigateur économise. |
-| Le direct se ferme pendant une pause | La page ne demande plus rien : `touch`, voir [Servir un direct](servir-un-direct.md). |
-| Le démarrage est lent | Lis `player.state?.timeline`, ci-dessous. |
-| La mesure LUFS ne démarre pas | Il faut HTTPS (ou `localhost`), et une CSP qui laisse charger son module. |
+| Symptôme                              | Premier geste                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| Écran noir dès le départ              | `probe.mjs` sur la source, puis les messages CSP de la console.                       |
+| L'image se fige et le son aussi       | Le contexte audio est suspendu : `unlock()` dans un clic.                             |
+| L'image se fige, page en arrière-plan | Normal : le navigateur économise.                                                     |
+| Le direct se ferme pendant une pause  | La page ne demande plus rien : `touch`, voir [Servir un direct](servir-un-direct.md). |
+| Le démarrage est lent                 | Lis `player.state?.timeline`, ci-dessous.                                             |
+| La mesure LUFS ne démarre pas         | Il faut HTTPS (ou `localhost`), et une CSP qui laisse charger son module.             |
 
 `timeline` donne quatre temps depuis le départ, en millisecondes : `manifestMs`, `segmentMs`, `bufferedMs`, `firstFrameMs`. Le plus grand saut entre deux désigne le coupable : le serveur avant `segmentMs`, le décodage après `bufferedMs`.
 

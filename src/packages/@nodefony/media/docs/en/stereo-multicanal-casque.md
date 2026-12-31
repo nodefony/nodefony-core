@@ -3,7 +3,7 @@ title: "Stereo, multichannel, headphones"
 description: "The console has one declared monitoring mode: stereo, 5.1 or 7.1 loudspeakers, or headphones."
 lang: en
 translationOf: ../stereo-multicanal-casque.md
-sourceHash: 318264a8f933
+sourceHash: 2adaddd9dcfa
 module: "@nodefony/media"
 topic: media-stereo-multicanal-casque
 audience: [developer]
@@ -23,13 +23,13 @@ source: "web/spatial"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
+| Term            | Meaning                                                          |
+| --------------- | ---------------------------------------------------------------- |
 | Monitoring mode | What the master goes out on: `stereo`, `speakers` or `binaural`. |
-| Layout | The list of loudspeakers and their order: 5.1, 7.1. |
-| LFE | The low-frequency channel of 5.1 and 7.1. |
-| Placing | Giving a channel strip a direction around the listener. |
-| Downmix | Bringing a multichannel sound down to two channels. |
+| Layout          | The list of loudspeakers and their order: 5.1, 7.1.              |
+| LFE             | The low-frequency channel of 5.1 and 7.1.                        |
+| Placing         | Giving a channel strip a direction around the listener.          |
+| Downmix         | Bringing a multichannel sound down to two channels.              |
 
 ## What is a monitoring mode?
 
@@ -40,11 +40,11 @@ source: "web/spatial"
 
 You place a channel strip once, by its angle: 0° in front, positive to the right. The monitoring mode decides how that position is rendered.
 
-| Mode | What the library does with a placed voice |
-| --- | --- |
-| `stereo` | A pan between left and right. |
-| `speakers`, 5.1 or 7.1 | It shares it between the two nearest loudspeakers. |
-| `binaural` | It renders it around the head, on headphones: see [Binaural](binaural.md). |
+| Mode                   | What the library does with a placed voice                                  |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `stereo`               | A pan between left and right.                                              |
+| `speakers`, 5.1 or 7.1 | It shares it between the two nearest loudspeakers.                         |
+| `binaural`             | It renders it around the head, on headphones: see [Binaural](binaural.md). |
 
 The channel order is fixed: 5.1 = L, R, C, LFE, SL, SR; 7.1 = L, R, C, LFE, BL, BR, SL, SR.
 
@@ -56,7 +56,10 @@ What you should hear: when the mode changes, an 80 ms dip, with no click; the po
 import { createConsole, type IAudioGraph } from "@nodefony/media/web";
 import { consolePlacement } from "@nodefony/media/web/spatial";
 
-export async function listenAround(graph: IAudioGraph, mic: MediaStream): Promise<void> {
+export async function listenAround(
+  graph: IAudioGraph,
+  mic: MediaStream,
+): Promise<void> {
   const desk = createConsole(graph, { spatial: consolePlacement });
   const voice = desk.addChannel("voice", { stream: mic, kind: "voice" });
   voice.place({ azimuth: 30 }); // 30° to the right, in every mode

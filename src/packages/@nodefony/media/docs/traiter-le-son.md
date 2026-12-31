@@ -20,13 +20,13 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Coupe-bas | Un filtre qui retire le grave inutile : souffle, chocs, vent. |
-| Égaliseur | Trois réglages de timbre : grave, médium, aigu. |
-| Insert | Un traitement posé sur le chemin du son : compresseur, limiteur, ou le tien. |
-| Compresseur | Il baisse le son quand il dépasse un seuil. |
-| Limiteur | Un plafond que le son ne dépasse pas. |
+| Terme       | Sens                                                                         |
+| ----------- | ---------------------------------------------------------------------------- |
+| Coupe-bas   | Un filtre qui retire le grave inutile : souffle, chocs, vent.                |
+| Égaliseur   | Trois réglages de timbre : grave, médium, aigu.                              |
+| Insert      | Un traitement posé sur le chemin du son : compresseur, limiteur, ou le tien. |
+| Compresseur | Il baisse le son quand il dépasse un seuil.                                  |
+| Limiteur    | Un plafond que le son ne dépasse pas.                                        |
 
 ## Qu'est-ce qu'on peut traiter ?
 
@@ -44,10 +44,10 @@ source: "web/console"
 
 Le type de la source décide de ce qui est permis :
 
-| Type | Permis |
-| --- | --- |
-| `voice` | Tout, plus le placement dans l'espace. |
-| `music` | Tout, plus la baisse automatique sous une voix (duck). |
+| Type        | Permis                                                                |
+| ----------- | --------------------------------------------------------------------- |
+| `voice`     | Tout, plus le placement dans l'espace.                                |
+| `music`     | Tout, plus la baisse automatique sous une voix (duck).                |
 | `broadcast` | Le fader et le mute seulement : un programme reçu ne se retouche pas. |
 
 ![La fenêtre de l'égaliseur d'une tranche : la courbe de réponse et ses trois bandes.](images/eq-n-1600.webp "La courbe montre ce que l'oreille va entendre. Ici : grave −6 dB, médium +4 dB à 2 kHz, aigu +2 dB.")

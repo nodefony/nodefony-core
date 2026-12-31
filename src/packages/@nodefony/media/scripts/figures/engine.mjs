@@ -22,9 +22,12 @@ function* candidates() {
 
 /** Le chemin du moteur de courbes, ou `null` : sans lui, seules les planches se rendent. */
 export const enginePath =
-  [...candidates()].map((dir) => path.join(dir, ENGINE)).find((file) => existsSync(file)) ?? null;
+  [...candidates()]
+    .map((dir) => path.join(dir, ENGINE))
+    .find((file) => existsSync(file)) ?? null;
 
 /** Le dossier des images, à côté des pages. */
 export const imagesDir =
-  ["../docs/images", "../../docs/images"].map((dir) => path.resolve(here, dir)).find((dir) => existsSync(dir)) ??
-  path.resolve(here, "../docs/images");
+  ["../docs/images", "../../docs/images"]
+    .map((dir) => path.resolve(here, dir))
+    .find((dir) => existsSync(dir)) ?? path.resolve(here, "../docs/images");

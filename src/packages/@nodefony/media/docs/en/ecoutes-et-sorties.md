@@ -3,7 +3,7 @@ title: "Monitoring and outputs"
 description: "Solo, auxiliary sends, outputs and mix-minus: what you listen to, and what you send to others."
 lang: en
 translationOf: ../ecoutes-et-sorties.md
-sourceHash: 3815137c3150
+sourceHash: cb811c860e12
 module: "@nodefony/media"
 topic: media-ecoutes-et-sorties
 audience: [developer]
@@ -23,14 +23,14 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Solo | Listening to one point of the console, without touching what goes out. |
-| PFL | Solo taken before the fader. |
-| AFL | Solo taken after the fader. |
-| Auxiliary | A separate bus, fed by the sends of the channel strips. |
-| Mix-minus | A mix of everything except one source (N-1): a guest's return. |
-| Output | A source (a bus or a mix-minus), a destination, a delay, a fader. |
+| Term      | Meaning                                                                |
+| --------- | ---------------------------------------------------------------------- |
+| Solo      | Listening to one point of the console, without touching what goes out. |
+| PFL       | Solo taken before the fader.                                           |
+| AFL       | Solo taken after the fader.                                            |
+| Auxiliary | A separate bus, fed by the sends of the channel strips.                |
+| Mix-minus | A mix of everything except one source (N-1): a guest's return.         |
+| Output    | A source (a bus or a mix-minus), a destination, a delay, a fader.      |
 
 ## What is monitoring, what is an output?
 
@@ -56,11 +56,11 @@ source: "web/console"
 
 An output takes a bus and sends it somewhere:
 
-| Destination | What it is |
-| --- | --- |
-| `{ kind: "context" }` | The program: the master to the sound card. Only one. |
-| `{ kind: "context", channels: [2, 3] }` | A return on other jacks of the same card. |
-| `{ kind: "stream" }` | A stream, for a recorder or a link. |
+| Destination                             | What it is                                           |
+| --------------------------------------- | ---------------------------------------------------- |
+| `{ kind: "context" }`                   | The program: the master to the sound card. Only one. |
+| `{ kind: "context", channels: [2, 3] }` | A return on other jacks of the same card.            |
+| `{ kind: "stream" }`                    | A stream, for a recorder or a link.                  |
 
 What you should hear: in solo, your monitoring changes and the master meter does not move.
 
@@ -81,7 +81,10 @@ export function openReturns(desk: IConsole): MediaStream | null {
   });
   stage.fader(-3);
   // The guest's return: the whole master, except the guest.
-  return desk.createMixMinus("guest-return", { from: "master", exclude: ["guest"] }).stream;
+  return desk.createMixMinus("guest-return", {
+    from: "master",
+    exclude: ["guest"],
+  }).stream;
 }
 ```
 

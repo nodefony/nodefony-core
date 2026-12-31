@@ -23,12 +23,12 @@ source: "web/spatial/ui"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Écoute | Ce que tu as aux oreilles : stéréo, casque en binaural, enceintes 5.1 ou 7.1. |
-| Azimut | L'angle autour de toi : 0° devant, 90° à droite. |
-| Palet | Le rond d'une tranche sur le plan. |
-| Binaural | Un rendu au casque qui place les voix tout autour de la tête. |
+| Terme    | Sens                                                                          |
+| -------- | ----------------------------------------------------------------------------- |
+| Écoute   | Ce que tu as aux oreilles : stéréo, casque en binaural, enceintes 5.1 ou 7.1. |
+| Azimut   | L'angle autour de toi : 0° devant, 90° à droite.                              |
+| Palet    | Le rond d'une tranche sur le plan.                                            |
+| Binaural | Un rendu au casque qui place les voix tout autour de la tête.                 |
 
 ## Qu'est-ce que tu fais, dans l'ordre ?
 
@@ -40,12 +40,12 @@ source: "web/spatial/ui"
 
 Tu es la tête au centre, vue de dessus, le nez vers « DEVANT ». Les deux cercles sont à 1 m et 2 m. Deux anneaux à la couleur d'un palet disent que sa source joue en ce moment.
 
-| Réglage | Ce qu'il fait |
-| --- | --- |
-| Azimut | Tourne la source autour de toi. |
-| Distance | L'éloigne : elle baisse. |
-| Hauteur | La monte ou la descend, de −45° à +90°. Au casque seulement. |
-| Ligne, Arc, Cercle | Range toutes les tranches d'un geste. |
+| Réglage            | Ce qu'il fait                                                |
+| ------------------ | ------------------------------------------------------------ |
+| Azimut             | Tourne la source autour de toi.                              |
+| Distance           | L'éloigne : elle baisse.                                     |
+| Hauteur            | La monte ou la descend, de −45° à +90°. Au casque seulement. |
+| Ligne, Arc, Cercle | Range toutes les tranches d'un geste.                        |
 
 Au clavier : les flèches gauche et droite tournent de 5° (1° avec Maj), haut et bas règlent la distance.
 
@@ -55,11 +55,11 @@ Ce que tu dois entendre : au casque, en binaural, la voix vient de l'avant droit
 
 La console ne devine jamais si tu as un casque ou des enceintes : tu le dis. Le même placement est alors rendu pour ce que tu as.
 
-| Écoute | Ce que devient une voix placée |
-| --- | --- |
-| Stéréo | Elle glisse entre la gauche et la droite. |
+| Écoute   | Ce que devient une voix placée                                  |
+| -------- | --------------------------------------------------------------- |
+| Stéréo   | Elle glisse entre la gauche et la droite.                       |
 | Binaural | Elle fait le tour complet de la tête, avec distance et hauteur. |
-| 5.1, 7.1 | Elle glisse entre les deux enceintes qui l'encadrent. |
+| 5.1, 7.1 | Elle glisse entre les deux enceintes qui l'encadrent.           |
 
 ## Pièges
 

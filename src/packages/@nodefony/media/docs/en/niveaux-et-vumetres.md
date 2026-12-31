@@ -3,7 +3,7 @@ title: "Levels and meters"
 description: "How to read the peak meter and the LUFS loudness reading, and which marks to aim for."
 lang: en
 translationOf: ../niveaux-et-vumetres.md
-sourceHash: c931b5bb4ba2
+sourceHash: fe8780af90f9
 module: "@nodefony/media"
 topic: media-niveaux-et-vumetres
 audience: [developer]
@@ -23,13 +23,13 @@ source: "model"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| dBFS | Decibels below the digital maximum: 0 dBFS is the ceiling. |
-| Peak | The highest instantaneous value of the signal. |
-| LUFS | Perceived loudness, measured according to ITU-R BS.1770. |
-| Alignment level | −18 dBFS: the common reference of the equipment. |
-| Clipping | The signal hits the ceiling and distorts. |
+| Term            | Meaning                                                    |
+| --------------- | ---------------------------------------------------------- |
+| dBFS            | Decibels below the digital maximum: 0 dBFS is the ceiling. |
+| Peak            | The highest instantaneous value of the signal.             |
+| LUFS            | Perceived loudness, measured according to ITU-R BS.1770.   |
+| Alignment level | −18 dBFS: the common reference of the equipment.           |
+| Clipping        | The signal hits the ceiling and distorts.                  |
 
 ## What is a good level?
 
@@ -45,12 +45,12 @@ source: "model"
 
 Set the gain first, reading the input peak. Then the fader, reading the output meter.
 
-| Mark | Value | What it says |
-| --- | --- | --- |
-| Bottom of the scale | −60 dBFS | Below it, nothing is shown. |
-| Alignment | −18 dBFS | The working level. |
-| Permitted maximum peak | −9 dBFS | A program should not go above it. |
-| Clipping | −0.3 dBFS | Above it, the library flags it. |
+| Mark                   | Value     | What it says                      |
+| ---------------------- | --------- | --------------------------------- |
+| Bottom of the scale    | −60 dBFS  | Below it, nothing is shown.       |
+| Alignment              | −18 dBFS  | The working level.                |
+| Permitted maximum peak | −9 dBFS   | A program should not go above it. |
+| Clipping               | −0.3 dBFS | Above it, the library flags it.   |
 
 The meter is green below −18 dBFS, amber up to −9 dBFS, red above. It rises at once and falls back slowly: 20 dB in 1.7 s. The peak stays on display for 1.5 s.
 

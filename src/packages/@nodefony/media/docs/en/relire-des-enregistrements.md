@@ -3,7 +3,7 @@ title: "Playing back recordings"
 description: "Serve hours of MPEG-TS recordings and jump anywhere at once, without converting them."
 lang: en
 translationOf: ../relire-des-enregistrements.md
-sourceHash: 66d34162d93b
+sourceHash: 29a477c1825c
 module: "@nodefony/media"
 topic: media-relire-enregistrements
 audience: [developer]
@@ -23,20 +23,20 @@ source: "nodefony/service"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| MPEG-TS | The `.ts` format used by recorders and broadcasting. |
-| Index | The list of keyframes: their time, and their position in the file. |
-| Library | A family of recordings served the same way. |
+| Term    | Meaning                                                            |
+| ------- | ------------------------------------------------------------------ |
+| MPEG-TS | The `.ts` format used by recorders and broadcasting.               |
+| Index   | The list of keyframes: their time, and their position in the file. |
+| Library | A family of recordings served the same way.                        |
 
 ## What is recording playback?
 
 The service reads a single large `.ts` file and presents it to the player as a series of small segments. Nothing is converted or copied to disk.
 
-| Your file | What you need |
-| --- | --- |
-| `.ts` or `.m2ts` | The service on this page, and an index. |
-| `.mp4` | None of this: in your route, `return this.renderMediaStream(file)`. |
+| Your file        | What you need                                                       |
+| ---------------- | ------------------------------------------------------------------- |
+| `.ts` or `.m2ts` | The service on this page, and an index.                             |
+| `.mp4`           | None of this: in your route, `return this.renderMediaStream(file)`. |
 
 ```mermaid
 sequenceDiagram
@@ -147,7 +147,11 @@ The route is the one from [Serving a live stream](servir-un-direct.md), on `/api
 ### 3. The page
 
 ```html
-<nodefony-player src="/api/archive/42/index.m3u8" entry controls></nodefony-player>
+<nodefony-player
+  src="/api/archive/42/index.m3u8"
+  entry
+  controls
+></nodefony-player>
 ```
 
 You should see the total duration right from the start, and the picture just after a jump. The first segment lasts about 2 s for a fast start, the following ones about 6 s; you can change these durations:

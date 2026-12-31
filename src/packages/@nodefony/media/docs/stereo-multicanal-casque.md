@@ -20,13 +20,13 @@ source: "web/spatial"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
+| Terme         | Sens                                                             |
+| ------------- | ---------------------------------------------------------------- |
 | Mode d'écoute | Ce sur quoi le master sort : `stereo`, `speakers` ou `binaural`. |
-| Disposition | La liste des enceintes et leur ordre : 5.1, 7.1. |
-| LFE | Le canal de grave du 5.1 et du 7.1. |
-| Placer | Donner à une tranche une direction autour de l'auditeur. |
-| Descente | Ramener un son multicanal à deux canaux. |
+| Disposition   | La liste des enceintes et leur ordre : 5.1, 7.1.                 |
+| LFE           | Le canal de grave du 5.1 et du 7.1.                              |
+| Placer        | Donner à une tranche une direction autour de l'auditeur.         |
+| Descente      | Ramener un son multicanal à deux canaux.                         |
 
 ## Qu'est-ce qu'un mode d'écoute ?
 
@@ -34,11 +34,11 @@ source: "web/spatial"
 
 Tu places une tranche une fois, par son angle : 0° devant, positif à droite. Le mode d'écoute décide comment cette place est rendue.
 
-| Mode | Ce que la lib fait d'une voix placée |
-| --- | --- |
-| `stereo` | Une balance entre gauche et droite. |
-| `speakers`, 5.1 ou 7.1 | Elle la répartit entre les deux enceintes voisines. |
-| `binaural` | Elle la rend autour de la tête, au casque : voir [Le binaural](binaural.md). |
+| Mode                   | Ce que la lib fait d'une voix placée                                         |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `stereo`               | Une balance entre gauche et droite.                                          |
+| `speakers`, 5.1 ou 7.1 | Elle la répartit entre les deux enceintes voisines.                          |
+| `binaural`             | Elle la rend autour de la tête, au casque : voir [Le binaural](binaural.md). |
 
 L'ordre des canaux est fixe : 5.1 = L, R, C, LFE, SL, SR ; 7.1 = L, R, C, LFE, BL, BR, SL, SR.
 
@@ -50,7 +50,10 @@ Ce que tu dois entendre : au changement de mode, un creux de 80 ms, sans clic ; 
 import { createConsole, type IAudioGraph } from "@nodefony/media/web";
 import { consolePlacement } from "@nodefony/media/web/spatial";
 
-export async function listenAround(graph: IAudioGraph, mic: MediaStream): Promise<void> {
+export async function listenAround(
+  graph: IAudioGraph,
+  mic: MediaStream,
+): Promise<void> {
   const desk = createConsole(graph, { spatial: consolePlacement });
   const voice = desk.addChannel("voice", { stream: mic, kind: "voice" });
   voice.place({ azimuth: 30 }); // 30° à droite, dans tous les modes

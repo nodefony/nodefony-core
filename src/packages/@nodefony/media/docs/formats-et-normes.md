@@ -20,30 +20,30 @@ source: "format"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
+| Terme     | Sens                                              |
+| --------- | ------------------------------------------------- |
 | Conteneur | L'emballage : il range les pistes et leurs dates. |
-| Codec | La compression d'une piste. |
-| LUFS | L'unité de l'intensité sonore perçue. |
+| Codec     | La compression d'une piste.                       |
+| LUFS      | L'unité de l'intensité sonore perçue.             |
 
 ## Qu'est-ce que la lib lit et écrit ?
 
 La lib ouvre et fabrique des **conteneurs**. Elle ne contient **aucun codec** : c'est le navigateur, ou ton ffmpeg, qui compresse et décompresse.
 
-| Conteneur | Lire | Écrire |
-| --- | --- | --- |
-| MP4, entier ou découpé | oui | découpé seulement |
-| MPEG-TS, pour le HLS | oui | oui |
-| Manifeste HLS | oui | oui |
-| Matroska, WebM, WAV, Ogg | pas encore | pas encore |
+| Conteneur                | Lire       | Écrire            |
+| ------------------------ | ---------- | ----------------- |
+| MP4, entier ou découpé   | oui        | découpé seulement |
+| MPEG-TS, pour le HLS     | oui        | oui               |
+| Manifeste HLS            | oui        | oui               |
+| Matroska, WebM, WAV, Ogg | pas encore | pas encore        |
 
-| Codec dans un MP4 | Lire la piste | Écrire la piste |
-| --- | --- | --- |
-| H.264, H.265, AV1, VP9 | oui | oui |
-| AAC, Opus, FLAC, PCM | oui | oui |
-| MP3, AC-3, E-AC-3 | oui | non |
-| Sous-titres `tx3g` | oui | oui |
-| Sous-titres WebVTT (`wvtt`) | oui | non |
+| Codec dans un MP4           | Lire la piste | Écrire la piste |
+| --------------------------- | ------------- | --------------- |
+| H.264, H.265, AV1, VP9      | oui           | oui             |
+| AAC, Opus, FLAC, PCM        | oui           | oui             |
+| MP3, AC-3, E-AC-3           | oui           | non             |
+| Sous-titres `tx3g`          | oui           | oui             |
+| Sous-titres WebVTT (`wvtt`) | oui           | non             |
 
 « Lire la piste » veut dire en sortir les données compressées. Les décoder dépend du navigateur : AC-3 et E-AC-3, par exemple, se décodent sur le serveur.
 
@@ -57,24 +57,24 @@ H.264 et AAC-LC, 48 kHz, stéréo : dans un MP4 pour un fichier, en HLS pour un 
 
 Les textes ISO sont payants ; ceux de l'IETF, du W3C, de l'UIT et de l'UER cités ici se lisent gratuitement.
 
-| Ce que tu fais | Le texte |
-| --- | --- |
-| Servir du HLS | [RFC 8216](https://www.rfc-editor.org/info/rfc8216) |
-| Servir un fichier par plages d'octets | [RFC 9110](https://www.rfc-editor.org/info/rfc9110) |
-| Nommer un codec (`avc1.640028`) | [RFC 6381](https://www.rfc-editor.org/info/rfc6381) |
-| Nommer une langue (`fr`) | [RFC 5646](https://www.rfc-editor.org/info/rfc5646) |
-| Lire ou écrire un MP4 | [ISO/IEC 14496-12](https://www.iso.org/standard/85596.html) |
-| Découper un MPEG-TS | [ISO/IEC 13818-1](https://www.iso.org/standard/91403.html) |
-| Comprendre une image H.264 | [UIT-T H.264](https://www.itu.int/rec/T-REC-H.264) |
-| Mesurer l'intensité sonore | [UIT-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770/en) |
-| Viser −23 LUFS | [EBU R 128](https://tech.ebu.ch/docs/r/r128.pdf) |
-| Lire un vumètre d'intensité | [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf) |
-| Descendre du 5.1 en stéréo | [UIT-R BS.775](https://www.itu.int/rec/R-REC-BS.775/en) |
-| Placer des enceintes | [UIT-R BS.2051](https://www.itu.int/rec/R-REC-BS.2051/en) |
-| Placer un son entre elles | [UIT-R BS.2127](https://www.itu.int/rec/R-REC-BS.2127/en) |
-| Régler avec la mire | [SMPTE RP 219-1](https://pub.smpte.org/doc/rp219-1/) |
-| Régler le noir (PLUGE) | [UIT-R BT.814](https://www.itu.int/rec/R-REC-BT.814/en) |
-| Caler le son sur l'image | [EBU R 37](https://tech.ebu.ch/docs/r/r037.pdf) |
+| Ce que tu fais                        | Le texte                                                    |
+| ------------------------------------- | ----------------------------------------------------------- |
+| Servir du HLS                         | [RFC 8216](https://www.rfc-editor.org/info/rfc8216)         |
+| Servir un fichier par plages d'octets | [RFC 9110](https://www.rfc-editor.org/info/rfc9110)         |
+| Nommer un codec (`avc1.640028`)       | [RFC 6381](https://www.rfc-editor.org/info/rfc6381)         |
+| Nommer une langue (`fr`)              | [RFC 5646](https://www.rfc-editor.org/info/rfc5646)         |
+| Lire ou écrire un MP4                 | [ISO/IEC 14496-12](https://www.iso.org/standard/85596.html) |
+| Découper un MPEG-TS                   | [ISO/IEC 13818-1](https://www.iso.org/standard/91403.html)  |
+| Comprendre une image H.264            | [UIT-T H.264](https://www.itu.int/rec/T-REC-H.264)          |
+| Mesurer l'intensité sonore            | [UIT-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770/en)   |
+| Viser −23 LUFS                        | [EBU R 128](https://tech.ebu.ch/docs/r/r128.pdf)            |
+| Lire un vumètre d'intensité           | [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf) |
+| Descendre du 5.1 en stéréo            | [UIT-R BS.775](https://www.itu.int/rec/R-REC-BS.775/en)     |
+| Placer des enceintes                  | [UIT-R BS.2051](https://www.itu.int/rec/R-REC-BS.2051/en)   |
+| Placer un son entre elles             | [UIT-R BS.2127](https://www.itu.int/rec/R-REC-BS.2127/en)   |
+| Régler avec la mire                   | [SMPTE RP 219-1](https://pub.smpte.org/doc/rp219-1/)        |
+| Régler le noir (PLUGE)                | [UIT-R BT.814](https://www.itu.int/rec/R-REC-BT.814/en)     |
+| Caler le son sur l'image              | [EBU R 37](https://tech.ebu.ch/docs/r/r037.pdf)             |
 
 ### En code : nommer ce que contient un fichier
 

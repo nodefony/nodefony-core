@@ -96,11 +96,11 @@ function configOf(page: string): Record<string, unknown> {
 
 const LIVE = "servir-un-direct.md";
 const ARCHIVE = "relire-des-enregistrements.md";
-const DECLARED = /^declare function startEncoder.*$/mu;
+const DECLARED = /^declare function startEncoder[^;]*;.*$/mu;
 
 function writeApp(root: string, input: string): void {
   const files: Record<string, string> = {
-    "startEncoder.ts": block(LIVE, "function startEncoder(\n"),
+    "startEncoder.ts": block(LIVE, "export async function startEncoder("),
     "StageLiveService.ts": swap(
       block(LIVE, "class StageLiveService"),
       "rtmp://127.0.0.1:1935/live/stage",

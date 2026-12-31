@@ -3,7 +3,7 @@ title: "The player"
 description: "Show a video or a live stream in your page with one tag, and handle autoplay, languages, subtitles and errors."
 lang: en
 translationOf: ../lecteur.md
-sourceHash: 690434e9993d
+sourceHash: df8084e74f4c
 module: "@nodefony/media"
 topic: media-lecteur
 audience: [developer]
@@ -23,11 +23,11 @@ source: "web/player"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| HLS | A video cut into small segments, listed in a `.m3u8` playlist. |
-| Live stream | A video with no end: the playlist grows while you watch. |
-| Engine | What loads the video: hls.js, the browser's native HLS, or a plain file. |
+| Term        | Meaning                                                                  |
+| ----------- | ------------------------------------------------------------------------ |
+| HLS         | A video cut into small segments, listed in a `.m3u8` playlist.           |
+| Live stream | A video with no end: the playlist grows while you watch.                 |
+| Engine      | What loads the video: hls.js, the browser's native HLS, or a plain file. |
 
 ## What is the player?
 
@@ -35,7 +35,12 @@ It is the `<nodefony-player>` tag. It plays an MP4 file or an HLS stream, and yo
 
 ```html
 <nodefony-player src="/media/intro.mp4" controls></nodefony-player>
-<nodefony-player src="/api/live/stage/index.m3u8" live entry controls></nodefony-player>
+<nodefony-player
+  src="/api/live/stage/index.m3u8"
+  live
+  entry
+  controls
+></nodefony-player>
 ```
 
 You should see the picture and the controls. Without `controls`, you only get the picture: drawing the buttons is up to you.
@@ -73,14 +78,14 @@ You have nothing to choose. Safari on Mac also goes through hls.js; native HLS i
 
 ### The tag's settings
 
-| Attribute | Effect |
-| --- | --- |
-| `live` | The source is a live stream. |
-| `entry` | Asks the server for a repaired first segment, for a fast and clean start. |
-| `autoplay` | Tries to start by itself. The browser may refuse. |
-| `muted` | Starts with the sound off. |
-| `audio-lang` | The preferred language, for example `fr`. |
-| `keep-frame` | Keeps the last frame on screen while the address changes. |
+| Attribute    | Effect                                                                    |
+| ------------ | ------------------------------------------------------------------------- |
+| `live`       | The source is a live stream.                                              |
+| `entry`      | Asks the server for a repaired first segment, for a fast and clean start. |
+| `autoplay`   | Tries to start by itself. The browser may refuse.                         |
+| `muted`      | Starts with the sound off.                                                |
+| `audio-lang` | The preferred language, for example `fr`.                                 |
+| `keep-frame` | Keeps the last frame on screen while the address changes.                 |
 
 ### Start without being blocked
 
@@ -115,13 +120,13 @@ export async function start(
 
 The player retries by itself, five times by default, then fires `error` with a reason.
 
-| `reason` | What you can tell the person |
-| --- | --- |
-| `network` | The video does not load: network, address, or missing hls.js. |
-| `unsupported` | This browser cannot play this video. |
-| `decode` | The picture or the sound cannot be decoded. |
-| `no-picture` | The stream arrives, but no picture comes out. |
-| `stalled` | Playback is stuck. |
+| `reason`      | What you can tell the person                                  |
+| ------------- | ------------------------------------------------------------- |
+| `network`     | The video does not load: network, address, or missing hls.js. |
+| `unsupported` | This browser cannot play this video.                          |
+| `decode`      | The picture or the sound cannot be decoded.                   |
+| `no-picture`  | The stream arrives, but no picture comes out.                 |
+| `stalled`     | Playback is stuck.                                            |
 
 A "Try again" button calls `player.reload()`.
 

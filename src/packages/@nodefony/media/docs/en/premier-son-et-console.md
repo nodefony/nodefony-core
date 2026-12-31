@@ -4,7 +4,7 @@ navTitle: "First sound"
 description: "From the user gesture that unlocks audio in the browser to the first fader of a console."
 lang: en
 translationOf: ../premier-son-et-console.md
-sourceHash: b8791ae8b6bf
+sourceHash: 2ed726f068af
 module: "@nodefony/media"
 topic: media-premier-son
 audience: [developer]
@@ -24,12 +24,12 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Gesture | A click or a tap: the only moment the browser agrees to start the sound. |
+| Term          | Meaning                                                                  |
+| ------------- | ------------------------------------------------------------------------ |
+| Gesture       | A click or a tap: the only moment the browser agrees to start the sound. |
 | Channel strip | The path of one source through the console, from its input to its fader. |
-| Master | The bus where all the channel strips meet: what goes out. |
-| Source kind | `voice`, `music` or `broadcast`: it decides which settings are allowed. |
+| Master        | The bus where all the channel strips meet: what goes out.                |
+| Source kind   | `voice`, `music` or `broadcast`: it decides which settings are allowed.  |
 
 ## What is a console?
 

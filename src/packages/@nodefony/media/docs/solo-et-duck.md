@@ -23,13 +23,13 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Solo | Écouter une tranche seule. Le mélange qui part ne change pas. |
-| PFL | Solo pris avant le fader : la source telle qu'elle entre. |
-| AFL | Solo pris après le fader : la source à son niveau dans le mélange. |
-| Duck | La musique baisse tant qu'une voix parle, puis remonte. |
-| N-1 | Ce qu'entend un invité à distance : tout, sauf sa propre voix. |
+| Terme | Sens                                                               |
+| ----- | ------------------------------------------------------------------ |
+| Solo  | Écouter une tranche seule. Le mélange qui part ne change pas.      |
+| PFL   | Solo pris avant le fader : la source telle qu'elle entre.          |
+| AFL   | Solo pris après le fader : la source à son niveau dans le mélange. |
+| Duck  | La musique baisse tant qu'une voix parle, puis remonte.            |
+| N-1   | Ce qu'entend un invité à distance : tout, sauf sa propre voix.     |
 
 ## Qu'est-ce que le solo ?
 
@@ -51,12 +51,12 @@ Ce que tu dois entendre : la tranche seule. Ce que tu dois voir : le vumètre du
 
 DUCK se met sur une tranche de musique. Ce sont les tranches de voix qui la commandent. Le témoin « PARLE » d'une tranche de voix s'allume quand elle parle : c'est lui qui fait baisser la musique.
 
-| Réglage | Valeur au départ | Ce qu'il fait |
-| --- | --- | --- |
-| Profondeur | 12 dB | De combien la musique baisse. |
-| Attaque | 150 ms | Le temps pour baisser. |
-| Tenue | 400 ms | L'attente après le dernier mot. |
-| Retour | 800 ms | Le temps pour remonter. |
+| Réglage    | Valeur au départ | Ce qu'il fait                   |
+| ---------- | ---------------- | ------------------------------- |
+| Profondeur | 12 dB            | De combien la musique baisse.   |
+| Attaque    | 150 ms           | Le temps pour baisser.          |
+| Tenue      | 400 ms           | L'attente après le dernier mot. |
+| Retour     | 800 ms           | Le temps pour remonter.         |
 
 Ce que tu dois entendre : la musique baisse au premier mot, reste basse entre deux phrases proches, puis remonte.
 

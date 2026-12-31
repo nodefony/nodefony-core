@@ -20,13 +20,13 @@ source: "web/sources"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Source | Ce qui apporte un son, une image, ou les deux. |
-| Pilote | Ce qui sait ouvrir un type de source. |
-| Registre | L'objet qui ouvre les sources et dit qui s'en sert. |
-| Tranche | La voie de la console où la source entre. |
-| Geste | Un clic ou une touche : le navigateur l'exige pour un micro ou un son. |
+| Terme    | Sens                                                                   |
+| -------- | ---------------------------------------------------------------------- |
+| Source   | Ce qui apporte un son, une image, ou les deux.                         |
+| Pilote   | Ce qui sait ouvrir un type de source.                                  |
+| Registre | L'objet qui ouvre les sources et dit qui s'en sert.                    |
+| Tranche  | La voie de la console où la source entre.                              |
+| Geste    | Un clic ou une touche : le navigateur l'exige pour un micro ou un son. |
 
 ## Qu'est-ce qu'une source ?
 
@@ -51,27 +51,38 @@ flowchart LR
 
 ## La vision de la lib : un pilote par type
 
-| Pilote | Ouvre | Essayé |
-| --- | --- | --- |
-| `micDriver` | Un micro, sans traitement du navigateur | Chrome ; jamais Firefox |
-| `cameraDriver` | Une caméra et son micro, 1280 × 720 à 25 images par seconde | Chrome, Safari ; jamais Firefox |
-| `shareDriver` | Un écran, une fenêtre ou un onglet | Chrome ; Safari refuse une fenêtre |
-| `httpStreamDriver` | Une radio sur le web | Chrome, Safari |
-| `hlsDriver` | Un flux HLS, son et image | Chrome |
-| `fileDriver` | Un fichier local, une source par piste son | Chrome |
-| `barsDriver`, `plugeDriver`, `noiseDriver` | Mire, réglage du noir, bruit | Chrome |
+| Pilote                                     | Ouvre                                                       | Essayé                             |
+| ------------------------------------------ | ----------------------------------------------------------- | ---------------------------------- |
+| `micDriver`                                | Un micro, sans traitement du navigateur                     | Chrome ; jamais Firefox            |
+| `cameraDriver`                             | Une caméra et son micro, 1280 × 720 à 25 images par seconde | Chrome, Safari ; jamais Firefox    |
+| `shareDriver`                              | Un écran, une fenêtre ou un onglet                          | Chrome ; Safari refuse une fenêtre |
+| `httpStreamDriver`                         | Une radio sur le web                                        | Chrome, Safari                     |
+| `hlsDriver`                                | Un flux HLS, son et image                                   | Chrome                             |
+| `fileDriver`                               | Un fichier local, une source par piste son                  | Chrome                             |
+| `barsDriver`, `plugeDriver`, `noiseDriver` | Mire, réglage du noir, bruit                                | Chrome                             |
 
 ### En code
 
 ```ts
 import type { IAudioGraph, IConsole } from "@nodefony/media/web";
-import { cameraDriver, createSources, isSourceError, micDriver, openStrip } from "@nodefony/media/web/sources";
+import {
+  cameraDriver,
+  createSources,
+  isSourceError,
+  micDriver,
+  openStrip,
+} from "@nodefony/media/web/sources";
 
-export async function wireMic(graph: IAudioGraph, desk: IConsole, button: HTMLButtonElement): Promise<void> {
+export async function wireMic(
+  graph: IAudioGraph,
+  desk: IConsole,
+  button: HTMLButtonElement,
+): Promise<void> {
   const sources = createSources(
     {
       context: graph.context,
-      element: (element, transport) => graph.elementNode({ element, transport }),
+      element: (element, transport) =>
+        graph.elementNode({ element, transport }),
       input: (input) => graph.inputNode(input),
     },
     { mic: micDriver("Micros"), camera: cameraDriver("Caméras") },
@@ -96,7 +107,10 @@ Le navigateur demande l'accès au micro. La tranche s'ouvre fermée (`closed`) :
 ```ts
 import type { IConsoleSource, ISourceStrip } from "@nodefony/media/web/sources";
 
-export async function swap(strip: ISourceStrip, next: IConsoleSource): Promise<void> {
+export async function swap(
+  strip: ISourceStrip,
+  next: IConsoleSource,
+): Promise<void> {
   await strip.setInput({ source: next }, { closed: true });
 }
 ```
@@ -105,19 +119,19 @@ Entre deux sources du même genre, le passage est un fondu de 30 ms. Sinon la tr
 
 ### Savoir où en est une source
 
-| `state.phase` | Ce qui se passe |
-| --- | --- |
-| `ready` | Elle fournit. |
-| `waiting` | Elle attend : réseau, appareil occupé. |
-| `lost` | Perdue. Un direct ou un appareil se reprend seul quand il revient. |
-| `closed` | Finie. Un partage d'écran arrêté par la personne finit ici. |
+| `state.phase` | Ce qui se passe                                                    |
+| ------------- | ------------------------------------------------------------------ |
+| `ready`       | Elle fournit.                                                      |
+| `waiting`     | Elle attend : réseau, appareil occupé.                             |
+| `lost`        | Perdue. Un direct ou un appareil se reprend seul quand il revient. |
+| `closed`      | Finie. Un partage d'écran arrêté par la personne finit ici.        |
 
-| `reason` d'un refus | À dire |
-| --- | --- |
-| `denied` | L'accès a été refusé, ou le geste manquait. |
-| `missing` | Aucun appareil trouvé. |
-| `busy` | Déjà ouverte ici : reprends celle-là. |
-| `unsupported` | Ce navigateur ne sait pas le faire. |
+| `reason` d'un refus | À dire                                      |
+| ------------------- | ------------------------------------------- |
+| `denied`            | L'accès a été refusé, ou le geste manquait. |
+| `missing`           | Aucun appareil trouvé.                      |
+| `busy`              | Déjà ouverte ici : reprends celle-là.       |
+| `unsupported`       | Ce navigateur ne sait pas le faire.         |
 
 D'autres raisons existent (`limit`, `format`, `network`, `aborted`, `failed`) et la liste peut s'allonger : garde un message par défaut.
 

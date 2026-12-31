@@ -3,7 +3,7 @@ title: "A video won't play"
 description: "Find out why a browser refuses a video, starting from the file, and fix it in the right place."
 lang: en
 translationOf: ../video-qui-ne-se-lit-pas.md
-sourceHash: 69a4266cf733
+sourceHash: f6513b607796
 module: "@nodefony/media"
 topic: media-video-refusee
 audience: [developer]
@@ -23,13 +23,13 @@ source: "web/player"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Codec | How the picture or the sound is compressed: H.264, AAC… |
-| Container | The wrapper that holds picture and sound: MP4, MPEG-TS. |
-| Interlaced | A picture sent as two halves, every other line in each. |
-| PAFF | Interlaced video where each half, called a field, is coded as a picture of its own. |
-| Keyframe | A complete picture: playback can only start there. |
+| Term       | Meaning                                                                             |
+| ---------- | ----------------------------------------------------------------------------------- |
+| Codec      | How the picture or the sound is compressed: H.264, AAC…                             |
+| Container  | The wrapper that holds picture and sound: MP4, MPEG-TS.                             |
+| Interlaced | A picture sent as two halves, every other line in each.                             |
+| PAFF       | Interlaced video where each half, called a field, is coded as a picture of its own. |
+| Keyframe   | A complete picture: playback can only start there.                                  |
 
 ## What stops a video from playing?
 
@@ -52,15 +52,15 @@ flowchart LR
 
 ## How the library does it: repair in the right place
 
-| What you see | Likely cause | Fix |
-| --- | --- | --- |
-| Nothing in Chrome, all fine in Safari | PAFF video | Re-encode on the server |
-| Combing on anything that moves | Interlaced video | Deinterlace, on the server or in the page |
-| Error on the very first audio segment | HE-AAC in a fragmented MP4 | AAC-LC audio, 48 kHz, stereo |
-| Sound without picture, in native HLS | MPEG-TS stream with no true keyframe | Serve fragmented MP4 |
-| Broken picture when joining a live stream | You join between two keyframes | The player's `entry` attribute |
-| Network error although the address opens | Another origin without CORS | Allow your page, on the playlist and the segments |
-| Black screen and a CSP message | The page's security policy | `media-src blob:`, and the host in `connect-src` |
+| What you see                              | Likely cause                         | Fix                                               |
+| ----------------------------------------- | ------------------------------------ | ------------------------------------------------- |
+| Nothing in Chrome, all fine in Safari     | PAFF video                           | Re-encode on the server                           |
+| Combing on anything that moves            | Interlaced video                     | Deinterlace, on the server or in the page         |
+| Error on the very first audio segment     | HE-AAC in a fragmented MP4           | AAC-LC audio, 48 kHz, stereo                      |
+| Sound without picture, in native HLS      | MPEG-TS stream with no true keyframe | Serve fragmented MP4                              |
+| Broken picture when joining a live stream | You join between two keyframes       | The player's `entry` attribute                    |
+| Network error although the address opens  | Another origin without CORS          | Allow your page, on the playlist and the segments |
+| Black screen and a CSP message            | The page's security policy           | `media-src blob:`, and the host in `connect-src`  |
 
 ### In code: ask the browser
 

@@ -21,12 +21,12 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Geste | Un clic ou un appui : le seul moment où le navigateur accepte de démarrer le son. |
-| Tranche | La voie d'une source dans la console, de son entrée à son fader. |
-| Master | Le bus où toutes les tranches se rejoignent : ce qui part. |
-| Type de source | `voice`, `music` ou `broadcast` : il décide des réglages permis. |
+| Terme          | Sens                                                                              |
+| -------------- | --------------------------------------------------------------------------------- |
+| Geste          | Un clic ou un appui : le seul moment où le navigateur accepte de démarrer le son. |
+| Tranche        | La voie d'une source dans la console, de son entrée à son fader.                  |
+| Master         | Le bus où toutes les tranches se rejoignent : ce qui part.                        |
+| Type de source | `voice`, `music` ou `broadcast` : il décide des réglages permis.                  |
 
 ## Qu'est-ce qu'une console ?
 

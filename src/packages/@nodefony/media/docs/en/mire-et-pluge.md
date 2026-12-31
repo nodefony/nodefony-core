@@ -2,7 +2,7 @@
 title: "Color bars and PLUGE"
 lang: en
 translationOf: ../mire-et-pluge.md
-sourceHash: 64ca51e187a7
+sourceHash: d00e1cc50f35
 description: "Two computed test signals: color bars to check the picture chain, PLUGE to set a display."
 module: "@nodefony/media"
 topic: media-mire-et-pluge
@@ -23,12 +23,12 @@ source: "generate"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Color bars | A still picture of known colors, to check a picture chain. |
-| PLUGE | An almost black picture, to set the brightness of a display. |
-| 75% | Bars at three quarters of the maximum level. |
-| BT.709 | The color standard of high definition. |
+| Term       | Meaning                                                      |
+| ---------- | ------------------------------------------------------------ |
+| Color bars | A still picture of known colors, to check a picture chain.   |
+| PLUGE      | An almost black picture, to set the brightness of a display. |
+| 75%        | Bars at three quarters of the maximum level.                 |
+| BT.709     | The color standard of high definition.                       |
 
 ## What are color bars?
 

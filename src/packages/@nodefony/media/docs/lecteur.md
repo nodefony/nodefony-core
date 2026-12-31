@@ -20,10 +20,10 @@ source: "web/player"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| HLS | Une vidéo découpée en petits morceaux, listés dans un manifeste `.m3u8`. |
-| Direct | Une vidéo sans fin : le manifeste s'allonge pendant que tu regardes. |
+| Terme  | Sens                                                                               |
+| ------ | ---------------------------------------------------------------------------------- |
+| HLS    | Une vidéo découpée en petits morceaux, listés dans un manifeste `.m3u8`.           |
+| Direct | Une vidéo sans fin : le manifeste s'allonge pendant que tu regardes.               |
 | Moteur | Ce qui charge la vidéo : hls.js, le HLS natif du navigateur, ou un simple fichier. |
 
 ## Qu'est-ce que le lecteur ?
@@ -32,7 +32,12 @@ C'est la balise `<nodefony-player>`. Elle lit un fichier MP4 ou un flux HLS, et 
 
 ```html
 <nodefony-player src="/media/intro.mp4" controls></nodefony-player>
-<nodefony-player src="/api/live/stage/index.m3u8" live entry controls></nodefony-player>
+<nodefony-player
+  src="/api/live/stage/index.m3u8"
+  live
+  entry
+  controls
+></nodefony-player>
 ```
 
 Tu dois voir l'image et les commandes. Sans `controls`, tu n'as que l'image : à toi de dessiner les boutons.
@@ -70,14 +75,14 @@ Tu n'as rien à choisir. Safari sur Mac passe aussi par hls.js ; le HLS natif ne
 
 ### Les réglages de la balise
 
-| Attribut | Effet |
-| --- | --- |
-| `live` | La source est un direct. |
-| `entry` | Demande au serveur un premier morceau réparé, pour démarrer vite et proprement. |
-| `autoplay` | Essaie de démarrer seul. Le navigateur peut refuser. |
-| `muted` | Démarre sans le son. |
-| `audio-lang` | La langue préférée, par exemple `fr`. |
-| `keep-frame` | Garde la dernière image pendant un changement d'adresse. |
+| Attribut     | Effet                                                                           |
+| ------------ | ------------------------------------------------------------------------------- |
+| `live`       | La source est un direct.                                                        |
+| `entry`      | Demande au serveur un premier morceau réparé, pour démarrer vite et proprement. |
+| `autoplay`   | Essaie de démarrer seul. Le navigateur peut refuser.                            |
+| `muted`      | Démarre sans le son.                                                            |
+| `audio-lang` | La langue préférée, par exemple `fr`.                                           |
+| `keep-frame` | Garde la dernière image pendant un changement d'adresse.                        |
 
 ### Démarrer sans être bloqué
 
@@ -112,13 +117,13 @@ export async function start(
 
 Le lecteur réessaie seul, cinq fois par défaut, puis envoie `error` avec une raison.
 
-| `reason` | Ce que tu peux dire à la personne |
-| --- | --- |
-| `network` | La vidéo ne se charge pas : réseau, adresse, ou hls.js absent. |
-| `unsupported` | Ce navigateur ne sait pas lire cette vidéo. |
-| `decode` | L'image ou le son est illisible. |
-| `no-picture` | Le flux arrive, mais aucune image ne sort. |
-| `stalled` | La lecture n'avance plus. |
+| `reason`      | Ce que tu peux dire à la personne                              |
+| ------------- | -------------------------------------------------------------- |
+| `network`     | La vidéo ne se charge pas : réseau, adresse, ou hls.js absent. |
+| `unsupported` | Ce navigateur ne sait pas lire cette vidéo.                    |
+| `decode`      | L'image ou le son est illisible.                               |
+| `no-picture`  | Le flux arrive, mais aucune image ne sort.                     |
+| `stalled`     | La lecture n'avance plus.                                      |
 
 Un bouton « Réessayer » appelle `player.reload()`.
 

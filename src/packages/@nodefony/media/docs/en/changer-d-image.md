@@ -2,7 +2,7 @@
 title: "Changing the picture"
 lang: en
 translationOf: ../changer-d-image.md
-sourceHash: 73a52f476e2d
+sourceHash: dc47f1a01ffa
 description: "Go from one camera to another, with a cut or a transition, using preview, program and the T-bar."
 module: "@nodefony/media"
 topic: media-changer-d-image
@@ -26,12 +26,12 @@ source: "web/mixer"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| **ANTENNE** (program) | The picture that goes out. Its frame is red. |
-| **PRÊT** (preview) | The next picture. Its frame is green. |
-| CUT | Go to the preview picture at once. |
-| AUTO | Go to it with the chosen transition, at the chosen duration. |
+| Term                  | Meaning                                                      |
+| --------------------- | ------------------------------------------------------------ |
+| **ANTENNE** (program) | The picture that goes out. Its frame is red.                 |
+| **PRÊT** (preview)    | The next picture. Its frame is green.                        |
+| CUT                   | Go to the preview picture at once.                           |
+| AUTO                  | Go to it with the chosen transition, at the chosen duration. |
 
 ## What do you do, in order?
 
@@ -53,11 +53,11 @@ What you should see: the indicators light along the T-bar as it travels. At the 
 
 Three transitions can be chosen above CUT.
 
-| Button | What you see halfway |
-| --- | --- |
-| MIX | The two pictures blended. |
-| **NOIR** (dip to black) | Black: the first picture has faded out, the second has not come up yet. |
-| **VOLET** (wipe) | The new picture on the left, the old one on the right: an edge crosses the screen and reveals the new one. |
+| Button                  | What you see halfway                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| MIX                     | The two pictures blended.                                                                                  |
+| **NOIR** (dip to black) | Black: the first picture has faded out, the second has not come up yet.                                    |
+| **VOLET** (wipe)        | The new picture on the left, the old one on the right: an edge crosses the screen and reveals the new one. |
 
 ![The program screen halfway through a dip to black: the screen is black, between the two pictures.](../images/transition-dip-1600.webp "Dip to black, halfway.")
 

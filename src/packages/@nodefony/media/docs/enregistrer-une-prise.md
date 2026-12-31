@@ -20,11 +20,11 @@ source: "web/capture"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Prise | Un enregistrement, du départ à l'arrêt. |
-| Sortie | Ce que la console envoie dehors, une fois le mélange fait. |
-| Cible | L'endroit où vont les octets : un fichier, la mémoire, un serveur. |
+| Terme  | Sens                                                               |
+| ------ | ------------------------------------------------------------------ |
+| Prise  | Un enregistrement, du départ à l'arrêt.                            |
+| Sortie | Ce que la console envoie dehors, une fois le mélange fait.         |
+| Cible  | L'endroit où vont les octets : un fichier, la mémoire, un serveur. |
 
 ## Qu'est-ce qu'une prise ?
 
@@ -49,14 +49,22 @@ Tu enregistres ce qui sort du mélange, jamais une source qui y entre : le fichi
 import type { IConsole } from "@nodefony/media/web";
 import { createMp4Capture, memorySink } from "@nodefony/media/web/capture";
 
-export async function record(desk: IConsole, context: AudioContext, video: HTMLCanvasElement) {
+export async function record(
+  desk: IConsole,
+  context: AudioContext,
+  video: HTMLCanvasElement,
+) {
   const out = desk.addOutput("take", {
     source: "master",
     destination: { kind: "stream" },
     format: "stereo",
   });
   const sink = memorySink();
-  const capture = createMp4Capture({ sink, audio: { node: out.output, context }, video });
+  const capture = createMp4Capture({
+    sink,
+    audio: { node: out.output, context },
+    video,
+  });
   await capture.start();
   return async (): Promise<Blob> => {
     await capture.stop();
@@ -69,11 +77,11 @@ Le `context` est `media.audio.engine.session.context`. La fonction rendue arrêt
 
 ### Choisir la cible
 
-| Cible | Pour | Limite |
-| --- | --- | --- |
-| `memorySink()` | Une prise courte, partout | 256 Mio par défaut |
-| `fileSystemSink(handle)` | Une prise plus longue, sur le disque | Chrome et Edge ; rien sur le disque avant l'arrêt |
-| `segmentRecorder(target)` | Une prise longue, envoyée au fur et à mesure | Il te faut un serveur qui accepte les dépôts |
+| Cible                     | Pour                                         | Limite                                            |
+| ------------------------- | -------------------------------------------- | ------------------------------------------------- |
+| `memorySink()`            | Une prise courte, partout                    | 256 Mio par défaut                                |
+| `fileSystemSink(handle)`  | Une prise plus longue, sur le disque         | Chrome et Edge ; rien sur le disque avant l'arrêt |
+| `segmentRecorder(target)` | Une prise longue, envoyée au fur et à mesure | Il te faut un serveur qui accepte les dépôts      |
 
 Pour le disque, demande l'emplacement dans le geste avec `showSaveFilePicker`, puis passe sa poignée à `fileSystemSink`. Pour le serveur :
 
@@ -81,11 +89,21 @@ Pour le disque, demande l'emplacement dans le geste avec `showSaveFilePicker`, p
 import { httpTarget, segmentRecorder } from "@nodefony/media/record";
 import { createMp4Capture } from "@nodefony/media/web/capture";
 
-export function recordToServer(node: AudioNode, context: AudioContext, video: HTMLCanvasElement) {
+export function recordToServer(
+  node: AudioNode,
+  context: AudioContext,
+  video: HTMLCanvasElement,
+) {
   const sink = segmentRecorder(httpTarget("/api/takes/42"), {
-    onState: (state) => console.info(state.segments, state.sent, state.retrying),
+    onState: (state) =>
+      console.info(state.segments, state.sent, state.retrying),
   });
-  return createMp4Capture({ sink, segmentSeconds: 6, audio: { node, context }, video });
+  return createMp4Capture({
+    sink,
+    segmentSeconds: 6,
+    audio: { node, context },
+    video,
+  });
 }
 ```
 
@@ -99,12 +117,12 @@ Chaque morceau de 6 s part en `PUT` dès qu'il est fermé. Une coupure du résea
 
 ### Lire le bilan
 
-| Champ de `stop()` | Bon signe |
-| --- | --- |
-| `droppedFrames` | Zéro, ou presque. |
-| `repeatedFrames` | Il ne monte pas pendant que l'image bouge. |
-| `restarts` | Zéro : l'encodeur n'a pas été relancé. |
-| `audioCodec` | `mp4a.40.2` (AAC), ou `opus` si le navigateur n'encode pas l'AAC. |
+| Champ de `stop()` | Bon signe                                                         |
+| ----------------- | ----------------------------------------------------------------- |
+| `droppedFrames`   | Zéro, ou presque.                                                 |
+| `repeatedFrames`  | Il ne monte pas pendant que l'image bouge.                        |
+| `restarts`        | Zéro : l'encodeur n'a pas été relancé.                            |
+| `audioCodec`      | `mp4a.40.2` (AAC), ou `opus` si le navigateur n'encode pas l'AAC. |
 
 ## Pièges
 

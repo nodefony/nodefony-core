@@ -20,13 +20,13 @@ source: "model"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| dBFS | Décibels sous le maximum numérique : 0 dBFS est le plafond. |
-| Crête | La plus haute valeur instantanée du signal. |
-| LUFS | L'intensité perçue, mesurée selon l'UIT-R BS.1770. |
-| Niveau d'alignement | −18 dBFS : le repère commun des équipements. |
-| Écrêtage | Le signal touche le plafond et se déforme. |
+| Terme               | Sens                                                        |
+| ------------------- | ----------------------------------------------------------- |
+| dBFS                | Décibels sous le maximum numérique : 0 dBFS est le plafond. |
+| Crête               | La plus haute valeur instantanée du signal.                 |
+| LUFS                | L'intensité perçue, mesurée selon l'UIT-R BS.1770.          |
+| Niveau d'alignement | −18 dBFS : le repère commun des équipements.                |
+| Écrêtage            | Le signal touche le plafond et se déforme.                  |
 
 ## Qu'est-ce qu'un bon niveau ?
 
@@ -39,12 +39,12 @@ source: "model"
 
 Règle d'abord le gain, en lisant la crête d'entrée. Puis le fader, en lisant le vumètre de sortie.
 
-| Repère | Valeur | Ce qu'il dit |
-| --- | --- | --- |
-| Bas de l'échelle | −60 dBFS | En dessous, rien n'est affiché. |
-| Alignement | −18 dBFS | Le niveau de travail. |
-| Crête maximale permise | −9 dBFS | Un programme ne devrait pas la dépasser. |
-| Écrêtage | −0,3 dBFS | Au-delà, la lib le signale. |
+| Repère                 | Valeur    | Ce qu'il dit                             |
+| ---------------------- | --------- | ---------------------------------------- |
+| Bas de l'échelle       | −60 dBFS  | En dessous, rien n'est affiché.          |
+| Alignement             | −18 dBFS  | Le niveau de travail.                    |
+| Crête maximale permise | −9 dBFS   | Un programme ne devrait pas la dépasser. |
+| Écrêtage               | −0,3 dBFS | Au-delà, la lib le signale.              |
 
 Le vumètre est vert sous −18 dBFS, ambre jusqu'à −9 dBFS, rouge au-delà. Il monte tout de suite et retombe lentement : 20 dB en 1,7 s. La crête reste affichée 1,5 s.
 

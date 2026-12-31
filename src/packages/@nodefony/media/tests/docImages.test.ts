@@ -42,11 +42,11 @@ describe("images de la documentation média", () => {
       const charts = await renderCharts();
       expect(stale(charts)).toEqual([]);
       const produced = new Set([...renderPlates().keys(), ...charts.keys()]);
-      expect(readdirSync(imagesDir).filter(
+      expect(
+        readdirSync(imagesDir).filter(
           (f) => f.endsWith(".svg") && !produced.has(f),
-        )).toEqual(
-        [],
-      );
+        ),
+      ).toEqual([]);
     },
     60_000,
   );

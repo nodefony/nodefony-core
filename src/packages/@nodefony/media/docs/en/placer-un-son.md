@@ -2,7 +2,7 @@
 title: "Placing a sound"
 lang: en
 translationOf: ../placer-un-son.md
-sourceHash: e9bb3ed78bd5
+sourceHash: 5cc9b6bf3e3b
 description: "Give each voice its own place around the listener, on headphones or speakers."
 module: "@nodefony/media"
 topic: media-placer-un-son
@@ -26,12 +26,12 @@ source: "web/spatial/ui"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
+| Term       | Meaning                                                                  |
+| ---------- | ------------------------------------------------------------------------ |
 | Monitoring | What you listen on: stereo, headphones in binaural, 5.1 or 7.1 speakers. |
-| Azimuth | The angle around you: 0° in front, 90° to the right. |
-| Puck | The disc of a strip on the map. |
-| Binaural | A headphone rendering that places voices all around the head. |
+| Azimuth    | The angle around you: 0° in front, 90° to the right.                     |
+| Puck       | The disc of a strip on the map.                                          |
+| Binaural   | A headphone rendering that places voices all around the head.            |
 
 ## What do you do, in order?
 
@@ -43,12 +43,12 @@ source: "web/spatial/ui"
 
 You are the head in the center, seen from above, nose toward **DEVANT** (front). The two circles are at 1 m and 2 m. Two rings in a puck's color mean its source is playing right now.
 
-| Setting | What it does |
-| --- | --- |
-| **Azimut** (azimuth) | Turns the source around you. |
-| Distance | Moves it away: it gets quieter. |
-| **Hauteur** (height) | Raises or lowers it, from −45° to +90°. Headphones only. |
-| **Ligne**, **Arc**, **Cercle** (line, arc, circle) | Arranges all the strips in one move. |
+| Setting                                            | What it does                                             |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| **Azimut** (azimuth)                               | Turns the source around you.                             |
+| Distance                                           | Moves it away: it gets quieter.                          |
+| **Hauteur** (height)                               | Raises or lowers it, from −45° to +90°. Headphones only. |
+| **Ligne**, **Arc**, **Cercle** (line, arc, circle) | Arranges all the strips in one move.                     |
 
 On the keyboard: the left and right arrows turn by 5° (1° with Shift, shown as **Maj**), up and down set the distance.
 
@@ -58,11 +58,11 @@ What you should hear: on headphones, in binaural, the voice comes from the front
 
 The console never guesses whether you have headphones or speakers: you say so. The same placement is then rendered for what you have.
 
-| Monitoring | What a placed voice becomes |
-| --- | --- |
-| Stereo | It slides between left and right. |
-| Binaural | It goes all the way around the head, with distance and height. |
-| 5.1, 7.1 | It slides between the two speakers on either side of it. |
+| Monitoring | What a placed voice becomes                                    |
+| ---------- | -------------------------------------------------------------- |
+| Stereo     | It slides between left and right.                              |
+| Binaural   | It goes all the way around the head, with distance and height. |
+| 5.1, 7.1   | It slides between the two speakers on either side of it.       |
 
 ## Pitfalls
 

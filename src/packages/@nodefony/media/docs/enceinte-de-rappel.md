@@ -21,16 +21,16 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
+| Terme              | Sens                                                            |
+| ------------------ | --------------------------------------------------------------- |
 | Enceinte de rappel | Une enceinte placée loin de la scène, pour le fond de la salle. |
-| Retard | Le temps dont on fait attendre une sortie, en millisecondes. |
-| Sortie | Une destination de la console, avec son fader et son retard. |
-| Front d'onde | La surface que le son atteint au même instant. |
+| Retard             | Le temps dont on fait attendre une sortie, en millisecondes.    |
+| Sortie             | Une destination de la console, avec son fader et son retard.    |
+| Front d'onde       | La surface que le son atteint au même instant.                  |
 
 ## Qu'est-ce qu'un rappel à caler ?
 
-![Vue de dessus : une enceinte principale, une enceinte de rappel 40 m plus loin, un auditeur 12 m après.](images/rappel-distances.light.svg "Le signal arrive au rappel tout de suite, par le câble ; le son de la scène met du temps à parcourir les 40 m.")
+![Vue de dessus : une enceinte principale, une enceinte de rappel 40 m plus loin, un auditeur 12 m après.](images/delay-distances.light.svg "Le signal arrive au rappel tout de suite, par le câble ; le son de la scène met du temps à parcourir les 40 m.")
 
 1. L'enceinte principale, à la scène.
 2. L'enceinte de rappel, 40 m plus loin.
@@ -38,10 +38,10 @@ source: "web/console"
 
 Le retard à donner au rappel est la distance entre les deux enceintes, divisée par la vitesse du son. Celle-ci dépend de la température.
 
-| Température | 0 °C | 20 °C | 35 °C |
-| --- | --- | --- | --- |
-| Vitesse du son | 331,3 m/s | 343,2 m/s | 351,9 m/s |
-| Retard pour 40 m | 120,7 ms | 116,5 ms | 113,7 ms |
+| Température      | 0 °C      | 20 °C     | 35 °C     |
+| ---------------- | --------- | --------- | --------- |
+| Vitesse du son   | 331,3 m/s | 343,2 m/s | 351,9 m/s |
+| Retard pour 40 m | 120,7 ms  | 116,5 ms  | 113,7 ms  |
 
 ## La vision de la lib : un retard par sortie
 
@@ -74,7 +74,7 @@ export function delayFill(desk: IConsole, celsius: number): void {
 
 Une enceinte seule perd 6 dB quand la distance double. Une ligne d'enceintes en perd environ 3 jusqu'à une certaine distance : le niveau du rappel se règle donc selon ce qui joue devant.
 
-![Vue de côté du champ sonore : en haut une enceinte seule, aux fronts d'onde circulaires, dont le niveau baisse vite ; en bas une ligne de 16 enceintes haute de 6 m, aux fronts presque droits, dont le niveau tient jusqu'à 13 m.](images/rappel-champ.light.svg "Champ calculé à 250 Hz, à l'échelle ; le fond donne le niveau. Un front qui s'arrête net entre dans un creux d'interférence : le niveau y est trop bas pour que le front soit tracé.")
+![Vue de côté du champ sonore : en haut une enceinte seule, aux fronts d'onde circulaires, dont le niveau baisse vite ; en bas une ligne de 16 enceintes haute de 6 m, aux fronts presque droits, dont le niveau tient jusqu'à 13 m.](images/delay-field.light.svg "Champ calculé à 250 Hz, à l'échelle ; le fond donne le niveau. Un front qui s'arrête net entre dans un creux d'interférence : le niveau y est trop bas pour que le front soit tracé.")
 
 1. Une enceinte seule : le son s'étale en largeur et en hauteur.
 2. Une ligne de 16 enceintes, haute de 6 m : devant elle, le son ne s'étale qu'en largeur.

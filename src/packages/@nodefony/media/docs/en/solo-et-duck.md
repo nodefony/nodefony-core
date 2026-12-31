@@ -2,7 +2,7 @@
 title: "Solo and duck"
 lang: en
 translationOf: ../solo-et-duck.md
-sourceHash: 33739b491162
+sourceHash: 9c99064db7a4
 description: "Listen to one channel strip alone without changing the mix, and let music drop under a voice."
 module: "@nodefony/media"
 topic: media-solo-et-duck
@@ -26,12 +26,12 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Solo | Listening to one strip alone. The mix that goes out does not change. |
-| PFL | Solo taken before the fader: the source as it comes in. |
-| AFL | Solo taken after the fader: the source at its level in the mix. |
-| Duck | The music drops while a voice speaks, then comes back up. |
+| Term      | Meaning                                                                                 |
+| --------- | --------------------------------------------------------------------------------------- |
+| Solo      | Listening to one strip alone. The mix that goes out does not change.                    |
+| PFL       | Solo taken before the fader: the source as it comes in.                                 |
+| AFL       | Solo taken after the fader: the source at its level in the mix.                         |
+| Duck      | The music drops while a voice speaks, then comes back up.                               |
 | Mix-minus | What a remote guest hears: everything except their own voice. The button reads **N-1**. |
 
 ## What is solo?
@@ -54,12 +54,12 @@ What you should hear: the strip alone. What you should see: the master meter mov
 
 DUCK goes on a music strip. The voice strips control it. The **PARLE** (talking) indicator of a voice strip lights when it speaks: that is what lowers the music.
 
-| Setting | Starting value | What it does |
-| --- | --- | --- |
-| Depth | 12 dB | How far the music drops. |
-| Attack | 150 ms | The time to drop. |
-| Hold | 400 ms | The wait after the last word. |
-| Release | 800 ms | The time to come back up. |
+| Setting | Starting value | What it does                  |
+| ------- | -------------- | ----------------------------- |
+| Depth   | 12 dB          | How far the music drops.      |
+| Attack  | 150 ms         | The time to drop.             |
+| Hold    | 400 ms         | The wait after the last word. |
+| Release | 800 ms         | The time to come back up.     |
 
 What you should hear: the music drops on the first word, stays low between two close sentences, then comes back up.
 

@@ -22,14 +22,14 @@ source: "web/spatial"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Binaural | Un signal par oreille, tel que chaque oreille le recevrait d'une source réelle. |
-| Azimut | L'angle de la source vu de dessus : 0° devant, positif à droite. |
-| Pavillon | La partie visible de l'oreille. |
-| Ambisonie d'ordre 3 | Une scène sonore décrite par 16 canaux, quelle que soit la sortie. |
-| Décodeur | Les filtres qui font de ces 16 canaux deux signaux, gauche et droite. |
-| G, D | Oreille gauche (tirets, hachures), oreille droite (trait plein). |
+| Terme               | Sens                                                                            |
+| ------------------- | ------------------------------------------------------------------------------- |
+| Binaural            | Un signal par oreille, tel que chaque oreille le recevrait d'une source réelle. |
+| Azimut              | L'angle de la source vu de dessus : 0° devant, positif à droite.                |
+| Pavillon            | La partie visible de l'oreille.                                                 |
+| Ambisonie d'ordre 3 | Une scène sonore décrite par 16 canaux, quelle que soit la sortie.              |
+| Décodeur            | Les filtres qui font de ces 16 canaux deux signaux, gauche et droite.           |
+| G, D                | Oreille gauche (tirets, hachures), oreille droite (trait plein).                |
 
 ## Qu'est-ce que le binaural ?
 
@@ -37,19 +37,19 @@ Ton cerveau situe un son avec trois indices : il arrive plus tôt à une oreille
 
 ### 1. Deux oreilles : un retard et un niveau
 
-![Une source à droite d'une tête vue de dessus : le son atteint l'oreille droite en ligne droite et contourne le crâne vers la gauche.](images/binaural-deux-oreilles-fr.light.svg "À l'échelle : un carreau pour 5 cm, un front d'onde tous les 5 cm.")
+![Une source à droite d'une tête vue de dessus : le son atteint l'oreille droite en ligne droite et contourne le crâne vers la gauche.](images/binaural-two-ears-fr.light.svg "À l'échelle : un carreau pour 5 cm, un front d'onde tous les 5 cm.")
 
 1. La source, à droite, à 30 cm du centre de la tête.
 2. L'oreille droite (D) : le son y arrive en ligne droite.
 3. L'oreille gauche (G), dans l'ombre de la tête : le son contourne le crâne, 26 cm de plus, soit 0,76 ms.
 
-![Les deux réponses du décodeur pour une source à droite : celle de l'oreille droite est grande, celle de la gauche petite et en retard de 0,77 ms.](images/binaural-impulsion-90-fr.light.svg "Les réponses du décodeur de la lib, source à 90°. En haut, la réponse entière ; en bas, sa part grave, où se lit le retard.")
+![Les deux réponses du décodeur pour une source à droite : celle de l'oreille droite est grande, celle de la gauche petite et en retard de 0,77 ms.](images/binaural-impulse-90-fr.light.svg "Les réponses du décodeur de la lib, source à 90°. En haut, la réponse entière ; en bas, sa part grave, où se lit le retard.")
 
 Le décodeur de la lib rend bien cet écart : à 90°, la gauche arrive 0,77 ms plus tard et 14 dB plus bas (5 dB dans le grave, 20 dB dans l'aigu).
 
 ### 2. Le pavillon colore selon la direction
 
-![Une tête de profil et trois sources à la même distance de l'oreille : devant, au-dessus, derrière.](images/binaural-pavillon.light.svg "Trois places à égale distance des deux oreilles : seul l'angle d'arrivée sur le pavillon change.")
+![Une tête de profil et trois sources à la même distance de l'oreille : devant, au-dessus, derrière.](images/binaural-pinna.light.svg "Trois places à égale distance des deux oreilles : seul l'angle d'arrivée sur le pavillon change.")
 
 1. La source est devant.
 2. La source est au-dessus.
@@ -57,20 +57,20 @@ Le décodeur de la lib rend bien cet écart : à 90°, la gauche arrive 0,77 ms 
 
 Ni retard ni écart de niveau ne distingue ces trois places. Seule la couleur de l'aigu le fait.
 
-![Courbes du niveau reçu par l'oreille droite de 250 Hz à 16 kHz, source devant, au-dessus et derrière : elles se séparent au-dessus de 1 kHz.](images/binaural-courbe-pavillon-fr.light.svg "Calculé avec le décodeur de la lib. Zéro : le niveau moyen de 250 Hz à 1 kHz, source devant.")
+![Courbes du niveau reçu par l'oreille droite de 250 Hz à 16 kHz, source devant, au-dessus et derrière : elles se séparent au-dessus de 1 kHz.](images/binaural-pinna-response-fr.light.svg "Calculé avec le décodeur de la lib. Zéro : le niveau moyen de 250 Hz à 1 kHz, source devant.")
 
 À 8 kHz : −6,4 dB devant, +3,6 dB au-dessus. À 16 kHz : −14,7 dB derrière.
 
 ### 3. Au casque : dans la tête, ou autour
 
-![Deux têtes au casque : à gauche les sons sont dans la tête, entre les oreilles ; à droite ils sont autour de la tête.](images/binaural-dans-la-tete-ou-autour-fr.light.svg "La même tête, le même casque ; seule la place des sons change.")
+![Deux têtes au casque : à gauche les sons sont dans la tête, entre les oreilles ; à droite ils sont autour de la tête.](images/binaural-inside-or-around-fr.light.svg "La même tête, le même casque ; seule la place des sons change.")
 
 1. Stéréo ordinaire : les sons restent dans la tête, sur une ligne entre les oreilles.
 2. Binaural : chaque oreille reçoit ce qu'elle recevrait d'une source réelle ; les sons sont dehors, tout autour.
 
 ### 4. D'où viennent les filtres
 
-![Une tête artificielle sur un pied tournant, au centre d'un arc de haut-parleurs placés à 1,2 m, vue de côté.](images/binaural-mesure-fr.light.svg "À l'échelle : la tête fait 22 cm, l'arc 1,2 m de rayon ; douze hauteurs sont dessinées, de −75° à 90°.")
+![Une tête artificielle sur un pied tournant, au centre d'un arc de haut-parleurs placés à 1,2 m, vue de côté.](images/binaural-measurement-fr.light.svg "À l'échelle : la tête fait 22 cm, l'arc 1,2 m de rayon ; douze hauteurs sont dessinées, de −75° à 90°.")
 
 1. La tête artificielle, au centre de l'arc, un micro dans chaque oreille.
 2. Les haut-parleurs, à 1,2 m du centre de la tête. Celui qui est plein sonne.
@@ -82,7 +82,7 @@ Chaque direction laisse une paire de réponses, une par oreille. La lib en calcu
 
 ### 5. Le chemin du signal
 
-![Trajet du signal : des voix encodées dans une scène de 16 canaux, 2 canaux directs, un décodeur fixe, puis le casque.](images/binaural-chemin-du-signal.light.svg "Les nombres posés sur les traits sont des nombres de canaux.")
+![Trajet du signal : des voix encodées dans une scène de 16 canaux, 2 canaux directs, un décodeur fixe, puis le casque.](images/binaural-signal-path.light.svg "Les nombres posés sur les traits sont des nombres de canaux.")
 
 1. Une voix placée (ici deux).
 2. Son encodeur : 16 gains, fixés par sa direction.
@@ -105,19 +105,19 @@ Le décodeur est chargé à la demande, au premier passage au casque.
 
 ### 6. Vue de dessus : la source tourne
 
-![Une source à 60° sur un rapporteur, autour d'une tête vue de dessus : l'oreille droite la voit, le son contourne la tête vers la gauche.](images/binaural-vue-de-dessus-fr.light.svg "0° devant, les angles positifs à droite, une graduation tous les 5°.")
+![Une source à 60° sur un rapporteur, autour d'une tête vue de dessus : l'oreille droite la voit, le son contourne la tête vers la gauche.](images/binaural-top-view-fr.light.svg "0° devant, les angles positifs à droite, une graduation tous les 5°.")
 
 1. La source, ici à 60°.
 
 Sur le côté, l'écart entre les oreilles est grand. Devant et derrière, elles reçoivent presque la même chose : c'est pourquoi ces deux places se confondent.
 
-![Diagramme polaire du niveau reçu par chaque oreille selon l'azimut de la source : chaque oreille reçoit plus fort de son côté.](images/binaural-polaire-fr.light.svg "Calculé avec le décodeur de la lib. Zéro : source devant.")
+![Diagramme polaire du niveau reçu par chaque oreille selon l'azimut de la source : chaque oreille reçoit plus fort de son côté.](images/binaural-polar-fr.light.svg "Calculé avec le décodeur de la lib. Zéro : source devant.")
 
 Source à 60° : +4,4 dB à droite, −11,7 dB à gauche. Le retard entre les oreilles va de 7 µs devant à 776 µs à 90°.
 
 ### 7. Quand l'employer, quand non
 
-![Binaural : oui au casque, non sur des enceintes ; un même mix sort en 5.1 vers la salle et en binaural vers le casque.](images/binaural-quand-fr.light.svg "Le binaural est le format d'une sortie, pas un mode de toute la console.")
+![Binaural : oui au casque, non sur des enceintes ; un même mix sort en 5.1 vers la salle et en binaural vers le casque.](images/binaural-when-fr.light.svg "Le binaural est le format d'une sortie, pas un mode de toute la console.")
 
 1. Au casque, oui : chaque oreille ne reçoit que son canal.
 2. Sur des enceintes, non : chaque oreille entend aussi l'enceinte d'en face (traits rouges) ; le son est coloré.
@@ -131,22 +131,22 @@ La salle est le mode d'écoute de la console (`listen`) ; le casque est une sort
 
 ### 8. Ses limites
 
-![Quatre limites : devant et derrière confondus, hauteur floue, tête mesurée différente de la tienne, pas de suivi de la tête.](images/binaural-limites.light.svg "Quatre limites, à connaître avant de mixer.")
+![Quatre limites : devant et derrière confondus, hauteur floue, tête mesurée différente de la tienne, pas de suivi de la tête.](images/binaural-limits.light.svg "Quatre limites, à connaître avant de mixer.")
 
 1. Devant ou derrière ? Les deux places se confondent parfois.
 2. La hauteur est peu sûre : haut et bas se devinent mal.
 3. La tête mesurée n'est pas la tienne : tes oreilles colorent autrement. Le décodeur se remplace.
 4. Pas de suivi de la tête : tu la tournes, toute la scène tourne avec toi.
 
-| Normal | Pas normal |
-| --- | --- |
-| La voix tourne sans marche ni claquement. | Un clic pendant un mouvement. |
-| Devant et derrière se confondent parfois. | La gauche et la droite inversées. |
-| Sur des enceintes, le son est coloré. | Un son étouffé ou creux d'un seul côté. |
+| Normal                                    | Pas normal                              |
+| ----------------------------------------- | --------------------------------------- |
+| La voix tourne sans marche ni claquement. | Un clic pendant un mouvement.           |
+| Devant et derrière se confondent parfois. | La gauche et la droite inversées.       |
+| Sur des enceintes, le son est coloré.     | Un son étouffé ou creux d'un seul côté. |
 
 ### 9. Écoute toi-même
 
-![Un casque bien orienté, puis quatre écoutes : voix de face, voix qui tourne, table ronde de cinq voix, scène 7.1 qui tourne.](images/binaural-ecoute-fr.light.svg "Quatre écoutes, de la plus simple à la plus riche.")
+![Un casque bien orienté, puis quatre écoutes : voix de face, voix qui tourne, table ronde de cinq voix, scène 7.1 qui tourne.](images/binaural-listening-fr.light.svg "Quatre écoutes, de la plus simple à la plus riche.")
 
 1. D'abord : un casque, le bon côté sur la bonne oreille.
 2. Une voix de face.

@@ -20,11 +20,11 @@ source: "nodefony/service"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Producteur | Ton code qui lance l'encodeur et dit où sont les morceaux. |
-| Groupe | Une famille de directs qui partagent un producteur et une limite. |
-| Spectateur | Une page qui lit, reconnue par un identifiant qu'elle tire elle-même. |
+| Terme          | Sens                                                                    |
+| -------------- | ----------------------------------------------------------------------- |
+| Producteur     | Ton code qui lance l'encodeur et dit où sont les morceaux.              |
+| Groupe         | Une famille de directs qui partagent un producteur et une limite.       |
+| Spectateur     | Une page qui lit, reconnue par un identifiant qu'elle tire elle-même.   |
 | Délai de grâce | Le temps pendant lequel le direct reste ouvert après le dernier départ. |
 
 ## Qu'est-ce que le service des directs ?
@@ -50,12 +50,12 @@ sequenceDiagram
 
 ## La vision de la lib : elle compte, tu décides
 
-| La lib fait | Ton application fait |
-| --- | --- |
-| Ouvrir, partager, relancer, fermer | Écrire la route |
-| Compter les spectateurs | Contrôler les droits, **avant** `respond` |
-| Réécrire le manifeste | Lancer et arrêter ffmpeg |
-| Limiter le nombre de directs | Choisir les sources permises |
+| La lib fait                        | Ton application fait                      |
+| ---------------------------------- | ----------------------------------------- |
+| Ouvrir, partager, relancer, fermer | Écrire la route                           |
+| Compter les spectateurs            | Contrôler les droits, **avant** `respond` |
+| Réécrire le manifeste              | Lancer et arrêter ffmpeg                  |
+| Limiter le nombre de directs       | Choisir les sources permises              |
 
 ### 1. La configuration
 
@@ -117,10 +117,17 @@ export async function startEncoder(
 ```ts
 import { Service, injectable } from "nodefony";
 import type { Module } from "nodefony";
-import type { IMediaLive, IMediaLiveProcess, IMediaLiveRun } from "@nodefony/media";
+import type {
+  IMediaLive,
+  IMediaLiveProcess,
+  IMediaLiveRun,
+} from "@nodefony/media";
 import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
 
-declare function startEncoder(input: string, run: IMediaLiveRun): Promise<IMediaLiveProcess>; // étape 2
+declare function startEncoder(
+  input: string,
+  run: IMediaLiveRun,
+): Promise<IMediaLiveProcess>; // étape 2
 
 const INPUTS = new Map([["stage", "rtmp://127.0.0.1:1935/live/stage"]]);
 
@@ -129,7 +136,11 @@ export class StageLiveService extends Service {
   private live!: IMediaLive;
 
   constructor(private readonly module: Module) {
-    super("stageLive", module.container ?? undefined, module.notificationsCenter);
+    super(
+      "stageLive",
+      module.container ?? undefined,
+      module.notificationsCenter,
+    );
   }
 
   init(): Promise<this> {
@@ -159,7 +170,13 @@ export class StageLiveService extends Service {
 ### 4. La route
 
 ```ts
-import { Controller, Param, Query, controller, route } from "@nodefony/framework";
+import {
+  Controller,
+  Param,
+  Query,
+  controller,
+  route,
+} from "@nodefony/framework";
 import type { ContextType } from "@nodefony/http";
 import { Inject } from "nodefony";
 import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
@@ -187,7 +204,12 @@ export class StageLiveController extends Controller {
     @Query("at") at?: string,
   ) {
     // Contrôle les droits ICI : la ligne suivante peut lancer un encodeur.
-    const reply = await this.lives.respond(id, file, { viewer, paff, entry, at });
+    const reply = await this.lives.respond(id, file, {
+      viewer,
+      paff,
+      entry,
+      at,
+    });
     if (reply.status === 200 && typeof reply.body !== "string")
       return this.renderBytes(reply.body, reply.headers);
     return new Response(reply.body, {
@@ -214,12 +236,12 @@ Tu dois voir l'image après environ cinq secondes, le temps que deux morceaux de
 
 ### Ce que ta route répond
 
-| Code | Sens |
-| --- | --- |
-| 404 | Direct inconnu : `open` a rendu `null`. |
-| 502 | Abandonné : la source a échoué trop de fois. |
-| 503 | Complet, ou relance sans rien encore à servir : le lecteur réessaie. |
-| 504 | Pas prêt à temps. |
+| Code | Sens                                                                 |
+| ---- | -------------------------------------------------------------------- |
+| 404  | Direct inconnu : `open` a rendu `null`.                              |
+| 502  | Abandonné : la source a échoué trop de fois.                         |
+| 503  | Complet, ou relance sans rien encore à servir : le lecteur réessaie. |
+| 504  | Pas prêt à temps.                                                    |
 
 `lives()` rend l'état de chaque direct ouvert ; affiche `present`, le nombre de spectateurs réellement là.
 

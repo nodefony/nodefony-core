@@ -21,13 +21,13 @@ source: "switcher"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| ANTENNE | L'image qui sort. |
-| PRÊT | L'image préparée : la prochaine à sortir. |
-| Coupe | Le passage d'une image à l'autre, d'un coup. |
+| Terme      | Sens                                                       |
+| ---------- | ---------------------------------------------------------- |
+| ANTENNE    | L'image qui sort.                                          |
+| PRÊT       | L'image préparée : la prochaine à sortir.                  |
+| Coupe      | Le passage d'une image à l'autre, d'un coup.               |
 | Transition | Le passage progressif : fondu, passage par le noir, volet. |
-| Levier | La commande qui fait avancer une transition à la main. |
+| Levier     | La commande qui fait avancer une transition à la main.     |
 
 ## Qu'est-ce qu'une régie image ?
 
@@ -62,11 +62,11 @@ vision.setLever(1, (now += 1)); // au bout : camera-2 est à l'antenne
 
 `cut(now)` coupe, `auto(now)` lance la transition, `tick(now)` la fait avancer à chaque image. Pour l'image elle-même, `createMixer` de `@nodefony/media/web/mixer` porte ce même état et dessine la sortie dans un canvas.
 
-| Transition | Bouton | Ce qu'elle fait |
-| --- | --- | --- |
-| `mix` | MIX | Un fondu : les deux images se mélangent. |
-| `dip` | NOIR | La sortante s'éteint, puis l'entrante monte. |
-| `wipe` | VOLET | Un bord traverse l'écran de gauche à droite et découvre la nouvelle image. |
+| Transition | Bouton | Ce qu'elle fait                                                            |
+| ---------- | ------ | -------------------------------------------------------------------------- |
+| `mix`      | MIX    | Un fondu : les deux images se mélangent.                                   |
+| `dip`      | NOIR   | La sortante s'éteint, puis l'entrante monte.                               |
+| `wipe`     | VOLET  | Un bord traverse l'écran de gauche à droite et découvre la nouvelle image. |
 
 Le son d'une source peut suivre son image : `afvGain(id)` donne son gain pendant la transition.
 

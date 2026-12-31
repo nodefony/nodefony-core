@@ -2,7 +2,7 @@
 title: "Install and open"
 lang: en
 translationOf: ../installer-et-ouvrir.md
-sourceHash: e4030b15007e
+sourceHash: fa311e5c8a17
 description: "What installs today to see the console run, and what does not ship yet."
 module: "@nodefony/media"
 topic: media-installer-et-ouvrir
@@ -29,11 +29,11 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Demo application | A throwaway trial application, created with its example pages. |
-| Console | The mixing desk in the page: one channel strip per source. |
-| Gesture | A click or a key press. The browser only agrees to play sound after one. |
+| Term             | Meaning                                                                  |
+| ---------------- | ------------------------------------------------------------------------ |
+| Demo application | A throwaway trial application, created with its example pages.           |
+| Console          | The mixing desk in the page: one channel strip per source.               |
+| Gesture          | A click or a key press. The browser only agrees to play sound after one. |
 
 ## What installs today?
 
@@ -45,12 +45,12 @@ nodefony create app trial --frontend react --demo
 
 Start the application, then open the `/demo` page in your browser.
 
-| What you are looking for | Where it is |
-| --- | --- |
-| The framework's demo pages | Shipped: the `/demo` page. |
-| The media page of the demo | To come. |
-| The full console of the screenshots | To come. |
-| The library, for your own code | Available: start with [First sound](premier-son-et-console.md). |
+| What you are looking for            | Where it is                                                     |
+| ----------------------------------- | --------------------------------------------------------------- |
+| The framework's demo pages          | Shipped: the `/demo` page.                                      |
+| The media page of the demo          | To come.                                                        |
+| The full console of the screenshots | To come.                                                        |
+| The library, for your own code      | Available: start with [First sound](premier-son-et-console.md). |
 
 ## How the library does it: nothing plays without you
 

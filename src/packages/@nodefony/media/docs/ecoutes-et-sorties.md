@@ -20,14 +20,14 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Solo | Écouter un point de la console, sans toucher à ce qui part. |
-| PFL | Solo pris avant le fader. |
-| AFL | Solo pris après le fader. |
-| Auxiliaire | Un bus à part, nourri par les envois des tranches. |
-| N-1 | Un mélange de tout, sauf une source (mix-minus) : le retour d'un invité. |
-| Sortie | Une source (un bus ou un N-1), une destination, un retard, un fader. |
+| Terme      | Sens                                                                     |
+| ---------- | ------------------------------------------------------------------------ |
+| Solo       | Écouter un point de la console, sans toucher à ce qui part.              |
+| PFL        | Solo pris avant le fader.                                                |
+| AFL        | Solo pris après le fader.                                                |
+| Auxiliaire | Un bus à part, nourri par les envois des tranches.                       |
+| N-1        | Un mélange de tout, sauf une source (mix-minus) : le retour d'un invité. |
+| Sortie     | Une source (un bus ou un N-1), une destination, un retard, un fader.     |
 
 ## Qu'est-ce qu'une écoute, qu'est-ce qu'une sortie ?
 
@@ -50,11 +50,11 @@ source: "web/console"
 
 Une sortie prend un bus et l'envoie quelque part :
 
-| Destination | Ce que c'est |
-| --- | --- |
-| `{ kind: "context" }` | Le programme : le master vers la carte son. Une seule. |
-| `{ kind: "context", channels: [2, 3] }` | Un retour sur d'autres prises de la même carte. |
-| `{ kind: "stream" }` | Un flux, pour un enregistreur ou une liaison. |
+| Destination                             | Ce que c'est                                           |
+| --------------------------------------- | ------------------------------------------------------ |
+| `{ kind: "context" }`                   | Le programme : le master vers la carte son. Une seule. |
+| `{ kind: "context", channels: [2, 3] }` | Un retour sur d'autres prises de la même carte.        |
+| `{ kind: "stream" }`                    | Un flux, pour un enregistreur ou une liaison.          |
 
 Ce que tu dois entendre : en solo, ton écoute change et le vumètre du master ne bouge pas.
 
@@ -75,7 +75,10 @@ export function openReturns(desk: IConsole): MediaStream | null {
   });
   stage.fader(-3);
   // Le retour de l'invité : tout le master, sauf lui.
-  return desk.createMixMinus("guest-return", { from: "master", exclude: ["guest"] }).stream;
+  return desk.createMixMinus("guest-return", {
+    from: "master",
+    exclude: ["guest"],
+  }).stream;
 }
 ```
 

@@ -20,13 +20,13 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Bus | Un point où plusieurs sons s'additionnent : master, sous-groupe, auxiliaire. |
-| Pré-fader | Pris avant le fader : le fader n'y change rien. |
-| Post-fader | Pris après le fader et le mute : il suit la tranche. |
-| Envoi | Une copie de la tranche vers un auxiliaire, avec son propre niveau. |
-| Solo | Une écoute de contrôle : elle ne change jamais ce qui part. |
+| Terme      | Sens                                                                         |
+| ---------- | ---------------------------------------------------------------------------- |
+| Bus        | Un point où plusieurs sons s'additionnent : master, sous-groupe, auxiliaire. |
+| Pré-fader  | Pris avant le fader : le fader n'y change rien.                              |
+| Post-fader | Pris après le fader et le mute : il suit la tranche.                         |
+| Envoi      | Une copie de la tranche vers un auxiliaire, avec son propre niveau.          |
+| Solo       | Une écoute de contrôle : elle ne change jamais ce qui part.                  |
 
 ## Qu'est-ce que le trajet du signal ?
 

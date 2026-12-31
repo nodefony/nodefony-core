@@ -2,7 +2,7 @@
 title: "Connecting a source"
 lang: en
 translationOf: ../brancher-une-source.md
-sourceHash: 33c6dfdd1909
+sourceHash: 4ea32629dae7
 description: "Bring a microphone, a camera or a file into the console at the right level."
 module: "@nodefony/media"
 topic: media-brancher-une-source
@@ -26,12 +26,12 @@ source: "web/sources"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Source | What enters a channel strip: microphone, camera, file, shared screen, test signal. |
-| Peak | The highest value of the sound, at each instant. |
-| dBFS | Decibels counted below the maximum: 0 dBFS is the ceiling. |
-| Alignment | −18 dBFS: the working level. |
+| Term      | Meaning                                                                            |
+| --------- | ---------------------------------------------------------------------------------- |
+| Source    | What enters a channel strip: microphone, camera, file, shared screen, test signal. |
+| Peak      | The highest value of the sound, at each instant.                                   |
+| dBFS      | Decibels counted below the maximum: 0 dBFS is the ceiling.                         |
+| Alignment | −18 dBFS: the working level.                                                       |
 
 ## What do you do, in order?
 

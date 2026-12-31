@@ -20,20 +20,20 @@ source: "nodefony/service"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| MPEG-TS | Le format `.ts` des enregistreurs et de la diffusion. |
-| Index | La liste des images clés : leur instant, et leur place dans le fichier. |
-| Bibliothèque | Une famille d'enregistrements servie de la même façon. |
+| Terme        | Sens                                                                    |
+| ------------ | ----------------------------------------------------------------------- |
+| MPEG-TS      | Le format `.ts` des enregistreurs et de la diffusion.                   |
+| Index        | La liste des images clés : leur instant, et leur place dans le fichier. |
+| Bibliothèque | Une famille d'enregistrements servie de la même façon.                  |
 
 ## Qu'est-ce que la relecture ?
 
 Le service lit un seul gros fichier `.ts` et le présente au lecteur comme une suite de petits morceaux. Rien n'est converti ni copié sur le disque.
 
-| Ton fichier | Ce qu'il te faut |
-| --- | --- |
-| `.ts` ou `.m2ts` | Le service de cette page, et un index. |
-| `.mp4` | Rien de tout cela : dans ta route, `return this.renderMediaStream(file)`. |
+| Ton fichier      | Ce qu'il te faut                                                          |
+| ---------------- | ------------------------------------------------------------------------- |
+| `.ts` ou `.m2ts` | Le service de cette page, et un index.                                    |
+| `.mp4`           | Rien de tout cela : dans ta route, `return this.renderMediaStream(file)`. |
 
 ```mermaid
 sequenceDiagram
@@ -144,7 +144,11 @@ La route est celle de [Servir un direct](servir-un-direct.md), sur `/api/archive
 ### 3. La page
 
 ```html
-<nodefony-player src="/api/archive/42/index.m3u8" entry controls></nodefony-player>
+<nodefony-player
+  src="/api/archive/42/index.m3u8"
+  entry
+  controls
+></nodefony-player>
 ```
 
 Tu dois voir la durée totale dès le départ, et l'image juste après un saut. Le premier morceau dure environ 2 s pour démarrer vite, les suivants environ 6 s ; ces durées se règlent :

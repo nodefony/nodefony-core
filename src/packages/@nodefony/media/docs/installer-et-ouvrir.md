@@ -23,11 +23,11 @@ source: "web/console"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| Application de démonstration | Une application d'essai, à jeter, créée avec ses pages d'exemple. |
-| Console | La table de mixage dans la page : une tranche par source. |
-| Geste | Un clic ou un appui. Le navigateur n'accepte de jouer du son qu'après. |
+| Terme                        | Sens                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| Application de démonstration | Une application d'essai, à jeter, créée avec ses pages d'exemple.      |
+| Console                      | La table de mixage dans la page : une tranche par source.              |
+| Geste                        | Un clic ou un appui. Le navigateur n'accepte de jouer du son qu'après. |
 
 ## Qu'est-ce qui s'installe aujourd'hui ?
 
@@ -39,12 +39,12 @@ nodefony create app essai --frontend react --demo
 
 Lance l'application, puis ouvre la page `/demo` dans ton navigateur.
 
-| Ce que tu cherches | Où c'est |
-| --- | --- |
-| Les pages de démonstration du framework | Livrées : page `/demo`. |
-| La page média de la démonstration | À venir. |
-| La console complète des captures | À venir. |
-| La lib, pour ton propre code | Disponible : commence par [Premier son](premier-son-et-console.md). |
+| Ce que tu cherches                      | Où c'est                                                            |
+| --------------------------------------- | ------------------------------------------------------------------- |
+| Les pages de démonstration du framework | Livrées : page `/demo`.                                             |
+| La page média de la démonstration       | À venir.                                                            |
+| La console complète des captures        | À venir.                                                            |
+| La lib, pour ton propre code            | Disponible : commence par [Premier son](premier-son-et-console.md). |
 
 ## La vision de la lib : rien ne joue sans toi
 

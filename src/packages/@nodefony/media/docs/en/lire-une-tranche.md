@@ -2,7 +2,7 @@
 title: "Reading a channel strip"
 lang: en
 translationOf: ../lire-une-tranche.md
-sourceHash: 274e3a0314f7
+sourceHash: 00608bc85ba0
 description: "Every control on a channel strip, named from top to bottom, in the order the sound travels."
 module: "@nodefony/media"
 topic: media-lire-une-tranche
@@ -26,13 +26,13 @@ source: "web/console"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Channel strip | The column of one source, from its input to its fader. |
-| Gain | The input level: it brings the source to the right level before anything else. |
-| Fader | The level of the strip in the mix. |
-| Bus | A point where several strips are summed. |
-| Master | The last bus: what goes out. |
+| Term          | Meaning                                                                        |
+| ------------- | ------------------------------------------------------------------------------ |
+| Channel strip | The column of one source, from its input to its fader.                         |
+| Gain          | The input level: it brings the source to the right level before anything else. |
+| Fader         | The level of the strip in the mix.                                             |
+| Bus           | A point where several strips are summed.                                       |
+| Master        | The last bus: what goes out.                                                   |
 
 ## What is a channel strip?
 
@@ -68,10 +68,10 @@ What you should see: when the source plays, the input peak (4) moves first, then
 
 The type of the source says what you are allowed to do to it.
 
-| Type | What it is | What is allowed |
-| --- | --- | --- |
-| `voice` | A microphone. | Everything. |
-| `music` | Music, a file. | Level, pan, low cut, equalizer, DUCK. |
+| Type        | What it is                | What is allowed                       |
+| ----------- | ------------------------- | ------------------------------------- |
+| `voice`     | A microphone.             | Everything.                           |
+| `music`     | Music, a file.            | Level, pan, low cut, equalizer, DUCK. |
 | `broadcast` | An already mixed program. | Level only: fader, mute, solo, sends. |
 
 ## Pitfalls

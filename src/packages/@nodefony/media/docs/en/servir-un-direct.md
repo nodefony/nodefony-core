@@ -3,7 +3,7 @@ title: "Serving a live stream"
 description: "Receive a stream on your server, share one encoder between all viewers, and stop it when nobody is watching."
 lang: en
 translationOf: ../servir-un-direct.md
-sourceHash: 8609f2d93cd3
+sourceHash: 2960d5a8d086
 module: "@nodefony/media"
 topic: media-servir-direct
 audience: [developer]
@@ -23,12 +23,12 @@ source: "nodefony/service"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Producer | Your code, which starts the encoder and says where the segments are. |
-| Group | A family of live streams that share a producer and a limit. |
-| Viewer | A page that is playing, recognized by an identifier it generates itself. |
-| Grace period | How long the live stream stays open after the last viewer leaves. |
+| Term         | Meaning                                                                  |
+| ------------ | ------------------------------------------------------------------------ |
+| Producer     | Your code, which starts the encoder and says where the segments are.     |
+| Group        | A family of live streams that share a producer and a limit.              |
+| Viewer       | A page that is playing, recognized by an identifier it generates itself. |
+| Grace period | How long the live stream stays open after the last viewer leaves.        |
 
 ## What is the live service?
 
@@ -53,12 +53,12 @@ sequenceDiagram
 
 ## How the library does it: it counts, you decide
 
-| The library does | Your application does |
-| --- | --- |
-| Open, share, restart, close | Write the route |
-| Count the viewers | Check permissions, **before** `respond` |
-| Rewrite the playlist | Start and stop ffmpeg |
-| Limit the number of live streams | Choose the allowed sources |
+| The library does                 | Your application does                   |
+| -------------------------------- | --------------------------------------- |
+| Open, share, restart, close      | Write the route                         |
+| Count the viewers                | Check permissions, **before** `respond` |
+| Rewrite the playlist             | Start and stop ffmpeg                   |
+| Limit the number of live streams | Choose the allowed sources              |
 
 ### 1. The configuration
 
@@ -120,10 +120,17 @@ export async function startEncoder(
 ```ts
 import { Service, injectable } from "nodefony";
 import type { Module } from "nodefony";
-import type { IMediaLive, IMediaLiveProcess, IMediaLiveRun } from "@nodefony/media";
+import type {
+  IMediaLive,
+  IMediaLiveProcess,
+  IMediaLiveRun,
+} from "@nodefony/media";
 import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
 
-declare function startEncoder(input: string, run: IMediaLiveRun): Promise<IMediaLiveProcess>; // step 2
+declare function startEncoder(
+  input: string,
+  run: IMediaLiveRun,
+): Promise<IMediaLiveProcess>; // step 2
 
 const INPUTS = new Map([["stage", "rtmp://127.0.0.1:1935/live/stage"]]);
 
@@ -132,7 +139,11 @@ export class StageLiveService extends Service {
   private live!: IMediaLive;
 
   constructor(private readonly module: Module) {
-    super("stageLive", module.container ?? undefined, module.notificationsCenter);
+    super(
+      "stageLive",
+      module.container ?? undefined,
+      module.notificationsCenter,
+    );
   }
 
   init(): Promise<this> {
@@ -162,7 +173,13 @@ export class StageLiveService extends Service {
 ### 4. The route
 
 ```ts
-import { Controller, Param, Query, controller, route } from "@nodefony/framework";
+import {
+  Controller,
+  Param,
+  Query,
+  controller,
+  route,
+} from "@nodefony/framework";
 import type { ContextType } from "@nodefony/http";
 import { Inject } from "nodefony";
 import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
@@ -190,7 +207,12 @@ export class StageLiveController extends Controller {
     @Query("at") at?: string,
   ) {
     // Check permissions HERE: the next line may start an encoder.
-    const reply = await this.lives.respond(id, file, { viewer, paff, entry, at });
+    const reply = await this.lives.respond(id, file, {
+      viewer,
+      paff,
+      entry,
+      at,
+    });
     if (reply.status === 200 && typeof reply.body !== "string")
       return this.renderBytes(reply.body, reply.headers);
     return new Response(reply.body, {
@@ -217,12 +239,12 @@ You should see the picture after about five seconds, the time it takes for two 2
 
 ### What your route answers
 
-| Code | Meaning |
-| --- | --- |
-| 404 | Unknown live stream: `open` returned `null`. |
-| 502 | Given up: the source failed too many times. |
-| 503 | Full, or restarting with nothing to serve yet: the player retries. |
-| 504 | Not ready in time. |
+| Code | Meaning                                                            |
+| ---- | ------------------------------------------------------------------ |
+| 404  | Unknown live stream: `open` returned `null`.                       |
+| 502  | Given up: the source failed too many times.                        |
+| 503  | Full, or restarting with nothing to serve yet: the player retries. |
+| 504  | Not ready in time.                                                 |
 
 `lives()` returns the state of each open live stream; display `present`, the number of viewers who are really there.
 

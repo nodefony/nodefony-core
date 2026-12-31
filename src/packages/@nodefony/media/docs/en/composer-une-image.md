@@ -2,7 +2,7 @@
 title: "Composing a picture"
 lang: en
 translationOf: ../composer-une-image.md
-sourceHash: d707797892b5
+sourceHash: e129fec3c3fb
 description: "Put several sources in the same picture: side by side, in a grid, or as a small picture in a corner."
 module: "@nodefony/media"
 topic: media-composer-une-image
@@ -23,12 +23,12 @@ source: "switcher/layouts"
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Composition | A picture made of several sources, each in its own cell. |
-| Layer | A source and its place in the picture. |
-| Picture-in-picture | A small picture set in a corner of program. |
-| Safe area | The margin to keep at the edge of the picture: 3.5% here. |
+| Term               | Meaning                                                   |
+| ------------------ | --------------------------------------------------------- |
+| Composition        | A picture made of several sources, each in its own cell.  |
+| Layer              | A source and its place in the picture.                    |
+| Picture-in-picture | A small picture set in a corner of program.               |
+| Safe area          | The margin to keep at the edge of the picture: 3.5% here. |
 
 ## What is a composition?
 
@@ -36,11 +36,11 @@ The library computes four layouts. The number of a cell is the rank of the sourc
 
 ![Four 16:9 frames: two pictures side by side; four in a 2 × 2 grid; a large one on the left and two small ones in a column; one full-frame picture and a small one in the bottom right corner.](../images/compose-layouts.light.svg "The cells are the ones the library computes, drawn as they are.")
 
-| Layout | What it gives |
-| --- | --- |
-| `side` | The sources side by side. |
-| `grid` | A grid. A cell with no source stays black. |
-| `main` | One large picture, the others in a column. |
+| Layout   | What it gives                                    |
+| -------- | ------------------------------------------------ |
+| `side`   | The sources side by side.                        |
+| `grid`   | A grid. A cell with no source stays black.       |
+| `main`   | One large picture, the others in a column.       |
 | `corner` | One full-frame picture, a small one in a corner. |
 
 A composition is a source like any other: you put it on preview, then on program with a cut or a transition.
@@ -54,7 +54,12 @@ import { layoutLayers } from "@nodefony/media/switcher";
 import type { IMixer } from "@nodefony/media/web/mixer";
 
 export function showFour(mixer: IMixer): boolean {
-  const layers = layoutLayers("grid", ["camera-1", "camera-2", "camera-3", null]);
+  const layers = layoutLayers("grid", [
+    "camera-1",
+    "camera-2",
+    "camera-3",
+    null,
+  ]);
   const refusal = mixer.compose("four", layers); // null: accepted
   if (refusal !== null) return false; // the reason for the refusal, in one word
   mixer.setPreview("four");

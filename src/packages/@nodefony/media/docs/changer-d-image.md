@@ -23,12 +23,12 @@ source: "web/mixer"
 
 ## Lexique
 
-| Terme | Sens |
-| --- | --- |
-| ANTENNE | L'image qui sort. Son cadre est rouge. |
-| PRÊT | La prochaine image. Son cadre est vert. |
-| CUT | Passer à l'image prête, d'un coup. |
-| AUTO | Y passer par la transition choisie, à la durée choisie. |
+| Terme   | Sens                                                    |
+| ------- | ------------------------------------------------------- |
+| ANTENNE | L'image qui sort. Son cadre est rouge.                  |
+| PRÊT    | La prochaine image. Son cadre est vert.                 |
+| CUT     | Passer à l'image prête, d'un coup.                      |
+| AUTO    | Y passer par la transition choisie, à la durée choisie. |
 
 ## Qu'est-ce que tu fais, dans l'ordre ?
 
@@ -50,11 +50,11 @@ Ce que tu dois voir : les témoins s'allument le long du levier à mesure qu'il 
 
 Trois transitions se choisissent au-dessus de CUT.
 
-| Bouton | Ce que tu vois à mi-course |
-| --- | --- |
-| MIX | Les deux images mélangées. |
-| NOIR | Du noir : la première s'est éteinte, la seconde n'est pas encore montée. |
-| VOLET | La nouvelle image à gauche, l'ancienne à droite : un bord traverse l'écran et découvre la nouvelle. |
+| Bouton | Ce que tu vois à mi-course                                                                          |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| MIX    | Les deux images mélangées.                                                                          |
+| NOIR   | Du noir : la première s'est éteinte, la seconde n'est pas encore montée.                            |
+| VOLET  | La nouvelle image à gauche, l'ancienne à droite : un bord traverse l'écran et découvre la nouvelle. |
 
 ![L'écran ANTENNE au milieu d'une transition NOIR : l'écran est noir, entre les deux images.](images/transition-dip-1600.webp "NOIR, à mi-course.")
 
