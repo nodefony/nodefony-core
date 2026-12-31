@@ -1875,6 +1875,7 @@
       "env": [],
       "output": "",
       "calledBy": [
+        "node.js.yml",
         "pages.yml",
         "release.yml"
       ],
@@ -2200,6 +2201,23 @@
       ]
     },
     {
+      "path": "scripts/site/lib/search-agreement.mjs",
+      "test": false,
+      "purpose": "Le plan du site et l'index de recherche décrivent-ils le MÊME corpus ?",
+      "usage": [
+        "import { searchDisagreement } from \"./lib/search-agreement.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/site/build-site-plan.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/search-agreement.test.mjs"
+      ]
+    },
+    {
       "path": "scripts/site/lib/seo-check.mjs",
       "test": false,
       "purpose": "Le référencement d'un site RENDU, page par page : ce qu'un moteur de recherche, l'aperçu d'un lien partagé et un agent lisent dans l'en-tête.",
@@ -2464,6 +2482,19 @@
       "path": "scripts/site/schemas-sequence.test.mjs",
       "test": true,
       "purpose": "Les diagrammes de séquence du site tiennent leurs libellés — sur le CORPUS réel.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/site/search-agreement.test.mjs",
+      "test": true,
+      "purpose": "Le plan et l'index de recherche, confrontés page à page, langues comprises.",
       "usage": [],
       "options": [],
       "env": [],

@@ -121,6 +121,14 @@ Le résumé d'une page publiée : l'extrait qu'un moteur de recherche montrera (
 - **Appelé par** : `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/build-qualite-site.mjs` · `.claude/skills/nodefony-load-test/scripts/prod-readiness-report.mjs`
 - **Testé par** : `site/llms-plan.test.mjs`
 
+## [`search-agreement.mjs`](search-agreement.mjs)
+
+Le plan du site et l'index de recherche décrivent-ils le MÊME corpus ?
+
+- **Usage** : `import { searchDisagreement } from "./lib/search-agreement.mjs"`
+- **Appelé par** : `site/build-site-plan.mjs`
+- **Testé par** : `site/search-agreement.test.mjs`
+
 ## [`seo-check.mjs`](seo-check.mjs)
 
 Le référencement d'un site RENDU, page par page : ce qu'un moteur de recherche, l'aperçu d'un lien partagé et un agent lisent dans l'en-tête.
