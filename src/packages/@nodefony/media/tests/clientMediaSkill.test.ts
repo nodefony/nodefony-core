@@ -370,7 +370,7 @@ const ALLOWED: ReadonlySet<string> = new Set<string>([
   // Les outils de `tests/` : leurs variables d'environnement, une clé de leur sortie.
   "NF_CHROME",
   "NF_FOR",
-  "arretee",
+  "pageHidden",
 ]);
 
 /** L'entrée `runtime` : jugée là où elle existe (le module d'accueil), admise ailleurs. */

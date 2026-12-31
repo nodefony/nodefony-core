@@ -102,7 +102,7 @@ start(async () => {
           [1, 0, 1],
         ],
       });
-      return { reason: "acceptée", cause: "" };
+      return { reason: "accepted", cause: "" };
     } catch (e) {
       return e instanceof MixerError
         ? { reason: e.reason, cause: String(e.cause) }
@@ -115,7 +115,7 @@ start(async () => {
       return p < 1.0 && length(d) > p * 2.0 ? a : b;
     }`;
   const iris = await reason("iris", IRIS);
-  const wrong = await reason("casse", "vec3 blend(vec3 a) { return a; }");
+  const wrong = await reason("broken", "vec3 blend(vec3 a) { return a; }");
   const taken = await reason("mix", "vec3 blend(vec3 a) { return a; }");
   const mid = [W / 2, H / 2] as const;
   const seen = {
@@ -124,7 +124,7 @@ start(async () => {
     wipe: await at("wipe", 0.5, [200, 360], [1080, 360]),
     // Rayon 0,1 × 2 = 0,2 hauteur autour de (640, 180) : dedans, dessous, à côté.
     iris: await at("iris", 0.1, [640, 180], [640, 540], [760, 180], [800, 180]),
-    apres: await at("mix", 0, mid),
+    after: await at("mix", 0, mid),
   };
   const red = [200, 0];
   const blue = [0, 200];
@@ -136,7 +136,7 @@ start(async () => {
     ],
     wipe: [blue, red],
     iris: [blue, red, blue, red],
-    apres: [red],
+    after: [red],
   };
   // 4 pas de 8 bits : l'aller-retour 4:2:0 de l'image relue.
   const close = (x: number[][], y: number[][]): boolean =>
@@ -177,7 +177,11 @@ start(async () => {
     air.auto();
     await wait(2300);
     const asked = performance.now();
-    const live = await reason("casse", "vec3 blend(vec3 a) { return a; }", air);
+    const live = await reason(
+      "broken",
+      "vec3 blend(vec3 a) { return a; }",
+      air,
+    );
     const refusedMs = Math.round((performance.now() - asked) * 10) / 10;
     await wait(2300);
     const span = outs.filter((t) => t > t0 + 200);
@@ -205,7 +209,7 @@ start(async () => {
   };
   air.close();
   const refused =
-    iris.reason === "acceptée" &&
+    iris.reason === "accepted" &&
     wrong.reason === "transition" &&
     wrong.cause.length > 20 &&
     taken.reason === "transition";
@@ -216,7 +220,7 @@ start(async () => {
       close(seen.dip, expected.dip) &&
       close(seen.wipe, expected.wipe) &&
       close(seen.iris, expected.iris) &&
-      close(seen.apres, expected.apres) &&
+      close(seen.after, expected.after) &&
       faults.length === 0 &&
       [cadence.mix, cadence.iris].every(
         (c) => c.refused && c.arrived && c.fps > 20 && c.gapMaxMs < 120,

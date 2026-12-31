@@ -1,6 +1,7 @@
 // Quand un AudioWorkletNode cesse-t-il de coûter ? Ce que fait le navigateur
 // d'un `process` qui rend `true` ou `false`, son nœud branché, débranché,
 // rebranché, puis lâché : les appels par bloc, et le son qui passe ou non.
+import { nth } from "./nth";
 import { start, wait } from "./page";
 
 const CODE = `
@@ -59,7 +60,7 @@ start(async () => {
       await wait(300);
       const [b, to] = await ask();
       look.getFloatTimeDomainData(wave);
-      return `${(((b - a) * 128) / (to - from)).toFixed(2)} appel/bloc, son ${wave[0].toFixed(2)}`;
+      return `${(((b - a) * 128) / (to - from)).toFixed(2)} appel/bloc, son ${nth(wave, 0, "onde").toFixed(2)}`;
     };
     const plug = (): void => {
       source.connect(node);
@@ -70,24 +71,24 @@ start(async () => {
       node.disconnect(look);
     };
     const seen: Record<string, string> = {};
-    if (bornAlone) seen.neSeul = await rate();
+    if (bornAlone) seen.aloneFirst = await rate();
     plug();
-    seen.branche = await rate();
+    seen.plugged = await rate();
     unplug();
-    seen.debranche = await rate();
+    seen.unplugged = await rate();
     plug();
-    seen.rebranche = await rate();
+    seen.replugged = await rate();
     unplug();
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
     node.port.postMessage("stop");
-    seen.arrete = await rate();
+    seen.stopped = await rate();
     look.disconnect();
     return seen;
   };
   const result = {
-    toujoursVrai: await run("always", false),
-    fauxSansEntree: await run("input", false),
-    fauxSansEntreeNeSeul: await run("input", true),
+    alwaysTrue: await run("always", false),
+    falseWithoutInput: await run("input", false),
+    falseWithoutInputBornAlone: await run("input", true),
   };
   await ctx.close();
   return result;

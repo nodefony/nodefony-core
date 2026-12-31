@@ -46,7 +46,7 @@ try {
   console.log(chrome.product);
   console.log(`charge avant : ${load()} (${String(os.cpus().length)} cœurs)`);
   const r = await chrome.evaluate<Record<string, Record<string, unknown>>>(
-    "window.__earsBench()",
+    "window.earsBench()",
     600_000,
   );
   console.log(`charge après : ${load()}`);

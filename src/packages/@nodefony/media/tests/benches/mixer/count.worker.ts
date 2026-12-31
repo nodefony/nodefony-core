@@ -1,9 +1,13 @@
 // Le Worker du mélangeur, ses `VideoFrame` comptées (banc seulement) : le
 // vrai Worker de la lib, chargé tel quel, et un compte à côté — les images
 // reçues de la page, celles qu'il construit ou copie. Voir `count.ts`.
-// oxlint-disable-next-line import/no-unassigned-import -- le Worker de la lib se branche à l'import
-import "../../../src/web/mixer/mixer.worker";
+//
+// Le Worker de la lib se branche à l'import et n'exporte rien : `void` dit
+// que son nom ne sert à rien d'autre.
+import * as mixerWorker from "../../../src/web/mixer/mixer.worker";
 import { countFrames } from "./count";
+
+void mixerWorker;
 
 const counted = countFrames();
 self.addEventListener("message", (e: MessageEvent<unknown>) => {

@@ -3,9 +3,11 @@
 // `createImageBitmap`. Mesure la part BLOQUANTE de chaque appel.
 import { stageCanvas, start } from "./page";
 
+const { Worker } = globalThis;
+
 start(async () => {
   const offscreen = stageCanvas(1920, 1080).transferControlToOffscreen();
-  const worker = new Worker(new URL("./sortie.worker.js", import.meta.url), {
+  const worker = new Worker(new URL("./output.worker.js", import.meta.url), {
     type: "module",
   });
   worker.postMessage({ canvas: offscreen }, [offscreen]);

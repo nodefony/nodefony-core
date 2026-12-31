@@ -1,5 +1,7 @@
-// Voir relecture.page.js.
+// Voir readback.page.js.
 import { mediansOf } from "./stats";
+
+const { VideoFrame, addEventListener, postMessage } = globalThis;
 
 const W = 1920;
 const H = 1080;
@@ -7,13 +9,13 @@ const BYTES = W * H * 4;
 const RING = 3;
 const PER_MODE = 60;
 const r = {
-  dessinMs: [],
+  drawMs: [],
   videoFrameMs: [],
   readPixelsMs: [],
-  tamponLanceMs: [],
-  tamponPretApresMs: [],
-  tamponLuMs: [],
-  tamponImageMs: [],
+  bufferStartMs: [],
+  bufferReadyAfterMs: [],
+  bufferReadMs: [],
+  bufferFrameMs: [],
 };
 let gl = null;
 let canvas = null;
@@ -128,15 +130,15 @@ function collect() {
   for (const p of pending.slice()) {
     const st = gl.clientWaitSync(p.fence, 0, 0);
     if (st !== gl.ALREADY_SIGNALED && st !== gl.CONDITION_SATISFIED) continue;
-    r.tamponPretApresMs.push(performance.now() - p.at);
+    r.bufferReadyAfterMs.push(performance.now() - p.at);
     let t = performance.now();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbos[p.slot]);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pool[p.slot]);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    r.tamponLuMs.push(performance.now() - t);
+    r.bufferReadMs.push(performance.now() - t);
     t = performance.now();
     frameOf(pool[p.slot], p.k).close();
-    r.tamponImageMs.push(performance.now() - t);
+    r.bufferFrameMs.push(performance.now() - t);
     gl.deleteSync(p.fence);
     pending.splice(pending.indexOf(p), 1);
   }
@@ -151,7 +153,7 @@ function tick() {
   if (mode === "direct") {
     scene(mix, false);
     const t1 = performance.now();
-    r.dessinMs.push(t1 - t0);
+    r.drawMs.push(t1 - t0);
     new VideoFrame(canvas, { timestamp: k }).close();
     r.videoFrameMs.push(performance.now() - t1);
   } else if (mode === "sync") {
@@ -173,15 +175,15 @@ function tick() {
       gl.flush();
       pending.push({ fence, slot, at: performance.now(), k });
     } else skipped++;
-    r.tamponLanceMs.push(performance.now() - t1);
+    r.bufferStartMs.push(performance.now() - t1);
   }
   k++;
   if (++i === PER_MODE) {
     i = 0;
-    mode = { direct: "sync", sync: "pbo", pbo: "fini" }[mode];
+    mode = { direct: "sync", sync: "pbo", pbo: "done" }[mode];
   }
-  if (mode === "fini") {
-    postMessage({ ...mediansOf(r), tamponsSautes: skipped });
+  if (mode === "done") {
+    postMessage({ ...mediansOf(r), buffersSkipped: skipped });
     return;
   }
   setTimeout(tick, 40);

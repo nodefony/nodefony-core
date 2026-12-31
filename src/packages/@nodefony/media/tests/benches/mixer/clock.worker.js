@@ -17,15 +17,15 @@ const tick = () => {
   const t = now();
   if (n < CAP) {
     buf[n] = t - next;
-    hid[n] = phase === "cachée" ? 1 : 0;
+    hid[n] = phase === "hidden" ? 1 : 0;
     n++;
   }
   next += period;
   if (t - next > period) next = t + period;
   timer = setTimeout(tick, Math.max(0, next - t));
 };
-self.addEventListener("message", ({ data }) => {
-  if (data.t === "ping") self.postMessage({ epoch: now() }, []);
+globalThis.addEventListener("message", ({ data }) => {
+  if (data.t === "ping") globalThis.postMessage({ epoch: now() }, []);
   else if (data.t === "start") {
     period = data.period;
     phase = data.phase;
@@ -36,9 +36,9 @@ self.addEventListener("message", ({ data }) => {
   else if (data.t === "stop") {
     running = false;
     clearTimeout(timer);
-    const late = { visible: [], cachée: [] };
+    const late = { visible: [], hidden: [] };
     for (let i = 0; i < n; i++)
-      (hid[i] === 1 ? late.cachée : late.visible).push(buf[i]);
-    self.postMessage({ late }, []);
+      (hid[i] === 1 ? late.hidden : late.visible).push(buf[i]);
+    globalThis.postMessage({ late }, []);
   }
 });

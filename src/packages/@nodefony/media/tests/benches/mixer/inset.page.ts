@@ -13,6 +13,7 @@ import {
 import { cornerLayer, gridLayers } from "../../../src/switcher/index";
 import type { LayerCorner } from "../../../src/switcher/index";
 import { countedWorker, countFrames } from "./count";
+import { nth } from "./nth";
 import {
   playVideos,
   query,
@@ -41,7 +42,9 @@ start(async () => {
   const hidden = watchHidden();
   // La cadence se mesure sur de vraies vidéos : un canvas repeint par un
   // minuteur de la page ne tient pas 25 images/s, même sans incrustation.
-  const [film, petit] = await playVideos("a.mp4", "b.mp4");
+  const videos = await playVideos("a.mp4", "b.mp4");
+  const film = nth(videos, 0, "vidéos");
+  const insetVideo = nth(videos, 1, "vidéos");
   // Les pixels, sur des aplats, pas la mire : elle contient toutes les couleurs.
   const tvScene = stageCanvas(W, H);
   const scene = stageCanvas(640, 360);
@@ -82,11 +85,11 @@ start(async () => {
   mixer.on("fault", (f) =>
     faults.push(`${f.id}:${String(f.fault)}:${String(f.cause)}`),
   );
-  let sorties = 0;
+  let outputs = 0;
   let ask: ((px: string[]) => void) | null = null;
   let points: readonly (readonly [number, number])[] = [];
   mixer.output.subscribe((frame) => {
-    sorties++;
+    outputs++;
     const done = ask;
     if (done !== null) {
       ask = null;
@@ -95,9 +98,9 @@ start(async () => {
         points.map(([x, y]) => {
           const [r = 0, g = 0, b = 0] = look.getImageData(x, y, 1, 1).data;
           if (r > 150 && b > 150 && g < 70) return "cam";
-          if (r + g + b < 30) return "noir";
-          if (g > 150 && r < 90 && b < 90) return "vert";
-          if (r > 70 && r < 135 && b > 150 && g < 70) return "mêlé";
+          if (r + g + b < 30) return "black";
+          if (g > 150 && r < 90 && b < 90) return "green";
+          if (r > 70 && r < 135 && b > 150 && g < 70) return "mixed";
           return b > 150 && r < 70 ? "tv" : `${r},${g},${b}`;
         }),
       );
@@ -120,10 +123,10 @@ start(async () => {
       };
     });
   const rate = async (ms: number): Promise<number> => {
-    const from = sorties;
+    const from = outputs;
     const t = performance.now();
     await wait(ms);
-    return ((sorties - from) * 1000) / (performance.now() - t);
+    return ((outputs - from) * 1000) / (performance.now() - t);
   };
 
   mixer.add("tv", fromTrack(tv));
@@ -142,7 +145,7 @@ start(async () => {
   const seen: Record<string, string> = {};
   const fps: Record<string, number> = {};
   const all = [middle.tl, middle.tr, middle.bl, middle.br] as const;
-  seen.sans = await at(...all);
+  seen.without = await at(...all);
   const order = ["tl", "tr", "bl", "br"] as const;
   for (const corner of order) {
     mixer.setLayers([cornerLayer("cam", corner, 0.3)]);
@@ -150,13 +153,13 @@ start(async () => {
     seen[corner] = await at(...all);
   }
   // Ses bords : 10 px dedans, 10 px dehors, à gauche et en haut du coin bas droit.
-  seen.bords = await at(
+  seen.edges = await at(
     [W - 77 - 576 + 10, y.b],
     [W - 77 - 576 - 10, y.b],
     [x.r, H - 43 - 324 + 10],
     [x.r, H - 43 - 324 - 10],
   );
-  const repos = mixer.resting("cam");
+  const resting = mixer.resting("cam");
   // Au noir complet, plus rien ne sort (rien ne change) : la dernière image lue.
   mixer.fadeToBlack();
   const sinceBlack = performance.now();
@@ -164,7 +167,7 @@ start(async () => {
   for (let more = true; more;) {
     const px = await at(...all);
     more = px !== "aucune sortie";
-    if (more) seen.noir = px;
+    if (more) seen.black = px;
     // Il doit s'arrêter : des sorties sans fin sont un défaut, dit avec l'état.
     if (performance.now() - sinceBlack > 10_000) {
       endless = { px, state: mixer.state, stats: await mixer.stats() };
@@ -175,43 +178,43 @@ start(async () => {
   await wait(1400);
   mixer.cut();
   await wait(400);
-  seen.pleinEcran = await at(...all);
-  const tombee = mixer.state.layers.length === 0;
+  seen.fullScreen = await at(...all);
+  const cleared = mixer.state.layers.length === 0;
   mixer.cut();
   await wait(400);
-  seen.retour = await at(...all);
+  seen.back = await at(...all);
   // Côte à côte : la moitié gauche, la droite, le fond noir au-dessus.
   mixer.setLayers(gridLayers(["tv", "cam"]));
   await wait(400);
-  seen.coteACote = await at([480, 400], [1440, 540], [480, 100], [1440, 1000]);
+  seen.sideBySide = await at([480, 400], [1440, 540], [480, 100], [1440, 1000]);
   const whole = { x: 0, y: 0, w: 1, h: 1 };
   const layer = { id: "a", source: "cam", rect: whole, opacity: 1 };
   mixer.setLayers([{ ...layer, opacity: 0.5 }]);
   await wait(400);
-  seen.translucide = await at(...all);
+  seen.translucent = await at(...all);
   mixer.setLayers([
     { ...layer, crop: { x: 0, y: 0.92, w: 1, h: 0.06 }, fit: "cover" },
   ]);
   await wait(400);
-  seen.coupee = await at(...all);
+  seen.cropped = await at(...all);
   mixer.setLayers([]);
   await wait(400);
-  seen.retires = await at(...all);
+  seen.removed = await at(...all);
   // La cadence, sur les vidéos.
   step("cadence sans");
   clearInterval(painting);
   mixer.remove("cam");
   mixer.add("film", fromVideo(film));
-  mixer.add("petit", fromVideo(petit));
+  mixer.add("inset", fromVideo(insetVideo));
   mixer.setPreview("film");
   mixer.cut();
   mixer.remove("tv");
   await wait(1500);
   // Ce que le navigateur montre des vidéos : si lui s'arrête, le mélangeur n'y est pour rien.
   const shown = [0, 0];
-  [film, petit].forEach((v, i) => {
+  videos.forEach((v, i) => {
     const count = (): void => {
-      shown[i] = shown[i] + 1;
+      shown[i] = (shown[i] ?? 0) + 1;
       v.requestVideoFrameCallback(count);
     };
     v.requestVideoFrameCallback(count);
@@ -226,12 +229,12 @@ start(async () => {
     const seenFps = (((shown[0] ?? 0) - from) * 1000) / (performance.now() - t);
     return [out, Math.round(seenFps * 10) / 10];
   };
-  const onAir = { sans: 0, avec: 0 };
-  [fps.sans, onAir.sans] = await cadence();
+  const onAir = { without: 0, with: 0 };
+  [fps.without, onAir.without] = await cadence();
   step("comptes sans");
   const alone = await mixer.stats();
   step("cadence avec");
-  mixer.setLayers([cornerLayer("petit", "br", 0.3)]);
+  mixer.setLayers([cornerLayer("inset", "br", 0.3)]);
   await wait(1000);
   const before = await mixer.stats();
   const held = { page: 0, worker: 0 };
@@ -241,24 +244,24 @@ start(async () => {
       held.worker = Math.max(held.worker, w);
     });
   }, 200);
-  [fps.avec, onAir.avec] = await cadence();
+  [fps.with, onAir.with] = await cadence();
   clearInterval(holding);
   const after = await mixer.stats();
   const span = (performance.now() - played) / 1000;
-  const ids = ["film", "petit"];
+  const ids = ["film", "inset"];
   // Montrées par le navigateur, puis REÇUES par le mélangeur (par seconde) :
   // montrées sans être reçues, c'est la lib ; ni l'un ni l'autre, la vidéo.
-  const videos = [film, petit].map((v, i) => ({
-    montrees: Math.round((shown[i] / span) * 10) / 10,
-    recues:
+  const perVideo = videos.map((v, i) => ({
+    shown: Math.round(((shown[i] ?? 0) / span) * 10) / 10,
+    received:
       Math.round(
         (((after?.received[ids[i] ?? ""] ?? 0) -
           (first?.received[ids[i] ?? ""] ?? 0)) /
           span) *
           10,
       ) / 10,
-    arretee: v.paused,
-    a: Math.round(v.currentTime * 10) / 10,
+    paused: v.paused,
+    timeS: Math.round(v.currentTime * 10) / 10,
   }));
   const inWorker = mixer.inWorker;
   // Les images ouvertes, dans la page et dans le Worker : pendant (l'antenne
@@ -266,57 +269,60 @@ start(async () => {
   // retirées — aucune (le Worker se ferme avec le mélangeur : compté avant).
   step("images rendues");
   mixer.remove("film");
-  mixer.remove("petit");
+  mixer.remove("inset");
   await wait(500);
   const images = {
-    pendant: held,
-    fin: { page: open(), worker: await workerOpen() },
+    during: held,
+    end: { page: open(), worker: await workerOpen() },
   };
   mixer.close();
   await wait(300);
   const closed = open();
 
   const expected: Readonly<Record<string, string>> = {
-    sans: "tv tv tv tv",
+    without: "tv tv tv tv",
     tl: "cam tv tv tv",
     tr: "tv cam tv tv",
     bl: "tv tv cam tv",
     br: "tv tv tv cam",
-    bords: "cam tv cam tv",
-    noir: "noir noir noir noir",
-    pleinEcran: "cam cam cam cam",
-    retour: "tv tv tv tv",
-    coteACote: "tv cam noir noir",
-    translucide: "mêlé mêlé mêlé mêlé",
-    coupee: "vert vert vert vert",
-    retires: "tv tv tv tv",
+    edges: "cam tv cam tv",
+    black: "black black black black",
+    fullScreen: "cam cam cam cam",
+    back: "tv tv tv tv",
+    sideBySide: "tv cam black black",
+    translucent: "mixed mixed mixed mixed",
+    cropped: "green green green green",
+    removed: "tv tv tv tv",
   };
   const wrong = Object.entries(expected).filter(([k, v]) => seen[k] !== v);
   return {
     ok:
       wrong.length === 0 &&
       endless === undefined &&
-      tombee &&
-      !repos &&
+      cleared &&
+      !resting &&
       // Ce qu'elle coûte : la cadence avec elle contre la cadence sans.
-      fps.avec > fps.sans - 1.5 &&
-      fps.sans > 20 &&
-      images.fin.page === 0 &&
-      images.fin.worker === 0 &&
+      fps.with > fps.without - 1.5 &&
+      fps.without > 20 &&
+      images.end.page === 0 &&
+      images.end.worker === 0 &&
       closed === 0,
     // Cachée, le navigateur arrête les vidéos : le passage ne dit rien du mélangeur.
     ...hidden(),
-    ...(endless === undefined ? {} : { noirSansFin: endless }),
+    ...(endless === undefined ? {} : { endlessBlack: endless }),
     inWorker,
     wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
     fps,
     // La vidéo d'antenne, montrée par le navigateur dans les mêmes fenêtres.
-    montreesAntenne: onAir,
-    drawMs: { sans: alone?.drawMs ?? null, avec: after?.drawMs ?? null },
+    programShownFps: onAir,
+    drawMs: { without: alone?.drawMs ?? null, with: after?.drawMs ?? null },
     // L'image de sortie tirée du canvas, et le trajet d'une image de la page au cœur.
-    outputMs: { sans: alone?.outputMs ?? null, avec: after?.outputMs ?? null },
+    outputMs: {
+      without: alone?.outputMs ?? null,
+      with: after?.outputMs ?? null,
+    },
     inMs: after?.inMs ?? null,
-    videos,
+    videos: perVideo,
     images,
     faults,
     direct: (after?.direct ?? 0) - (before?.direct ?? 0),

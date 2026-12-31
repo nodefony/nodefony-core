@@ -36,7 +36,7 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   console.log(chrome.product);
   const r = await chrome.evaluate<Record<string, Record<string, unknown>>>(
-    "window.__afvBench()",
+    "window.afvBench()",
     300_000,
   );
   for (const [k, v] of Object.entries(r))

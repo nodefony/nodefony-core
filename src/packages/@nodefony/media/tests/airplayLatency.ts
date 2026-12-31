@@ -131,8 +131,8 @@ const energy = (f: number): Float64Array => {
   for (let w = 0; w < n; w++) {
     let s1 = 0,
       s2 = 0;
-    for (let i = w * WIN; i < (w + 1) * WIN; i++) {
-      const s0 = pcm[i] / 32768 + k * s1 - s2;
+    for (const v of pcm.subarray(w * WIN, (w + 1) * WIN)) {
+      const s0 = v / 32768 + k * s1 - s2;
       s2 = s1;
       s1 = s0;
     }
@@ -142,13 +142,15 @@ const energy = (f: number): Float64Array => {
 };
 const onsets = (e: Float64Array): number[] => {
   const sorted = e.toSorted();
-  const floor = sorted[Math.floor(sorted.length * 0.5)];
-  const peak = sorted[sorted.length - 1];
+  const floor = sorted.at(Math.floor(sorted.length * 0.5));
+  const peak = sorted.at(-1);
+  if (floor === undefined || peak === undefined)
+    throw new Error("enregistrement du micro vide : aucun bip à chercher");
   const th = floor + (peak - floor) * 0.25;
   const res: number[] = [];
   let last = -1e9;
-  for (let w = 0; w < e.length; w++)
-    if (e[w] > th && w - last > 1.5 / 0.005) {
+  for (const [w, level] of e.entries())
+    if (level > th && w - last > 1.5 / 0.005) {
       res.push(w * 0.005);
       last = w;
     }
@@ -168,13 +170,16 @@ console.log(
   "écarts cible − référence (ms) :",
   delays.map((d) => d.toFixed(0)).join(" "),
 );
-if (delays.length > 0)
+const median = delays.at(Math.floor(delays.length / 2));
+const least = delays.at(0);
+const most = delays.at(-1);
+if (median !== undefined && least !== undefined && most !== undefined)
   console.log(
     "médiane :",
-    delays[Math.floor(delays.length / 2)].toFixed(0),
+    median.toFixed(0),
     "ms ; de",
-    delays[0].toFixed(0),
+    least.toFixed(0),
     "à",
-    delays[delays.length - 1].toFixed(0),
+    most.toFixed(0),
     "ms",
   );

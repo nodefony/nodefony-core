@@ -4,11 +4,13 @@
 // tampon de points (`buffer`). 100 images à 25 i/s : reçues, latence.
 import { query, start, wait } from "./page";
 
+const { Worker } = globalThis;
+
 start(async () => {
   const via = query.get("via") ?? "port";
   const mode = query.get("mode") ?? "plain";
   const spawn = () =>
-    new Worker(new URL("./canal.worker.js", import.meta.url), {
+    new Worker(new URL("./channel.worker.js", import.meta.url), {
       type: "module",
     });
   const sender = spawn();
@@ -40,5 +42,5 @@ start(async () => {
   ]);
   sender.terminate();
   receiver.terminate();
-  return { via, mode, envoi: r, reception: got };
+  return { via, mode, sent: r, received: got };
 });

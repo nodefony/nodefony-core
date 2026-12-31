@@ -1,5 +1,8 @@
-// Voir sortie.page.js. 30 essais espacés de 40 ms, puis 10 rafales de trois.
+// Voir output.page.js. 30 essais espacés de 40 ms, puis 10 rafales de trois.
 import { mediansOf } from "./stats";
+
+const { VideoFrame, addEventListener, createImageBitmap, postMessage } =
+  globalThis;
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -7,10 +10,10 @@ async function onMessage({ data: { canvas } }) {
   const gl = canvas.getContext("webgl2");
   const r = {
     videoFrameMs: [],
-    bitmapAppelMs: [],
+    bitmapCallMs: [],
     bitmapTotalMs: [],
-    videoFrameDuBitmapMs: [],
-    troisBitmapsMs: [],
+    videoFrameFromBitmapMs: [],
+    threeBitmapsMs: [],
   };
   for (let i = 0; i < 30; i++) {
     gl.clearColor(Math.random(), 0.5, 0.2, 1);
@@ -22,12 +25,12 @@ async function onMessage({ data: { canvas } }) {
     gl.clear(gl.COLOR_BUFFER_BIT);
     t = performance.now();
     const pending = createImageBitmap(canvas);
-    r.bitmapAppelMs.push(performance.now() - t);
+    r.bitmapCallMs.push(performance.now() - t);
     const bitmap = await pending;
     r.bitmapTotalMs.push(performance.now() - t);
     t = performance.now();
     const g = new VideoFrame(bitmap, { timestamp: i });
-    r.videoFrameDuBitmapMs.push(performance.now() - t);
+    r.videoFrameFromBitmapMs.push(performance.now() - t);
     g.close();
     bitmap.close();
     await pause();
@@ -41,7 +44,7 @@ async function onMessage({ data: { canvas } }) {
       createImageBitmap(canvas),
       createImageBitmap(canvas),
     ]);
-    r.troisBitmapsMs.push(performance.now() - t);
+    r.threeBitmapsMs.push(performance.now() - t);
     for (const b of bitmaps) b.close();
     await pause();
   }

@@ -1,6 +1,9 @@
-// Voir canal.page.js. Rôle `send` : 100 images 1080p (canvas 2D) à 25 i/s,
+// Voir channel.page.js. Rôle `send` : 100 images 1080p (canvas 2D) à 25 i/s,
 // datées de l'époque (µs). Rôle `recv` : les compte et mesure la latence.
 import { median } from "./stats";
+
+const { OffscreenCanvas, VideoFrame, addEventListener, postMessage } =
+  globalThis;
 
 const N = 100;
 const latency = [];
@@ -14,7 +17,7 @@ function send(port, via, mode) {
   const tick = () => {
     if (n >= N) {
       postMessage({
-        report: { envoyees: n, ms: Math.round(performance.now() - t0) },
+        report: { sent: n, ms: Math.round(performance.now() - t0) },
       });
       return;
     }
@@ -65,8 +68,8 @@ addEventListener("message", ({ data }) => {
   } else if (data.role === "report")
     postMessage({
       received: {
-        recues: received,
-        latenceMs: {
+        count: received,
+        latencyMs: {
           med: median(latency),
           max: Math.round(Math.max(0, ...latency) * 10) / 10,
         },

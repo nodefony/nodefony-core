@@ -15,6 +15,7 @@ import {
   fromCanvas,
   fromVideo,
 } from "../../../src/web/mixer/index";
+import { nth } from "./nth";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 
 interface ISpan {
@@ -26,7 +27,9 @@ interface ISpan {
 }
 
 start(async () => {
-  const [a, b] = await playVideos("a.mp4", "b.mp4");
+  const videos = await playVideos("a.mp4", "b.mp4");
+  const a = nth(videos, 0, "vidéos");
+  const b = nth(videos, 1, "vidéos");
   // Une source canvas : rouge en haut, bleu en bas, un trait vert qui bouge.
   const src = stageCanvas(640, 360);
   const ctx = src.getContext("2d");
@@ -73,7 +76,7 @@ start(async () => {
         lastSample = at;
         pctx.drawImage(frame, 0, 0, 192, 108);
         samples[phase] =
-          `haut ${pixel(0.5, 0.1)} | bas ${pixel(0.5, 0.9)} | ` +
+          `top ${pixel(0.5, 0.1)} | bottom ${pixel(0.5, 0.9)} | ` +
           `${frame.displayWidth}×${frame.displayHeight}`;
       }
       frame.close();
@@ -130,59 +133,59 @@ start(async () => {
     api: mixer.api,
   };
   let t0 = now();
-  phase = "A seul";
+  phase = "aAlone";
   await wait(3000);
-  P.aSeul = span(t0 + 500, now());
-  P.statsASeul = await mixer.stats();
-  phase = "AUTO";
+  P.aAlone = span(t0 + 500, now());
+  P.aAloneStats = await mixer.stats();
+  phase = "auto";
   mixer.setDuration(1);
   t0 = now();
   mixer.auto();
   await wait(1000);
   P.auto = span(t0, now());
   await wait(300);
-  phase = "B seul";
+  phase = "bAlone";
   t0 = now();
   await wait(2000);
-  P.bSeul = span(t0 + 300, now());
+  P.bAlone = span(t0 + 300, now());
   phase = "canvas";
   mixer.cutTo("c");
   await wait(1500);
   P.canvas = span(now() - 1000, now());
-  phase = "noir";
+  phase = "black";
   mixer.fadeToBlack();
   await wait(1500);
   const atBlack = outs.length;
   await wait(1000);
-  P.sortiesAuNoir = outs.length - atBlack;
-  phase = "retour";
+  P.outputsAtBlack = outs.length - atBlack;
+  phase = "back";
   mixer.fadeToBlack();
   await wait(1500);
-  phase = "volet";
+  phase = "wipe";
   mixer.setTransition("wipe");
   mixer.setPreview("a");
   await wait(200);
   mixer.setLever(0.5);
   await wait(600);
   const lat = latency.toSorted((p, q) => p - q);
-  P.latenceMs = {
+  P.latencyMs = {
     med: Math.round((lat[lat.length >> 1] ?? 0) * 10) / 10,
     max: Math.round((lat.at(-1) ?? 0) * 10) / 10,
   };
-  P.statsFin = await mixer.stats();
+  P.endStats = await mixer.stats();
   if (rec !== null) {
     // Ce que la prise et le son montraient à l'arrêt : si elle tombe
     // (`empty` : aucune piste n'a dit sa configuration, le son ou l'image),
     // l'erreur dit laquelle manquait au lieu d'un mot seul.
     const seen = {
-      secondes: Math.round(rec.seconds * 1000) / 1000,
-      octets: rec.bytes,
-      images: rec.videoFrames,
-      encodage: rec.encoding,
-      contexte: context?.state,
-      contexteS: Math.round((context?.currentTime ?? 0) * 1000) / 1000,
-      etatsDuSon: audioStates,
-      sortiesDuMelangeur: mixer.outputs,
+      seconds: Math.round(rec.seconds * 1000) / 1000,
+      bytes: rec.bytes,
+      frames: rec.videoFrames,
+      encoding: rec.encoding,
+      contextState: context?.state,
+      contextS: Math.round((context?.currentTime ?? 0) * 1000) / 1000,
+      audioStates,
+      mixerOutputs: mixer.outputs,
     };
     let r: Awaited<ReturnType<typeof rec.stop>>;
     try {
@@ -193,17 +196,17 @@ start(async () => {
         cause: e,
       });
     }
-    P.prise = {
-      secondes: r.seconds,
-      images: r.frames,
-      sautees: r.droppedFrames,
-      ips: Math.round((r.frames / r.seconds) * 10) / 10,
+    P.take = {
+      seconds: r.seconds,
+      frames: r.frames,
+      dropped: r.droppedFrames,
+      fps: Math.round((r.frames / r.seconds) * 10) / 10,
     };
   }
   P.monotone = outs.slice(1).every((t, i) => t > (outs[i] ?? t));
-  P.prises = takes;
-  P.images = samples;
-  P.sorties = mixer.outputs;
+  P.takes = takes;
+  P.samples = samples;
+  P.outputs = mixer.outputs;
   mixer.close();
   return P;
 });

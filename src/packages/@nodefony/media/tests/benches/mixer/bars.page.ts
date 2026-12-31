@@ -7,9 +7,9 @@
 //   donc recalculée) ;
 // - DANS LE FICHIER (la prise REC MP4, avec le son d'alignement R 49) :
 //   déposé au lanceur (`PUT /upload/`), qui le relit par ffmpeg
-//   (`mire.check.mjs`) aux points que cette page lui donne.
+//   (`bars.check.mjs`) aux points que cette page lui donne.
 //
-// Requête : worker=0 (mélangeur dans la page) ; debut=fondu : la prise
+// Requête : worker=0 (mélangeur dans la page) ; from=fade : la prise
 // commence PENDANT un fondu (des images dessinées d'abord), puis le PLUGE
 // seul, un fondu retour, la mire seule.
 import { colorBars, lineup, pluge } from "../../../src/generate/index";
@@ -36,7 +36,11 @@ interface IExact {
   readonly maxDiff: number | null;
 }
 
-/** Les points où la zone est UNIE autour (±8 colonnes, ±`dy` lignes) : là, un encodeur n'a pas de bord à adoucir. */
+/**
+ * Les points où la zone est UNIE autour (±8 colonnes, ±`dy` lignes) : là, un
+ * encodeur n'a pas de bord à adoucir (à ±2 lignes du bord d'une bande du PLUGE,
+ * il déborde de 3 niveaux ; à ±4, d'un seul).
+ */
 const flatPoints = (
   img: IYuvImage,
   dy: number,
@@ -138,7 +142,7 @@ start(async () => {
       want = { expected, done };
     });
 
-  mixer.add("mire", colorBarsSource());
+  mixer.add("bars", colorBarsSource());
   mixer.add("pluge", plugeSource());
   const sink = memorySink();
   const rec = createMp4Capture({
@@ -147,7 +151,7 @@ start(async () => {
     video: mixer.output,
     videoBitrate: 8_000_000,
   });
-  const fromFade = query.get("debut") === "fondu";
+  const fromFade = query.get("from") === "fade";
   mixer.setDuration(2);
   if (fromFade) {
     // Mire → PLUGE en cours : la prise commence sur des images dessinées.
@@ -163,59 +167,59 @@ start(async () => {
   const P: Record<string, unknown> = {
     worker: mixer.inWorker,
     api: mixer.api,
-    debut: fromFade ? "fondu" : "mire",
+    from: fromFade ? "fade" : "bars",
   };
-  let mireAt: number;
+  let barsAt: number;
   let plugeAt: number;
   if (!fromFade) {
     await wait(2000);
-    mireAt = at();
-    P.mireSortie = await grab(bars);
+    barsAt = at();
+    P.barsOutput = await grab(bars);
     await wait(2000);
     mixer.auto();
     await wait(1000);
-    P.fonduSortie = await grab(null);
+    P.fadeOutput = await grab(null);
     await wait(3200);
     plugeAt = at();
-    P.plugeSortie = await grab(plugeImg);
+    P.plugeOutput = await grab(plugeImg);
     await wait(1500);
   } else {
     await wait(500);
-    P.fonduSortie = await grab(null);
+    P.fadeOutput = await grab(null);
     await wait(3000);
     plugeAt = at();
-    P.plugeSortie = await grab(plugeImg);
+    P.plugeOutput = await grab(plugeImg);
     await wait(500);
     mixer.auto();
     await wait(4200);
-    mireAt = at();
-    P.mireSortie = await grab(bars);
+    barsAt = at();
+    P.barsOutput = await grab(bars);
     await wait(1500);
   }
   P.stats = await mixer.stats();
   const r = await rec.stop();
   player.stop();
-  P.prise = {
-    secondes: r.seconds,
-    parCause: r.droppedBy,
-    repetees: r.repeatedFrames,
-    images: r.frames,
-    sautees: r.droppedFrames,
+  P.take = {
+    seconds: r.seconds,
+    droppedBy: r.droppedBy,
+    repeated: r.repeatedFrames,
+    frames: r.frames,
+    dropped: r.droppedFrames,
     codecs: [r.videoCodec, r.audioCodec],
   };
-  const name = `mire-${query.get("worker") === "0" ? "page" : "worker"}${fromFade ? "-fondu" : ""}-${navigator.userAgent.includes("Chrome") ? "chrome" : "safari"}.mp4`;
+  const name = `bars-${query.get("worker") === "0" ? "page" : "worker"}${fromFade ? "-fade" : ""}-${navigator.userAgent.includes("Chrome") ? "chrome" : "safari"}.mp4`;
   const put = await fetch(`/upload/${name}`, {
     method: "PUT",
     body: sink.blob(),
   });
-  P.fichier = put.ok ? name : `dépôt refusé (${String(put.status)})`;
+  P.file = put.ok ? name : `dépôt refusé (${String(put.status)})`;
   // Ce que le lanceur vérifie dans le fichier (temps depuis le départ de la prise, s).
-  P.verifier = {
-    mireAt,
+  P.toCheck = {
+    barsAt,
     plugeAt,
-    mirePoints: flatPoints(bars, 4),
-    plugePoints: flatPoints(plugeImg, 2),
-    crete: tone.crest,
+    barsPoints: flatPoints(bars, 4),
+    plugePoints: flatPoints(plugeImg, 4),
+    crest: tone.crest,
   };
   await context.close();
   mixer.close();

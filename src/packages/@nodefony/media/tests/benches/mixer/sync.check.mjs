@@ -1,5 +1,5 @@
 /**
- * Le banc « synchro » (ADR D19, étape 5), côté lanceur : relit par ffmpeg la
+ * Le banc « sync » (ADR D19, étape 5), côté lanceur : relit par ffmpeg la
  * prise d'une amorce que la page a déposée, et mesure l'écart image/son du
  * repère — le début du blip moins la date de l'image du flash.
  *
@@ -34,10 +34,10 @@ const db = (x) => round(20 * Math.log10(x + 1e-30), 1);
 const TW = 32;
 const TH = 18;
 
-export function checkSynchro(dir, result) {
-  if (typeof result !== "object" || result?.verifier === undefined) return null;
-  const file = `${dir}/${result.fichier}`;
-  const { attendu, rate } = result.verifier;
+export function checkSync(dir, result) {
+  if (typeof result !== "object" || result?.toCheck === undefined) return null;
+  const file = `${dir}/${result.file}`;
+  const { expected, rate } = result.toCheck;
   // ── L'image : date et luminance moyenne de chaque image ──
   const pts = ffprobe([
     "-select_streams",
@@ -126,12 +126,12 @@ export function checkSynchro(dir, result) {
     return Math.sqrt(s / Math.max(1, Math.min(x.length, b) - Math.max(0, a)));
   };
   const image = {
-    images: frames,
-    datees: pts.length,
-    flashs: flashes.length,
+    frames,
+    dated: pts.length,
+    flashes: flashes.length,
   };
   if (!(t0 >= 0)) throw new Error("date du premier échantillon illisible");
-  if (attendu === "rien") {
+  if (expected === "nothing") {
     const verdict = {
       framesDated: frames === pts.length,
       noFlash: flashes.length === 0,
@@ -141,7 +141,7 @@ export function checkSynchro(dir, result) {
       ok: Object.values(verdict).every(Boolean),
       verdict,
       image,
-      son: { creteDbfs: db(peak) },
+      sound: { crestDbfs: db(peak) },
     };
   }
   const f = flashes[0] ?? -1;
@@ -196,23 +196,23 @@ export function checkSynchro(dir, result) {
   return {
     ok: Object.values(verdict).every(Boolean),
     verdict,
-    ecartMs: { filtreAdapte: round(gapA), demiCrete: round(gapB) },
+    gapMs: { matchedFilter: round(gapA), halfCrest: round(gapB) },
     image: {
       ...image,
-      flashA: round(flashAt, 4),
-      dureeFlashMs: round(((pts[f + 1] ?? Number.NaN) - flashAt) * 1000, 1),
-      avant: round(luma[f - 1] ?? Number.NaN, 0),
+      flashAtS: round(flashAt, 4),
+      flashLengthMs: round(((pts[f + 1] ?? Number.NaN) - flashAt) * 1000, 1),
+      before: round(luma[f - 1] ?? Number.NaN, 0),
       flash: round(luma[f] ?? Number.NaN, 0),
-      apres: round(luma[f + 1] ?? Number.NaN, 0),
+      after: round(luma[f + 1] ?? Number.NaN, 0),
     },
-    son: {
+    sound: {
       hz: sr,
-      premierEchantillonA: t0,
-      debutA: round(a, 5),
-      debutB: round(b, 5),
-      creteDbfs: db(peak),
-      silenceAvantDbfs: db(quietBefore),
-      silenceApresDbfs: db(quietAfter),
+      firstSampleAtS: t0,
+      onsetAtSA: round(a, 5),
+      onsetAtSB: round(b, 5),
+      crestDbfs: db(peak),
+      silenceBeforeDbfs: db(quietBefore),
+      silenceAfterDbfs: db(quietAfter),
     },
   };
 }

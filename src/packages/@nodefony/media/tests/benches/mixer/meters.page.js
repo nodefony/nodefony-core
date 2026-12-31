@@ -8,6 +8,8 @@
 // Un chiffre d'ici se confirme dans la console (consoleTake --trace).
 import { query, start } from "./page";
 
+const { devicePixelRatio, document, requestAnimationFrame } = globalThis;
+
 const SIZES = [
   ...Array.from({ length: 6 }, () => [32, 124]),
   ...Array.from({ length: 6 }, () => [44, 360]),
@@ -182,5 +184,5 @@ start(async () => {
   };
   requestAnimationFrame(tick);
   // Fini tout de suite : la page anime, run.mjs mesure.
-  return { mode, vumetres: SIZES.length, led: SEG };
+  return { mode, meters: SIZES.length, led: SEG };
 });

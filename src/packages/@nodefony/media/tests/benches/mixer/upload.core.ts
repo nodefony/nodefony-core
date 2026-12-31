@@ -1,48 +1,54 @@
-// Le socle du banc « envoi » (voir envoi.page.ts) : UNE scène — une image
+// Le socle du banc « upload » (voir upload.page.ts) : UNE scène — une image
 // plein écran, une seconde en petit dans un coin, comme une incrustation — et
 // plusieurs VOIES pour envoyer chaque image à la carte graphique. Chaque étape
 // est chronométrée à part ; la cadence tenue est le juge.
 //
-// Tourne dans un Worker (envoi.worker.ts) ou dans la page ("fil=page").
+// Tourne dans un Worker (upload.worker.ts) ou dans la page ("thread=page").
 
-export const VOIES = [
+import { nth } from "./nth";
+
+export const UPLOAD_PATHS = [
   "frame",
-  "fixe",
-  "carre",
+  "fixed",
+  "square",
   "sub",
   "bitmap",
-  "petit",
+  "small",
   "yuv",
   "rgba",
   "video",
 ] as const;
-export type Voie = (typeof VOIES)[number];
-export type EnvoiSource = VideoFrame | HTMLVideoElement;
+export type UploadPath = (typeof UPLOAD_PATHS)[number];
+export type UploadSource = VideoFrame | HTMLVideoElement;
 
-export interface IEnvoiRun {
-  readonly voie: Voie;
+export interface IUploadRun {
+  readonly path: UploadPath;
   /** Pourquoi la voie n'a pas tourné (capacité absente), sinon null. */
-  readonly refus: string | null;
-  readonly tours: number;
-  readonly toursParS: number;
+  readonly refusal: string | null;
+  readonly turns: number;
+  readonly turnsPerS: number;
   /** Moyenne et 95e centile (ms) de chaque étape d'un tour. */
   readonly ms: Readonly<Record<string, readonly [number, number]>>;
-  readonly envois: number;
+  readonly uploads: number;
   readonly glError: number;
   readonly image: string;
   readonly rotation: string;
 }
 
-export interface IEnvoiPixels {
-  readonly voie: Voie;
-  readonly refus: string | null;
+export interface IUploadPixels {
+  readonly path: UploadPath;
+  readonly refusal: string | null;
   /** Écart à la voie de référence ("frame"), sur toute l'image : le pire, la moyenne, la part des points à plus de 2. */
   readonly max: number;
-  readonly moyen: number;
-  readonly plusDe2: number;
+  readonly mean: number;
+  readonly above2: number;
   /** Quelques points (r,g,b), pour comparer d'un navigateur à l'autre. */
   readonly points: readonly string[];
 }
+
+/** Les étapes chronométrées d'un tour. */
+type Step =
+  "prep" | "upload0" | "upload1" | "draw" | "finish" | "output" | "turn";
 
 const W = 1920;
 const H = 1080;
@@ -102,31 +108,36 @@ const yuvMatrix = (
   };
 };
 
-export interface IEnvoi {
+export interface IUploader {
   /** La dernière image de la source i (0 : plein écran, 1 : en petit) ; une VideoFrame est fermée ici. */
-  set(i: number, source: EnvoiSource): void;
-  /** fin : gl.finish après le dessin ; tot : l'envoi dès l'arrivée de l'image (comme le cœur de la lib), pas au tour. */
-  run(voie: Voie, ms: number, fin: boolean, tot?: boolean): Promise<IEnvoiRun>;
-  pixels(voie: Voie, i: number): Promise<IEnvoiPixels>;
+  set(i: number, source: UploadSource): void;
+  /** finish : gl.finish après le dessin ; onArrival : l'envoi dès l'arrivée de l'image (comme le cœur de la lib), pas au tour. */
+  run(
+    path: UploadPath,
+    ms: number,
+    finish: boolean,
+    onArrival?: boolean,
+  ): Promise<IUploadRun>;
+  pixels(path: UploadPath, i: number): Promise<IUploadPixels>;
 }
 
 /** Les essais sur la SORTIE : le contexte (alpha, tampon gardé) et la façon de tirer l'image du canvas. */
-export interface IEnvoiOptions {
+export interface IUploaderOptions {
   readonly alpha?: boolean;
-  readonly garde?: boolean;
-  /** "canvas" : new VideoFrame(canvas) (la lib) ; "transfert" : transferToImageBitmap ; "pixels" : readPixels. */
-  readonly sortie?: string;
+  readonly keep?: boolean;
+  /** "canvas" : new VideoFrame(canvas) (la lib) ; "transfer" : transferToImageBitmap ; "pixels" : readPixels. */
+  readonly output?: string;
 }
 
-export function createEnvoi(
+export function createUploader(
   canvas: OffscreenCanvas | HTMLCanvasElement,
   emit: (frame: VideoFrame) => void,
-  options: IEnvoiOptions = {},
-): IEnvoi {
+  options: IUploaderOptions = {},
+): IUploader {
   const got: RenderingContext | OffscreenRenderingContext | null =
     canvas.getContext("webgl2", {
       alpha: options.alpha === true,
-      preserveDrawingBuffer: options.garde === true,
+      preserveDrawingBuffer: options.keep === true,
       antialias: false,
       depth: false,
       stencil: false,
@@ -243,13 +254,13 @@ export function createEnvoi(
   let back: Uint8Array | null = null;
   /** L'image de sortie, tirée du canvas. */
   const out = (timestamp: number): VideoFrame => {
-    if (options.sortie === "transfert" && "transferToImageBitmap" in canvas) {
+    if (options.output === "transfer" && "transferToImageBitmap" in canvas) {
       const bitmap = canvas.transferToImageBitmap();
       const frame = new VideoFrame(bitmap, { timestamp });
       bitmap.close();
       return frame;
     }
-    if (options.sortie === "pixels") {
+    if (options.output === "pixels") {
       back ??= new Uint8Array(W * H * 4);
       gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, back);
       // À l'envers (l'origine de WebGL est en bas) : le coût seul compte ici.
@@ -263,26 +274,26 @@ export function createEnvoi(
     return new VideoFrame(canvas, { timestamp });
   };
 
-  const latest: (EnvoiSource | null)[] = [null, null];
+  const latest: (UploadSource | null)[] = [null, null];
   let described = "";
-  let envois = 0;
+  let uploads = 0;
   /** Le temps passé hors de l'appel WebGL (copie, ImageBitmap), puis dans l'appel. */
   let prepMs = 0;
   let upMs = 0;
 
-  const isFrame = (s: EnvoiSource): s is VideoFrame =>
+  const isFrame = (s: UploadSource): s is VideoFrame =>
     typeof VideoFrame !== "undefined" && s instanceof VideoFrame;
 
   /** Envoie l'image de la source i par la voie ; lève "refus : …" si la voie ne s'applique pas. */
   const upload = async (
-    voie: Voie,
+    path: UploadPath,
     i: number,
-    src: EnvoiSource,
+    src: UploadSource,
   ): Promise<void> => {
-    const s = sides[i];
+    const s = nth(sides, i, "sources");
     gl.activeTexture(gl.TEXTURE0);
     const t0 = performance.now();
-    if (voie === "video") {
+    if (path === "video") {
       if (isFrame(src)) throw new Error("refus : pas de <video> sur ce fil");
       texture(s, 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
@@ -303,13 +314,13 @@ export function createEnvoi(
       String(src.displayHeight) +
       " " +
       JSON.stringify(src.colorSpace);
-    if (voie === "frame" || voie === "fixe" || (voie === "petit" && i === 0)) {
+    if (path === "frame" || path === "fixed" || (path === "small" && i === 0)) {
       texture(s, 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
       upMs += performance.now() - t0;
       return;
     }
-    if (voie === "carre") {
+    if (path === "square") {
       // L'image ré-enveloppée à la taille de ses POINTS : la texture les reçoit
       // tels quels, le dessin les étire (une image à pixels non carrés).
       const r = src.visibleRect;
@@ -335,7 +346,7 @@ export function createEnvoi(
       upMs += performance.now() - t0;
       return;
     }
-    if (voie === "sub") {
+    if (path === "sub") {
       const w = src.displayWidth;
       const h = src.displayHeight;
       if (s.w !== w || s.h !== h) {
@@ -350,8 +361,8 @@ export function createEnvoi(
       upMs += performance.now() - t0;
       return;
     }
-    if (voie === "bitmap" || voie === "petit") {
-      const bitmap = await (voie === "petit"
+    if (path === "bitmap" || path === "small") {
+      const bitmap = await (path === "small"
         ? createImageBitmap(src, {
             resizeWidth: INSET[2],
             resizeHeight: INSET[3],
@@ -373,11 +384,11 @@ export function createEnvoi(
       upMs += performance.now() - t1;
       return;
     }
-    if (voie === "rgba") {
+    if (path === "rgba") {
       const w = src.displayWidth;
       const h = src.displayHeight;
       const asRgba: VideoFrameCopyToOptions = { format: "RGBA" };
-      let size = 0;
+      let size: number;
       try {
         size = src.allocationSize(asRgba);
       } catch (e) {
@@ -451,10 +462,11 @@ export function createEnvoi(
     upMs += performance.now() - t1;
   };
 
-  const drawSide = (voie: Voie, i: number): void => {
-    const s = sides[i];
-    if (s.tex[0] === null) return;
-    if (voie === "yuv") {
+  const drawSide = (path: UploadPath, i: number): void => {
+    const s = nth(sides, i, "sources");
+    const [first = null] = s.tex;
+    if (first === null) return;
+    if (path === "yuv") {
       gl.useProgram(yuv);
       gl.uniform1f(uNv, s.nv);
       if (s.m !== null) gl.uniformMatrix3fv(uM, false, s.m);
@@ -462,12 +474,12 @@ export function createEnvoi(
     } else gl.useProgram(rgb);
     for (let k = 0; k < 3; k++) {
       gl.activeTexture(gl.TEXTURE0 + k);
-      gl.bindTexture(gl.TEXTURE_2D, s.tex[k] ?? s.tex[0]);
+      gl.bindTexture(gl.TEXTURE_2D, s.tex[k] ?? first);
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 
-  const take = (i: number): EnvoiSource | null => {
+  const take = (i: number): UploadSource | null => {
     const src = latest[i] ?? null;
     if (src !== null && isFrame(src)) latest[i] = null;
     return src;
@@ -476,8 +488,8 @@ export function createEnvoi(
   /** L'image de référence (voie "frame") de chaque source. */
   const refs: (Uint8Array | undefined)[] = [undefined, undefined];
 
-  /** La voie en cours, quand l'envoi se fait dès l'arrivée ("tot"). */
-  let eager: Voie | null = null;
+  /** La voie en cours, quand l'envoi se fait dès l'arrivée ("onArrival"). */
+  let eager: UploadPath | null = null;
   const eagerMs: number[] = [];
   const eagerMs1: number[] = [];
 
@@ -489,7 +501,7 @@ export function createEnvoi(
         void upload(eager, i, source).catch(() => undefined);
         (i === 0 ? eagerMs : eagerMs1).push(performance.now() - t0);
         if (isFrame(source)) source.close();
-        envois++;
+        uploads++;
         return;
       }
       const old = latest[i] ?? null;
@@ -497,30 +509,30 @@ export function createEnvoi(
       latest[i] = source;
       fresh[i] = true;
     },
-    async run(voie, ms, fin, tot = false) {
+    async run(path, ms, finish, onArrival = false) {
       reset();
       eagerMs.length = 0;
       eagerMs1.length = 0;
       eager =
-        tot && (voie === "frame" || voie === "sub" || voie === "carre")
-          ? voie
+        onArrival && (path === "frame" || path === "sub" || path === "square")
+          ? path
           : null;
-      const t: Record<string, number[]> = {
+      const t: Record<Step, number[]> = {
         prep: [],
-        envoi0: [],
-        envoi1: [],
-        dessin: [],
-        fin: [],
-        sortie: [],
-        tour: [],
+        upload0: [],
+        upload1: [],
+        draw: [],
+        finish: [],
+        output: [],
+        turn: [],
       };
-      let refus: string | null = null;
-      envois = 0;
-      let tours = 0;
+      let refusal: string | null = null;
+      uploads = 0;
+      let turns = 0;
       while (gl.getError() !== gl.NO_ERROR);
       const from = performance.now();
       let next = from;
-      while (performance.now() - from < ms && refus === null) {
+      while (performance.now() - from < ms && refusal === null) {
         const t0 = performance.now();
         prepMs = 0;
         upMs = 0;
@@ -531,37 +543,37 @@ export function createEnvoi(
           if (src === null) continue;
           const before = upMs;
           try {
-            // "fixe" : la première image seule — ce qui reste est le coût sans envoi.
-            if (voie === "fixe" && sides[i]?.tex[0] != null) continue;
-            await upload(voie, i, src);
-            envois++;
+            // "fixed" : la première image seule — ce qui reste est le coût sans envoi.
+            if (path === "fixed" && sides[i]?.tex[0] != null) continue;
+            await upload(path, i, src);
+            uploads++;
           } catch (e) {
-            refus = e instanceof Error ? e.message : String(e);
+            refusal = e instanceof Error ? e.message : String(e);
           } finally {
             if (isFrame(src)) src.close();
           }
-          (i === 0 ? t.envoi0 : t.envoi1).push(upMs - before);
+          (i === 0 ? t.upload0 : t.upload1).push(upMs - before);
         }
         const t1 = performance.now();
         gl.viewport(0, 0, W, H);
-        drawSide(voie, 0);
+        drawSide(path, 0);
         gl.viewport(INSET[0], INSET[1], INSET[2], INSET[3]);
-        drawSide(voie, 1);
+        drawSide(path, 1);
         const t2 = performance.now();
-        if (fin) gl.finish();
+        if (finish) gl.finish();
         const t3 = performance.now();
         try {
           emit(out(Math.round(t0 * 1000)));
         } catch (e) {
-          refus = "sortie : " + String(e);
+          refusal = "sortie : " + String(e);
         }
         const t4 = performance.now();
         t.prep.push(prepMs);
-        t.dessin.push(t2 - t1);
-        t.fin.push(t3 - t2);
-        t.sortie.push(t4 - t3);
-        t.tour.push(t4 - t0);
-        tours++;
+        t.draw.push(t2 - t1);
+        t.finish.push(t3 - t2);
+        t.output.push(t4 - t3);
+        t.turn.push(t4 - t0);
+        turns++;
         next += 40;
         const left = next - performance.now();
         if (left > 0) await sleep(left);
@@ -572,45 +584,44 @@ export function createEnvoi(
         }
       }
       eager = null;
-      t.tot0 = [...eagerMs];
-      t.tot1 = [...eagerMs1];
+      const times = { ...t, arrival0: eagerMs, arrival1: eagerMs1 };
       const spent = performance.now() - from;
       return {
-        voie,
-        refus,
-        tours,
-        toursParS: Math.round((tours * 10000) / spent) / 10,
+        path,
+        refusal,
+        turns,
+        turnsPerS: Math.round((turns * 10000) / spent) / 10,
         ms: Object.fromEntries(
-          Object.entries(t).map(([k, xs]) => [k, summary(xs)]),
+          Object.entries(times).map(([k, xs]) => [k, summary(xs)]),
         ),
-        envois,
+        uploads,
         glError: gl.getError(),
         image: described,
         rotation: turned,
       };
     },
-    async pixels(voie, i) {
+    async pixels(path, i) {
       reset();
-      const none = { voie, max: -1, moyen: -1, plusDe2: -1, points: [] };
+      const none = { path, max: -1, mean: -1, above2: -1, points: [] };
       const src = take(i);
-      if (src === null) return { ...none, refus: "aucune image" };
+      if (src === null) return { ...none, refusal: "aucune image" };
       try {
-        await upload(voie, i, src);
+        await upload(path, i, src);
       } catch (e) {
-        return { ...none, refus: e instanceof Error ? e.message : String(e) };
+        return { ...none, refusal: e instanceof Error ? e.message : String(e) };
       } finally {
         if (isFrame(src)) src.close();
       }
       gl.viewport(0, 0, W, H);
-      drawSide(voie, i);
+      drawSide(path, i);
       const px = new Uint8Array(W * H * 4);
       gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
       const ref = refs[i];
-      if (voie === "frame" || ref === undefined) refs[i] = px;
+      if (path === "frame" || ref === undefined) refs[i] = px;
       let max = 0;
       let sum = 0;
       let over = 0;
-      if (ref !== undefined && voie !== "frame")
+      if (ref !== undefined && path !== "frame")
         for (let k = 0; k < px.length; k++) {
           if ((k & 3) === 3) continue;
           const d = Math.abs((px[k] ?? 0) - (ref[k] ?? 0));
@@ -633,11 +644,11 @@ export function createEnvoi(
         );
       }
       return {
-        voie,
-        refus: null,
+        path,
+        refusal: null,
         max,
-        moyen: Math.round((sum / (W * H * 3)) * 1000) / 1000,
-        plusDe2: Math.round((over / (W * H * 3)) * 100000) / 1000,
+        mean: Math.round((sum / (W * H * 3)) * 1000) / 1000,
+        above2: Math.round((over / (W * H * 3)) * 100000) / 1000,
         points,
       };
     },

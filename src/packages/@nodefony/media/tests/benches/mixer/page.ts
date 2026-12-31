@@ -26,7 +26,7 @@ export function step(name: string): void {
 }
 
 /** La page visible pendant la mesure ? Cachée, le navigateur peut arrêter ses vidéos. */
-export function watchHidden(): () => { cachee?: string } {
+export function watchHidden(): () => { pageHidden?: string } {
   let hidden = document.visibilityState === "hidden" ? 1 : 0;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") hidden++;
@@ -35,7 +35,7 @@ export function watchHidden(): () => { cachee?: string } {
     hidden === 0
       ? {}
       : {
-          cachee: `page cachée ${String(hidden)} fois (${document.visibilityState} à la fin)`,
+          pageHidden: `page cachée ${String(hidden)} fois (${document.visibilityState} à la fin)`,
         };
 }
 

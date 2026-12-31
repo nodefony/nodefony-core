@@ -1,35 +1,41 @@
 // D'où vient le coût d'un dessin à deux images 1080p (ADR D16, l'incrustation
 // dans Firefox) : chaque VOIE d'envoi d'une image à la carte graphique, étape
 // par étape — préparation (copie, ImageBitmap), appel WebGL, dessin, attente
-// de la carte ("fin=1" : gl.finish), image de sortie tirée du canvas, et sa
+// de la carte ("finish=1" : gl.finish), image de sortie tirée du canvas, et sa
 // copie dans un canvas 2D de la page (une sur cinq). D'abord les PIXELS : les
 // deux vidéos arrêtées sur une image, chaque voie comparée à la voie "frame"
 // (texImage2D d'une VideoFrame, celle de la lib) sur l'image entière.
 //
-// Requête : fil=worker (défaut) ou page ; voies=frame.sub.bitmap.petit.yuv.rgba
-// (et video, dans la page) ; s=5 (secondes par voie) ; fin=1 ; tot=1 (l'envoi
+// Requête : thread=worker (défaut) ou page ; paths=frame.sub.bitmap.small.yuv.rgba
+// (et video, dans la page) ; s=5 (secondes par voie) ; finish=1 ; onarrival=1 (l'envoi
 // dès l'arrivée de l'image) ; init=1 (l'image prise avec sa taille affichée).
-import { createEnvoi, VOIES } from "./envoi.core";
-import type { IEnvoi, IEnvoiPixels, IEnvoiRun, Voie } from "./envoi.core";
+import { createUploader, UPLOAD_PATHS } from "./upload.core";
+import type {
+  IUploader,
+  IUploadPixels,
+  IUploadRun,
+  UploadPath,
+} from "./upload.core";
+import { nth } from "./nth";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 
-const inPage = query.get("fil") === "page";
+const inPage = query.get("thread") === "page";
 const seconds = Number(query.get("s") ?? 5);
-const fin = query.get("fin") === "1";
+const finish = query.get("finish") === "1";
 /** L'envoi dès l'arrivée de l'image, et l'image prise avec sa taille affichée : ce que fait la lib. */
-const tot = query.get("tot") === "1";
+const onArrival = query.get("onarrival") === "1";
 const sized = query.get("init") === "1";
-/** Les essais sur la sortie : alpha=1, garde=1 (preserveDrawingBuffer), sortie=transfert|pixels. */
+/** Les essais sur la sortie : alpha=1, keep=1 (preserveDrawingBuffer), output=transfer|pixels. */
 const options = {
   alpha: query.get("alpha") === "1",
-  garde: query.get("garde") === "1",
-  sortie: query.get("sortie") ?? "canvas",
+  keep: query.get("keep") === "1",
+  output: query.get("output") ?? "canvas",
 };
 const asked = (
-  query.get("voies") ??
-  (inPage ? "frame.video.yuv" : "frame.sub.bitmap.petit.yuv.rgba")
+  query.get("paths") ??
+  (inPage ? "frame.video.yuv" : "frame.sub.bitmap.small.yuv.rgba")
 ).split(".");
-const voies = VOIES.filter((v) => asked.includes(v));
+const paths = UPLOAD_PATHS.filter((v) => asked.includes(v));
 
 start(async () => {
   const videos = await playVideos("a.mp4", "b.mp4");
@@ -52,10 +58,10 @@ start(async () => {
     frame.close();
   };
 
-  let envoi: IEnvoi;
-  if (inPage) envoi = createEnvoi(canvas, onOutput, options);
+  let uploader: IUploader;
+  if (inPage) uploader = createUploader(canvas, onOutput, options);
   else {
-    const worker = new Worker(new URL("./envoi.worker.ts", import.meta.url), {
+    const worker = new Worker(new URL("./upload.worker.ts", import.meta.url), {
       type: "module",
     });
     const offscreen = canvas.transferControlToOffscreen();
@@ -81,20 +87,20 @@ start(async () => {
         pending.set(k, (result) => resolve(result as T));
         worker.postMessage({ ...message, n: k }, []);
       });
-    envoi = {
+    uploader = {
       set: (i, f) =>
         worker.postMessage({ i, f }, f instanceof VideoFrame ? [f] : []),
       run: (run, ms, f, early) =>
-        ask<IEnvoiRun>({ run, ms, fin: f, tot: early === true }),
-      pixels: (pixels, i) => ask<IEnvoiPixels>({ pixels, i }),
+        ask<IUploadRun>({ run, ms, finish: f, onArrival: early === true }),
+      pixels: (pixels, i) => ask<IUploadPixels>({ pixels, i }),
     };
   }
   let wrapMs = 0;
   let wraps = 0;
-  const send = (i: number, voie: Voie): void => {
-    const v = videos[i];
-    if (voie === "video") {
-      envoi.set(i, v);
+  const send = (i: number, path: UploadPath): void => {
+    const v = nth(videos, i, "vidéos");
+    if (path === "video") {
+      uploader.set(i, v);
       return;
     }
     const t0 = performance.now();
@@ -106,7 +112,7 @@ start(async () => {
       : new VideoFrame(v);
     wrapMs += performance.now() - t0;
     wraps++;
-    envoi.set(i, f);
+    uploader.set(i, f);
   };
 
   // Les pixels : une image arrêtée, la même pour toutes les voies.
@@ -122,18 +128,18 @@ start(async () => {
     ),
   );
   await wait(500);
-  const pixels: IEnvoiPixels[][] = [];
-  for (const voie of voies) {
-    const both: IEnvoiPixels[] = [];
+  const pixels: IUploadPixels[][] = [];
+  for (const path of paths) {
+    const both: IUploadPixels[] = [];
     for (let i = 0; i < 2; i++) {
-      send(i, voie);
-      both.push(await envoi.pixels(voie, i));
+      send(i, path);
+      both.push(await uploader.pixels(path, i));
     }
     pixels.push(both);
   }
 
   // La cadence : les vidéos jouent, chaque voie à son tour.
-  let current: Voie = "frame";
+  let current: UploadPath = "frame";
   const shown = [0, 0];
   videos.forEach((v, i) => {
     const on = (): void => {
@@ -146,8 +152,8 @@ start(async () => {
   await Promise.all(videos.map((v) => v.play()));
   await wait(1000);
   const runs: unknown[] = [];
-  for (const voie of voies) {
-    current = voie;
+  for (const path of paths) {
+    current = path;
     await wait(300);
     const before = [
       outputs,
@@ -159,7 +165,7 @@ start(async () => {
       wrapMs,
     ] as const;
     const t0 = performance.now();
-    const run = await envoi.run(voie, seconds * 1000, fin, tot);
+    const run = await uploader.run(path, seconds * 1000, finish, onArrival);
     const s = (performance.now() - t0) / 1000;
     const per = (k: number, now: number): number =>
       Math.round(((now - (before[k] ?? 0)) / s) * 10) / 10;
@@ -167,20 +173,20 @@ start(async () => {
       count === 0 ? 0 : Math.round((sum / count) * 100) / 100;
     runs.push({
       ...run,
-      sortiesParS: per(0, outputs),
-      videosMontrees: [per(1, shown[0] ?? 0), per(2, shown[1] ?? 0)],
-      enveloppeMs: each(wrapMs - before[6], wraps - before[5]),
-      copiePageMs: each(copyMs - before[4], copies - before[3]),
+      outputsPerS: per(0, outputs),
+      videosShown: [per(1, shown[0] ?? 0), per(2, shown[1] ?? 0)],
+      frameWrapMs: each(wrapMs - before[6], wraps - before[5]),
+      pageCopyMs: each(copyMs - before[4], copies - before[3]),
     });
   }
   return {
-    fil: inPage ? "page" : "worker",
-    fin,
-    tot,
+    thread: inPage ? "page" : "worker",
+    finish,
+    onArrival,
     sized,
     options,
     pixels,
     runs,
-    sortieVue: seen,
+    outputSeen: seen,
   };
 });

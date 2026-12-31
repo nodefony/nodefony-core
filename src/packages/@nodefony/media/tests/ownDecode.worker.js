@@ -1,6 +1,7 @@
 // Le Worker du banc ownDecode.mts : décode la TV lui-même (VideoDecoder) ou
 // reçoit les images d'une <video>, et tient une antenne à la cadence.
-const send = (m) => self.postMessage(m);
+const { EncodedVideoChunk, OffscreenCanvas, VideoDecoder } = globalThis;
+const send = (m) => globalThis.postMessage(m, []);
 /**
  * L'avance donnée au décodeur (s). 0,24 ou 0,5 : même résultat ; les images
  * « sautées » viennent de l'extrait (deux images à la même date, puis 80 ms).
@@ -121,7 +122,7 @@ const own = async ({ url, meta, hw }) => {
   setInterval(tick, 5);
 };
 
-self.onmessage = (e) => {
+globalThis.addEventListener("message", (e) => {
   const m = e.data;
   if (m.t === "own") void own(m);
   else if (m.t === "frame") air(m.frame);
@@ -132,4 +133,4 @@ self.onmessage = (e) => {
     S.out = S.shown = S.skipped = 0;
   } else if (m.t === "read")
     send({ t: "stats", ...S, seconds: seconds.slice(0, -1) });
-};
+});

@@ -1,5 +1,5 @@
 /**
- * Le banc « mire » (ADR D19, étape 4), côté lanceur : relit par ffmpeg la
+ * Le banc « bars » (ADR D19, étape 4), côté lanceur : relit par ffmpeg la
  * prise que la page a déposée, aux points et instants qu'elle a donnés.
  *
  * - Image : une image décodée de la mire seule et une du PLUGE seul, chaque
@@ -44,21 +44,21 @@ const compare = (raw, points, w, h) => {
       const d = Math.abs(got[k] - exp[k]);
       if (d > max) {
         max = d;
-        worst = { x: p.x, y: p.y, attendu: exp, lu: got };
+        worst = { x: p.x, y: p.y, expected: exp, read: got };
       }
     }
   }
-  return { points: points.length, ecartMax: max, pire: worst };
+  return { points: points.length, maxGap: max, worst };
 };
 
-export function checkMire(dir, result) {
-  if (typeof result !== "object" || result?.verifier === undefined) return null;
-  const file = `${dir}/${result.fichier}`;
-  const v = result.verifier;
+export function checkBars(dir, result) {
+  if (typeof result !== "object" || result?.toCheck === undefined) return null;
+  const file = `${dir}/${result.file}`;
+  const v = result.toCheck;
   const W = 1920;
   const H = 1080;
   const image = {
-    mire: compare(frameAt(file, v.mireAt), v.mirePoints, W, H),
+    bars: compare(frameAt(file, v.barsAt), v.barsPoints, W, H),
     pluge: compare(frameAt(file, v.plugeAt), v.plugePoints, W, H),
   };
   // Le son, décodé en flottants stéréo.
@@ -107,26 +107,27 @@ export function checkMire(dir, result) {
   for (let k = Math.max(0, n - 48000); k < n; k++) edge += f[2 * k + 1] ** 2;
   const rmsDb = 10 * Math.log10((sumR - edge) / Math.max(1, n - 96000));
   // Un sinus : efficace = crête / √2.
-  const expDb = 20 * Math.log10(v.crete / Math.SQRT2);
-  const son = {
-    efficaceDroiteDb: Math.round(rmsDb * 100) / 100,
-    attenduDb: Math.round(expDb * 100) / 100,
-    coupuresGaucheMs: lengths,
-    periodesMs: periods,
+  const expDb = 20 * Math.log10(v.crest / Math.SQRT2);
+  const sound = {
+    rightRmsDb: Math.round(rmsDb * 100) / 100,
+    expectedDb: Math.round(expDb * 100) / 100,
+    leftCutsMs: lengths,
+    periodsMs: periods,
   };
-  const ok = {
-    imageMire: image.mire.ecartMax <= 2,
-    imagePluge:
-      image.pluge.ecartMax <= 2 && v.plugePoints.some((p) => p.Y === 12),
-    niveau: Math.abs(rmsDb - expDb) <= 0.3,
-    coupures:
+  const checks = {
+    barsImage: image.bars.maxGap <= 2,
+    plugeImage:
+      image.pluge.maxGap <= 2 && v.plugePoints.some((p) => p.Y === 12),
+    level: Math.abs(rmsDb - expDb) <= 0.3,
+    cuts:
       lengths.length >= 2 &&
       lengths.every((l) => Math.abs(l - 250) <= 10) &&
       periods.every((p) => Math.abs(p - 3000) <= 10),
   };
   return {
     image,
-    son,
-    ok,
+    sound,
+    checks,
+    ok: Object.values(checks).every(Boolean),
   };
 }

@@ -2,7 +2,7 @@
  * Page du banc `afvChrome.mts` : le gain AFV (`createAfv`, ADR D18 F7) rendu
  * par le MOTEUR AUDIO DE CHROME (OfflineAudioContext, à l'échantillon), là où
  * les tests unitaires ont `node-web-audio-api`. Bundlée par rolldown ;
- * `window.__afvBench()` rend les mesures.
+ * `window.afvBench()` rend les mesures.
  */
 import { afvLead } from "../src/index";
 import { TRANSITIONS, afvGainAt } from "../src/switcher/index";
@@ -257,12 +257,11 @@ async function cost(): Promise<Row> {
 
 declare global {
   interface Window {
-    __afvBench?: () => Promise<Record<string, Row>>;
+    afvBench?: () => Promise<Record<string, Row>>;
   }
 }
 
-// oxlint-disable-next-line no-underscore-dangle -- nom lu par le banc (afvChrome.mts), hors de tout code de l'app
-window.__afvBench = async () => ({
+window.afvBench = async () => ({
   curveExact: await curveExact(),
   cutDuringCurve: await cutDuringCurve(),
   futureAfterFinished: await futureAfterFinished(),

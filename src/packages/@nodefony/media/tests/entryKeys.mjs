@@ -212,6 +212,7 @@ await new Promise((r) => {
 
 /** Dans la page : lire le segment `i`, rendre l'erreur et le nombre d'images. */
 const play = async (i) => {
+  const { document } = globalThis;
   const v = document.createElement("video");
   v.muted = true;
   document.body.append(v);

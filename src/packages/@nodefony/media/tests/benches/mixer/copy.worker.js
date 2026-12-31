@@ -1,5 +1,7 @@
-// Voir copie.page.js. 8 s de mesures, puis le résultat.
+// Voir copy.page.js. 8 s de mesures, puis le résultat.
 import { median, p95 } from "./stats";
+
+const { VideoEncoder, VideoFrame, addEventListener, postMessage } = globalThis;
 
 const T = { copyA: [], copyB: [], blend: [], make: [] };
 let encoder = null;
@@ -92,17 +94,17 @@ async function onMessage({ data: { fa, fb } }) {
     await encoder.flush().catch(() => undefined);
     const s = (performance.now() - t0) / 1000;
     postMessage({
-      images: frames,
-      perdues: skipped,
-      ips: Math.round((frames / s) * 10) / 10,
-      encodees: encoded,
+      frames,
+      dropped: skipped,
+      fps: Math.round((frames / s) * 10) / 10,
+      encoded,
       source: first,
       copyToMs: { med: median(T.copyA), p95: p95(T.copyA) },
       copyToBMs: median(T.copyB),
-      fonduJsMs: median(T.blend),
-      imageMs: median(T.make),
-      transfere: transferred,
-      fileEncodeurMax: maxQueue,
+      blendJsMs: median(T.blend),
+      frameMs: median(T.make),
+      transferred,
+      encoderQueueMax: maxQueue,
     });
     busy = true;
   }

@@ -25,6 +25,7 @@ import type {
   LayoutKind,
 } from "../../../src/switcher/index";
 import { countedWorker, countFrames } from "./count";
+import { nth } from "./nth";
 import {
   playVideos,
   query,
@@ -49,10 +50,10 @@ const SOURCES: Readonly<
     >
   >
 > = {
-  rouge: { w: 1280, h: 720, rgb: [208, 32, 32] },
-  verte: { w: 960, h: 720, rgb: [32, 168, 48] },
-  bleue: { w: 720, h: 1280, rgb: [40, 72, 216] },
-  jaune: { w: 720, h: 720, rgb: [216, 192, 32] },
+  red: { w: 1280, h: 720, rgb: [208, 32, 32] },
+  green: { w: 960, h: 720, rgb: [32, 168, 48] },
+  blue: { w: 720, h: 1280, rgb: [40, 72, 216] },
+  yellow: { w: 720, h: 720, rgb: [216, 192, 32] },
 };
 
 interface ICase {
@@ -61,33 +62,33 @@ interface ICase {
   readonly ids: readonly (string | null)[];
   readonly options?: ILayoutOptions;
 }
-const all = ["rouge", "verte", "bleue", "jaune"];
+const all = ["red", "green", "blue", "yellow"];
 const CASES: readonly ICase[] = [
-  { name: "côte à côte", kind: "side", ids: ["rouge", "verte"] },
+  { name: "side", kind: "side", ids: ["red", "green"] },
   {
-    name: "côte à côte, rempli",
+    name: "side, cover",
     kind: "side",
-    ids: ["bleue", "jaune"],
+    ids: ["blue", "yellow"],
     options: { fit: "cover" },
   },
-  { name: "2 × 2", kind: "grid", ids: all },
+  { name: "grid", kind: "grid", ids: all },
   {
-    name: "2 × 2, espacé, une case vide",
+    name: "grid, gap, one empty",
     kind: "grid",
-    ids: ["jaune", null, "rouge", "bleue"],
+    ids: ["yellow", null, "red", "blue"],
     options: { fit: "cover", margin: SAFE_AREA.action, gap: 0.01 },
   },
   {
-    name: "une grande",
+    name: "main",
     kind: "main",
-    ids: ["verte", "rouge", "bleue"],
+    ids: ["green", "red", "blue"],
     options: { fit: "cover" },
   },
-  { name: "coin bas droit", kind: "corner", ids: ["rouge", "bleue"] },
+  { name: "corner br", kind: "corner", ids: ["red", "blue"] },
   {
-    name: "coin haut gauche",
+    name: "corner tl",
     kind: "corner",
-    ids: ["verte", "rouge"],
+    ids: ["green", "red"],
     options: { corner: "tl", size: 0.2, fit: "cover" },
   },
 ];
@@ -114,8 +115,8 @@ const expected = (c: ICase): { id: string; box: Box }[] =>
     return [{ id, box: [even(x), even(y), even(x + iw), even(y + ih)] }];
   });
 
-/** `prise=1` : la prise seule (`sanslecteur=1` : la page ne lit pas la sortie pendant elle). */
-const only = query.has("prise");
+/** `take=1` : la prise seule (`noreader=1` : la page ne lit pas la sortie pendant elle). */
+const only = query.has("take");
 
 start(async () => {
   const frames = countFrames();
@@ -127,7 +128,9 @@ start(async () => {
       }),
   );
   const hidden = watchHidden();
-  const [film, autre] = await playVideos("a.mp4", "b.mp4");
+  const videos = await playVideos("a.mp4", "b.mp4");
+  const film = nth(videos, 0, "vidéos");
+  const other = nth(videos, 1, "vidéos");
   const paints: (() => void)[] = [];
   const tracks = new Map<string, MediaStreamTrack>();
   for (const [id, s] of Object.entries(SOURCES)) {
@@ -209,27 +212,27 @@ start(async () => {
   const judge = (
     d: Uint8ClampedArray,
     c: ICase,
-  ): { lus: number; faux: number; exemple?: string } => {
+  ): { read: number; bad: number; example?: string } => {
     const boxes = expected(c);
-    let lus = 0;
-    let faux = 0;
-    let exemple: string | undefined;
+    let read = 0;
+    let bad = 0;
+    let example: string | undefined;
     for (let y = 0; y < H; y += 2)
       for (let x = 0; x < W; x += 2) {
         const on = boxes.findLast(
           ({ box: [l, t, r, b] }) => x >= l && x < r && y >= t && y < b,
         );
-        lus++;
+        read++;
         const i = (y * W + x) * 4;
         const good =
           on === undefined
             ? isBlack(d, i)
             : isRgb(d, i, SOURCES[on.id]?.rgb ?? [0, 0, 0]);
         if (good) continue;
-        faux++;
-        exemple ??= `${String(x)},${String(y)} : ${String(d[i])},${String(d[i + 1])},${String(d[i + 2])} (attendu ${on?.id ?? "noir"})`;
+        bad++;
+        example ??= `${String(x)},${String(y)} : ${String(d[i])},${String(d[i + 1])},${String(d[i + 2])} (attendu ${on?.id ?? "black"})`;
       }
-    return { lus, faux, ...(exemple === undefined ? {} : { exemple }) };
+    return { read, bad, ...(example === undefined ? {} : { example }) };
   };
 
   // `films=1` : de vraies vidéos à la place des aplats (dans Safari, un canvas filmé coûte dix fois plus).
@@ -238,14 +241,14 @@ start(async () => {
     mixer.add(
       id,
       films
-        ? fromVideo(id === "rouge" || id === "bleue" ? film : autre)
+        ? fromVideo(id === "red" || id === "blue" ? film : other)
         : fromTrack(track),
     );
   if (films) clearInterval(painting);
   await wait(1200);
   let bank = 0;
   const put = (c: ICase): void => {
-    const name = `banc-${String((bank = 1 - bank))}`;
+    const name = `bench-${String((bank = 1 - bank))}`;
     const refusal = mixer.compose(name, layoutLayers(c.kind, c.ids, c.options));
     if (refusal !== null) throw new Error(`${c.name} : ${refusal}`);
     mixer.setPreview(name);
@@ -261,12 +264,12 @@ start(async () => {
     // Au milieu de ce qu'on voit de chaque case (la petite recouvre la grande).
     const boxes = expected(c);
     // Rendu dans la page, l'écran ne se lit qu'entre son dessin et son affichage : plusieurs essais.
-    let pret = 0;
-    for (let turn = 0; turn < 30 && pret < boxes.length; turn++) {
+    let readyCells = 0;
+    for (let turn = 0; turn < 30 && readyCells < boxes.length; turn++) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       full.drawImage(ready, 0, 0, W, H);
       const d = full.getImageData(0, 0, W, H).data;
-      pret = boxes.filter(({ id, box: [l, t, r, b] }, k) => {
+      readyCells = boxes.filter(({ id, box: [l, t, r, b] }, k) => {
         const x = Math.round(
           k === 0 && c.kind === "corner" ? W / 2 : (l + r) / 2,
         );
@@ -277,10 +280,10 @@ start(async () => {
     mixer.cut();
     await wait(400);
     const seen = judge(await grab(), c);
-    wrong += seen.faux + (previewed ? boxes.length - pret : 0);
+    wrong += seen.bad + (previewed ? boxes.length - readyCells : 0);
     cells[c.name] = {
       ...seen,
-      pret: `${String(pret)}/${String(boxes.length)}`,
+      readyCells: `${String(readyCells)}/${String(boxes.length)}`,
     };
   }
 
@@ -293,33 +296,33 @@ start(async () => {
   });
   const pass: Record<
     string,
-    { sorties: number; ecartMaxMs: number; plusSombre: number }
+    { outputs: number; maxGapMs: number; darkest: number }
   > = {};
   mixer.setDuration(1);
-  put(solid("side", ["rouge", "verte"]));
+  put(solid("side", ["red", "green"]));
   await wait(300);
   mixer.cut();
   await wait(500);
   const next = [
     solid("grid", all),
-    solid("side", ["bleue", "jaune"]),
-    solid("main", ["verte", "rouge", "bleue"]),
+    solid("side", ["blue", "yellow"]),
+    solid("main", ["green", "red", "blue"]),
     solid("grid", all),
   ];
   // Les témoins : rien ne change, puis une coupe entre deux sources simples.
-  const HOWS = ["coupe", "mix", "wipe", "témoin", "coupe simple"] as const;
+  const HOWS = ["cut", "mix", "wipe", "idle", "plain cut"] as const;
   for (const [i, how] of (only ? [] : HOWS).entries()) {
     step(`passage ${how}`);
-    if (how === "coupe simple") {
-      mixer.cutTo("rouge");
-      mixer.setPreview("verte");
+    if (how === "plain cut") {
+      mixer.cutTo("red");
+      mixer.setPreview("green");
     } else put(next[i] ?? solid("grid", all));
     await wait(500);
     const seen = { ats: [] as number[], darkest: 255 };
     watch = seen;
     await wait(200);
-    if (how === "coupe" || how === "coupe simple") mixer.cut();
-    else if (how !== "témoin") {
+    if (how === "cut" || how === "plain cut") mixer.cut();
+    else if (how !== "idle") {
       mixer.setTransition(how);
       mixer.auto();
     }
@@ -327,21 +330,21 @@ start(async () => {
     watch = null;
     const gaps = seen.ats.slice(1).map((t, k) => t - (seen.ats[k] ?? t));
     pass[how] = {
-      sorties: seen.ats.length,
-      ecartMaxMs: Math.round(Math.max(...gaps) * 10) / 10,
-      plusSombre: seen.darkest,
+      outputs: seen.ats.length,
+      maxGapMs: Math.round(Math.max(...gaps) * 10) / 10,
+      darkest: seen.darkest,
     };
   }
   mixer.setTransition("mix");
 
-  if (query.has("sanslecteur")) unread();
+  if (query.has("noreader")) unread();
   // 3. La prise : chaque disposition deux secondes, un fondu entre les deux premières.
   step("prise");
   await context.resume();
   const sink = memorySink();
-  const sonde: unknown[] = [];
-  new BroadcastChannel("sonde").addEventListener("message", (e) =>
-    sonde.push(e.data),
+  const probed: unknown[] = [];
+  new BroadcastChannel("probe").addEventListener("message", (e) =>
+    probed.push(e.data),
   );
   const rec = createMp4Capture({
     sink,
@@ -350,14 +353,13 @@ start(async () => {
     videoBitrate: 8_000_000,
   });
   const shots = CASES.filter((_, i) => i !== 1 && i !== 6);
-  const [first] = shots;
-  put(first);
+  put(nth(shots, 0, "dispositions de la prise"));
   await wait(500);
   mixer.cut();
   await wait(500);
   await rec.start();
   const t0 = performance.now();
-  const verifier: {
+  const toCheck: {
     t: number;
     name: string;
     points: { x: number; y: number; rgb: Rgb }[];
@@ -375,7 +377,7 @@ start(async () => {
     await wait(700);
     const boxes = expected(c);
     if (!films)
-      verifier.push({
+      toCheck.push({
         t: Math.round(performance.now() - t0) / 1000,
         name: c.name,
         points: boxes.map(({ id, box: [l, t, r, b] }, k) => ({
@@ -395,7 +397,7 @@ start(async () => {
 
   // 4. Le coût, sur deux vidéos 1080p et deux aplats : 200 dessins par mesure.
   mixer.add("film", fromVideo(film));
-  mixer.add("autre", fromVideo(autre));
+  mixer.add("other", fromVideo(other));
   const cost: Record<string, unknown> = {};
   const measure = async (name: string): Promise<void> => {
     step(`coût ${name}`);
@@ -405,7 +407,7 @@ start(async () => {
     await wait(8200);
     const s = await mixer.stats();
     cost[name] = {
-      sortiesParS:
+      outputsPerS:
         Math.round(
           ((mixer.outputs - from) * 10_000) / (performance.now() - t),
         ) / 10,
@@ -415,13 +417,13 @@ start(async () => {
   };
   if (!only) {
     mixer.cutTo("film");
-    await measure("une source");
+    await measure("one source");
   }
   for (const c of only
     ? []
     : [
-        solid("side", ["film", "autre"]),
-        solid("grid", ["film", "autre", "rouge", "verte"]),
+        solid("side", ["film", "other"]),
+        solid("grid", ["film", "other", "red", "green"]),
       ]) {
     put(c);
     await wait(300);
@@ -434,9 +436,9 @@ start(async () => {
   clearInterval(painting);
   // Un lecteur à répétitions fait garder la dernière sortie : il part d'abord.
   unread();
-  for (const id of [...tracks.keys(), "film", "autre"]) mixer.remove(id);
+  for (const id of [...tracks.keys(), "film", "other"]) mixer.remove(id);
   await wait(500);
-  const fin = { page: frames.open(), worker: await workerOpen() };
+  const end = { page: frames.open(), worker: await workerOpen() };
   const { inWorker, api } = mixer;
   mixer.close();
   await context.close();
@@ -447,31 +449,31 @@ start(async () => {
     ok:
       wrong === 0 &&
       sent.ok &&
-      fin.page === 0 &&
-      fin.worker === 0 &&
+      end.page === 0 &&
+      end.worker === 0 &&
       closed === 0 &&
       // Une source simple en 4:3 a ses bandes noires : seul son écart compte.
       Object.entries(pass).every(
         ([how, p]) =>
-          (how === "coupe simple" || p.plusSombre >= 100) && p.ecartMaxMs <= 85,
+          (how === "plain cut" || p.darkest >= 100) && p.maxGapMs <= 85,
       ),
     ...hidden(),
     inWorker,
     api,
     previewed,
     cells,
-    passages: pass,
-    sonde,
-    prise: {
-      images: r.frames,
-      sautees: r.droppedFrames,
-      parCause: r.droppedBy,
-      repetees: r.repeatedFrames,
-      secondes: r.seconds,
+    passes: pass,
+    probed,
+    take: {
+      frames: r.frames,
+      dropped: r.droppedFrames,
+      droppedBy: r.droppedBy,
+      repeated: r.repeatedFrames,
+      seconds: r.seconds,
     },
-    cout: cost,
-    ouvertes: { fin, apres: closed },
-    fichier: file,
-    verifier,
+    cost,
+    open: { end, afterClose: closed },
+    file,
+    toCheck,
   };
 });

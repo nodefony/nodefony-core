@@ -94,7 +94,7 @@ start(async () => {
   };
   let opened = 0;
   let closed = 0;
-  let last: AudioWorkletNode | null = null;
+  let last: AudioWorkletNode | null;
   const half: IInsertDriver<{ gain: number }> = {
     label: "Moitié",
     defaults: { gain: 0.5 },
@@ -153,24 +153,24 @@ start(async () => {
   rack.remove("u");
   await read(700);
   const slot = await rack.add("a", half);
-  seen.pose = await read(700);
+  seen.placed = await read(700);
   slot.enable(false);
-  seen.contourne = await read(700);
+  seen.bypassed = await read(700);
   slot.enable(true);
-  seen.remis = await read(700);
+  seen.restored = await read(700);
   await rack.add("b", half, { settings: { gain: 0.25 } });
-  seen.deux = await read(700);
+  seen.two = await read(700);
   rack.move("a", 1);
-  seen.deplace = await read(1100);
+  seen.moved = await read(1100);
   rack.remove("a");
-  seen.retire = await read(700);
+  seen.removed = await read(700);
   // Bascules serrées : aucune ne se perd, aucun clic.
   const b = rack.list.at(0);
   for (let i = 0; i < 9; i++) {
     b?.enable(i % 2 === 0);
     await wait(35);
   }
-  seen.serre = await read(700);
+  seen.rapid = await read(700);
   await desk.inserts("master").add("m", half);
   seen.master = await read(700);
   desk.inserts("master").remove("m");
@@ -183,7 +183,7 @@ start(async () => {
   const before = await read(300, 0.09);
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
   (last as AudioWorkletNode | null)?.port.postMessage(0);
-  const tombe = await read(700);
+  const failed = await read(700);
   const state = doomed.state;
   // La rampe commune, interrompue en route : le fader d'une tranche.
   await read(300);
@@ -209,13 +209,13 @@ start(async () => {
   await wait(700);
   await ctx.close();
   const want: Record<string, number> = {
-    pose: 0.2,
-    contourne: 0.4,
-    remis: 0.2,
-    deux: 0.05,
-    deplace: 0.05,
-    retire: 0.1,
-    serre: 0.1,
+    placed: 0.2,
+    bypassed: 0.4,
+    restored: 0.2,
+    two: 0.05,
+    moved: 0.05,
+    removed: 0.1,
+    rapid: 0.1,
     master: 0.05,
   };
   const faults = Object.entries(want).filter(([k, level]) => {
@@ -227,11 +227,11 @@ start(async () => {
   return {
     ok:
       faults.length === 0 &&
-      Math.abs(tombe.level - 0.1) < 0.001 &&
+      Math.abs(failed.level - 0.1) < 0.001 &&
       state === "failed" &&
       fader.step < 0.001 &&
       // Le trou de la panne : le fondu de retour, pas plus (90 % en 2,3 constantes).
-      tombe.lowMs < 100 &&
+      failed.lowMs < 100 &&
       // La somme des deux gains vaut 1 à chaque échantillon.
       Math.abs(constant.min - 0.4) < 0.0001 &&
       Math.abs(constant.max - 0.4) < 0.0001 &&
@@ -242,7 +242,7 @@ start(async () => {
       opened === closed,
     faults: faults.map(([k]) => k),
     seen,
-    tombe,
+    failed,
     fader,
     state,
     constant,

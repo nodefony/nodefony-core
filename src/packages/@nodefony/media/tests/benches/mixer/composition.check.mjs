@@ -12,9 +12,9 @@ const run = (args) =>
   });
 
 export function checkComposition(dir, result) {
-  if (typeof result !== "object" || result?.verifier === undefined) return null;
-  const file = `${dir}/${result.fichier}`;
-  const cases = result.verifier.map(({ t, name, points }) => {
+  if (typeof result !== "object" || result?.toCheck === undefined) return null;
+  const file = `${dir}/${result.file}`;
+  const cases = result.toCheck.map(({ t, name, points }) => {
     const raw = run([
       "-ss",
       String(t),
@@ -35,7 +35,7 @@ export function checkComposition(dir, result) {
     const gaps = points.map(({ x, y, rgb }) =>
       Math.max(...rgb.map((v, k) => Math.abs(raw[(y * W + x) * 3 + k] - v))),
     );
-    return { t, name, ecarts: gaps, ok: gaps.every((g) => g <= 16) };
+    return { t, name, gaps, ok: gaps.every((g) => g <= 16) };
   });
   const small = run([
     "-i",
@@ -58,7 +58,7 @@ export function checkComposition(dir, result) {
   return {
     ok: cases.every((c) => c.ok) && darkest > 20,
     cases,
-    images: means.length,
-    moyenneLaPlusSombre: darkest,
+    frames: means.length,
+    darkestMean: darkest,
   };
 }

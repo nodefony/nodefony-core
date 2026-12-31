@@ -2,6 +2,8 @@
 import { createFader, pace } from "./fader";
 import { median, p95 } from "./stats";
 
+const { VideoFrame, addEventListener, postMessage } = globalThis;
+
 const s = { got: 0, up: [], draw: [], out: [], late: [], err: [] };
 const latest = [null, null];
 const fresh = [false, false];
@@ -64,18 +66,18 @@ addEventListener("message", ({ data }) => {
   } else if (data.stats)
     postMessage({
       stats: {
-        imagesRecues: s.got,
-        televerseMs: median(s.up),
-        dessinMs: median(s.draw),
-        sortieMs: median(s.out),
-        retardP95Ms: p95(s.late),
-        retardMaxMs: Math.round(Math.max(0, ...s.late) * 10) / 10,
-        tailles: latest.map(
+        receivedFrames: s.got,
+        uploadMs: median(s.up),
+        drawMs: median(s.draw),
+        outputMs: median(s.out),
+        lateP95Ms: p95(s.late),
+        lateMaxMs: Math.round(Math.max(0, ...s.late) * 10) / 10,
+        sizes: latest.map(
           (f) =>
             f &&
             `${f.codedWidth}×${f.codedHeight} → ${f.displayWidth}×${f.displayHeight}`,
         ),
-        erreurs: s.err,
+        errors: s.err,
       },
     });
 });

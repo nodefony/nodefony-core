@@ -6,6 +6,8 @@
 // https://bugs.webkit.org/show_bug.cgi?id=335907
 import { playVideos, query, start } from "./page";
 
+const { VideoEncoder, VideoFrame } = globalThis;
+
 const ts = query.get("ts") ?? "once";
 
 start(async () => {
@@ -46,5 +48,5 @@ start(async () => {
   });
   await encoder.flush();
   encoder.close();
-  return { ts, encodees: encoded, erreur: error };
+  return { ts, encoded, error };
 });

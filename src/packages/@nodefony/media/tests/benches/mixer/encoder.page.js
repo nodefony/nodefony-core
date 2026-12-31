@@ -6,13 +6,15 @@
 // comme l'enregistreur (à la MÊME date : WebKit #335907).
 import { playVideos, query, start } from "./page";
 
+const { OffscreenCanvas, VideoFrame, Worker } = globalThis;
+
 const W = Number(query.get("w") ?? 1920);
 const H = Number(query.get("h") ?? 1080);
 const src = query.get("src") ?? "gl";
 const cap = query.get("cap") === "1";
 
 const spawn = () =>
-  new Worker(new URL("./encodeur.worker.js", import.meta.url), {
+  new Worker(new URL("./encoder.worker.js", import.meta.url), {
     type: "module",
   });
 

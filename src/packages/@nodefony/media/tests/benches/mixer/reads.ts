@@ -1,6 +1,6 @@
-// La relecture des images de sortie d'un banc (decompte, synchro) : chaque
+// La relecture des images de sortie d'un banc (countdown, sync) : chaque
 // sortie du mélangeur, dans l'ordre, avec son instant de régie et ce qu'elle
-// montre — le numéro d'image du fichier `calee.mp4` (20 pavés : 10 bits et
+// montre — le numéro d'image du fichier `numbered.mp4` (20 pavés : 10 bits et
 // leur complément, un pavé mêlé ne se lit pas de travers), ou un aplat et
 // son niveau.
 import type { IFrameFeed } from "../../../src/web/mixer/index";

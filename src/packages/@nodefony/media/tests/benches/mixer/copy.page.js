@@ -4,9 +4,11 @@
 // écarté WebAssembly pour le mélange (ADR D16, compositeur étape 2).
 import { playVideos, start } from "./page";
 
+const { VideoFrame, Worker } = globalThis;
+
 start(async () => {
   const [a, b] = await playVideos("a.mp4", "b.mp4");
-  const worker = new Worker(new URL("./copie.worker.js", import.meta.url), {
+  const worker = new Worker(new URL("./copy.worker.js", import.meta.url), {
     type: "module",
   });
   const result = new Promise((resolve) =>

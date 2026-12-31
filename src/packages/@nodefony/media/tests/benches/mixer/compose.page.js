@@ -7,6 +7,8 @@ import { createFader, pace } from "./fader";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 import { median, p95 } from "./stats";
 
+const { VideoFrame, Worker, requestAnimationFrame } = globalThis;
+
 const mode = query.get("mode") ?? "worker";
 const emit = query.get("emit") === "1";
 
@@ -103,13 +105,13 @@ start(async () => {
     mode,
     emit,
     page: {
-      enveloppeMs: median(m.wrap),
+      wrapMs: median(m.wrap),
       rafMs: { med: median(m.raf), p95: p95(m.raf) },
-      imagesDeSortie: back,
-      televerseMs: median(m.up),
-      dessinMs: median(m.draw),
-      sortieMs: median(m.out),
-      retardP95Ms: p95(m.late),
+      outputFrames: back,
+      uploadMs: median(m.up),
+      drawMs: median(m.draw),
+      outputMs: median(m.out),
+      lateP95Ms: p95(m.late),
     },
     worker: inWorker,
   };

@@ -1,7 +1,7 @@
 /**
  * Page du banc `earsChrome.mts` (ADR D25, étape 2) : le coût d'une sortie
  * binaurale par enceintes virtuelles, dans le MOTEUR AUDIO DE CHROME.
- * Bundlée par rolldown ; `window.__earsBench()` rend les mesures.
+ * Bundlée par rolldown ; `window.earsBench()` rend les mesures.
  *
  * La mesure : le temps que met un `OfflineAudioContext` à rendre
  * {@link SECONDS} secondes de son — le même code de rendu que le temps réel,
@@ -218,12 +218,11 @@ async function output(layout: SpeakerLayoutName): Promise<Row> {
 
 declare global {
   interface Window {
-    __earsBench?: () => Promise<Record<string, Row>>;
+    earsBench?: () => Promise<Record<string, Row>>;
   }
 }
 
-// oxlint-disable-next-line no-underscore-dangle -- nom lu par le banc (earsChrome.mts), hors de tout code de l'app
-window.__earsBench = async () => ({
+window.earsBench = async () => ({
   "chaînes 5.1": await chains("5.1"),
   "chaînes 7.1": await chains("7.1"),
   "console 5.1": await output("5.1"),

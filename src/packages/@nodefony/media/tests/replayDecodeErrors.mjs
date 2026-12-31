@@ -71,6 +71,7 @@ const chrome = spawn(
 );
 /** Dans la page : pousse les octets, se place à `at`, lit 2,5 s. */
 const play = async (files, at) => {
+  const { MediaSource, document } = globalThis;
   const v = document.querySelector("video");
   const ms = new MediaSource();
   let error = null;

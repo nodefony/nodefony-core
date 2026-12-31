@@ -1,4 +1,4 @@
-// Le banc « horloge » (ADR D18) : ce que valent les horloges de la régie,
+// Le banc « clock » (ADR D18) : ce que valent les horloges de la régie,
 // AVANT de changer quoi que ce soit, dans un vrai navigateur, sur sa vraie
 // sortie son (Chrome lancé SANS les drapeaux qui empêchent de brider un
 // onglet caché : on mesure le navigateur tel qu'il est).
@@ -21,6 +21,7 @@
 // muette est bridée plus fort, ADR D18) ; nohide (lu par run.mjs).
 import { createMixer, fromCanvas } from "../../../src/web/mixer/index";
 import { startCarrier } from "../../../src/web/index";
+import { nth } from "./nth";
 import { query, stageCanvas, start, wait } from "./page";
 
 /**
@@ -43,10 +44,10 @@ const graphTimeAt = (ctx: AudioContext, perfMs: number): number => {
   return ctx.currentTime + (perfMs - performance.now()) / 1000;
 };
 
-type Phase = "visible" | "cachée";
+type Phase = "visible" | "hidden";
 const phaseNow = (): Phase =>
-  document.visibilityState === "hidden" ? "cachée" : "visible";
-const byPhase = (): Record<Phase, number[]> => ({ visible: [], cachée: [] });
+  document.visibilityState === "hidden" ? "hidden" : "visible";
+const byPhase = (): Record<Phase, number[]> => ({ visible: [], hidden: [] });
 
 const r2 = (x: number): number => Math.round(x * 100) / 100;
 /** Médiane, centiles, pire : ce qu'il faut pour juger une gigue. */
@@ -87,7 +88,7 @@ const pairsOf = (cap: number): IPairs => ({
 
 const median = (xs: Float64Array | number[]): number => {
   const s = Float64Array.from(xs).toSorted();
-  return s.length === 0 ? Number.NaN : s[s.length >> 1];
+  return s.length === 0 ? Number.NaN : nth(s, s.length >> 1, "médiane");
 };
 
 /**
@@ -108,88 +109,87 @@ function drift(
 ): Record<string, unknown> {
   const n = P.n;
   if (n < 10) return { n };
+  const x = (i: number): number => nth(xs, i, "relevés du système");
+  const y = (i: number): number => nth(ys, i, "relevés de l'audio");
   const e = new Float64Array(n - 1);
-  for (let i = 1; i < n; i++)
-    e[i - 1] = ys[i] - ys[i - 1] - (xs[i] - xs[i - 1]);
+  for (let i = 1; i < n; i++) e[i - 1] = y(i) - y(i - 1) - (x(i) - x(i - 1));
   const med = median(e);
-  const dev = new Float64Array(e.length);
-  for (let i = 0; i < e.length; i++) dev[i] = Math.abs(e[i] - med);
+  const dev = e.map((step) => Math.abs(step - med));
   const sigma = 1.4826 * median(dev);
   const thr = Math.max(2, 5 * sigma);
   const cuts: number[] = [];
   const jumps: string[] = [];
   let jumpTotal = 0;
   const hist = {
-    "> 1 ms": 0,
-    "> 2,67 ms (1 bloc)": 0,
-    "> 5 ms": 0,
-    "> 10 ms": 0,
+    over1Ms: 0,
+    over1Block: 0,
+    over5Ms: 0,
+    over10Ms: 0,
   };
-  for (let i = 0; i < e.length; i++) {
-    const a = Math.abs(e[i]);
-    if (a > 1) hist["> 1 ms"]++;
-    if (a > 2.67) hist["> 2,67 ms (1 bloc)"]++;
-    if (a > 5) hist["> 5 ms"]++;
-    if (a > 10) hist["> 10 ms"]++;
+  for (const [i, step] of e.entries()) {
+    const a = Math.abs(step);
+    if (a > 1) hist.over1Ms++;
+    if (a > 2.67) hist.over1Block++;
+    if (a > 5) hist.over5Ms++;
+    if (a > 10) hist.over10Ms++;
     if (a > thr) {
       cuts.push(i + 1);
-      jumpTotal += e[i];
+      jumpTotal += step;
       if (jumps.length < 40)
         jumps.push(
-          `${((xs[i + 1] - t0) / 1000).toFixed(0)} s${P.hidden[i + 1] === 1 ? " (cachée)" : ""} : ${e[i].toFixed(1)} ms`,
+          `${((x(i + 1) - t0) / 1000).toFixed(0)} s${P.hidden[i + 1] === 1 ? " (cachée)" : ""} : ${step.toFixed(1)} ms`,
         );
     }
   }
   // Segments [début, fin[ entre les sauts.
-  const bounds = [0, ...cuts, n];
+  const starts = [0, ...cuts];
+  const segments = starts.map((a, s) => [a, starts[s + 1] ?? n] as const);
   const slopes: number[] = [];
   const MIN_SPAN = 60_000;
-  for (let s = 0; s + 1 < bounds.length; s++) {
-    const a = bounds[s];
-    const b = bounds[s + 1];
+  for (const [a, b] of segments) {
     for (let i = a; i < b; i++)
       for (let j = i + 1; j < b; j++) {
-        const dx = xs[j] - xs[i];
-        if (dx >= MIN_SPAN) slopes.push((ys[j] - ys[i]) / dx);
+        const dx = x(j) - x(i);
+        if (dx >= MIN_SPAN) slopes.push((y(j) - y(i)) / dx);
       }
   }
   if (slopes.length === 0)
     return {
       n,
-      "bruit σ (ms)": r2(sigma),
-      sauts: cuts.length,
-      "les sauts": jumps,
-      pente: "segments trop courts",
+      noiseSigmaMs: r2(sigma),
+      jumpCount: cuts.length,
+      jumps,
+      slope: "segments trop courts",
     };
   const sorted = Float64Array.from(slopes).toSorted();
-  const q = (f: number): number => sorted[Math.floor((sorted.length - 1) * f)];
+  const q = (f: number): number =>
+    nth(sorted, Math.floor((sorted.length - 1) * f), "pentes");
   const k = q(0.5);
   const ppm = (v: number): number => Math.round((v - 1) * 1e6 * 10) / 10;
   // Résidus par segment, à la pente commune.
   const res: number[] = [];
-  for (let s = 0; s + 1 < bounds.length; s++) {
-    const a = bounds[s];
-    const b = bounds[s + 1];
+  for (const [a, b] of segments) {
     const off: number[] = [];
-    for (let i = a; i < b; i++) off.push(ys[i] - k * xs[i]);
+    for (let i = a; i < b; i++) off.push(y(i) - k * x(i));
     const c = median(off);
     for (const o of off) res.push(Math.abs(o - c));
   }
   const rs = Float64Array.from(res).toSorted();
-  const rq = (f: number): number => r2(rs[Math.floor((rs.length - 1) * f)]);
+  const rq = (f: number): number =>
+    r2(nth(rs, Math.floor((rs.length - 1) * f), "résidus"));
   return {
     n,
-    secondes: Math.round((xs[n - 1] - xs[0]) / 1000),
-    "bruit σ d'un relevé (ms, MAD)": r2(sigma),
-    "seuil de saut (ms)": r2(thr),
-    "|Δaudio − Δsystème| d'un relevé au suivant": hist,
-    sauts: cuts.length,
-    "sauts, total (ms)": r2(jumpTotal),
-    "les sauts": jumps,
-    "dérive (ppm, Theil-Sen par segment)": ppm(k),
-    "dérive, quartiles des pentes (ppm)": [ppm(q(0.25)), ppm(q(0.75))],
-    "dérive (ms/heure)": Math.round((k - 1) * 3.6e6 * 10) / 10,
-    "résidus (ms) méd / p99 / max": [rq(0.5), rq(0.99), rq(1)],
+    seconds: Math.round((x(n - 1) - x(0)) / 1000),
+    noiseSigmaMs: r2(sigma),
+    jumpThresholdMs: r2(thr),
+    readStepCounts: hist,
+    jumpCount: cuts.length,
+    jumpTotalMs: r2(jumpTotal),
+    jumps,
+    driftPpm: ppm(k),
+    driftQuartilesPpm: [ppm(q(0.25)), ppm(q(0.75))],
+    driftMsPerHour: Math.round((k - 1) * 3.6e6 * 10) / 10,
+    residualMedP99MaxMs: [rq(0.5), rq(0.99), rq(1)],
   };
 }
 
@@ -271,7 +271,7 @@ start(async () => {
   }, 1000);
 
   // ── Les tics d'un mélangeur : dans un Worker, et dans la page ──
-  const worker = new Worker(new URL("./horloge.worker.js", import.meta.url), {
+  const worker = new Worker(new URL("./clock.worker.js", import.meta.url), {
     type: "module",
   });
   const workerReport = new Promise<Record<Phase, number[]>>((resolve) =>
@@ -305,8 +305,8 @@ start(async () => {
       await wait(20);
     }
     return {
-      "aller-retour le plus court (ms)": r2(best),
-      "écart Worker − page (ms)": r2(offset),
+      shortestRoundTripMs: r2(best),
+      workerMinusPageMs: r2(offset),
     };
   };
   const epochStart = await epoch();
@@ -391,34 +391,24 @@ start(async () => {
 
   const per = (rec: Record<Phase, number[]>) => ({
     visible: summary(rec.visible),
-    cachée: summary(rec.cachée),
+    hidden: summary(rec.hidden),
   });
   return {
-    navigateur: navigator.userAgent,
-    "fréquence (Hz)": ctx.sampleRate,
-    contexte: `latencyHint ${hint}, son ${toneQ === "off" ? "muet" : `${toneQ} dBFS`}`,
-    "latence de base (ms)": summary(Array.from(base.subarray(0, nLat))),
-    "latence de sortie (ms)": summary(Array.from(out.subarray(0, nLat))),
-    "dérive, trame sortie (getOutputTimestamp)": drift(
-      pairs,
-      pairs.perf,
-      pairs.ctx,
-      t0,
-    ),
-    "dérive, trame calculée (currentTime)": drift(
-      pairs,
-      pairs.now,
-      pairs.cur,
-      t0,
-    ),
-    "coupures du navigateur (playbackStats), début → fin":
+    browser: navigator.userAgent,
+    sampleRateHz: ctx.sampleRate,
+    context: `latencyHint ${hint}, son ${toneQ === "off" ? "muet" : `${toneQ} dBFS`}`,
+    baseLatencyMs: summary(Array.from(base.subarray(0, nLat))),
+    outputLatencyMs: summary(Array.from(out.subarray(0, nLat))),
+    outputDrift: drift(pairs, pairs.perf, pairs.ctx, t0),
+    renderDrift: drift(pairs, pairs.now, pairs.cur, t0),
+    playbackStatsStartEnd:
       stats1 === null ? "absent de ce navigateur" : [stats0, stats1],
-    "époque Worker − page, début / fin": [epochStart, epochEnd],
-    "tics Worker, retard (ms)": per(workerLate),
-    "tics page, retard (ms)": per(pageLate),
-    "sortie calée (8055812) — départ du minuteur, erreur (ms)": per(startErr),
-    "sortie calée (8055812) — FIN de la transition, erreur (ms)": per(endErr),
-    "mélangeur : tics en retard / tics": `${String(stats?.lateTicks ?? "?")} / ${String(stats?.ticked ?? "?")}`,
-    événements: events,
+    workerEpochStartEnd: [epochStart, epochEnd],
+    workerTickLateMs: per(workerLate),
+    pageTickLateMs: per(pageLate),
+    cuedStartErrorMs: per(startErr),
+    cuedEndErrorMs: per(endErr),
+    mixerLateOverTicks: `${String(stats?.lateTicks ?? "?")} / ${String(stats?.ticked ?? "?")}`,
+    events,
   };
 });

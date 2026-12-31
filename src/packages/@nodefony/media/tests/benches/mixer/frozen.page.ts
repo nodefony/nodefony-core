@@ -9,19 +9,20 @@
 // d'arrivée porte de vraies dates de flux (dans Safari : l'horloge de la
 // machine).
 //
-// Requête : cas=flux (`fromTrack` de la piste : sa `<video>` dans Safari, son
-// flux dans Chrome), cas=video (`fromVideo` d'une `<video>` qui montre la
-// piste), cas=canvas (`fromVideo` d'une `<video>` qui montre le canvas même :
+// Requête : case=stream (`fromTrack` de la piste : sa `<video>` dans Safari, son
+// flux dans Chrome), case=video (`fromVideo` d'une `<video>` qui montre la
+// piste), case=canvas (`fromVideo` d'une `<video>` qui montre le canvas même :
 // un flux SANS dates) ; worker=0 (rendu dans la page).
 import {
   createMixer,
   fromTrack,
   fromVideo,
 } from "../../../src/web/mixer/index";
+import { nth } from "./nth";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 
 interface IPhase {
-  readonly sorties: number;
+  readonly outputs: number;
   readonly image: string;
 }
 
@@ -62,8 +63,8 @@ async function shows(track: MediaStreamTrack): Promise<HTMLVideoElement> {
 }
 
 start(async () => {
-  const [tv] = await playVideos("a.mp4");
-  const cas = query.get("cas") ?? "flux";
+  const tv = nth(await playVideos("a.mp4"), 0, "vidéos");
+  const scenario = query.get("case") ?? "stream";
 
   // La « webcam » : magenta, un trait blanc qui bouge.
   const scene = stageCanvas(640, 360);
@@ -80,7 +81,7 @@ start(async () => {
   const painting = setInterval(paint, 40);
   const local = scene.captureStream(25).getVideoTracks().at(0);
   if (local === undefined) throw new Error("piste du canvas absente");
-  const track = cas === "canvas" ? local : await looped(local);
+  const track = scenario === "canvas" ? local : await looped(local);
 
   const mixer = await createMixer({
     canvas: stageCanvas(320, 180),
@@ -111,7 +112,7 @@ start(async () => {
 
   mixer.add(
     "cam",
-    cas === "flux"
+    scenario === "stream"
       ? fromTrack(track)
       : fromVideo(await shows(track), { mode: "display" }),
   );
@@ -122,7 +123,7 @@ start(async () => {
   const during = async (ms: number): Promise<IPhase> => {
     const from = outs.length;
     await wait(ms);
-    return { sorties: outs.length - from, image: who };
+    return { outputs: outs.length - from, image: who };
   };
 
   const cam = await during(2000);
@@ -133,13 +134,13 @@ start(async () => {
   tv.src = "/media/b.mp4";
   await tv.play();
   await wait(500);
-  const recharge = await during(2000);
+  const reloaded = await during(2000);
   mixer.auto();
   await wait(1000);
-  const retour = await during(2000);
+  const back = await during(2000);
 
   const stats = await mixer.stats();
-  const antenne = mixer.state.program;
+  const program = mixer.state.program;
   const worker = mixer.inWorker;
   clearInterval(painting);
   mixer.close();
@@ -147,20 +148,20 @@ start(async () => {
   // la cadence (elle dépend de la charge) : une antenne figée n'en sort
   // AUCUNE, dix disent qu'elle suit.
   const follows = (p: IPhase, image: string): boolean =>
-    p.sorties >= 10 && p.image === image;
+    p.outputs >= 10 && p.image === image;
   return {
     ok:
       follows(cam, "cam") &&
       follows(onTv, "tv") &&
-      follows(recharge, "tv") &&
-      follows(retour, "cam") &&
+      follows(reloaded, "tv") &&
+      follows(back, "cam") &&
       faults.length === 0,
-    cas,
+    scenario,
     worker,
-    phases: { cam, tv: onTv, recharge, retour },
-    defauts: faults,
-    antenne,
-    recues: stats?.received,
+    phases: { cam, tv: onTv, reloaded, back },
+    faults,
+    program,
+    received: stats?.received,
     monotone: outs.slice(1).every((t, i) => t > (outs[i] ?? t)),
   };
 });

@@ -147,6 +147,7 @@ const chrome = spawn(
 );
 /** Dans la page : une ouverture, ou un déplacement en tampon par image clé. */
 const run = async (o) => {
+  const { document } = globalThis;
   const v = document.createElement("video");
   v.muted = true;
   document.body.replaceChildren(v);

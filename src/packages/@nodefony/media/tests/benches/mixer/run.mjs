@@ -8,7 +8,7 @@
  *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
  *                   `safaridriver --enable`, et « Autoriser l'automatisation
  *                   à distance » dans Safari) ; défaut : Chrome
- *   --devant        Safari : sa fenêtre passe devant, et y repasse si une autre
+ *   --front         Safari : sa fenêtre passe devant, et y repasse si une autre
  *                   application la recouvre (recouverte, la page est cachée
  *                   et ses vidéos muettes s'arrêtent) ; à la fin, la place
  *                   est rendue à l'application qui était devant
@@ -16,7 +16,7 @@
  *                   rester visible (recouverte, il cesse de donner les images)
  *   --q <a,b>       les variantes, séparées par des virgules (chacune une
  *                   requête : `worker=0&rec=1`) ; défaut : celles du banc
- *   --fois <n>      rejoue la suite des variantes n fois, et rend le bilan
+ *   --times <n>     rejoue la suite des variantes n fois, et rend le bilan
  *                   (verts sur total) des bancs qui rendent un verdict
  *   --chrome <ch>   Chrome à lancer (défaut : NF_CHROME, sinon celui
  *                   de /Applications)
@@ -49,27 +49,27 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
 import { checkComposition } from "./composition.check.mjs";
-import { checkMire } from "./mire.check.mjs";
-import { checkSynchro } from "./synchro.check.mjs";
+import { checkBars } from "./bars.check.mjs";
+import { checkSync } from "./sync.check.mjs";
 
 const BENCHES = {
   mixer: { q: "worker=1,worker=0,worker=1&rec=1", timeoutS: 40 },
-  sortie: { q: "", timeoutS: 30 },
-  relecture: { q: "", timeoutS: 40 },
-  copie: { q: "", timeoutS: 30 },
+  output: { q: "", timeoutS: 30 },
+  readback: { q: "", timeoutS: 40 },
+  copy: { q: "", timeoutS: 30 },
   compose: {
     q: "mode=worker&emit=1,mode=worker2d&emit=1,mode=main&emit=1",
     timeoutS: 30,
   },
-  encodeur: {
+  encoder: {
     q: "src=gl,src=2d,src=cpu,src=video,src=relay,src=gl&cap=1",
     timeoutS: 30,
   },
-  canal: {
+  channel: {
     q: "via=port,via=self,via=port&mode=clone,via=port&mode=reframe,via=port&mode=buffer",
     timeoutS: 25,
   },
-  vumetres: {
+  meters: {
     q: "mode=canvas,mode=webgl,mode=css",
     timeoutS: 10,
     threads: true,
@@ -78,37 +78,37 @@ const BENCHES = {
   webkit: { q: "ts=once,ts=same,ts=clone,ts=diff", timeoutS: 20 },
   // ADR D18. `real` : Chrome tel qu'il est (onglet caché bridé) ; `hide` : un
   // onglet ouvert devant à mi-parcours. La durée (`s=`) s'ajoute au délai.
-  horloge: { q: "s=120", timeoutS: 30, real: true, hide: true },
+  clock: { q: "s=120", timeoutS: 30, real: true, hide: true },
   // ADR D19 : la mire et le PLUGE exacts à la sortie, puis relus dans la prise.
-  mire: {
-    q: "worker=1,worker=0,worker=1&debut=fondu,worker=0&debut=fondu",
+  bars: {
+    q: "worker=1,worker=0,worker=1&from=fade,worker=0&from=fade",
     timeoutS: 40,
-    check: checkMire,
+    check: checkBars,
   },
   // ADR D18 étape 3c : SORTIE CALÉE et LANCER de la console, image par image.
-  calee: {
-    q: "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5",
+  cued: {
+    q: "mode=exit&phase=0,mode=exit&phase=0.5,mode=launch&phase=0,mode=launch&phase=0.5",
     timeoutS: 30,
   },
   // ADR D19 étape 5 : le décompte de la console, mode Direct, image par image.
-  decompte: {
-    q: "cas=fichier,cas=tc,cas=canvas,cas=paspret,cas=tard,cas=perdu,cas=main",
+  countdown: {
+    q: "case=file,case=tc,case=canvas,case=notready,case=late,case=lost,case=manual",
     timeoutS: 30,
   },
   // ADR D19 étape 5 : l'amorce enregistrée, le flash contre le blip (UER R 37).
-  synchro: {
-    q: "worker=1,worker=0,annule=5,pret=0",
+  sync: {
+    q: "worker=1,worker=0,cancel=5,ready=0",
     timeoutS: 40,
-    check: checkSynchro,
+    check: checkSync,
   },
   // Un flux daté sur une autre horloge (webcam, visio sous Safari) : pris à
   // l'antenne puis quitté, l'antenne suit — et après un changement de chaîne.
-  figee: {
-    q: "cas=flux,cas=video,cas=canvas,cas=flux&worker=0",
+  frozen: {
+    q: "case=stream,case=video,case=canvas,case=stream&worker=0",
     timeoutS: 40,
   },
   // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
-  incrust: { q: "worker=1,worker=0", timeoutS: 75 },
+  inset: { q: "worker=1,worker=0", timeoutS: 75 },
   // Les compositions : toute la sortie relue, les passages, le coût, la prise.
   composition: {
     q: "worker=1,worker=0",
@@ -122,23 +122,23 @@ const BENCHES = {
   // Les transitions livrées, une à soi et un GLSL refusé, aux pixels.
   transition: { q: "worker=1,worker=0,worker=1&webgl1=1", timeoutS: 45 },
   // Le mélangeur page CACHÉE (Safari : la fenêtre réduite par le lanceur).
-  cachee: { q: "worker=1,worker=0", timeoutS: 60 },
+  hidden: { q: "worker=1,worker=0", timeoutS: 60 },
   // D'où vient le coût d'un dessin à deux images : chaque voie d'envoi au GPU.
-  envoi: { q: "fil=worker,fil=page", timeoutS: 90 },
+  upload: { q: "thread=worker,thread=page", timeoutS: 90 },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
-  noirenc: { q: "", timeoutS: 30 },
+  subblack: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.
-  noirfix: { q: "", timeoutS: 60 },
+  subblackfix: { q: "", timeoutS: 60 },
 };
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     safari: { type: "boolean", default: false },
-    devant: { type: "boolean", default: false },
+    front: { type: "boolean", default: false },
     firefox: { type: "boolean", default: false },
     q: { type: "string" },
-    fois: { type: "string" },
+    times: { type: "string" },
     chrome: { type: "string" },
   },
 });
@@ -159,8 +159,8 @@ if (bench === undefined) {
   process.exit(2);
 }
 const once = (values.q ?? bench.q).split(",");
-/** `--fois <n>` : la suite des variantes rejouée n fois (un banc ne se croit qu'identique d'un passage à l'autre). */
-const times = Math.max(1, Number(values.fois ?? 1) || 1);
+/** `--times <n>` : la suite des variantes rejouée n fois (un banc ne se croit qu'identique d'un passage à l'autre). */
+const times = Math.max(1, Number(values.times ?? 1) || 1);
 const variants = Array.from({ length: times }, () => once).flat();
 /** Le verdict de chaque variante qui en rend un (`ok`), pour le bilan. */
 const verdicts = [];
@@ -208,11 +208,11 @@ for (const [file, graph] of Object.entries(VIDEOS)) {
   ]);
 }
 
-// Banc « calee » : 6 s, le numéro d'image en 20 pavés (10 bits et leur
+// Banc « cued » : 6 s, le numéro d'image en 20 pavés (10 bits et leur
 // complément, noir 16 / blanc 235), un son de 6 s (l'horloge du fichier).
-const CALEE = join(cache, "calee.mp4");
-if (!existsSync(CALEE)) {
-  console.log("ffmpeg : calee.mp4");
+const NUMBERED = join(cache, "numbered.mp4");
+if (!existsSync(NUMBERED)) {
+  console.log("ffmpeg : numbered.mp4");
   const b = "(floor(X/128)+5*floor(Y/90))";
   const bit = `if(lt(${b},10),mod(floor(N/pow(2,${b})),2),1-mod(floor(N/pow(2,${b}-10)),2))`;
   execFileSync("ffmpeg", [
@@ -240,7 +240,7 @@ if (!existsSync(CALEE)) {
     "-c:a",
     "aac",
     "-shortest",
-    CALEE,
+    NUMBERED,
   ]);
 }
 
@@ -265,7 +265,7 @@ const uploads = join(cache, "uploads");
 mkdirSync(uploads, { recursive: true });
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
-  // Une prise déposée par la page, que le lanceur relit (banc « mire »).
+  // Une prise déposée par la page, que le lanceur relit (banc « bars »).
   if (req.method === "PUT" && url.pathname.startsWith("/upload/")) {
     const target = join(uploads, url.pathname.slice(8).replace(/[^\w.-]/g, ""));
     req
@@ -307,7 +307,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const limitS = (q) =>
   bench.timeoutS + Number(/(?:^|&)s=(\d+)/.exec(q)?.[1] ?? 0);
 const pageUrl = (q, click) =>
-  `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
+  `${origin}/index.html?bench=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
 /** Un passage qui n'a pas fini : où il en était, si la page le dit (`R.step`). */
 const late = (state) =>
@@ -320,19 +320,22 @@ const show = (q, value) => {
     try {
       checked = bench.check(uploads, value);
     } catch (e) {
-      checked = { ok: false, illisible: e.message };
+      checked = { ok: false, unreadable: e.message };
     }
   if (typeof value === "object" && value !== null && "ok" in value)
     verdicts.push([
       q,
       value.ok === true && checked?.ok !== false,
-      "cachee" in value,
+      "pageHidden" in value,
     ]);
   else if (typeof value === "string") verdicts.push([q, false]);
+  // La page ne juge pas (la mire) : seule la relecture du fichier rend un verdict.
+  else if (typeof checked?.ok === "boolean")
+    verdicts.push([q, checked.ok, false]);
   // Les points à vérifier ne s'affichent pas : le lanceur les relit.
   const shown =
-    typeof value === "object" && value !== null && "verifier" in value
-      ? { ...value, verifier: undefined }
+    typeof value === "object" && value !== null && "toCheck" in value
+      ? { ...value, toCheck: undefined }
       : value;
   console.log(
     `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(shown, null, 1)}`,
@@ -497,11 +500,11 @@ function threadShares(events, seconds) {
       [...busy].filter(([k]) => re.test(k)).reduce((s, [, v]) => s + v, 0) * 10,
     ) / 10;
   return {
-    "page %": sum(/Renderer\/CrRendererMain/),
-    "compositeur %": sum(/Renderer\/Compositor/),
-    "tramage %": sum(/Renderer\/.*(Raster|ThreadPool)/),
-    "GPU %": sum(/GPU Process\/CrGpuMain/),
-    "viz %": sum(/GPU Process\/VizCompositor/),
+    pagePct: sum(/Renderer\/CrRendererMain/),
+    compositorPct: sum(/Renderer\/Compositor/),
+    rasterPct: sum(/Renderer\/.*(Raster|ThreadPool)/),
+    gpuPct: sum(/GPU Process\/CrGpuMain/),
+    vizPct: sum(/GPU Process\/VizCompositor/),
   };
 }
 
@@ -543,7 +546,7 @@ async function safari() {
   process.once("SIGINT", interrupted);
   process.once("SIGTERM", interrupted);
   let session = null;
-  /** `--devant` : l'application qui était devant, à qui rendre la place. */
+  /** `--front` : l'application qui était devant, à qui rendre la place. */
   let previous = null;
   const frontApp = () => {
     try {
@@ -559,12 +562,12 @@ async function safari() {
       return null;
     }
   };
-  /** `--devant` : Safari repasse devant (aucune autorisation requise pour `open`). */
+  /** `--front` : Safari repasse devant (aucune autorisation requise pour `open`). */
   const toFront = () => {
     try {
       execFileSync("open", ["-a", "Safari"]);
     } catch {
-      // Sans effet : le résultat dira la page cachée (`cachee`).
+      // Sans effet : le résultat dira la page cachée (`pageHidden`).
     }
   };
   const open = async () => {
@@ -588,7 +591,7 @@ async function safari() {
     session = null;
   };
   try {
-    if (values.devant) previous = frontApp();
+    if (values.front) previous = frontApp();
     await startDriver();
     let named = false;
     // Une session (une fenêtre) par variante : Safari garde la page quittée
@@ -607,7 +610,7 @@ async function safari() {
           await wait(250);
         const hiddenNow = () =>
           evaluate("return document.visibilityState === 'hidden'");
-        if (values.devant && (await hiddenNow())) {
+        if (values.front && (await hiddenNow())) {
           toFront();
           await wait(1000);
         }
@@ -631,8 +634,8 @@ async function safari() {
             await call("POST", `${session}/window/minimize`, {});
             console.log("fenêtre réduite : la page du banc est cachée");
           }
-          // `--devant` : une autre application est repassée devant.
-          if (values.devant && !minimized && (await hiddenNow())) {
+          // `--front` : une autre application est repassée devant.
+          if (values.front && !minimized && (await hiddenNow())) {
             fronted++;
             toFront();
           }
@@ -661,8 +664,8 @@ async function safari() {
           Math.round((xs.reduce((s, x) => s + x[k], 0) / xs.length) * 10) / 10;
         show(q, {
           ...state.result,
-          "WebContent %": avg(0),
-          "GPU WebKit %": avg(1),
+          webContentPct: avg(0),
+          webKitGpuPct: avg(1),
         });
       } catch (e) {
         show(q, `la page est tombée (${e.message})`);

@@ -1,7 +1,9 @@
-// Voir encodeur.page.js. Rôle `make` : fait des images WebGL à 25 i/s et les
+// Voir encoder.page.js. Rôle `make` : fait des images WebGL à 25 i/s et les
 // rend à la page. Rôle `encode` : les fait lui-même (gl, 2d, cpu) ou les
 // reçoit, et les encode.
 import { median } from "./stats";
+
+const { VideoEncoder, VideoFrame, addEventListener, postMessage } = globalThis;
 
 const SECONDS = 10;
 let encoder = null;
@@ -55,13 +57,13 @@ async function finish(src, W, H) {
   postMessage({
     done: true,
     src,
-    taille: `${W}×${H}`,
-    envoyeesIps: Math.round((sent / s) * 10) / 10,
-    sortiesIps: Math.round((out / s) * 10) / 10,
-    sautees: dropped,
-    fileMax: maxQueue,
-    imageMs: median(makeMs),
-    appelEncodeMs: median(encodeMs),
+    size: `${W}×${H}`,
+    sentFps: Math.round((sent / s) * 10) / 10,
+    outputFps: Math.round((out / s) * 10) / 10,
+    dropped,
+    queueMax: maxQueue,
+    frameMs: median(makeMs),
+    encodeCallMs: median(encodeMs),
   });
 }
 

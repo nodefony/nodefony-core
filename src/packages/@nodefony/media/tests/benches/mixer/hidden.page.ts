@@ -6,7 +6,7 @@
 // s'arrête et un canvas n'a plus d'image d'affichage) ni d'un minuteur de la
 // page (bridé).
 //
-// Requête : worker=0 (rendu dans la page) ; son=0 (sans son).
+// Requête : worker=0 (rendu dans la page) ; sound=0 (sans son).
 import { createMixer } from "../../../src/web/mixer/index";
 import type { IImageSource } from "../../../src/web/mixer/index";
 import { query, R, stageCanvas, start, wait } from "./page";
@@ -18,7 +18,7 @@ const SPAN = 9000;
 
 start(async () => {
   // Une page qui joue du son (−50 dBFS) : le cas d'une régie en route.
-  if (query.get("son") !== "0") {
+  if (query.get("sound") !== "0") {
     const ctx = new AudioContext();
     const osc = new OscillatorNode(ctx, { frequency: 440 });
     osc.connect(new GainNode(ctx, { gain: 0.003 })).connect(ctx.destination);
@@ -51,9 +51,9 @@ start(async () => {
     canvas: stageCanvas(640, 360),
     worker: query.get("worker") !== "0",
   });
-  let sorties = 0;
+  let outputs = 0;
   mixer.output.subscribe((frame) => {
-    sorties++;
+    outputs++;
     frame.close();
   });
   mixer.add("a", still("#04c"));
@@ -65,7 +65,7 @@ start(async () => {
     mixer.auto();
     await wait(500);
     const from = await mixer.stats();
-    const n = sorties;
+    const n = outputs;
     const t = performance.now();
     await wait(SPAN);
     const s = (performance.now() - t) / 1000;
@@ -74,10 +74,10 @@ start(async () => {
       Math.round((((to?.[k] ?? 0) - (from?.[k] ?? 0)) / s) * 10) / 10;
     return {
       page: document.visibilityState,
-      dureeS: Math.round(s * 10) / 10,
-      sorties: Math.round(((sorties - n) / s) * 10) / 10,
-      tics: per("ticked"),
-      ticsEnRetard: per("lateTicks"),
+      durationS: Math.round(s * 10) / 10,
+      outputs: Math.round(((outputs - n) / s) * 10) / 10,
+      ticks: per("ticked"),
+      lateTicks: per("lateTicks"),
       drawMs: to?.drawMs ?? null,
       outputMs: to?.outputMs ?? null,
     };
@@ -89,8 +89,8 @@ start(async () => {
   await wait(1000);
   // La fin du premier AUTO, vue ou non par un minuteur bridé.
   for (let i = 0; i < 40 && mixer.state.auto; i++) await wait(250);
-  const cachee = await measure();
+  const hidden = await measure();
   const inWorker = mixer.inWorker;
   mixer.close();
-  return { inWorker, visible, cachee };
+  return { inWorker, visible, hidden };
 });

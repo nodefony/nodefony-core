@@ -5,10 +5,12 @@
 // e7ffb48). 60 images par façon.
 import { playVideos, stageCanvas, start } from "./page";
 
+const { VideoFrame, Worker } = globalThis;
+
 start(async () => {
   const videos = await playVideos("a.mp4", "b.mp4");
   const offscreen = stageCanvas(1920, 1080).transferControlToOffscreen();
-  const worker = new Worker(new URL("./relecture.worker.js", import.meta.url), {
+  const worker = new Worker(new URL("./readback.worker.js", import.meta.url), {
     type: "module",
   });
   worker.postMessage({ canvas: offscreen }, [offscreen]);
