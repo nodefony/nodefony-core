@@ -6,7 +6,7 @@ audience: [developer]
 topic: skills
 tests: none
 status: stable
-updated: 2026-12-21
+updated: 2026-12-31
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "docs/skills/index.md"
 ---
@@ -218,7 +218,7 @@ source: "docs/skills/index.md"
 | [`nodefony-decision-making`](nodefony-decision-making.md) | 3.5.0 | 130 | 7 | 0 | ✅ |
 | [`nodefony-devkit-bench`](nodefony-devkit-bench.md) | 1.5.0 | 472 | 10 | 22 | ✅ |
 | [`nodefony-devops`](nodefony-devops.md) | 1.1.0 | 164 | 0 | 1 | ✅ |
-| [`nodefony-documentation`](nodefony-documentation.md) | 3.2.0 | 493 | 2 | 24 | ✅ |
+| [`nodefony-documentation`](nodefony-documentation.md) | 3.2.0 | 494 | 2 | 24 | ✅ |
 | [`nodefony-framework-dev`](nodefony-framework-dev.md) | 2.6.0 | 443 | 13 | 0 | ✅ |
 | [`nodefony-frontend-dev`](nodefony-frontend-dev.md) | 1.3.3 | 123 | 6 | 1 | ✅ |
 | [`nodefony-html-report`](nodefony-html-report.md) | — | 368 | 3 | 9 | ✅ |

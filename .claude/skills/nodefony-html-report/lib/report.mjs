@@ -586,7 +586,9 @@ const THEME_JS = `
   function etiquette(){
     var t = root.dataset.theme
       || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    tgl.setAttribute("aria-label", t === "dark" ? "Passer au thème clair" : "Passer au thème sombre");
+    tgl.setAttribute("aria-label", t === "dark"
+      ? tgl.dataset.toLight || "Passer au thème clair"
+      : tgl.dataset.toDark || "Passer au thème sombre");
     tgl.setAttribute("title", tgl.getAttribute("aria-label"));
   }
   etiquette();
@@ -1103,6 +1105,14 @@ export const doc = ({
    * fallait modifier le CSS commun pour un besoin local.
    */
   style = "",
+  /** Liens posés dans l'en-tête, à gauche du bouton de thème (HTML déjà rendu). */
+  actions = "",
+  /** Textes lus par un lecteur d'écran, dans la langue de la page. */
+  labels = {
+    theme: "Changer de thème",
+    nav: "Navigation de la documentation",
+    toc: "Sommaire de la page",
+  },
 }) => `<!doctype html>
 <html lang="${esc(lang)}">
 <head>
@@ -1134,10 +1144,10 @@ try{var t=localStorage.getItem("nf-theme");if(t==="dark"||t==="light")document.d
     </${brand.href ? "a" : "div"}>`
         : "<div></div>"
     }
-    <button class="ghost no-print" id="theme-toggle" aria-label="Changer de thème">◐</button>
+    ${actions ? `<div class="head-actions">${actions}` : ""}<button class="ghost no-print" id="theme-toggle" aria-label="${esc(labels.theme)}"${labels.toLight ? ` data-to-light="${esc(labels.toLight)}" data-to-dark="${esc(labels.toDark)}"` : ""}>◐</button>${actions ? "</div>" : ""}
   </header>
-  ${nav ? `<nav class="site-nav" aria-label="Navigation de la documentation">${nav}</nav>` : ""}
-  ${aside ? `<aside class="site-toc" aria-label="Sommaire de la page">${aside}</aside>` : ""}
+  ${nav ? `<nav class="site-nav" aria-label="${esc(labels.nav)}">${nav}</nav>` : ""}
+  ${aside ? `<aside class="site-toc" aria-label="${esc(labels.toc)}">${aside}</aside>` : ""}
   <main>
   <h1>${esc(title)}</h1>
   ${subtitle ? `<p class="sub">${subtitle}</p>` : ""}
