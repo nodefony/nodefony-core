@@ -540,6 +540,11 @@ Depuis `servers.portPolicy: "auto"` (défaut dev, cf `@nodefony/http/MEMORY.md`)
     les chemins `string` (deps inconnaissables sans charger) et les ctors hors registre gardent leur
     position. Avant : `HttpKernel` descendu de 3 lignes dans `http/index.ts#nodefony` → 499
     « sessionService not found » sur chaque requête.
+    **Entre modules** : `injector/declaredServices.ts#DeclaredServices` (WeakMap par kernel, rempli au
+    constructeur du mixin) construit d'abord la dépendance déclarée ailleurs, par SON module ; déjà
+    commencée → laissée (cycle nommé par l'injecteur). `Module.moveServicesLast()` (appelé par
+    `Kernel.boot` sur l'app) : services de l'app après ceux des modules. Entrée `string` : prépare ses
+    dépendances dans `loadService`, mais ne peut pas être réclamée avant son tour.
     ⚠️ **Le tri ne sauve QUE les services dont le nom round-trippe** (`@injectable` == clé `super()`,
     cas de `HttpKernel`) : un `super("probeDep")` sous `@injectable()` → `"ProbeDep"` reste
     irrésoluble malgré un ordre correct (dette des noms, cf `injector/MEMORY.md`).
