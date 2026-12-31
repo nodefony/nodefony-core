@@ -21,6 +21,7 @@ contourne, ce qui n'a jamais été essayé en vrai, ce qu'il ne faut pas refaire
 | --------------------------------------------------- | ------------------------------------------------------------ |
 | une décision et sa raison (D1 à D29)                | ADR-0034 ; le lecteur : ADR-0035 ; la performance : ADR-0036 |
 | ce qui a été lu avant de décider                    | les veilles, à côté de cette page                            |
+| une norme, un article, un jeu de données : son lien | `references.md`                                              |
 | pourquoi un budget vaut ce qu'il vaut               | `budgets-journal.md`                                         |
 | se servir de la lib, ses pièges, les normes         | le skill `nodefony-media` du module                          |
 | quel outil lancer, comment lire son résultat        | le skill, `references/outils.md`                             |
