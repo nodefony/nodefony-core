@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-30",
+  "generatedAt": "2026-12-31",
   "count": 46,
   "repoScripts": [
     {
@@ -1915,6 +1915,19 @@
       "testedBy": []
     },
     {
+      "path": "scripts/site/doc-images.test.mjs",
+      "test": true,
+      "purpose": "La hauteur occupe les trois octets 27 à 29.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
       "path": "scripts/site/html-text.test.mjs",
       "test": true,
       "purpose": "",
@@ -1993,6 +2006,24 @@
       ],
       "testedBy": [
         "scripts/site/site-plan.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/site/lib/doc-images.mjs",
+      "test": false,
+      "purpose": "Les images d'une page de documentation : ce qu'une page a le droit d'écrire, et le HTML que le site en tire.",
+      "usage": [
+        "import { inspectDocImages, docImagesPlugin } from \"./lib/doc-images.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        ".claude/skills/nodefony-documentation/scripts/doc-lint.mjs",
+        "scripts/site/build-docs-site.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/doc-images.test.mjs"
       ]
     },
     {

@@ -128,6 +128,26 @@ Rendu Studio (`MarkdownDoc.tsx`) : **Mermaid 11.16** + react-markdown + remark-g
 
 Admonitions supportées (remark-gfm + override) : `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`.
 
+## 4ter. Une image se range À CÔTÉ de la page
+
+Capture d'écran ou graphique : le fichier vit dans le dossier `images/` voisin de la page, et la page
+n'écrit qu'UNE ligne, seule dans son paragraphe. Le nom du fichier dit le reste :
+
+| Cas                    | Fichiers                                                                               | Dans la page                                           |
+| ---------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Capture, deux thèmes   | `nom-1600.light.webp`, `nom-800.light.webp`, `nom-1600.dark.webp`, `nom-800.dark.webp` | `![description](images/nom-1600.light.webp "légende")` |
+| Capture, un seul thème | `nom-1600.webp`, `nom-800.webp`                                                        | `![description](images/nom-1600.webp "légende")`       |
+| Graphique              | `nom.light.svg` et `nom.dark.svg`, ou `nom.svg`                                        | `![description](images/nom.light.svg "légende")`       |
+
+- **La description dit ce que l'image montre**, la légende ce qu'il faut y voir. Vide = refusée.
+- **150 Ko au plus par fichier** ; viser 80 Ko pour la grande, 30 Ko pour la petite.
+- La petite fait la moitié de la grande, et les quatre fichiers ont les mêmes proportions.
+- Un SVG ne porte ni script, ni police, ni ressource externe. Les valeurs qui comptent sont aussi
+  écrites dans le texte : une image ne se lit ni au clavier ni par un agent.
+- `doc-lint` et la construction du site refusent tout écart, avec la même règle :
+  `scripts/site/lib/doc-images.mjs#inspectDocImages`.
+- La console d'administration n'affiche pas l'image : elle montre sa description et sa légende.
+
 ## 4bis. Une figure se juge À L'IMAGE — dans les DEUX moteurs
 
 > Vécu : une page livrée tous contrôles verts, dont les courbes étaient presque invisibles dans la
