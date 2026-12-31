@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -188,8 +189,24 @@ async function bundle(
   await built.close();
 }
 
-/** Les paquets de l'application, plus `@nodefony/media` bâti depuis la lib. */
+/** Le `node_modules` où Node trouve les paquets d'un dossier, en remontant. */
+function modulesOf(from: string): string {
+  for (let dir = from; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const modules = path.join(dir, "node_modules");
+    if (existsSync(path.join(modules, "nodefony"))) return modules;
+  }
+  throw new Error(`nodefony introuvable depuis ${from}`);
+}
+
+/**
+ * Les paquets de l'application, plus `@nodefony/media`. Dans le module
+ * d'accueil, c'est le VRAI paquet, bâti ; ici, il est bâti depuis la lib.
+ */
 async function installMedia(root: string): Promise<void> {
+  if (existsSync(path.join(MEDIA, "../package.json"))) {
+    symlinkSync(modulesOf(MEDIA), path.join(root, "node_modules"));
+    return;
+  }
   const installed = path.resolve("node_modules");
   const modules = path.join(root, "node_modules");
   const scope = path.join(modules, "@nodefony");

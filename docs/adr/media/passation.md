@@ -24,12 +24,21 @@ contourne, ce qui n'a jamais été essayé en vrai, ce qu'il ne faut pas refaire
 | une norme, un article, un jeu de données : son lien | `references.md`                                              |
 | pourquoi un budget vaut ce qu'il vaut               | `budgets-journal.md`                                         |
 | se servir de la lib, ses pièges, les normes         | le skill `nodefony-media` du module                          |
+| la documentation des personnes, français et anglais | `docs/` et `docs/en/` du module                              |
+| refaire un dessin ou une courbe de la documentation | `scripts/figures/build.mjs` du module                        |
 | quel outil lancer, comment lire son résultat        | le skill, `references/outils.md`                             |
 | mesurer sans se tromper                             | le skill, `references/mesures.md`                            |
 | lancer et comprendre les tests                      | `tests/README.md` du module                                  |
 | la carte, les invariants, les nombres choisis       | `carte-et-invariants.md`                                     |
 | ce qui a été essayé, les bancs, les tests instables | `essais-et-bancs.md`                                         |
 | ce qui reste à faire                                | les tickets, sous l'épopée #459                              |
+
+**La documentation.** Une page française changée périme sa traduction : la mettre à jour, puis son
+`sourceHash`, sinon le site refuse de se bâtir. Les dessins et les courbes sont CALCULÉS par
+`scripts/figures/` : ne pas les retoucher à la main, `docImages.test.ts` le voit. Les captures
+`.webp` montrent la console de l'application d'origine, prises le 2026-12-31 : leur outil n'est pas
+ici, une page de démonstration du core devra les refaire. Aucune image de télévision, aucun nom de
+chaîne ; crédits des photos dans `NOTICE`.
 
 ## 2. Les exigences de l'auteur
 

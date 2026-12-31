@@ -4,7 +4,7 @@ title: "@nodefony/media et @nodefony/media/web — figer le contrat du modèle m
 lang: fr
 navTitle: Modèle média et moteur audio
 date: 2026-11-29
-status: proposed
+status: accepted
 publish: false
 deciders: [Christophe CAMENSULI]
 tags: [client, media, audio, web-audio, isomorphisme, release-10]
@@ -19,7 +19,7 @@ tags: [client, media, audio, web-audio, isomorphisme, release-10]
 
 ## Statut
 
-**Proposé** (2026-11-29). Il ne s'agit plus d'un ADR « design only » au sens de
+**Accepté** par l'auteur le 2026-12-31 (proposé le 2026-11-29). Il ne s'agit plus d'un ADR « design only » au sens de
 l'ADR-0007 : une partie du contrat est **déjà implémentée et mesurée** dans une
 application réelle. Il s'agit d'un lecteur TV en direct et d'une console de
 mixage, sur un Raspberry Pi 3B+, avec un kiosque Chromium, Chrome, Brave et

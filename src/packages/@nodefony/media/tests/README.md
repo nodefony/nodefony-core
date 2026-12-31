@@ -17,6 +17,14 @@ décrits dans le skill `nodefony-media`, `references/outils.md`. `repros/` repro
 défauts de Chrome, de WebKit et d'hls.js que la lib contourne (`node tests/repros/serve.mjs`) :
 à rejouer à chaque version majeure, voir la page de passation des ADR.
 
+## La documentation
+
+| Test                   | Ce qu'il prouve                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docExamples.test.ts`  | chaque bloc `ts` des pages, dans les deux langues, compile contre la lib                                                                                                        |
+| `docImages.test.ts`    | les dessins et les courbes sont ceux que leurs scripts produisent                                                                                                               |
+| `docServerRun.test.ts` | le code des pages du serveur TOURNE : application réelle, requêtes HTTP, ffmpeg. Sans ffmpeg (libx264) ou ffprobe, il s'annonce sauté. Dans le module, il exige un `dist/` bâti |
+
 ## Les gardes
 
 `clientMediaIsomorphic` porte les règles de la lib, chacune avec son témoin (un

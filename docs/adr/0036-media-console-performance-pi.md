@@ -4,7 +4,7 @@ title: "Console multipiste sur Raspberry Pi 3 B+ — où part le fil audio, et c
 lang: fr
 navTitle: Performance de la console sur Pi 3
 date: 2026-12-05
-status: proposed
+status: accepted
 publish: false
 deciders: [Christophe CAMENSULI]
 tags:
@@ -30,7 +30,7 @@ tags:
 
 ## Statut
 
-**Proposé** (2026-12-05). Les mentions sont celles de `0034-media-contrat.md` :
+**Accepté** par l'auteur le 2026-12-31 (proposé le 2026-12-05). Les mentions sont celles de `0034-media-contrat.md` :
 
 - **[mesuré]** : chiffré sur le Pi ;
 - **[écarté]** : essayé ou instruit, puis rejeté, avec la raison ;

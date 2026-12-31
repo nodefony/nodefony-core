@@ -40,6 +40,10 @@ Vérifie d'abord que le module est installé et déclare ses entrées (`exports`
 `node_modules/@nodefony/media/package.json`) : sans lui, ce skill décrit une lib que l'application
 n'a pas — l'installer, ou monter le framework (`nodefony-upgrade`), avant d'écrire une ligne.
 
+Les pages pour les PERSONNES (mode d'emploi, son, image, serveur) sont dans
+`node_modules/@nodefony/media/docs/`, en anglais sous `docs/en/`, sans leurs images : à citer quand on
+te demande une explication, ce skill restant ta référence pour écrire le code.
+
 Vérifie aussi le `tsconfig.json` : `moduleResolution: "Bundler"`, celui des applications générées. Sous
 `NodeNext`, les types des paquets Nodefony ne se résolvent pas et, avec `skipLibCheck`, toute l'API
 devient `any` **sans erreur** : le code « compile » sans être vérifié. Ne redéclare jamais les types
