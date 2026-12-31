@@ -71,7 +71,8 @@ function render(chart, lang, theme) {
         type: "line", name: s.name[lang], data: s.points, showSymbol: false, z: 2,
         lineStyle: { width: 1.5, color: PALETTE[i], type: s.dashed ? [6, 4] : "solid" },
         itemStyle: { color: PALETTE[i] },
-        endLabel: { show: labelled, formatter: s.name[lang], color: PALETTE[i], fontSize: BASE.font, fontFamily: POLICE, distance: 6 },
+        // Un point numéroté posé au bout du trait pousse le nom plus loin.
+        endLabel: { show: labelled, formatter: s.name[lang], color: PALETTE[i], fontSize: BASE.font, fontFamily: POLICE, distance: chart.marked.some((m) => m.at[0] === s.points.at(-1)?.[0] && m.at[1] === s.points.at(-1)?.[1]) ? 16 : 6 },
       })),
       {
         type: "scatter", symbolSize: 17, z: 4,
@@ -196,7 +197,7 @@ function renderMeter(lang, theme) {
           data: [
             line(ALIGNMENT_DBFS, number(ALIGNMENT_DBFS, lang), false, 4),
             line(PERMITTED_MAX_DBFS, number(PERMITTED_MAX_DBFS, lang), false, 4),
-            line(SHOWN.peakDb, METER_TEXT.shown[lang] + " : " + number(SHOWN.peakDb, lang), true, BASE.font + 10),
+            line(SHOWN.peakDb, METER_TEXT.shown[lang] + (lang === "fr" ? " : " : ": ") + number(SHOWN.peakDb, lang), true, BASE.font + 10),
           ],
         },
       },
