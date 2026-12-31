@@ -313,11 +313,11 @@ Pourquoi ça suffit : l'ordre d'instanciation n'est **pas** l'ordre que tu écri
 `orderServicesByDependencies()` (`kernelDecorator.ts#services`), un tri topologique **stable**. Une liste
 déjà correcte sort inchangée ; une liste mal ordonnée est corrigée toute seule.
 
-| Ce que tu écris                                 | Ce qui se passe                                                  |
-| ----------------------------------------------- | ---------------------------------------------------------------- |
-| `@services([A, B])` où `B` a besoin de `A`      | ordre respecté (il l'était déjà)                                 |
-| `@services([B, A])` où `B` a besoin de `A`      | **`A` est construit d'abord** — le tri le déduit de `@Inject`    |
-| dépendance sur un service d'un **autre** module | le prendre à `onKernelBoot`/`onKernelReady`, pas au constructeur |
+| Ce que tu écris                            | Ce qui se passe                                               |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| `@services([A, B])` où `B` a besoin de `A` | ordre respecté (il l'était déjà)                              |
+| `@services([B, A])` où `B` a besoin de `A` | **`A` est construit d'abord** — le tri le déduit de `@Inject` |
+| `A` appartient à un **autre** module       | **`A` est construit d'abord**, par son module, où qu'il soit  |
 
 ### Situation 2 — « je veux migrer la base avant d'accepter du trafic »
 

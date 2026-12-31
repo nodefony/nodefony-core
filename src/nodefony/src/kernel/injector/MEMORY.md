@@ -278,7 +278,7 @@ try { ... } finally { (Nodefony as any).getKernel = orig; }
   `@Inject` ne sert QU'À retrouver la classe ; c'est elle qui dit où l'instance vit. 7/7 round-trip.
   ⚠️ Clé inconnue = service jamais posé via `addService` (ex. `kernel.set()` manuel) → repli sur le
   nom demandé (comportement historique). Le tri de `@services` garantit que la dépendance est posée
-  AVANT d'être réclamée → la clé est apprise à temps : les deux mécaniques se complètent.
+  AVANT d'être réclamée (d'un module à l'autre : `declaredServices.ts`) → la clé est apprise à temps : les deux mécaniques se complètent.
   Mémoïsation sous la clé **canonique** (`instance.name`), jamais sous le nom demandé — sinon on crée
   le doublon qu'on veut tuer (`"Router"` à côté de `"router"`).
 - `Injector.injectables` global → isolation entre tests si on teste register/doublon
