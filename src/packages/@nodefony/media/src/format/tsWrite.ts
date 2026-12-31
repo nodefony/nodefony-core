@@ -5,7 +5,7 @@
  *
  * Module pur et isomorphe : des octets en entrée, des octets en sortie.
  */
-import { TS_PACKET } from "./mpegts";
+import { TS_PACKET, payloadAt, u8 } from "./mpegts";
 
 /** CRC-32 des sections (ISO/IEC 13818-1, annexe A) : polynôme 0x04C11DB7, sans réflexion. */
 function crc32(b: Uint8Array): number {
@@ -148,4 +148,94 @@ export function audioPes(
     at += size;
   }
   return out;
+}
+
+/** `p` sans les `n` octets de charge à partir de `from` : du bourrage les remplace (§2.4.3.5). */
+function without(
+  p: Uint8Array,
+  from: number,
+  n: number,
+): Uint8Array<ArrayBuffer> {
+  const head = payloadAt(p, 0);
+  const to = head + n;
+  const out = new Uint8Array(TS_PACKET).fill(0xff);
+  out.set(p.subarray(0, head));
+  out[3] = u8(p, 3) | 0x20;
+  out[4] = to - 5;
+  if (head <= 5 && to > 5) out[5] = 0;
+  out.set(p.subarray(head, from), to);
+  out.set(p.subarray(from + n), from + n);
+  return out;
+}
+
+/** Le PES que `p` ouvre, sans longueur déclarée : permis à la vidéo (§2.4.3.7). */
+export function unboundedPes(p: Uint8Array): Uint8Array {
+  const at = payloadAt(p, 0) + 4;
+  if (p[at] === 0 && p[at + 1] === 0) return p;
+  const out = p.slice();
+  out.fill(0, at, at + 2);
+  return out;
+}
+
+/** Un PES vidéo, séparé de ce qui le précède. */
+export interface ISplitPes {
+  /** Les octets retirés, en paquets qui CONTINUENT le PES d'avant. */
+  readonly tail: readonly Uint8Array[];
+  /** Le PES sans eux ; son premier paquet garde l'en-tête et l'horloge. */
+  readonly packets: Uint8Array[];
+}
+
+/**
+ * Retire d'un PES vidéo ses `count` premiers octets de charge : la fin de
+ * l'image d'avant, quand la source n'aligne pas ses PES sur les images
+ * (`data_alignment_indicator`, §2.4.3.7). Les compteurs de continuité sont à
+ * refaire par l'appelant ({@link renumber}). Rien n'est écrit dans `packets`.
+ */
+export function splitPes(
+  packets: readonly Uint8Array[],
+  count: number,
+): ISplitPes {
+  const tail: Uint8Array[] = [];
+  const rest: Uint8Array[] = [];
+  let left = count;
+  for (const [k, p] of packets.entries()) {
+    const head = payloadAt(p, 0);
+    const from = k === 0 ? head + 9 + u8(p, head + 8) : head;
+    const n = Math.min(left, Math.max(0, TS_PACKET - from));
+    if (n === 0) {
+      rest.push(k === 0 ? unboundedPes(p) : p);
+      continue;
+    }
+    left -= n;
+    const room = TS_PACKET - 4 - n;
+    const moved = new Uint8Array(TS_PACKET).fill(0xff);
+    moved.set([0x47, u8(p, 1) & 0x1f, u8(p, 2), room > 0 ? 0x30 : 0x10]);
+    if (room > 0) moved[4] = room - 1;
+    if (room > 1) moved[5] = 0;
+    moved.set(p.subarray(from, from + n), 4 + room);
+    tail.push(moved);
+    // Vidé, un paquet de suite ne sert plus ; le premier porte l'en-tête.
+    if (k === 0) rest.push(unboundedPes(without(p, from, n)));
+    else if (from + n < TS_PACKET) rest.push(without(p, from, n));
+  }
+  return { tail, packets: rest };
+}
+
+/**
+ * Refait `continuity_counter` (§2.4.3.3) de paquets d'UN flux, tous avec une
+ * charge, bout à bout dans `ts` à partir de `from`.
+ *
+ * @returns le compteur du paquet suivant
+ */
+export function renumber(
+  ts: Uint8Array,
+  from: number,
+  counter: number,
+): number {
+  let next = counter;
+  for (let i = from + 3; i < ts.length; i += TS_PACKET) {
+    ts[i] = (u8(ts, i) & 0xf0) | next;
+    next = (next + 1) & 15;
+  }
+  return next;
 }

@@ -20,7 +20,14 @@ import {
   u8,
 } from "../format/mpegts";
 import type { ITsStream } from "../format/mpegts";
-import { PES_PAYLOAD_MAX, audioPes, singleStreamPsi } from "../format/tsWrite";
+import {
+  PES_PAYLOAD_MAX,
+  audioPes,
+  renumber,
+  singleStreamPsi,
+  splitPes,
+  unboundedPes,
+} from "../format/tsWrite";
 
 /** `stream_type` (ISO/IEC 13818-1, tableau 2-34). */
 const H264 = 0x1b;
@@ -202,9 +209,32 @@ interface IOrigin {
 interface IOpenPes {
   readonly pts: number;
   readonly dts: number;
-  readonly key: boolean;
-  readonly packets: Uint8Array[];
+  packets: Uint8Array[];
   damaged: boolean;
+  /** Le début de son image se cherche encore. */
+  seeking: boolean;
+  /** Octets de charge parcourus, et les quatre derniers. */
+  read: number;
+  code: number;
+}
+
+/**
+ * Cherche dans `p` l'AUD qui ouvre une image (ISO/IEC 14496-10 §7.4.1.2.3 ;
+ * obligatoire dans un TS, ISO/IEC 13818-1 §2.14.1).
+ *
+ * @param from - où commence la charge à lire
+ * @returns combien d'octets du PES le précèdent ; −1 : pas dans ce paquet
+ */
+function seekPicture(pes: IOpenPes, p: Uint8Array, from: number): number {
+  for (let i = from; i < TS_PACKET; i++) {
+    const before = pes.code >>> 24;
+    pes.code = ((pes.code << 8) | (p[i] ?? 0)) >>> 0;
+    pes.read++;
+    if ((pes.code & 0xffffff1f) !== 0x109) continue;
+    // Le `zero_byte` d'avant lui appartient (annexe B, §B.1.2).
+    return pes.read - (before === 0 ? 5 : 4);
+  }
+  return -1;
 }
 
 /**
@@ -452,7 +482,9 @@ class SoundTrack {
  * flux ne sont pas touchées : image et son restent calés par construction.
  *
  * Une image dont il manque un paquet est écartée entière, comme une trame de
- * son coupée : un décodeur matériel refuse une image tronquée.
+ * son coupée : un décodeur matériel refuse une image tronquée. Pour la même
+ * raison, la fin d'une image que la source range au début du PES suivant lui
+ * est rendue : un lecteur ne la recolle pas d'un segment à l'autre.
  */
 export function createTsLive(options: ITsLiveOptions): ITsLive {
   const segmentMs = options.segmentMs ?? 1000;
@@ -485,6 +517,12 @@ export function createTsLive(options: ITsLiveOptions): ITsLive {
   let packets: Uint8Array[] = [];
   let start: { dts: number } | null = null;
   let current: IOpenPes | null = null;
+  /** L'image d'avant : complète, sauf sa fin, peut-être en tête de `current`. */
+  let previous: IOpenPes | null = null;
+  /** Le flux ouvre-t-il ses images par un AUD ? `null` : pas encore vu. */
+  let delimited: boolean | null = null;
+  /** `continuity_counter` du prochain paquet vidéo écrit. */
+  let counter = 0;
   /** Date de la dernière image clé, et plus petit pas entre deux PES. */
   let keyDts = 0;
   let step = 0;
@@ -524,8 +562,11 @@ export function createTsLive(options: ITsLiveOptions): ITsLive {
   /** Ferme le segment vidéo : il va jusqu'à `dts`. */
   const close = (dts: number): void => {
     if (start === null || origin === null) return;
+    const content = joined([psi, ...packets]);
+    // Des images écartées, des paquets ajoutés : la suite se recompte.
+    counter = renumber(content, psi.length, counter);
     list.add(
-      joined([psi, ...packets]),
+      content,
       ptsGap(dts, start.dts) / PER_MS,
       // Par le DTS : au milieu d'un groupe d'images, le PTS avance par à-coups.
       origin.date + ptsGap(start.dts, origin.dts) / PER_MS,
@@ -553,13 +594,13 @@ export function createTsLive(options: ITsLiveOptions): ITsLive {
 
   /** L'image finie rejoint le segment ; le premier commence à une image clé. */
   const commit = (): void => {
-    const done = current;
-    current = null;
+    const done = previous;
+    previous = null;
     if (done === null || done.damaged) return;
     if (start === null) {
       // Une suite peut commencer à toute image ; un début, à une image clé.
       if (origin === null) {
-        if (!done.key) return;
+        if (!isKey(done.packets[0] ?? psi)) return;
         origin = { pts: done.pts, dts: done.dts, date: now() };
       }
       start = { dts: done.dts };
@@ -576,30 +617,76 @@ export function createTsLive(options: ITsLiveOptions): ITsLive {
     return ms >= 2 * segmentMs && wholePicture(dts); // image clé absente ou perdue
   };
 
-  const picture = (p: Uint8Array): void => {
-    const state = continuity.check(p);
-    if (state === "skip") return;
-    if (state === "lost") {
-      if (current !== null) current.damaged = true;
-      options.onDamage?.();
-    }
-    const times = (u8(p, 1) & 0x40) === 0 ? null : pesTimes(p, 0);
-    if (times === null) {
-      current?.packets.push(p);
-      return;
+  /**
+   * L'image de `current` commence après `tail` octets, la fin de celle
+   * d'avant : celle-ci est complète, et l'on peut couper entre les deux.
+   */
+  const begin = (pes: IOpenPes, tail: number): void => {
+    pes.seeking = false;
+    if (tail > 0) {
+      const split = splitPes(pes.packets, tail);
+      pes.packets = split.packets;
+      const first = previous?.packets[0];
+      if (previous !== null && first !== undefined) {
+        previous.packets[0] = unboundedPes(first);
+        previous.packets.push(...split.tail);
+      }
     }
     commit();
-    const { pts, dts } = times;
+    const { dts } = pes;
     if (lastDts !== null) {
       const gap = ptsGap(dts, lastDts);
       if (Math.abs(gap) > JUMP) restart();
       else if (gap > 0) step = step === 0 ? gap : Math.min(step, gap);
     }
     lastDts = dts;
-    const key = isKey(p);
+    const key = isKey(pes.packets[0] ?? psi);
     if (cutBefore(dts, key)) close(dts);
     if (key) keyDts = dts;
-    current = { pts, dts, key, packets: [p], damaged: false };
+  };
+
+  const seek = (pes: IOpenPes, p: Uint8Array, from: number): void => {
+    const tail = seekPicture(pes, p, from);
+    if (tail === -1) return;
+    delimited = true;
+    begin(pes, tail);
+  };
+
+  const picture = (p: Uint8Array): void => {
+    const state = continuity.check(p);
+    if (state === "skip") return;
+    if (state === "lost") {
+      if (current !== null) current.damaged = true;
+      // La fin de l'image d'avant était peut-être dans ce qui manque.
+      if (current?.seeking === true && delimited === true && previous !== null)
+        previous.damaged = true;
+      options.onDamage?.();
+    }
+    const times = (u8(p, 1) & 0x40) === 0 ? null : pesTimes(p, 0);
+    if (times === null) {
+      if (current === null) return;
+      current.packets.push(p);
+      if (current.seeking) seek(current, p, payloadAt(p, 0));
+      return;
+    }
+    if (current?.seeking === true) {
+      // Un PES entier sans AUD : ce flux n'en met pas, ses PES sont pris tels quels.
+      if (delimited === null && !current.damaged) delimited = false;
+      begin(current, 0);
+    }
+    previous = current;
+    const pes: IOpenPes = {
+      ...times,
+      packets: [p],
+      damaged: false,
+      seeking: true,
+      read: 0,
+      code: 0xffffffff,
+    };
+    current = pes;
+    const at = payloadAt(p, 0);
+    if (delimited === false) begin(pes, 0);
+    else seek(pes, p, at + 9 + (p[at + 8] ?? 0));
   };
 
   const packet = (p: Uint8Array): void => {

@@ -128,3 +128,16 @@ réception directe à ffmpeg **en gardant la numérotation** (`startNumber`), ap
 `EXT-X-DISCONTINUITY`. Constaté sur la petite carte (C) : l'écran déjà ouvert se coupe ≈ 9 s le temps que
 l'encodeur démarre, puis repart seul. À faire pour l'éviter : donner les paquets déjà reçus à l'encodeur
 (son entrée standard), à côté du découpeur, au lieu de rouvrir la source (S).
+
+## Une source n'aligne pas forcément ses PES sur les images
+
+Dans un flux de diffusion, la fin d'une image (quelques octets à un paquet) est souvent rangée au
+début du PES **suivant** : `data_alignment_indicator` à 0 (ISO/IEC 13818-1 §2.4.3.7). Relevé sur deux
+diffusions HD : 170 images sur 188, et 183 sur 200 ; seules les images clés étaient alignées.
+
+- Couper à un début de PES **tronque alors l'image d'avant** : son reste part dans le segment suivant,
+  et un lecteur MSE, qui finit chaque segment, ne le recolle pas. Le décodeur matériel refuse l'image.
+- Le défaut ne se voit ni aux compteurs de continuité (aucun trou), ni en décodant les segments **bout
+  à bout** (tout est juste). Il faut regarder les octets d'avant le premier code de début de chaque segment.
+- `createTsLive` rend sa fin à chaque image avant de couper ou d'écarter : la frontière est l'AUD,
+  obligatoire dans un TS (§2.14.1). Un flux sans AUD est pris tel quel.

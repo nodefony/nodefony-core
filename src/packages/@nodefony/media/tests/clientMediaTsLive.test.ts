@@ -13,6 +13,7 @@ import {
 } from "./fixtures/tsSource";
 import {
   TS_PACKET,
+  payloadAt,
   pesTimes,
   pidOf,
   psiOf,
@@ -275,6 +276,110 @@ describe("direct HLS découpé dans un flux TS (createTsLive)", () => {
           crc = crc < 0 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
       }
       expect(crc).toBe(0);
+    }
+  });
+});
+
+/**
+ * Une source qui n'aligne pas ses PES : la fin de chaque image (`tails`, en
+ * octets) est rangée au début du PES suivant.
+ */
+function unaligned(tails: readonly number[], declared = false) {
+  const images = tails.map((_, n) => {
+    const body = Array.from({ length: 700 + n }, (_x, k) => 2 + ((k * 7 + n) % 200)); // prettier-ignore
+    // AUD, puis une tranche : clé à la première.
+    return [0, 0, 0, 1, 9, 0x10, 0, 0, 1, n === 0 ? 0x65 : 0x41, ...body];
+  });
+  let counter = 0;
+  const packets = images.map((image, n) => {
+    const before = n === 0 ? [] : (images[n - 1] ?? []).slice(-(tails[n - 1] ?? 0) || Infinity); // prettier-ignore
+    const own = image.slice(0, image.length - (tails[n] ?? 0));
+    const stamps = new TsSource().picture(1000 + n * 40)[0]?.subarray(6, 25);
+    if (stamps === undefined) throw new Error("PES");
+    const pes = [...stamps, ...before, ...own];
+    if (declared) {
+      pes[4] = (pes.length - 6) >> 8;
+      pes[5] = (pes.length - 6) & 0xff;
+    }
+    const out: Uint8Array[] = [];
+    for (let at = 0; at < pes.length;) {
+      const flags = at === 0 ? [n === 0 ? 0x40 : 0] : [];
+      const size = Math.min(pes.length - at, 184 - (at === 0 ? 2 : 0));
+      const field = 184 - size;
+      const p = new Uint8Array(TS_PACKET).fill(0xff);
+      p.set([0x47, (at === 0 ? 0x40 : 0) | (VIDEO >> 8), VIDEO & 0xff]);
+      p[3] = (field > 0 ? 0x30 : 0x10) | (counter++ & 15);
+      if (field > 0) p[4] = field - 1;
+      if (field > 1) p[5] = flags[0] ?? 0;
+      p.set(pes.slice(at, at + size), 4 + field);
+      out.push(p);
+      at += size;
+    }
+    return out;
+  });
+  return { images, packets };
+}
+
+/** Les octets d'image d'un segment, un tableau par PES ; vérifie ses compteurs. */
+function elementary(ts: Uint8Array, last: { counter: number }): number[][] {
+  const out: number[][] = [];
+  for (let i = 2 * TS_PACKET; i < ts.length; i += TS_PACKET) {
+    const counter = (ts[i + 3] ?? 0) & 15;
+    if (last.counter !== -1) expect(counter).toBe((last.counter + 1) & 15);
+    last.counter = counter;
+    let at = payloadAt(ts, i);
+    if (((ts[i + 1] ?? 0) & 0x40) !== 0) {
+      expect([ts[at + 4], ts[at + 5]]).toEqual([0, 0]);
+      at += 9 + (ts[at + 8] ?? 0);
+      out.push([]);
+    }
+    out.at(-1)?.push(...ts.subarray(at, i + TS_PACKET));
+  }
+  return out;
+}
+
+describe("PES non alignés sur les images (ISO/IEC 13818-1 §2.4.3.7)", () => {
+  const every = { firstSegmentMs: 40, startSegmentMs: 40, startSegments: 99 };
+  const segments = (o: ReturnType<typeof open>) =>
+    o.order.filter((n) => n.startsWith("v_")).map((n) => o.bytes(n));
+
+  // Une fin d'un octet, d'un paquet, de plusieurs ; un AUD à cheval sur deux
+  // paquets (163 à 169 : la charge du premier en fait 163).
+  for (const tail of [
+    0, 1, 2, 130, 160, 161, 162, 163, 164, 169, 182, 183, 184, 185, 400,
+  ])
+    // prettier-ignore
+    it(`fin de ${tail} octet(s) : chaque segment finit et commence par une image entière`, () => {
+      const { images, packets } = unaligned(
+        Array.from({ length: 12 }, () => tail),
+        tail % 2 === 1,
+      );
+      const sent = packets.flat();
+      const copy = sent.map((p) => p.slice());
+      const o = open(every);
+      o.push(sent);
+      const last = { counter: -1 };
+      const got = segments(o).flatMap((ts) => elementary(ts, last));
+      expect(got.length).toBeGreaterThanOrEqual(8);
+      expect(got).toEqual(images.slice(0, got.length));
+      expect(o.damaged()).toBe(0);
+      // Les octets reçus appartiennent à l'appelant.
+      expect(sent).toEqual(copy);
+    });
+
+  it("la fin perdue d'une image l'écarte ; celle d'une image écartée ne colle à aucune autre", () => {
+    const { images, packets } = unaligned(Array.from({ length: 12 }, () => 90));
+    for (const [gone, missing] of [
+      [0, [3, 4]], // le premier paquet du PES 4 : la fin de 3, le début de 4
+      [2, [4]], // au milieu de 4 : sa fin, en tête du PES 5, est jetée
+    ] as const) {
+      const o = open(every);
+      o.push(packets.flatMap((p, n) => (n === 4 ? p.filter((_, k) => k !== gone) : p))); // prettier-ignore
+      const last = { counter: -1 };
+      const got = segments(o).flatMap((ts) => elementary(ts, last));
+      const kept = images.filter((_, n) => !missing.some((m) => m === n));
+      expect(got).toEqual(kept.slice(0, got.length));
+      expect(got.length).toBeGreaterThan(5);
     }
   });
 });
