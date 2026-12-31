@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, mode d'emploi, installation]
 tests: none
 status: stable
+order: 10
 updated: 2026-12-31
 source: "web/console"
 ---

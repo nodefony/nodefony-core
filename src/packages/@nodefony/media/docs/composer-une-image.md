@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, image, composition, incrustation]
 tests: none
 status: stable
+order: 190
 updated: 2026-12-31
 source: "switcher/layouts"
 ---

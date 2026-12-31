@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, image, mode d'emploi, transition]
 tests: none
 status: stable
+order: 60
 updated: 2026-12-31
 source: "web/mixer"
 ---

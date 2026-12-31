@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, audio, solo, auxiliaire, sortie, N-1]
 tests: none
 status: stable
+order: 120
 updated: 2026-12-31
 source: "web/console"
 ---

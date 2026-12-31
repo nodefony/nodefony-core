@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, audio, égaliseur, compresseur, limiteur]
 tests: none
 status: stable
+order: 110
 updated: 2026-12-31
 source: "web/console"
 ---

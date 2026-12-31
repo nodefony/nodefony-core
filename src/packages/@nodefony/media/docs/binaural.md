@@ -8,6 +8,7 @@ audience: [developer]
 tags: [media, audio, binaural, casque]
 tests: none
 status: stable
+order: 150
 updated: 2026-12-31
 source: "web/spatial"
 ---

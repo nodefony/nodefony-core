@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, audio, mode d'emploi, tranche]
 tests: none
 status: stable
+order: 20
 updated: 2026-12-31
 source: "web/console"
 ---

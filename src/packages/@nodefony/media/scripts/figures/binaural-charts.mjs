@@ -18,7 +18,7 @@ import { enginePath } from "./engine.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (enginePath === null) throw new Error("moteur de courbes introuvable : régler NODEFONY_CORE");
-const { rendre, nombre, PALETTE, POLICE, THEMES } = await import(
+const { rendre, nombre, POLICE, THEMES } = await import(
   pathToFileURL(enginePath).href
 );
 import { TONES, spectrum, waveform } from "./figures.mjs";
@@ -177,7 +177,7 @@ function polar(base, theme, lang, mark) {
   const T = THEMES[theme], C = TONE_OF[theme], W = WORDS[lang];
   const text = { color: T.muet, fontSize: base.font, fontFamily: POLICE };
   const angle = (i) => (((-180 + i * data.step) % 360) + 360) % 360;
-  const serie = (values) => values.map((v, i) => [v, angle(i)]).sort((a, b) => a[1] - b[1]).concat([[values[36], 360]]);
+  const serie = (values) => values.map((v, i) => [v, angle(i)]).toSorted((a, b) => a[1] - b[1]).concat([[values[36], 360]]);
   const narrow = base.sparse > 1;
   const size = base.height;
   return rendre(

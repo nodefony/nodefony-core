@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, sources, micro, camera, fichier]
 tests: none
 status: stable
+order: 170
 updated: 2026-12-31
 source: "web/sources"
 ---

@@ -171,7 +171,7 @@ function measurement(theme, lang) {
 
 
 /** Dessin 2 — le pavillon : une tête de profil, la même source devant, au-dessus et derrière, à égale distance de l'oreille. */
-function pinna(theme, lang) {
+function pinna(theme) {
   const W = 400, H = 262, k = 0.5, frame = [12.5, 12.5, 387.5, 249.5];
   const head = F.dummyHeadSide(146, 84, k, { fill: "fk", base: false });
   const [ex, ey] = head.canal, R = 104;
@@ -206,7 +206,7 @@ function inOrAround(theme, lang) {
 }
 
 /** Dessin 5 — le chemin du signal : deux voix encodées, une scène de 16 canaux, 2 canaux directs, un bus de 18, un décodeur, le casque. */
-function signalPath(theme, lang) {
+function signalPath(theme) {
   const W = 400, H = 252;
   let s = "";
   s += F.flow([[36, 62], [70, 62]]) + F.flow([[36, 127], [70, 127]]);
@@ -260,7 +260,7 @@ function when(theme, lang) {
 }
 
 /** Dessin 8 — quatre limites : devant ou derrière, la hauteur, une autre tête que la tienne, pas de suivi de la tête. */
-function limits(theme, lang) {
+function limits(theme) {
   const W = 400, H = 316, u = 2.6;
   let s = F.path("M200,14V302M14,158H386", "g", ' style="stroke-width:.8"');
   // 1 : devant ou derrière.
@@ -277,7 +277,7 @@ function limits(theme, lang) {
   // 4 : pas de suivi : la tête tourne, la source tourne avec elle.
   const t = F.headGeometry({ cx: 300, cy: 244, u }), turn = 40;
   const [sx, sy] = F.azimuthVector(turn);
-  s += '<g transform="rotate(' + turn + " 300 244)" + '">' + F.headTop(t, { shoulders: false, cross: false }) + F.headphonesTop(t) + "</g>";
+  s += '<g transform="rotate(' + turn + ' 300 244)">' + F.headTop(t, { shoulders: false, cross: false }) + F.headphonesTop(t) + "</g>";
   s += F.ghost(300, 244 - 62) + F.source(300 + 62 * sx, 244 + 62 * sy) + F.arcArrow(300, 244, 62, 8, turn - 8, "c", "fc") + F.arcArrow(300, 244, 40, 150, 190, "d", "fi");
   s += F.tag(1, 23, 25) + F.tag(2, 213, 25) + F.tag(3, 23, 173) + F.tag(4, 213, 173);
   return { svg: F.figure({ width: W, height: H, theme, id: "p8", title: "Quatre limites du binaural, en quatre vignettes",

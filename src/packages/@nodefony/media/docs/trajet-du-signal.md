@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, audio, console, bus]
 tests: none
 status: stable
+order: 80
 updated: 2026-12-31
 source: "web/console"
 ---
@@ -15,7 +16,7 @@ source: "web/console"
 
 > « Je baisse le fader et le retour baisse aussi. Pourquoi ? » Tout dépend de l'endroit où le son est pris. Cette page suit le son de l'entrée à la sortie.
 
-📍 [Média](index.md) › **Trajet du signal**
+📍 [Média](index.md) › Son › **Trajet du signal**
 
 ## Lexique
 

@@ -62,7 +62,25 @@ function band(f, lowHz, highHz, mean = false) {
 }
 
 const round1 = (v) => Math.round(v * 10) / 10;
-const out = { step: 5, itd: [], ild: [], fc: [], front: [], up: [], back: [], rate: RATE, ir: {}, levelLeft: [], levelRight: [] };
+/**
+ * Ce que ce script écrit : les mesures du décodeur, lues par les courbes.
+ * @typedef {object} IBinauralData
+ * @property {number} step - pas des azimuts, en degrés
+ * @property {number[]} itd - retard entre les oreilles, en µs, par azimut
+ * @property {number[]} ild - écart de niveau entre les oreilles, en dB, par azimut
+ * @property {number[]} fc - centres des tiers d'octave, en Hz
+ * @property {number[]} front - oreille droite, source devant, en dB par tiers d'octave
+ * @property {number[]} up - la même, source à la verticale
+ * @property {number[]} back - la même, source derrière
+ * @property {number} rate - fréquence d'échantillonnage du décodeur, en Hz
+ * @property {Record<number, { left: number[], right: number[] }>} ir - réponses impulsionnelles, par azimut
+ * @property {number[]} levelLeft - niveau reçu par l'oreille gauche, en dB, par azimut
+ * @property {number[]} levelRight - niveau reçu par l'oreille droite, en dB, par azimut
+ * @property {number[][]} map - carte fréquence × azimut de l'oreille droite, en dB
+ * @property {{ lowDb: number, highDb: number }} at90 - écarts par bande, source à +90°
+ */
+/** @type {IBinauralData} */
+const out = /** @type {IBinauralData} */ ({ step: 5, itd: [], ild: [], fc: [], front: [], up: [], back: [], rate: RATE, ir: {}, levelLeft: [], levelRight: [] });
 
 for (let azimuth = -180; azimuth <= 180; azimuth += out.step) {
   const { left, right } = ears(azimuth);

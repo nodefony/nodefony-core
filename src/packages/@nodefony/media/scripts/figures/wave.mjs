@@ -72,7 +72,6 @@ function fronts(field, { x0, x1, z0, z1, step, reference, classes }) {
   });
 }
 
-const LABELS = { fr: { m: "m" }, en: { m: "m" } };
 const french = (v, digits = 0) => v.toFixed(digits).replace(".", ",").replace("-", "−");
 
 /** Un PNG RGBA minimal (sans dépendance) : le fond de niveau, embarqué dans le SVG en data: — aucune ressource externe. */

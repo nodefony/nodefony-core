@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, audio, mode d'emploi, solo, ducking]
 tests: none
 status: stable
+order: 40
 updated: 2026-12-31
 source: "web/console"
 ---

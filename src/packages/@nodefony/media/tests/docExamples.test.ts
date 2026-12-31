@@ -6,12 +6,14 @@ import type { IBlock } from "./mediaExamples";
 
 /**
  * Un exemple de la documentation se recopie : chaque bloc `ts` des pages de
- * `docs/` compile, tel quel, contre la lib, sous les options strictes du
- * paquet (la méthode et la table des entrées du banc du skill). Un fragment
- * qui ne se compile pas seul se met en `js` ou en texte.
+ * `docs/`, et de leur traduction (`docs/en/`), compile, tel quel, contre la
+ * lib, sous les options strictes du paquet (la méthode et la table des entrées
+ * du banc du skill). Un fragment qui ne se compile pas seul se met en `js` ou
+ * en texte.
  */
 
-const BLOCKS: readonly IBlock[] = readdirSync(DOCS)
+const BLOCKS: readonly IBlock[] = ["", "en/"]
+  .flatMap((dir) => readdirSync(path.join(DOCS, dir)).map((f) => dir + f))
   .filter((f) => f.endsWith(".md"))
   .flatMap((page) =>
     split(page, readFileSync(path.join(DOCS, page), "utf8")).blocks.filter(

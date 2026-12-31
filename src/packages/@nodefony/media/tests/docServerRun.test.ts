@@ -1,5 +1,6 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import {
   mkdirSync,
   mkdtempSync,
@@ -40,11 +41,32 @@ import { DOCS, MEDIA, sourceOf, split } from "./mediaExamples";
  *
  * Par défaut la source débite quatre fois trop vite et la grâce est courte.
  * `NF_DOC_REALTIME=1` : vitesse réelle, et la configuration de la page.
+ *
+ * Sans ffmpeg (avec libx264) ou sans ffprobe, ce qui tourne s'annonce SAUTÉ,
+ * en nommant l'outil absent.
  */
 const REALTIME = process.env["NF_DOC_REALTIME"] === "1";
 const run = promisify(execFile);
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Ce que l'outil répond ; `""` s'il est absent. */
+function answer(tool: string, option: string): string {
+  try {
+    return execFileSync(tool, [option], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return "";
+  }
+}
+const MISSING: readonly string[] = [
+  ...(answer("ffmpeg", "-encoders").includes("libx264")
+    ? []
+    : ["ffmpeg avec libx264"]),
+  ...(answer("ffprobe", "-version") === "" ? ["ffprobe"] : []),
+];
 
 const blocks = (page: string, language: string): string[] =>
   split(page, readFileSync(path.join(DOCS, page), "utf8"))
@@ -234,12 +256,20 @@ async function firstPicture(ts: string): Promise<number> {
 const viewers = { first: "viewer-1", second: "viewer-2" };
 const numbers = (list: string): number[] =>
   [...list.matchAll(/seg_(\d+)\.ts/gu)].map((m) => Number(m[1]));
-/** L'encodeur de la page : le ffmpeg lancé par CE processus vers `live.m3u8`. */
-async function encoders(): Promise<number[]> {
-  const args = ["-P", String(process.pid), "-f", "live.m3u8"];
-  const { stdout } = await run("pgrep", args).catch(() => ({ stdout: "" }));
-  return stdout.split("\n").filter(Boolean).map(Number);
-}
+/** Tout ce que CE processus lance : Node l'annonce, le code de la page reste intact. */
+const children = new Set<ChildProcess>();
+const watch = (message: unknown): void => {
+  children.add((message as { process: ChildProcess }).process);
+};
+/** Les encodeurs de la page encore en vie : les ffmpeg vers `live.m3u8`. */
+const encoders = (): ChildProcess[] =>
+  [...children].filter(
+    (child) =>
+      child.pid !== undefined &&
+      child.exitCode === null &&
+      child.signalCode === null &&
+      child.spawnargs.at(-1)?.endsWith("live.m3u8") === true,
+  );
 async function until<T>(
   what: string,
   ms: number,
@@ -254,9 +284,24 @@ async function until<T>(
   }
 }
 
-describe("les pages du serveur tournent telles qu'écrites", () => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "doc-run-")));
-  const file = path.join(root, "source.ts");
+describe("les pages du serveur, sans rien lancer", () => {
+  it("les réglages montrés sont acceptés par les services", () => {
+    const live = mediaLiveConfigSchema.parse(configOf(LIVE)["live"]);
+    expect(live).toEqual(mediaLiveConfigSchema.parse({}));
+    const recordings = configOf(ARCHIVE)["recordings"];
+    expect(mediaRecordingsConfigSchema.parse(recordings)).toEqual(
+      mediaRecordingsConfigSchema.parse({}),
+    );
+  });
+});
+
+const RUNS = "les pages du serveur tournent telles qu'écrites";
+const TITLE =
+  MISSING.length === 0 ? RUNS : `${RUNS} (absent : ${MISSING.join(", ")})`;
+
+describe.skipIf(MISSING.length > 0)(TITLE, () => {
+  let root = "";
+  let file = "";
   const feeds = new Set<ChildProcess>();
   // La source en direct : `ffmpeg -re` à chaque connexion.
   const source = createServer((_req, res) => {
@@ -302,6 +347,9 @@ describe("les pages du serveur tournent telles qu'écrites", () => {
   }
 
   beforeAll(async () => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), "doc-run-")));
+    file = path.join(root, "source.ts");
+    subscribe("child_process", watch);
     await run("ffmpeg", [
       "-v",
       "error",
@@ -347,24 +395,16 @@ describe("les pages du serveur tournent telles qu'écrites", () => {
 
   afterAll(async () => {
     await app?.close();
+    unsubscribe("child_process", watch);
     for (const feed of feeds) feed.kill("SIGKILL");
     source.closeAllConnections();
     source.close();
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("les réglages montrés sont acceptés par les services", () => {
-    const live = mediaLiveConfigSchema.parse(configOf(LIVE)["live"]);
-    expect(live).toEqual(mediaLiveConfigSchema.parse({}));
-    const recordings = configOf(ARCHIVE)["recordings"];
-    expect(mediaRecordingsConfigSchema.parse(recordings)).toEqual(
-      mediaRecordingsConfigSchema.parse({}),
-    );
-  });
-
   it("le direct : partagé, relancé, arrêté après la grâce", async () => {
     expect((await get("/api/live/unknown/index.m3u8")).status).toBe(404);
-    expect(await encoders()).toEqual([]);
+    expect(encoders()).toHaveLength(0);
 
     // Deux spectateurs, un encodeur.
     const asked = Date.now();
@@ -374,8 +414,8 @@ describe("les pages du serveur tournent telles qu'écrites", () => {
     ]);
     expect([one.status, two.status]).toEqual([200, 200]);
     const openedMs = Date.now() - asked;
-    const [encoder, ...others] = await encoders();
-    expect(others).toEqual([]);
+    const [encoder, ...others] = encoders();
+    expect(others).toHaveLength(0);
     expect(lives()).toMatchObject([{ viewers: 2, present: 2, failures: 0 }]);
     const segment = /^seg_.*$/mu.exec(one.text())?.[0] ?? "";
     const piece = await get(`/api/live/stage/${segment}`);
@@ -385,7 +425,7 @@ describe("les pages du serveur tournent telles qu'écrites", () => {
     // Relance : jamais de 404, et les numéros continuent.
     const before = Math.max(...numbers((await entry(viewers.first)).text()));
     if (encoder === undefined) throw new Error("aucun encodeur");
-    process.kill(encoder, "SIGKILL");
+    encoder.kill("SIGKILL");
     const statuses = new Set<number>();
     const after = await until("la relance", 30_000, async () => {
       const list = await entry(viewers.first);
@@ -396,13 +436,14 @@ describe("les pages du serveur tournent telles qu'écrites", () => {
     });
     expect([...statuses].filter((s) => s !== 200 && s !== 503)).toEqual([]);
     expect(Math.min(...numbers(after))).toBeGreaterThan(0);
-    const [second] = await encoders();
-    expect(second).not.toBe(encoder);
+    const [second] = encoders();
+    expect(second?.pid).toBeDefined();
+    expect(second?.pid).not.toBe(encoder.pid);
 
     // Départ de tous : l'encodeur s'arrête après la grâce.
     const left = Date.now();
-    await until("l'arrêt", 40_000, async () =>
-      (await encoders()).length === 0 ? true : null,
+    await until("l'arrêt", 40_000, () =>
+      Promise.resolve(encoders().length === 0 ? true : null),
     );
     const grace = REALTIME ? 20_000 : 1_000;
     expect(Date.now() - left).toBeGreaterThanOrEqual(grace - 300);

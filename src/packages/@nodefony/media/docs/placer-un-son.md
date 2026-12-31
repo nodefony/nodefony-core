@@ -7,6 +7,7 @@ audience: [developer]
 tags: [media, audio, mode d'emploi, placement, binaural]
 tests: none
 status: stable
+order: 50
 updated: 2026-12-31
 source: "web/spatial/ui"
 ---
