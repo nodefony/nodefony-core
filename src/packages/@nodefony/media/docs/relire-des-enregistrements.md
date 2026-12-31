@@ -111,7 +111,7 @@ export class ArchiveService extends Service {
   }
 
   init(): Promise<this> {
-    // `onBoot` : les services du module média n'existent pas avant.
+    // `onBoot` : l'application démarre, le service média est prêt.
     this.module.hookKernel("onBoot", () => {
       const recordings = this.get<IMediaRecordings>("mediaRecordings");
       if (!recordings) throw new Error("@nodefony/media n'est pas chargé");

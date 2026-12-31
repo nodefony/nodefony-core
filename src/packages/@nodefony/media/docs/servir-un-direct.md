@@ -133,7 +133,7 @@ export class StageLiveService extends Service {
   }
 
   init(): Promise<this> {
-    // `onBoot` : les services du module média n'existent pas avant.
+    // `onBoot` : l'application démarre, le service média est prêt.
     this.module.hookKernel("onBoot", () => {
       const live = this.get<IMediaLive>("mediaLive");
       if (!live) throw new Error("@nodefony/media n'est pas chargé");
@@ -225,7 +225,7 @@ Tu dois voir l'image après environ cinq secondes, le temps que deux morceaux de
 
 ## Pièges
 
-- **Injecter `MediaLiveService` par `@Inject`** : ton application crée ses services avant ceux du module, le démarrage échoue. Prends-le à `onBoot`, comme à l'étape 3.
+- **Prendre le service trop tôt** : prends-le au démarrage par `this.get`, dans l'événement `onBoot`, comme à l'étape 3. Une méthode nommée `onBoot` n'est jamais appelée ; dans la classe de l'application, c'est `onKernelBoot`.
 - **Oublier `viewer`** : le service ne sait plus qui regarde ; un morceau demandé ne compte plus comme une présence, seul le manifeste compte.
 - **Une adresse de source prise dans la requête** : n'importe qui ferait ouvrir n'importe quoi à ton serveur. Garde une liste.
 - **`-c copy` ne répare rien** : si la source ne se lit pas, voir [Une vidéo ne se lit pas](video-qui-ne-se-lit-pas.md).

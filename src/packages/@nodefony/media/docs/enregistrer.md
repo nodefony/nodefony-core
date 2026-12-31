@@ -47,7 +47,7 @@ Avant de lancer REC MP4, choisis la qualité. « Haute » fait 3,5 Mbit/s, soit 
 
 Ce que tu dois voir : pendant la prise, le bouton devient « Arrêter » et affiche la durée. À l'arrêt d'un enregistrement du master, un lien « Télécharger » apparaît.
 
-Dans la console de démonstration, une prise REC MP4 est envoyée au serveur pendant qu'elle se fait. « Copie sur ce poste » en écrit aussi un fichier chez toi.
+« Copie sur ce poste » écrit la prise dans un fichier chez toi. Ton application peut aussi l'envoyer à ton serveur pendant qu'elle se fait : vois [Relire des enregistrements](relire-des-enregistrements.md).
 
 ## La vision de la lib : la sortie, rien d'autre
 

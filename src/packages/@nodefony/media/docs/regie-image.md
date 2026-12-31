@@ -66,7 +66,7 @@ vision.setLever(1, (now += 1)); // au bout : camera-2 est à l'antenne
 | --- | --- | --- |
 | `mix` | MIX | Un fondu : les deux images se mélangent. |
 | `dip` | NOIR | La sortante s'éteint, puis l'entrante monte. |
-| `wipe` | VOLET | Une image pousse l'autre. |
+| `wipe` | VOLET | Un bord traverse l'écran de gauche à droite et découvre la nouvelle image. |
 
 Le son d'une source peut suivre son image : `afvGain(id)` donne son gain pendant la transition.
 

@@ -54,11 +54,11 @@ Trois transitions se choisissent au-dessus de CUT.
 | --- | --- |
 | MIX | Les deux images mélangées. |
 | NOIR | Du noir : la première s'est éteinte, la seconde n'est pas encore montée. |
-| VOLET | Une image pousse l'autre. |
+| VOLET | La nouvelle image à gauche, l'ancienne à droite : un bord traverse l'écran et découvre la nouvelle. |
 
 ![L'écran ANTENNE au milieu d'une transition NOIR : l'écran est noir, entre les deux images.](images/transition-dip-1600.webp "NOIR, à mi-course.")
 
-![L'écran ANTENNE au milieu d'une transition VOLET : une image pousse l'autre.](images/transition-wipe-1600.webp "VOLET, à mi-course.")
+![L'écran ANTENNE au milieu d'une transition VOLET : la nouvelle image occupe la moitié gauche, l'ancienne la moitié droite.](images/transition-wipe-1600.webp "VOLET, à mi-course : le bord est au milieu de l'écran.")
 
 La durée se lit en secondes et images, à 25 images par seconde : 0:12 est une demi-seconde, 1:00 une seconde, 2:00 deux secondes.
 

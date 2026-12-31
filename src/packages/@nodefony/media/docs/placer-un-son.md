@@ -38,7 +38,7 @@ source: "web/spatial/ui"
 
 ![La fenêtre de placement : une tête vue de dessus, et les sources posées autour d'elle.](images/placement-1600.webp "La voix est à 40° à droite, à 1 m ; les autres tranches sont devant.")
 
-Tu es la tête au centre, vue de dessus, le nez vers « DEVANT ». Les deux cercles sont à 1 m et 2 m.
+Tu es la tête au centre, vue de dessus, le nez vers « DEVANT ». Les deux cercles sont à 1 m et 2 m. Deux anneaux à la couleur d'un palet disent que sa source joue en ce moment.
 
 | Réglage | Ce qu'il fait |
 | --- | --- |
