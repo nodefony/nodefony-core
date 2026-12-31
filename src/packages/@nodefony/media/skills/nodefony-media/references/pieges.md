@@ -446,6 +446,8 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
     −11 dB, mesuré). Demander `echoCancellation`, `noiseSuppression`, `autoGainControl` à faux et
     `suppressLocalAudioPlayback` — sans ce dernier, le son a 277 ms de retard au lieu de 43.
   - **Un Chrome lancé muet (`--mute-audio`) capture du silence**, sans erreur.
+  - **Un Chrome sans écran refuse un départ en cours de vidéo** (`start` : erreur 5 du lecteur), alors qu'une
+    fenêtre visible le lit. Vérifier ce cas avec une fenêtre.
   - **Une fenêtre par geste** : `prepare()` avant, `open` dans le clic ; deux ouvertures dans le
     même geste, la seconde est bloquée (`denied`, `blocked`).
   - **La demande de partage part de la page qui est DEVANT** : c'est la scène qui la fait, dans son
