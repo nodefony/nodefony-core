@@ -2,11 +2,11 @@
 /**
  * Produit TOUTES les images de la documentation média, d'une seule commande :
  *
- * @usage node <chemin>/build.mjs — écrit docs/images/*.svg (clair et sombre)
+ * @usage npx tsx <chemin>/build.mjs — écrit docs/images/*.svg (clair et sombre)
  *
  * Les planches (figures.mjs, binaural-plates.mjs, wave.mjs) sont du calcul pur. Les courbes
- * (binaural-charts.mjs) passent par le moteur Apache ECharts du core, que engine.mjs
- * retrouve.
+ * (binaural-charts.mjs, desk-charts.mjs) passent par le moteur Apache ECharts du core, que
+ * engine.mjs retrouve. Celles de la console lisent la lib (lib.mjs), en TypeScript : d'où tsx.
  *
  * Noms : <nom>.light.svg et <nom>.dark.svg. Une image dont le texte change avec la langue (G et D,
  * la virgule de « 1,2 m », les mots d'une courbe) sort en <nom>-fr et <nom>-en, titre et description
@@ -76,8 +76,10 @@ const SHELVED = /^binaural-(carte|courbe-oreilles)-/;
 
 /** Les courbes : nom du fichier → SVG. Demande le moteur du core. */
 export async function renderCharts() {
-  const module = await import(pathToFileURL(path.join(here, "./binaural-charts.mjs")).href);
-  return new Map([...module.images].filter(([name]) => !SHELVED.test(name)));
+  const binaural = await import(pathToFileURL(path.join(here, "./binaural-charts.mjs")).href);
+  // Ces courbes lisent la lib, en TypeScript : tsx, ou vitest.
+  const desk = await import(pathToFileURL(path.join(here, "./desk-charts.mjs")).href);
+  return new Map([...[...binaural.images].filter(([name]) => !SHELVED.test(name)), ...desk.images]);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

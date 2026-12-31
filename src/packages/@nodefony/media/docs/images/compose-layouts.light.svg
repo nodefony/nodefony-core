@@ -1,63 +1,63 @@
-<svg role="img" aria-label="side, grid, main, corner" aria-description="Quatre cadres 16:9 : deux images côte à côte ; quatre en grille 2 × 2 ; une grande à gauche et deux petites en colonne ; une image plein cadre et une petite dans le coin en bas à droite." width="640" height="132" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 640 132">
-<rect width="640" height="132" x="0" y="0" fill="none"></rect>
-<path d="M13 14l140 0l0 78.8l-140 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr24-cls-92"></path>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="83" y="112.75" fill="#1a1d21">&quot;side&quot;</text>
-<path d="M170 14l140 0l0 78.8l-140 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr24-cls-92"></path>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="240" y="112.75" fill="#1a1d21">&quot;grid&quot;</text>
-<path d="M327 14l140 0l0 78.8l-140 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr24-cls-92"></path>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="397" y="112.75" fill="#1a1d21">&quot;main&quot;</text>
-<path d="M484 14l140 0l0 78.8l-140 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr24-cls-92"></path>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="554" y="112.75" fill="#1a1d21">&quot;corner&quot;</text>
-<path d="M13 14l70 0l0 78.8l-70 0Z" fill="#0072B2" fill-opacity="0.22" class="zr24-cls-93"></path>
-<path d="M13 14l70 0l0 78.8l-70 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr24-cls-92"></path>
-<path d="M170 14l70 0l0 39.4l-70 0Z" fill="#0072B2" fill-opacity="0.22" class="zr24-cls-93"></path>
-<path d="M170 14l70 0l0 39.4l-70 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr24-cls-92"></path>
-<path d="M327 14l93.3 0l0 78.8l-93.3 0Z" fill="#0072B2" fill-opacity="0.22" class="zr24-cls-93"></path>
-<path d="M327 14l93.3 0l0 78.8l-93.3 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr24-cls-92"></path>
-<path d="M484 14l140 0l0 78.8l-140 0Z" fill="#0072B2" fill-opacity="0.22" class="zr24-cls-93"></path>
-<path d="M484 14l140 0l0 78.8l-140 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr24-cls-92"></path>
-<path d="M83 14l70 0l0 78.8l-70 0Z" fill="#D55E00" fill-opacity="0.22" class="zr24-cls-94"></path>
-<path d="M83 14l70 0l0 78.8l-70 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr24-cls-92"></path>
-<path d="M240 14l70 0l0 39.4l-70 0Z" fill="#D55E00" fill-opacity="0.22" class="zr24-cls-94"></path>
-<path d="M240 14l70 0l0 39.4l-70 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr24-cls-92"></path>
-<path d="M420.3 14l46.7 0l0 39.4l-46.7 0Z" fill="#D55E00" fill-opacity="0.22" class="zr24-cls-94"></path>
-<path d="M420.3 14l46.7 0l0 39.4l-46.7 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr24-cls-92"></path>
-<path d="M577.1 66.4l42 0l0 23.6l-42 0Z" fill="#D55E00" fill-opacity="0.22" class="zr24-cls-94"></path>
-<path d="M577.1 66.4l42 0l0 23.6l-42 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr24-cls-92"></path>
-<path d="M170 53.4l70 0l0 39.4l-70 0Z" fill="#009E73" fill-opacity="0.22" class="zr24-cls-95"></path>
-<path d="M170 53.4l70 0l0 39.4l-70 0Z" fill="none" pointer-events="visible" stroke="#009E73" class="zr24-cls-92"></path>
-<path d="M420.3 53.4l46.7 0l0 39.4l-46.7 0Z" fill="#009E73" fill-opacity="0.22" class="zr24-cls-95"></path>
-<path d="M420.3 53.4l46.7 0l0 39.4l-46.7 0Z" fill="none" pointer-events="visible" stroke="#009E73" class="zr24-cls-92"></path>
-<path d="M240 53.4l70 0l0 39.4l-70 0Z" fill="#CC79A7" fill-opacity="0.22" class="zr24-cls-96"></path>
-<path d="M240 53.4l70 0l0 39.4l-70 0Z" fill="none" pointer-events="visible" stroke="#CC79A7" class="zr24-cls-92"></path>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="48" y="53.375" fill="#1a1d21">1</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="118" y="53.375" fill="#1a1d21">2</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="205" y="33.6875" fill="#1a1d21">1</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="275" y="33.6875" fill="#1a1d21">2</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="205" y="73.0625" fill="#1a1d21">3</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="275" y="73.0625" fill="#1a1d21">4</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="373.6666666666667" y="53.375" fill="#1a1d21">1</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="443.6666666666667" y="33.6875" fill="#1a1d21">2</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="443.6666666666667" y="73.0625" fill="#1a1d21">3</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="554" y="53.375" fill="#1a1d21">1</text>
-<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="598.1" y="78.18124999999999" fill="#1a1d21">2</text>
+<svg role="img" aria-label="side, grid, main, corner" aria-description="Quatre cadres 16:9 : deux images côte à côte ; quatre en grille 2 × 2 ; une grande à gauche et deux petites en colonne ; une image plein cadre et une petite dans le coin en bas à droite." width="380" height="285" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 380 285">
+<rect width="380" height="285" x="0" y="0" fill="none"></rect>
+<path d="M13 12l168 0l0 94.5l-168 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr36-cls-986"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="97" y="126.5" fill="#1a1d21">&quot;side&quot;</text>
+<path d="M199 12l168 0l0 94.5l-168 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr36-cls-986"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="283" y="126.5" fill="#1a1d21">&quot;grid&quot;</text>
+<path d="M13 150.5l168 0l0 94.5l-168 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr36-cls-986"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="97" y="265" fill="#1a1d21">&quot;main&quot;</text>
+<path d="M199 150.5l168 0l0 94.5l-168 0Z" fill="none" pointer-events="visible" stroke="#6b7280" stroke-width="0.5" class="zr36-cls-986"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="283" y="265" fill="#1a1d21">&quot;corner&quot;</text>
+<path d="M13 12l84 0l0 94.5l-84 0Z" fill="#0072B2" fill-opacity="0.22" class="zr36-cls-987"></path>
+<path d="M13 12l84 0l0 94.5l-84 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr36-cls-986"></path>
+<path d="M199 12l84 0l0 47.3l-84 0Z" fill="#0072B2" fill-opacity="0.22" class="zr36-cls-987"></path>
+<path d="M199 12l84 0l0 47.3l-84 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr36-cls-986"></path>
+<path d="M13 150.5l112 0l0 94.5l-112 0Z" fill="#0072B2" fill-opacity="0.22" class="zr36-cls-987"></path>
+<path d="M13 150.5l112 0l0 94.5l-112 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr36-cls-986"></path>
+<path d="M199 150.5l168 0l0 94.5l-168 0Z" fill="#0072B2" fill-opacity="0.22" class="zr36-cls-987"></path>
+<path d="M199 150.5l168 0l0 94.5l-168 0Z" fill="none" pointer-events="visible" stroke="#0072B2" class="zr36-cls-986"></path>
+<path d="M97 12l84 0l0 94.5l-84 0Z" fill="#D55E00" fill-opacity="0.22" class="zr36-cls-988"></path>
+<path d="M97 12l84 0l0 94.5l-84 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr36-cls-986"></path>
+<path d="M283 12l84 0l0 47.3l-84 0Z" fill="#D55E00" fill-opacity="0.22" class="zr36-cls-988"></path>
+<path d="M283 12l84 0l0 47.3l-84 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr36-cls-986"></path>
+<path d="M125 150.5l56 0l0 47.3l-56 0Z" fill="#D55E00" fill-opacity="0.22" class="zr36-cls-988"></path>
+<path d="M125 150.5l56 0l0 47.3l-56 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr36-cls-986"></path>
+<path d="M310.7 213.3l50.4 0l0 28.4l-50.4 0Z" fill="#D55E00" fill-opacity="0.22" class="zr36-cls-988"></path>
+<path d="M310.7 213.3l50.4 0l0 28.4l-50.4 0Z" fill="none" pointer-events="visible" stroke="#D55E00" class="zr36-cls-986"></path>
+<path d="M199 59.3l84 0l0 47.3l-84 0Z" fill="#009E73" fill-opacity="0.22" class="zr36-cls-989"></path>
+<path d="M199 59.3l84 0l0 47.3l-84 0Z" fill="none" pointer-events="visible" stroke="#009E73" class="zr36-cls-986"></path>
+<path d="M125 197.8l56 0l0 47.3l-56 0Z" fill="#009E73" fill-opacity="0.22" class="zr36-cls-989"></path>
+<path d="M125 197.8l56 0l0 47.3l-56 0Z" fill="none" pointer-events="visible" stroke="#009E73" class="zr36-cls-986"></path>
+<path d="M283 59.3l84 0l0 47.3l-84 0Z" fill="#CC79A7" fill-opacity="0.22" class="zr36-cls-990"></path>
+<path d="M283 59.3l84 0l0 47.3l-84 0Z" fill="none" pointer-events="visible" stroke="#CC79A7" class="zr36-cls-986"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="55" y="59.25" fill="#1a1d21">1</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="139" y="59.25" fill="#1a1d21">2</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="241" y="35.625" fill="#1a1d21">1</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="325" y="35.625" fill="#1a1d21">2</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="241" y="82.875" fill="#1a1d21">3</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="325" y="82.875" fill="#1a1d21">4</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="69" y="197.75" fill="#1a1d21">1</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="153" y="174.125" fill="#1a1d21">2</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="153" y="221.375" fill="#1a1d21">3</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="283" y="197.75" fill="#1a1d21">1</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" x="335.91999999999996" y="227.5175" fill="#1a1d21">2</text>
 <style ><![CDATA[
-.zr24-cls-92:hover {
+.zr36-cls-986:hover {
 cursor:pointer;
 }
-.zr24-cls-93:hover {
+.zr36-cls-987:hover {
 cursor:pointer;
 fill:rgba(0,125,195,1);
 }
-.zr24-cls-94:hover {
+.zr36-cls-988:hover {
 cursor:pointer;
 fill:rgba(234,103,0,1);
 }
-.zr24-cls-95:hover {
+.zr36-cls-989:hover {
 cursor:pointer;
 fill:rgba(0,173,126,1);
 }
-.zr24-cls-96:hover {
+.zr36-cls-990:hover {
 cursor:pointer;
 fill:rgba(224,133,183,1);
 }

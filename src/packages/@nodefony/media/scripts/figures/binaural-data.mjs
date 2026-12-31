@@ -15,8 +15,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sphericalHarmonics } from "../model/spatial.ts";
-import { KU100 } from "../web/spatial/ku100.ts";
+import { KU100, sphericalHarmonics } from "./lib.mjs";
 
 const RATE = KU100.sampleRate;
 const TAPS = KU100.left[0].length;
