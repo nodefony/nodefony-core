@@ -9,7 +9,7 @@ topic: media-api
 audience: [developer]
 tags: [media, api, reference]
 tests: none
-status: stable
+status: experimental
 order: 280
 updated: 2026-12-31
 source: "nodefony"

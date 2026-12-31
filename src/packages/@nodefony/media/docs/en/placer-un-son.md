@@ -9,7 +9,7 @@ topic: media-placer-un-son
 audience: [developer]
 tags: [media, audio, user guide, placement, binaural]
 tests: none
-status: stable
+status: experimental
 order: 50
 updated: 2026-12-31
 source: "web/spatial/ui"

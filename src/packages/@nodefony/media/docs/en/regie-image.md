@@ -10,7 +10,7 @@ topic: media-regie-image
 audience: [developer]
 tags: [media, picture, vision mixer, transition]
 tests: none
-status: stable
+status: experimental
 order: 180
 updated: 2026-12-31
 source: "switcher"

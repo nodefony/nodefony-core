@@ -9,7 +9,7 @@ topic: media-composer-une-image
 audience: [developer]
 tags: [media, picture, composition, picture-in-picture]
 tests: none
-status: stable
+status: experimental
 order: 190
 updated: 2026-12-31
 source: "switcher/layouts"

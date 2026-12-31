@@ -7,7 +7,7 @@ topic: media-binaural
 audience: [developer]
 tags: [media, audio, binaural, casque]
 tests: none
-status: stable
+status: experimental
 order: 150
 updated: 2026-12-31
 source: "web/spatial"

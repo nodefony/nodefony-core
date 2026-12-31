@@ -7,7 +7,7 @@ topic: media-premier-son
 audience: [developer]
 tags: [media, audio, console]
 tests: none
-status: stable
+status: experimental
 order: 90
 updated: 2026-12-31
 source: "web/console"

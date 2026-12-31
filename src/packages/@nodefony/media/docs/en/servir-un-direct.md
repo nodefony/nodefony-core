@@ -9,7 +9,7 @@ topic: media-servir-direct
 audience: [developer]
 tags: [media, server, live, hls, ffmpeg]
 tests: none
-status: stable
+status: experimental
 order: 240
 updated: 2026-12-31
 source: "nodefony/service"

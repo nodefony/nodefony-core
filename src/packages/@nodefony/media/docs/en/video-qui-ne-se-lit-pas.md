@@ -9,7 +9,7 @@ topic: media-video-refusee
 audience: [developer]
 tags: [media, video, codec, troubleshooting]
 tests: none
-status: stable
+status: experimental
 order: 230
 updated: 2026-12-31
 source: "web/player"

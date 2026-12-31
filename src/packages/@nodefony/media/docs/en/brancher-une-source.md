@@ -9,7 +9,7 @@ topic: media-brancher-une-source
 audience: [developer]
 tags: [media, audio, user guide, source, level]
 tests: none
-status: stable
+status: experimental
 order: 30
 updated: 2026-12-31
 source: "web/sources"

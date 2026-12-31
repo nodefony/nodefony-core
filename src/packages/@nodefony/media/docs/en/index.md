@@ -9,7 +9,7 @@ topic: media-media
 audience: [developer]
 tags: [media, audio, video, console, vision mixer]
 tests: none
-status: stable
+status: experimental
 order: 0
 updated: 2026-12-31
 source: "index.ts"

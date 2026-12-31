@@ -9,7 +9,7 @@ topic: media-diagnostiquer
 audience: [developer]
 tags: [media, troubleshooting, measurement]
 tests: none
-status: stable
+status: experimental
 order: 270
 updated: 2026-12-31
 source: "skill/scripts"

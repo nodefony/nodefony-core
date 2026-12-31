@@ -9,7 +9,7 @@ topic: media-solo-et-duck
 audience: [developer]
 tags: [media, audio, user guide, solo, ducking]
 tests: none
-status: stable
+status: experimental
 order: 40
 updated: 2026-12-31
 source: "web/console"

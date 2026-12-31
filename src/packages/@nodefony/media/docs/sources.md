@@ -6,7 +6,7 @@ topic: media-sources
 audience: [developer]
 tags: [media, sources, micro, camera, fichier]
 tests: none
-status: stable
+status: experimental
 order: 170
 updated: 2026-12-31
 source: "web/sources"

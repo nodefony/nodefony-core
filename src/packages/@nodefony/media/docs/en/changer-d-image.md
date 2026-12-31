@@ -9,7 +9,7 @@ topic: media-changer-d-image
 audience: [developer]
 tags: [media, picture, user guide, transition]
 tests: none
-status: stable
+status: experimental
 order: 60
 updated: 2026-12-31
 source: "web/mixer"

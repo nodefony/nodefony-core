@@ -9,7 +9,7 @@ topic: media-ecoutes-et-sorties
 audience: [developer]
 tags: [media, audio, solo, auxiliary, output, mix-minus]
 tests: none
-status: stable
+status: experimental
 order: 120
 updated: 2026-12-31
 source: "web/console"

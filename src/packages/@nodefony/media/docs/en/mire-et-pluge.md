@@ -9,7 +9,7 @@ topic: media-mire-et-pluge
 audience: [developer]
 tags: [media, picture, color bars, PLUGE]
 tests: none
-status: stable
+status: experimental
 order: 200
 updated: 2026-12-31
 source: "generate"

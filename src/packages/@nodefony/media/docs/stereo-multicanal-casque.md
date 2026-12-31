@@ -6,7 +6,7 @@ topic: media-stereo-multicanal-casque
 audience: [developer]
 tags: [media, audio, stéréo, 5.1, 7.1, casque]
 tests: none
-status: stable
+status: experimental
 order: 140
 updated: 2026-12-31
 source: "web/spatial"

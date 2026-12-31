@@ -10,7 +10,7 @@ topic: media-tete-artificielle
 audience: [developer]
 tags: [media, audio, binaural, decoder]
 tests: none
-status: stable
+status: experimental
 order: 160
 updated: 2026-12-31
 source: "web/spatial"

@@ -6,7 +6,7 @@ topic: media-reglages-webassembly
 audience: [developer]
 tags: [media, configuration, webassembly, audioworklet]
 tests: none
-status: stable
+status: experimental
 order: 290
 updated: 2026-12-31
 source: "nodefony/config.ts"

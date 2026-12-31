@@ -6,7 +6,7 @@ topic: media-formats-normes
 audience: [developer]
 tags: [media, formats, codecs, normes]
 tests: none
-status: stable
+status: experimental
 order: 260
 updated: 2026-12-31
 source: "format"

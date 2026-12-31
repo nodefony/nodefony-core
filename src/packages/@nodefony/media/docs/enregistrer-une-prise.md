@@ -6,7 +6,7 @@ topic: media-enregistrer-prise
 audience: [developer]
 tags: [media, enregistrement, mp4]
 tests: none
-status: stable
+status: experimental
 order: 210
 updated: 2026-12-31
 source: "web/capture"

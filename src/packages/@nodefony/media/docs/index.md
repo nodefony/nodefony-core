@@ -6,7 +6,7 @@ topic: media-media
 audience: [developer]
 tags: [media, audio, vidéo, console, régie]
 tests: none
-status: stable
+status: experimental
 order: 0
 updated: 2026-12-31
 source: "index.ts"

@@ -6,7 +6,7 @@ topic: media-composer-une-image
 audience: [developer]
 tags: [media, image, composition, incrustation]
 tests: none
-status: stable
+status: experimental
 order: 190
 updated: 2026-12-31
 source: "switcher/layouts"

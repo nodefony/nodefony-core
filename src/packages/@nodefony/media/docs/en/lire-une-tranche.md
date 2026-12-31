@@ -9,7 +9,7 @@ topic: media-lire-une-tranche
 audience: [developer]
 tags: [media, audio, user guide, channel strip]
 tests: none
-status: stable
+status: experimental
 order: 20
 updated: 2026-12-31
 source: "web/console"

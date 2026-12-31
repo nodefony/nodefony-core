@@ -9,7 +9,7 @@ topic: media-lecteur
 audience: [developer]
 tags: [media, player, hls, video]
 tests: none
-status: stable
+status: experimental
 order: 220
 updated: 2026-12-31
 source: "web/player"
