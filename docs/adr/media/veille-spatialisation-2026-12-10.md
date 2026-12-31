@@ -1,3 +1,10 @@
+---
+title: "Veille technique — spatialisation et sortie multicanale de @nodefony/media/web"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille technique — spatialisation et sortie multicanale de `@nodefony/media/web`
 
 Date : 10 décembre 2026.

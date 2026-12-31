@@ -76,7 +76,7 @@
 
 ## Le direct
 
-Ce que le relais sert (`createHlsLiveRelay`, `api.md`), ce que l'application tient autour (la réception, l'encodeur, les spectateurs), et ce que le lecteur en fait.
+Ce que le relais sert (`createHlsLiveRelay`, [`api/server.md`](api/server.md)), ce que l'application tient autour (la réception, l'encodeur, les spectateurs), et ce que le lecteur en fait.
 
 | Symptôme                                                                    | Cause                                                                                                                                                                                                                                                                                                           | Geste                                                                                                                                                                                                                                                                                                                                                                        | Preuve |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -95,7 +95,7 @@ source, arrêt d'ffmpeg, segments réutilisés, journal d'ffmpeg) : `ffmpeg.md` 
 
 ## hls.js à la main — ce que `createPlayer` fait déjà
 
-Préfère `createPlayer` ou `<nodefony-player>` (§ 6 du `SKILL.md`). Si tu écris malgré tout ton
+Préfère `createPlayer` ou `<nodefony-player>` (§ 4 « Lire » du `SKILL.md`). Si tu écris malgré tout ton
 lecteur hls.js, chacune de ces lignes a coûté une panne sans message :
 
 - **La version complète**, pas la « light » : celle-ci ignore les rendus son alternatifs
@@ -142,8 +142,8 @@ lecteur hls.js, chacune de ces lignes a coûté une panne sans message :
 ## Désentrelacer au client (GPU)
 
 Quand le serveur copie la vidéo, c'est le navigateur qui désentrelace : `deinterlace(video, canvas,
-options)` de `@nodefony/media/web/video` (le geste : § 6 du `SKILL.md` ; les options et
-l'état : `api.md`). Ce qu'elle fait (**C** : mesurer sur ta cible avant de l'activer) :
+options)` de `@nodefony/media/web/video` (le geste : [`lecteur.md`](lecteur.md) « Lire » ; les options et
+l'état : [`api/web-player.md`](api/web-player.md)). Ce qu'elle fait (**C** : mesurer sur ta cible avant de l'activer) :
 
 - **algorithme** : `bwdif` d'ffmpeg (la structure de yadif, le filtre à trois trames `w3fdif`),
   transposé en shader WebGL 2 (repli WebGL 1), en mode `send_field` : deux images de sortie par
@@ -169,7 +169,7 @@ livre, chrominance traitée par une variante courte : son rendu dans un navigate
 à juger à l'écran.
 
 Sur un GPU faible ou non mesuré, ne pas l'activer par défaut : mesurer d'abord (`status().cpuMs`,
-`status().rate`). Un processeur peu occupé ne dit rien du GPU. Mesuré sur un VideoCore IV
+`status().outputsPerFrame`). Un processeur peu occupé ne dit rien du GPU. Mesuré sur un VideoCore IV
 (Raspberry Pi 3), SD entrelacée, canvas en plein écran : ~1 ms de processeur par trame, mais
 ~4 images/s affichées et ~85 % en retard. Ce GPU ne suit pas, il faut désentrelacer au serveur.
 **C**
@@ -203,4 +203,4 @@ navigateur refuse) garde le lecteur pour le SON et l'horloge, et passe par trois
 `hlsConfig.pLoader` (manifeste réécrit en son seul : la variante pointe sur une piste son),
 `hlsAttach` (l'origine des temps, `INIT_PTS_FOUND` : temps du média = (PTS − `initPTS`) /
 `timescale`), `frames` (ses images, pour le chien de garde) ; l'image se dessine par
-`canvasRenderer` de l'élément, calée sur `video.currentTime` ([`api.md`](api.md)).
+`canvasRenderer` de l'élément, calée sur `video.currentTime` ([`api/web-player.md`](api/web-player.md)).

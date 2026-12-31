@@ -1,3 +1,10 @@
+---
+title: "Veille — les sorties de la console : son, image, réseau"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — les sorties de la console : son, image, réseau
 
 _Veille du 2026-12-21, faite par trois recherches web bornées (budget d'appels fixé), recoupées avec l'état de la lib. Sujet : ce qu'est une SORTIE d'une console de régie (familles, format, retard, mesure, destination), ce que le navigateur permet pour l'envoyer vers un appareil, un écran ou le réseau, et les tolérances de calage son/image. « Vérifié » : texte de la source primaire lu (spec, norme, manuel, code source, tracker). « Rapporté » : vu seulement dans un extrait de recherche ou une source secondaire. Rien ici n'est encore une décision : l'ADR tranchera._

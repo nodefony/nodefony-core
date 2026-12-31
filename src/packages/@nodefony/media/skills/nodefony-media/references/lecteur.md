@@ -1,7 +1,59 @@
 # Lire et servir la vidéo — le détail
 
-> **Maintenance** : vérité courante, jamais un journal — comme le `SKILL.md`, dont cette page
-> porte le détail (§ 6).
+> **Maintenance** : vérité courante, jamais un journal. Le `SKILL.md` mène ici ; cette page porte
+> le détail du lecteur et de ce qu'on lui sert.
+
+## Lire : `<nodefony-player>`
+
+Ne réécris pas un lecteur hls.js : `<nodefony-player>` choisit le moteur (HLS natif sur Safari,
+hls.js ailleurs), relance, surveille l'image, change de langue, tient le différé du direct, la
+télécommande, et rend chaque panne **codée**.
+
+**hls.js n'est pas embarqué** : le moteur l'importe à la demande (`import("hls.js")`, version
+**complète** 1.7.x — la variante `light` ignore les langues). Le paquet le déclare en dépendance
+_peer_ **optionnelle** : l'application qui lit du HLS l'installe elle-même (`hls.js@^1.7.4`).
+Sans lui, un empaqueteur refuse l'import au build ; sinon la lecture hors Safari tombe en
+`network` (détail `engine-load`) dès le premier chargement.
+`options.loadHls` charge une autre version ou un autre découpage.
+
+La recette compilée (départ avec le son, repli muet, bouton « Activer le son ») :
+[`recettes.md`](recettes.md) « Un lecteur HLS ».
+
+- **Attributs** : `src`, `type`, `live`, `entry`, `paff`, `audio-lang`, `autoplay`, `muted`,
+  `controls`, `keep-frame`.
+  Les réglages riches passent par la propriété `options` (`timeshift`, `retries`, `hlsConfig`…).
+  Un attribut (sauf `muted` et `controls`) ou `options` changé reconstruit le lecteur au
+  microtâche suivant ; `load()` le fait tout de suite. Le détail : [`api/web-player.md`](api/web-player.md).
+- **Sans `controls` ni commandes posées dans le slot `controls`**, l'élément n'est qu'une
+  surface : ni focus, ni touches, ni clic — les gestes sont à l'application.
+- **Pannes** : `error` après `retries` relances (5 par défaut), `e.detail.reason` ∈ `unsupported`,
+  `network`, `decode`, `no-picture`, `stalled`. Un `decode` avant toute image n'a droit qu'à UNE
+  relance : un flux que le navigateur ne sait pas décoder (PAFF dans Chrome) ne se décode pas
+  mieux au cinquième essai.
+- **Direct en pause** : sans réglage, la reprise repart AU DIRECT passé la latence tolérée par
+  hls.js. Pour reprendre où l'image s'est arrêtée : `options = { timeshift: 60 }` (secondes) —
+  la suite continue de se charger pendant la pause ; mémoire = débit × durée (HD ≈ 1 Mo/s) ;
+  hls.js seulement. Pause longue : `suspend()` (la dernière image reste, plus rien ne se charge),
+  puis `reload()` à la reprise.
+- **Langue** : `audio-lang` dès le départ ; `setAudioTrack(id | langue)` bascule à chaud.
+  Chrome n'a pas `video.audioTracks` : lire `state.audioTracks`.
+- **Un fichier MP4 et ses sous-titres** : `src` hors `.m3u8` (ou `type="video/mp4"`) → moteur
+  `file`. Chrome ne montre PAS seul une piste `tx3g` (mesuré) : la lib la lit et la pose ;
+  `state.textTracks`, `setTextTrack(id | langue | null)`. Il faut un serveur à plages (`206`) et,
+  hors origine, `Access-Control-Expose-Headers: Content-Range` — sinon pas de sous-titres, sans
+  erreur (mesuré). HLS : pas de sous-titres.
+- **Désentrelacer** : `el.canvasRenderer = (video, canvas) => deinterlace(video, canvas, …)` ; le
+  canvas prend le format d'affichage (`videoWidth / videoHeight`, pixels non carrés compris),
+  `--nodefony-player-aspect` le force.
+- **Le son vers la console** : `media.audio.attach(el.video, "mse")` une fois la source posée
+  (après `firstframe`), moteur `hlsjs` seulement (`state.engine`) ; HLS natif : pas de mesure.
+- **Pas d'écran noir au zap** : `keep-frame` — la dernière image reste jusqu'à la suivante
+  (aussi aux reprises et aux déplacements) ; `data-frame-kept` sur l'hôte pendant ce temps. Une
+  `<video>` seule devient noire dès que sa source change (mesuré).
+- **Zap lent** : mesurer avant de toucher — `state.timeline` (manifeste, premier segment, remis au
+  décodeur, première image, en ms) et le temps d'ouverture côté serveur ([`video.md`](video.md) « Le direct »).
+- **Borne dédiée** (télévision, kiosque) sans personne pour un geste : le navigateur se lance avec
+  `--autoplay-policy=no-user-gesture-required` — un réglage de déploiement, pas de la lib.
 
 ## Par-dessus le lecteur : guide, menus — télécommande, pointeur, plein écran
 
@@ -72,58 +124,18 @@ chaque ligne ci-dessous se détecte en une commande, et coûte une demi-journée
 | est **rejoint en direct** sans IDR          | Chrome, selon l'instant : écran noir ~2 s puis arrêt, ou `PIPELINE_ERROR_DECODE`                                                                   | un nouvel essai ; ne jamais classer le flux PAFF ou cassé sur cette seule erreur                           |
 | vient d'une autre origine                   | hls.js : erreur réseau ; Web Audio : silence                                                                                                       | CORS sur manifestes ET segments (`hls-check.mjs --origin`)                                                 |
 
-## Servir un enregistrement : l'assistant
+## Servir un enregistrement
 
-`createHlsAssistant` sert une VOD HLS tirée d'un fichier MPEG-TS (ou M2TS) et de ses images clés,
-au contrat du lecteur : capacité PAFF (`paff=`), segment d'arrivée réparé (`entry=1&at=`),
-premier segment court (2 s) et segment suivant lu d'avance. Une instance pour l'application, dans
-un service :
+**Dans une application Nodefony : `MediaRecordingsService`**, livré par le module. La recette
+complète (service, contrôleur, plages) : [`api/nodefony.md`](api/nodefony.md) « Relire des
+enregistrements ». Côté page : `<nodefony-player src="…/42/index.m3u8" entry controls>`.
 
-```ts
-import { createHlsAssistant } from "@nodefony/media/server";
-import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
-
-readonly #hls = createHlsAssistant({
-  // `null` : inconnu (404). Les octets viennent de l'application : fichier, disque réseau…
-  open: async (id) => {
-    const rec = await this.recordings.find(id);
-    if (rec === null) return null;
-    return {
-      bytes: { size: rec.size, read: (from, to) => readRange(rec.path, from, to) }, // [from, to) entiers
-      keyframes: rec.keyframes, // { ms, offset }[] croissants : l'index de l'enregistreur
-      packet: 188, // 192 pour un M2TS
-    };
-  },
-});
-
-hls(id: string, file: string, query: HlsQuery, range?: string): Promise<IHlsReply> {
-  return this.#hls.respond(id, file, query, range); // file : `index.m3u8` ou `{n}.ts`
-}
-async remove(id: string): Promise<void> {
-  /* … effacer l'enregistrement … */
-  this.#hls.forget(id); // effacé ou modifié : oublier ce qui en est retenu
-}
-```
-
-Un contrôleur Nodefony ne reçoit pas la `Request` Fetch (donc pas `handle(request)`) : il passe
-ses `@Param`/`@Query` à `respond` et rend une `Response`, ce qu'un contrôleur peut rendre :
-
-```ts
-@route("recording-hls", { path: "/hls/{id}/{file}", method: "GET" })
-async hls(
-  @Param("id") id: string,
-  @Param("file") file: string,
-  @Query("paff") paff?: string,
-  @Query("entry") entry?: string,
-  @Query("at") at?: string,
-  @Headers("range") range?: string, // Safari et l'iPhone lisent les segments par plages
-) {
-  const r = await this.recordings.hls(id, file, { paff, entry, at }, range);
-  return new Response(r.body, { status: r.status, headers: r.headers });
-}
-```
-
-Côté page : `<nodefony-player src="…/hls/42/index.m3u8" entry controls>`.
+Le service s'appuie sur `createHlsAssistant` (`@nodefony/media/server`,
+[`api/server.md`](api/server.md)), qu'un serveur sans Nodefony appelle directement
+(`handle(request)` pour une `Request` Fetch, `respond(id, file, query, range)` sinon). Il sert une
+VOD HLS tirée d'un fichier MPEG-TS (ou M2TS) et de ses images clés, au contrat du lecteur :
+capacité PAFF (`paff=`), segment d'arrivée réparé (`entry=1&at=`), premier segment court (2 s) et
+segment suivant lu d'avance.
 
 - **PAFF** : détecté sur le début du fichier (`fieldCoded`). Un navigateur qui déclare `none`
   (ou rien) reçoit la variante ré-encodée si l'application la fournit (`reencode`, son processus
@@ -134,53 +146,34 @@ Côté page : `<nodefony-player src="…/hls/42/index.m3u8" entry controls>`.
   ~7,7 Mo par heure). En production (format `json`), l'alléger par
   `log.requestLogger.sampleRate` ou `log.requestLogger.nominal` dans la configuration du kernel.
 
-## Servir un direct : le relais
+## Servir un direct
 
-Un encodeur (ffmpeg, la régie, la diffusion reçue) écrit un direct HLS dans un dossier ;
-`createHlsLiveRelay` le sert au contrat du lecteur. Il réduit les URI des listes à leur nom et y
-recopie `paff=`. Il attend `readySegments` segments avant de donner le premier manifeste. Il
-sert la variante d'une source PAFF (TS ou fMP4) à `none` et la copie fMP4 réassemblée à `merged`, et répare le segment d'arrivée (`entry=1&at=<ms>`)
-seulement si l'on n'y entre pas par une IDR de tête. **Un flux conforme passe octet pour octet** : rien
-n'est lu au-delà des en-têtes.
+**Dans une application Nodefony : `MediaLiveService`**, livré par le module : un direct par clé,
+partagé entre spectateurs, présence, places, relance de l'encodeur, arrêt. La recette complète
+(service, producteur, contrôleur) : [`api/nodefony.md`](api/nodefony.md) « Servir un direct ».
+Côté page : `<nodefony-player src="…/stage/index.m3u8?viewer=…" live entry>`.
 
-```ts
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { createHlsLiveRelay } from "@nodefony/media/server";
-import type { ILiveSource } from "@nodefony/media/server";
-
-// Le dossier où l'encodeur écrit : le nom du manifeste d'entrée, et ses fichiers par leur nom.
-const folder = (dir: string, playlist: string): ILiveSource => ({
-  playlist,
-  read: (name) => readFile(join(dir, name)).catch(() => null), // absent : null
-});
-
-readonly #live = createHlsLiveRelay({
-  open: async (id) => {
-    const dir = await this.encoders.start(id); // son processus à elle : `references/ffmpeg.md` § 7
-    return dir === null ? null : folder(dir, "master.m3u8");
-  },
-});
-// Encodeur relancé ou arrêté (il renumérote depuis 0) : `this.#live.forget(id)`.
-```
-
-Le contrôleur est celui de l'assistant (ci-dessus) : il passe `@Param("id")`, `@Param("file")`
-et `@Query("paff")`, `@Query("entry")` à `respond`. Côté page :
-`<nodefony-player src="…/live/7/index.m3u8" live entry>`.
+Le service s'appuie sur `createHlsLiveRelay` (`@nodefony/media/server`,
+[`api/server.md`](api/server.md)), qu'un serveur sans Nodefony appelle directement. Un encodeur
+(ffmpeg, la régie, la diffusion reçue) écrit un direct HLS dans un dossier ; le relais le sert au
+contrat du lecteur. Il réduit les URI des listes à leur nom et y recopie `paff=`. Il attend
+`readySegments` segments avant de donner le premier manifeste. Il sert la variante d'une source
+PAFF (TS ou fMP4) à `none` et la copie fMP4 réassemblée à `merged`, et répare le segment d'arrivée
+(`entry=1&at=<ms>`) seulement si l'on n'y entre pas par une IDR de tête. **Un flux conforme passe
+octet pour octet** : rien n'est lu au-delà des en-têtes.
 
 **Encodeur relancé : 503, jamais 404.** Pendant qu'il réécrit ses manifestes, le direct existe
 encore : un manifeste absent se répond `503` (`retry-after`), réessayé par hls.js selon
 `playlistLoadPolicy` ; un `404` dit « parti », hls.js 1.7.4 ne réessaie JAMAIS un 4xx
 (`retryForHttpStatus`) et tombe (`levelLoadError`, `audioTrackLoadError` — une seule langue,
 rien vers quoi basculer). Côté page, une `playlistLoadPolicy` qui couvre la relance (~15 s :
-6 essais de 0,5 à 4 s). Banc : `clientMediaPlayerChrome.test.ts`, « direct relancé ».
+6 essais de 0,5 à 4 s). `MediaLiveService` répond déjà ainsi.
 
-Restent à l'application : recevoir le signal (SRT, RTMP, diffusion), le mettre en HLS, compter
-les spectateurs, arrêter l'encodeur. Le réglage d'une régie et ses commandes :
-`references/ffmpeg.md` § 7. Les pièges (quota de flux, spectateur qui attend, segments
-réutilisés) : `references/video.md` « Le direct ». Le HLS natif charge lui-même ses segments, si
-bien que les paramètres du manifeste (`paff=`…) ne les atteignent pas. Le relais les recopie
-donc dans chaque adresse qu'il écrit.
+Restent à l'application : recevoir le signal (SRT, RTMP, diffusion) et le mettre en HLS — le
+producteur du service. Le réglage d'une régie et ses commandes : `references/ffmpeg.md` § 7. Les
+pièges (quota de flux, spectateur qui attend, segments réutilisés) : `references/video.md`
+« Le direct ». Le HLS natif charge lui-même ses segments, si bien que les paramètres du manifeste
+(`paff=`…) ne les atteignent pas. Le relais les recopie donc dans chaque adresse qu'il écrit.
 
 **À la main (`@nodefony/media/format`)** : quand le serveur ne passe pas par le relais ni par
 l'assistant, la lib juge et répare les octets sans décoder une image :
@@ -194,22 +187,36 @@ import {
   psiOf,
   videoPidOf,
   vodPlaylist,
+  type IKeyframe,
+  type ISegment,
 } from "@nodefony/media/format";
 
-// Une fois par enregistrement : `index` = ses images clés ({ ms, offset }), `size` = sa taille.
-const segments = planSegments(index, size, 4000); // ≈ 4 s, chacun ouvert sur une image clé
-const manifest = vodPlaylist(segments, (n) => `seg/${n}.ts`);
-const psi = psiOf(head); // PAT + PMT, lues dans le début du fichier (`head`)
-const videoPid = psi === null ? null : videoPidOf(psi);
+// Une fois par enregistrement : `index` = ses images clés ({ ms, offsetBytes }), `size` = sa taille.
+function planVod(index: readonly IKeyframe[], size: number): string {
+  const segments = planSegments(index, size, 4000); // ≈ 4 s, chacun ouvert sur une image clé
+  return vodPlaylist(segments, (n) => `seg/${String(n)}.ts`);
+}
 
-// Le segment où le lecteur ENTRE après un déplacement à `atMs` dans le segment `seg` :
-// `bytes` = une COPIE des octets [seg.start, seg.end) du fichier (elle est réécrite).
-const keys = entryKeys(index, seg, atMs).map((offset) => offset - seg.start);
-if (videoPid !== null) {
+// Le segment où le lecteur ENTRE après un déplacement à `atMs` dans le segment `segment` :
+// `head` = le début du fichier (PAT + PMT) ; `bytes` = une COPIE des octets
+// [segment.startByte, segment.endByte) du fichier (elle est réécrite).
+function entryOf(
+  index: readonly IKeyframe[],
+  segment: ISegment,
+  atMs: number,
+  head: Uint8Array,
+  bytes: Uint8Array,
+): Uint8Array[] {
+  const psi = psiOf(head);
+  const videoPid = psi === null ? null : videoPidOf(psi);
+  const keys = entryKeys(index, segment, atMs).map(
+    (offset) => offset - segment.startByte,
+  );
+  if (psi === null || videoPid === null) return [bytes];
   const key = prepareEntry(bytes, videoPid, keys); // null : aucune entrée lisible ici
   entrySegment(bytes, videoPid, key ?? 0); // 0 : la vidéo reste entière, le son est aligné
+  return [psi, bytes]; // répondre `psi` puis `bytes` ; les segments suivants partent tels quels
 }
-// Répondre : `psi` puis `bytes`. Les segments suivants partent tels quels.
 ```
 
 - `prepareEntry` rend `null` si aucune image clé du segment n'est une entrée lisible : la vidéo
@@ -235,14 +242,20 @@ if (videoPid !== null) {
 import { deinterlace } from "@nodefony/media/web/video";
 
 // Le canvas recouvre la <video>, qui reste dessous et joue le son.
-const handle = deinterlace(video, canvas, {
-  onFailure: (why) => {
-    // "black" : le GPU ne reçoit pas l'image ; "frozen" : la lecture avance sans image neuve.
-    canvas.hidden = true; // rendre l'écran à la <video>
-    handle?.stop();
-  },
-});
-if (handle === null) canvas.hidden = true; // pas de WebGL : la vidéo reste affichée telle quelle
+function showDeinterlaced(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement,
+): () => void {
+  const handle = deinterlace(video, canvas, {
+    onFailure: () => {
+      // "black" : le GPU ne reçoit pas l'image ; "frozen" : la lecture avance sans image neuve.
+      canvas.hidden = true; // rendre l'écran à la <video>
+      handle?.stop();
+    },
+  });
+  if (handle === null) canvas.hidden = true; // pas de WebGL : la vidéo reste affichée telle quelle
+  return () => handle?.stop(); // au démontage, toujours
+}
 ```
 
 - La vidéo doit être de la **même origine** que la page, ou servie avec CORS et
@@ -252,7 +265,7 @@ if (handle === null) canvas.hidden = true; // pas de WebGL : la vidéo reste aff
 - `stop()` au démontage, toujours : la boucle tient un contexte WebGL.
 - Défaut `lookahead: true` : rendu exact, image en retard d'une image (40 ms) sur le son ;
   `lookahead: false` supprime le retard. Sur une machine lente la qualité descend seule
-  (`adaptive`) ; `status()` dit ce qui tourne réellement (`algorithm`, `rate`, `clock`, `cpuMs`).
+  (`adaptive`) ; `status()` dit ce qui tourne réellement (`algorithm`, `outputsPerFrame`, `clock`, `cpuMs`).
 
 Le détail, les causes et ce qui est mesuré ou seulement constaté :
 [`references/video.md`](video.md). Les commandes ffmpeg, option par option :

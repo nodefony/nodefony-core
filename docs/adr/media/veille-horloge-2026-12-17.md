@@ -1,3 +1,10 @@
+---
+title: "Veille technique — l'horloge d'une régie (son, image, lumière)"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille technique — l'horloge d'une régie (son, image, lumière)
 
 Date : 17 décembre 2026. Instruit la décision D18 de `0034-media-contrat.md`.
@@ -10,7 +17,8 @@ Convention :
   relu sur le texte de la norme : à prouver avant de s'appuyer dessus ;
 - **[A]** mon avis.
 
-La question de l'auteur : « […] ». Elle est fondée pour la télévision. Ce qui
+La question posée : en audiovisuel, c'est l'image qui est maître du temps ;
+pourquoi partir du son ? Elle est fondée pour la télévision. Ce qui
 suit montre que le maître, là-bas, n'est ni l'image ni le son, mais une
 **référence de maison** — et que, faute de pouvoir brancher une référence dans
 un navigateur, c'est la carte son qui en tient lieu.

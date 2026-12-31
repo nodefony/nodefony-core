@@ -8,47 +8,59 @@
  * image divergent-elles ? » (mesuré sur un direct HLS lu par hls.js, Chrome
  * 158 : écart 0,000 s sur 496 images).
  *
- * Le sélecteur `section.tv video` est celui de l'application témoin : à adapter.
+ * `SELECTOR` désigne la `<video>` : la première de la page par défaut, à
+ * adapter. Dans un `<nodefony-player>`, la vidéo est dans son arbre fantôme :
+ * `document.querySelector("nodefony-player").video`.
+ *
+ * @usage    coller dans la console du navigateur, vidéo en lecture
+ * @requires un navigateur qui a `requestVideoFrameCallback` et WebCodecs (`VideoFrame`)
+ * @output   JSON dans la console, après 20 s : `frames`, `first`, `last` (`t`, `mediaTime`, `frameTime`, `currentTime`, en s), `gapMin`, `gapMax` (`frameTime − mediaTime`), `jumps` (les 15 premiers sauts de cet écart de plus de 20 ms), `jumpCount`
  */
 (() => {
-  const v = document.querySelector("section.tv video");
-  if (!v || v.readyState < 2) {
+  const SELECTOR = "video";
+  const video = document.querySelector(SELECTOR);
+  if (!video || video.readyState < 2) {
     console.warn("vidéo absente ou pas encore lue");
     return;
   }
   const t0 = performance.now(),
     rows = [];
-  const cb = (now, m) => {
-    let ts = NaN;
+  const onFrame = (now, metadata) => {
+    let frameTime = NaN;
     try {
-      const f = new VideoFrame(v);
-      ts = f.timestamp / 1e6;
-      f.close();
+      const frame = new VideoFrame(video);
+      frameTime = frame.timestamp / 1e6;
+      frame.close();
     } catch {}
-    rows.push({ t: (now - t0) / 1000, mt: m.mediaTime, ts, ct: v.currentTime });
-    if (now - t0 < 20000) v.requestVideoFrameCallback(cb);
+    rows.push({
+      t: (now - t0) / 1000,
+      mediaTime: metadata.mediaTime,
+      frameTime,
+      currentTime: video.currentTime,
+    });
+    if (now - t0 < 20000) video.requestVideoFrameCallback(onFrame);
     else {
-      const d = rows.map((r) => r.ts - r.mt);
+      const gaps = rows.map((r) => r.frameTime - r.mediaTime);
       const jumps = [];
       for (let i = 1; i < rows.length; i++)
-        if (Math.abs(d[i] - d[i - 1]) > 0.02)
+        if (Math.abs(gaps[i] - gaps[i - 1]) > 0.02)
           jumps.push({
-            à: rows[i].t.toFixed(2),
-            avant: d[i - 1].toFixed(3),
-            après: d[i].toFixed(3),
+            at: rows[i].t.toFixed(2),
+            before: gaps[i - 1].toFixed(3),
+            after: gaps[i].toFixed(3),
           });
-      const out = {
-        images: rows.length,
-        premier: rows[0],
-        dernier: rows.at(-1),
-        ecartMin: Math.min(...d).toFixed(3),
-        ecartMax: Math.max(...d).toFixed(3),
-        sauts: jumps.slice(0, 15),
-        nbSauts: jumps.length,
+      const report = {
+        frames: rows.length,
+        first: rows[0],
+        last: rows.at(-1),
+        gapMin: Math.min(...gaps).toFixed(3),
+        gapMax: Math.max(...gaps).toFixed(3),
+        jumps: jumps.slice(0, 15),
+        jumpCount: jumps.length,
       };
-      console.log(JSON.stringify(out, null, 1));
+      console.log(JSON.stringify(report, null, 1));
     }
   };
-  v.requestVideoFrameCallback(cb);
+  video.requestVideoFrameCallback(onFrame);
   console.log("Mesure des horloges lancée pour 20 s : ne touche à rien.");
 })();

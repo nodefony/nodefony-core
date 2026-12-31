@@ -16,8 +16,14 @@ const MAX_BUFFER = 512 * 1024 * 1024;
 /** Délai par défaut d'un outil, en secondes : une URL muette ne bloque pas le script. */
 export const DEFAULT_TIMEOUT_S = 120;
 
-/** Variables qui désignent un outil hors du PATH (courant sous Windows). */
-const TOOL_ENV = { ffmpeg: "FFMPEG_PATH", ffprobe: "FFPROBE_PATH" };
+/**
+ * Variables qui désignent un outil hors du PATH (courant sous Windows), par
+ * rang : celle du framework (`NF_`) d'abord, le nom d'usage ensuite.
+ */
+const TOOL_ENV = {
+  ffmpeg: ["NF_FFMPEG_PATH", "FFMPEG_PATH"],
+  ffprobe: ["NF_FFPROBE_PATH", "FFPROBE_PATH"],
+};
 
 /**
  * Termine sur une erreur lisible, code 2 (mauvais usage, outil ou entrée absents).
@@ -55,14 +61,15 @@ export function needInput(input) {
  * manque, dépasse son délai ou déborde : aucune de ces pannes n'est un
  * résultat de mesure.
  *
- * @param {"ffmpeg" | "ffprobe"} tool - cherché dans le PATH, ou désigné par `FFMPEG_PATH` / `FFPROBE_PATH`
+ * @param {"ffmpeg" | "ffprobe"} tool - cherché dans le PATH, ou désigné par `NF_FFMPEG_PATH` / `NF_FFPROBE_PATH` (à défaut `FFMPEG_PATH` / `FFPROBE_PATH`)
  * @param {string[]} args - arguments, passés tels quels
  * @param {{ bytes?: boolean, input?: Uint8Array, timeoutS?: number }} [options]
  *   `bytes` : sortie standard en octets ; `input` : entrée standard ; `timeoutS` : délai
  * @returns {{ status: number, stdout: any, stderr: string }}
  */
 export function run(tool, args, options = {}) {
-  const command = process.env[TOOL_ENV[tool]] || tool;
+  const command =
+    TOOL_ENV[tool].map((name) => process.env[name]).find(Boolean) || tool;
   const timeoutS = options.timeoutS ?? DEFAULT_TIMEOUT_S;
   const r = spawnSync(command, args, {
     maxBuffer: MAX_BUFFER,
@@ -74,7 +81,7 @@ export function run(tool, args, options = {}) {
     const code = /** @type {NodeJS.ErrnoException} */ (r.error).code;
     if (code === "ENOENT")
       fail(
-        `${tool} introuvable : installe ffmpeg (ffprobe est livré avec) et mets-le dans le PATH, ou donne son chemin par la variable ${TOOL_ENV[tool]}.`,
+        `${tool} introuvable : installe ffmpeg (ffprobe est livré avec) et mets-le dans le PATH, ou donne son chemin par la variable ${TOOL_ENV[tool][0]}.`,
       );
     if (code === "ETIMEDOUT")
       fail(
@@ -97,7 +104,7 @@ export function run(tool, args, options = {}) {
  * Lit les options. Un drapeau ne prend une valeur que s'il est DÉCLARÉ comme
  * tel : `--strict fichier.ts` ne fait pas de `fichier.ts` la valeur de
  * `--strict`. Une option inconnue termine le script — une faute de frappe ne
- * passe pas pour une mesure sans option.
+ * passe pas pour une mesure sans option. `--help` écrit l'usage et sort en 0.
  *
  * @param {string[]} argv
  * @param {{ valued?: string[], flags?: string[], usage: string }} spec
@@ -117,6 +124,10 @@ export function parseArgs(argv, spec) {
     }
     const eq = a.indexOf("=");
     const name = a.slice(2, eq < 0 ? undefined : eq);
+    if (name === "help") {
+      process.stdout.write(`usage : ${spec.usage}\n`);
+      process.exit(0);
+    }
     if (!known.has(name))
       fail(`option inconnue : --${name}\nusage : ${spec.usage}`);
     if (!valued.has(name)) {

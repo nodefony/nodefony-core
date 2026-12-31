@@ -1,3 +1,10 @@
+---
+title: "Veille — la taille d'une source (spread, divergence) et la hauteur sur une couche horizontale"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — la taille d'une source (spread, divergence) et la hauteur sur une couche horizontale
 
 _Veille du 2026-12-21, faite par recherche web bornée (budget d'appels fixé). Sujet : étaler une source de un point à toutes les enceintes, et rendre une source en hauteur sur 5.1 / 7.1 sans saut. Ce qui n'a pas été lu dans le texte est marqué « non vérifié » ou « rapporté » : à relire avant d'en faire une règle de l'ADR._

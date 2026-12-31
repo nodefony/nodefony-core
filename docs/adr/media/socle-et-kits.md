@@ -1,3 +1,10 @@
+---
+title: "Le socle et les kits — proposition"
+lang: fr
+publish: false
+tags: [media, design]
+---
+
 # Le socle et les kits — proposition
 
 **Statut : À RÉÉCRIRE (2026-12-30), rien n'est codé.** L'auteur a REFUSÉ les kits en paquets npm
@@ -146,7 +153,7 @@ en glissant ; la commande d'une atténuation (ducking) n'est pas alignée ; dans
 échangé peut, rarement, sonner double le temps d'un bloc.
 
 **Limites des inserts** : un jumeau stéréo ouvert après coup commence au son direct, puis passe au traité ; une
-fabrique de tranches qui n'a pas `insertAt` refuse (`unsupported`) ; Safari n'est pas essayé.
+fabrique de tranches qui n'a pas `insertAt` refuse (`unsupported`). Safari 27.2 : banc `inserts` 4 sur 4 le 2026-12-31.
 
 ### 3.3 Des calques d'image — à la place de l'incrustation
 
@@ -277,7 +284,7 @@ l'application démarre et la fonction se dit indisponible. GStreamer : pas maint
 **Ce qui bloque la 10.1** : les points 1 à 5. **Ce qui ne la bloque pas** : ffmpeg, mediasoup, mur
 d'images, dépôt des kits.
 
-**À réécrire** si c'est validé : `MIGRATION.md` (il décrit vingt-cinq entrées dans le paquet
+**À réécrire** si c'est validé : le plan de migration (il décrit vingt-cinq entrées dans le paquet
 `nodefony`) et le ticket #1258 du core.
 
 ## 8. À valider
@@ -301,7 +308,7 @@ Relevé par la session du core, en lecture seule, avec un essai jetable ; rien n
 - **AudioWorklets en `blob:`** : devraient passer sur une page rendue, pas sur un document servi en
   statique. Déduit de la norme et de la configuration, **non essayé**. Depuis le 2026-12-30, chaque
   processeur existe aussi en fichier, pris d'abord : essayé dans Chrome sous `script-src 'self'`
-  (`MIGRATION.md`, « Les cinq processeurs »).
+  (le plan de migration, « Les cinq processeurs »).
 - **CSP** : une application générée n'autorise pas `media-src blob:` ; le module serveur doit le déclarer.
 - **Les sources d'une application** se déclarent dans son front (`frontend/src/media/sources.ts`), par la
   table de `createSources` ; un relais éventuel est un contrôleur ordinaire de l'application.

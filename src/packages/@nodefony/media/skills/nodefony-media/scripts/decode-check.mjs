@@ -27,8 +27,8 @@
  * @option   --init      segment d'initialisation d'un MP4 fragmenté (`init.mp4`), lu devant chaque fichier
  * @option   --duration  ne décode que les N premières secondes (indispensable sur un direct)
  * @option   --timeout   délai accordé à ffmpeg par fichier, en secondes (défaut 120)
- * @env      FFMPEG_PATH   chemin d'ffmpeg s'il n'est pas dans le PATH
- * @env      FFPROBE_PATH  chemin d'ffprobe s'il n'est pas dans le PATH
+ * @env      NF_FFMPEG_PATH   chemin d'ffmpeg s'il n'est pas dans le PATH (à défaut : FFMPEG_PATH)
+ * @env      NF_FFPROBE_PATH  chemin d'ffprobe s'il n'est pas dans le PATH (à défaut : FFPROBE_PATH)
  * @requires ffmpeg et ffprobe (PATH, ou variables ci-dessus)
  * @output   JSON par fichier : `ok`, `exit`, `errors` (message → nombre), `ignored`, `hints` ; code 1 si un fichier échoue, 2 si l'usage ou l'outil est en cause
  */

@@ -22,8 +22,8 @@
  * @usage    node scripts/probe.mjs https://exemple.test/live/index.m3u8 --frames 500
  * @option   --frames   images vidéo analysées (défaut 250, ≈ 10 s à 25 images/s)
  * @option   --timeout  délai accordé à ffprobe puis à ffmpeg, en secondes (défaut 120)
- * @env      FFMPEG_PATH   chemin d'ffmpeg s'il n'est pas dans le PATH
- * @env      FFPROBE_PATH  chemin d'ffprobe s'il n'est pas dans le PATH
+ * @env      NF_FFMPEG_PATH   chemin d'ffmpeg s'il n'est pas dans le PATH (à défaut : FFMPEG_PATH)
+ * @env      NF_FFPROBE_PATH  chemin d'ffprobe s'il n'est pas dans le PATH (à défaut : FFPROBE_PATH)
  * @requires ffmpeg et ffprobe (PATH, ou variables ci-dessus)
  * @output   JSON : `streams` (une entrée par piste), `video` (comptes H.264 de l'échantillon), `warnings` (ce qui cassera, et le geste) ; code 2 si l'entrée ou l'outil manque
  */

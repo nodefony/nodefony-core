@@ -228,7 +228,7 @@ ffmpeg -f lavfi -i sine=frequency=1000:duration=5 -af volume=8 -ar 48000 -c:a pc
 
 ## 7. Le relais du direct, côté serveur
 
-La lib sert le direct (`createHlsLiveRelay`, `api.md`) ; l'encodeur qui l'écrit est le processus
+La lib sert le direct (`createHlsLiveRelay`, [`api/server.md`](api/server.md) ; tenu par `MediaLiveService`, [`api/nodefony.md`](api/nodefony.md)) ; l'encodeur qui l'écrit est le processus
 de l'application.
 
 ### Recevoir le direct d'une régie

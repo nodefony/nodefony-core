@@ -1,6 +1,13 @@
+---
+title: "Veille — sortir la console sur une TV par AirPlay"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — sortir la console sur une TV par AirPlay
 
-_Veille du 2026-12-22, faite par recherche web bornée (budget d'appels fixé) et par deux relevés sur le réseau local (`dns-sd`, `system_profiler`). Sujet : envoyer l'image et le son d'une sortie de la console (D25, `#media/web/screens`) vers une TV qui est un récepteur AirPlay 2 (ici une TV webOS), par tous les chemins possibles, AirPlay ou non. « Vérifié » : texte de la source primaire lu. « Rapporté » : source secondaire, projet libre ou extrait de recherche. « Non trouvé » : cherché, aucune source. « Non mesuré » : à mesurer sur la vraie TV (§ 8). Rien ici n'est une décision : l'ADR tranchera._
+_Veille du 2026-12-22, faite par recherche web bornée (budget d'appels fixé) et par deux relevés avec une vraie TV (`dns-sd`, `system_profiler`). Sujet : envoyer l'image et le son d'une sortie de la console (D25, `#media/web/screens`) vers une TV qui est un récepteur AirPlay 2 (ici une TV webOS), par tous les chemins possibles, AirPlay ou non. « Vérifié » : texte de la source primaire lu. « Rapporté » : source secondaire, projet libre ou extrait de recherche. « Non trouvé » : cherché, aucune source. « Non mesuré » : à mesurer sur la vraie TV (§ 8). Rien ici n'est une décision : l'ADR tranchera._
 
 Sources primaires lues : W3C Remote Playback API (Candidate Recommendation Draft du 2024-04-30), article de webkit.org « How to use Media Source Extensions with AirPlay » (2024-02-16), tickets WebKit 281693 et 246466, RFC 8216 (HLS), draft-pantos-hls-rfc8216bis-17, « HLS authoring specification for Apple devices », guide Apple « AirPlay Overview » (archive), aide Apple du Mac « Stream video and audio with AirPlay », transcription de la session WWDC 2017 n° 509 « Introducing AirPlay 2 », article de developer.chrome.com sur Window Management, pages du fabricant « Web API and Web Engine » et « Streaming protocol & DRM » de webOS TV. Sources NON officielles lues (rétro-ingénierie, à prendre comme « rapporté ») : « Unofficial AirPlay Protocol Specification » (openairplay), documentation de pyatv, de Shairport Sync, d'UxPlay, d'OwnTone, d'airplay2-rs et d'OpenAir.
 
@@ -10,9 +17,9 @@ Sources primaires lues : W3C Remote Playback API (Candidate Recommendation Draft
 
 - **La lib** (`#media/web/screens`, D25 décision 5) : une fenêtre en plein écran par écran (`getScreenDetails`, `requestFullscreen({ screen })`), le son de la sortie par un `<audio>` + `setSinkId`, un calage qui retarde le SON de 0 à `SYNC_DELAY_MAX_MS` = 1 000 ms, jugé contre EBU R 37. **La lib ne retarde pas l'image** (`sync.ts` : `imageDelayMs` dit seulement de combien il faudrait).
 - **L'enregistrement** (`#media/record`, D17) : des segments fMP4 de 6 s et une liste HLS `EVENT` (RFC 8216 § 4.3.3.5) déposés sur le serveur par `PUT`.
-- **Relevé du 2026-12-22, réseau local** (`dns-sd -B/-L _airplay._tcp`) : la TV s'annonce en AirPlay sur le port 7000, `protovers=1.1`, `features=…`. Lus avec la table NON officielle des drapeaux : bit 4 (HTTP Live Streaming), bit 7 (recopie d'écran), bit 9 (audio), bits 40 et 41 (audio tamponné, PTP : AirPlay 2), bits 43, 46 et 48 (appairage système, HomeKit, transitoire). Le bit 0 (« Video ») n'est pas posé ; le bit 42 (recopie multi-codec) non plus. Sens exact de ces bits : rapporté.
+- **Relevé du 2026-12-22** (`dns-sd -B/-L _airplay._tcp`) : la TV s'annonce en AirPlay avec un champ `features`. Lus avec la table NON officielle des drapeaux : bit 4 (HTTP Live Streaming), bit 7 (recopie d'écran), bit 9 (audio), bits 40 et 41 (audio tamponné, PTP : AirPlay 2), bits 43, 46 et 48 (appairage système, HomeKit, transitoire). Le bit 0 (« Video ») n'est pas posé ; le bit 42 (recopie multi-codec) non plus. Sens exact de ces bits : rapporté.
 - **Même jour, sur le Mac (macOS 15), TV allumée mais non connectée** (`system_profiler`) : la TV n'est ni dans les écrans ni dans les sorties son. Un récepteur AirPlay n'existe pour le système qu'une fois connecté ; aucun navigateur ne peut donc le lister avant (constat sur un cas, cohérent avec l'absence de la TV dans `enumerateDevices`).
-- **L'année du modèle** de la TV relevée correspond à webOS TV 6.x, soit un moteur **Chromium 79** (table du fabricant, vérifié ; la version réelle de la TV est à lire dans ses réglages). Ce n'est pas un navigateur récent : voir § 5.
+- **Le navigateur d'une TV webOS 6.x** repose sur **Chromium 79** (table du fabricant, vérifié). Ce n'est pas un navigateur récent : voir § 5.
 
 ## 1. Les trois façons d'atteindre un écran distant (W3C)
 
@@ -130,15 +137,16 @@ Chemin D :
 
 Recopie macOS en « étendre » vers la TV webOS (AirPlay 2) : macOS la liste comme écran (`Connection Type: AirPlay`, 1920 × 1080 à 60 Hz) et comme sortie son (`Transport: AirPlay`, 44,1 kHz) ; Chrome 159 la liste dans `enumerateDevices` (« … (AirPlay) ») et l'ouvre par `AudioContext({ sinkId })`.
 
-Banc `frontend/src/tests/airplayLatency.ts` (`NODEFONY_CHROME_AUDIO=1`) : un bip de 40 ms lancé au même instant dans deux contextes, haut-parleurs du MacBook (1 kHz, référence) et TV (3 kHz), entendu par le micro du MacBook (Goertzel, fenêtres de 5 ms).
+Banc `frontend/src/tests/airplayLatency.ts` (`NF_CHROME_AUDIO=1`) : un bip de 40 ms lancé au même instant dans deux contextes, haut-parleurs du MacBook (1 kHz, référence) et TV (3 kHz), entendu par le micro du MacBook (Goertzel, fenêtres de 5 ms).
 
-| | valeur |
-| --- | --- |
-| Écart TV − haut-parleurs, 5 bips | 315, 320, 325, 335, 355 ms — médiane **325 ms** |
-| `outputLatency` annoncée, haut-parleurs | 18 ms |
-| `outputLatency` annoncée, TV | **82 ms** — fausse d'environ 260 ms |
+|                                         | valeur                                          |
+| --------------------------------------- | ----------------------------------------------- |
+| Écart TV − haut-parleurs, 5 bips        | 315, 320, 325, 335, 355 ms — médiane **325 ms** |
+| `outputLatency` annoncée, haut-parleurs | 18 ms                                           |
+| `outputLatency` annoncée, TV            | **82 ms** — fausse d'environ 260 ms             |
 
 Conséquences :
+
 - Le son AirPlay arrive environ **340 ms** après l'instant de sortie (325 + 18), stable à ± 20 ms sur la série : dans la borne du calage (`SYNC_DELAY_MAX_MS` = 1 000 ms).
 - `outputLatency` ne dit PAS le retard d'une sortie AirPlay : le calage d'un écran AirPlay se mesure (décompte, flash et blip), il ne se lit pas.
 - L'image n'est pas encore mesurée (il faut l'œil ou une caméra face à la TV) : si AirPlay présente image et son ensemble sur la TV, l'écart propre à la TV est faible ; le retard de la TV sur la régie reste d'environ un tiers de seconde.

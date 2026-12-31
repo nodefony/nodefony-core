@@ -1,10 +1,11 @@
 ---
-adr: TBD
-title: Console multipiste sur Raspberry Pi 3 B+ — où part le fil audio, et ce qu'on en décide
+adr: 36
+title: "Console multipiste sur Raspberry Pi 3 B+ — où part le fil audio, et ce qu'on en décide"
 lang: fr
 navTitle: Performance de la console sur Pi 3
 date: 2026-12-05
 status: proposed
+publish: false
 deciders: [Christophe CAMENSULI]
 tags:
   [
@@ -19,9 +20,9 @@ tags:
   ]
 ---
 
-# ADR-00XX — Console multipiste sur Pi 3 B+ : mesures et décisions de performance
+# ADR-0036 — Console multipiste sur Pi 3 B+ : mesures et décisions de performance
 
-> **Brouillon rédigé dans l'application d'origine**, à côté de `0034-media-contrat.md`. Il
+> Mesuré dans une application réelle, à côté de l'ADR média. Il
 > complète la D6 (console) et la D7 (mesurer sans toucher au signal) de cet ADR.
 > Toutes les mesures ont été faites le 2026-12-05 sur le Pi, sauf mention
 > contraire. Elles ont été relues et contestées par une seconde analyse
@@ -324,7 +325,7 @@ coûte rien.
 Écrit le 2026-12-10, avec deux écarts :
 
 - les `?? 0` restent : la lib compile sous `noUncheckedIndexedAccess`, et leur
-  coût est mesuré neutre (MIGRATION § 0) ;
+  coût est mesuré neutre (mesuré avant le départ de la lib) ;
 - `Math.abs(x)` remplace `x < 0 ? -x : x`. V8 le compile sans branchement,
   alors que le ternaire dépend du signe du signal, imprévisible. On garde
   `a > m` et non `Math.max` : un `NaN` reste ignoré.

@@ -1,3 +1,10 @@
+---
+title: "Veille — l'envoi LFE par tranche"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — l'envoi LFE par tranche
 
 _Veille du 2026-12-21, faite par recherche web bornée (budget d'appels fixé). Sujet : envoyer une source mono ou stéréo vers le canal LFE en 5.1 / 7.1. Ce qui n'a pas été lu dans le texte est marqué « non vérifié » ou « rapporté » : à relire avant d'en faire une règle de l'ADR._

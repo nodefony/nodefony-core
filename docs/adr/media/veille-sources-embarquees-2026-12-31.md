@@ -1,3 +1,10 @@
+---
+title: "Veille — le lecteur embarqué d'un autre site comme source de la console (image + son)"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — le lecteur embarqué d'un autre site comme source de la console (image + son)
 
 _Veille du 2026-12-31. Question : poser dans une tranche, image et son mixables, une vidéo ou un direct de YouTube, X, Facebook, Vimeo, Twitch, Dailymotion. Tout ce qui est écrit « mesuré » se rejoue par le banc `tests/benches/embed/` (Chrome 159.0.8154.113, macOS, sans écran sauf mention « fenêtre »). Les textes des sites et des normes ont été lus par trois recherches web bornées ; ce qui n'a pas été lu dans le texte ou pas essayé est marqué **non vérifié**. Limite ferme tenue : aucune extraction de flux, aucun téléchargement, aucun contournement (DRM, publicité, blocage d'embarquement ou d'âge)._

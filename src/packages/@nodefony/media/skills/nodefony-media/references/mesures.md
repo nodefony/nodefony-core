@@ -10,7 +10,7 @@
 
 1. **Temps réel seulement.** Un rendu hors ligne (`OfflineAudioContext`) a mal prédit deux fois
    (tranches en WebAssembly, puis noyau SIMD) : il compare deux processeurs, il ne décide pas.
-   Le rendu hors ligne prouve la JUSTESSE d'un signal (§ 7 du `SKILL.md`), jamais un coût.
+   Le rendu hors ligne prouve la JUSTESSE d'un signal (§ 8 du `SKILL.md`), jamais un coût.
 2. **Fenêtres de 15 s, variantes entrelacées** (A, X, A, Y, A…), trois répétitions, médiane et
    étendue.
 3. **Relever la mémoire disponible et les défauts de page majeurs** du fil audio par fenêtre : une
@@ -51,7 +51,7 @@
 - **Un seul `AudioWorkletNode` fait passer TOUT le graphe** sur le fil temps réel des worklets
   (« AudioWorklet » dans le profileur) : c'est ce fil qu'on mesure, et chaque nœud y coûte — même
   un nœud qui ne fait rien. `channelCountMode: "max"` coûte plus que `"explicit"` à canaux fixés.
-- **Un texte qui change à chaque image force une mise en page** (§ 5 du `SKILL.md`) : il gêne le
+- **Un texte qui change à chaque image force une mise en page** ([`pieges.md`](pieges.md)) : il gêne le
   fil audio comme le dessin des LED.
 - **Profil allégé** sur petite machine et écran d'affichage (`LITE_PROFILE`), profil calme pour
   `prefers-reduced-motion` (`CALM_PROFILE`).
@@ -132,8 +132,8 @@ plus. Un banc qui rougit alors est faux. `tests/machineWitness.ts` sépare les d
 
 ## Mesurer le mélangeur d'images
 
-Mesuré le 2026-12-13 (Mac Intel, Chrome 158, Safari 27.2), relevés dans l'ADR `0034-media-contrat.md`,
-D16, « Le compositeur, étape 2 ».
+Mesuré le 2026-12-13 (Mac Intel, Chrome 158, Safari 27.2), relevés dans l'ADR média, D16, « Le compositeur,
+étape 2 ».
 
 - **Une vraie fenêtre**, jamais sans écran : sans écran, le rendu est logiciel et le GPU, ce
   qu'on mesure, est absent. Chrome lancé avec `--disable-background-media-suspend`,
@@ -159,21 +159,17 @@ D16, « Le compositeur, étape 2 ».
 - **La barre de développement du framework et les autres navigateurs ouverts** faussent le GPU
   (voir `pieges.md`) : les fermer, ou les noter à côté du chiffre.
 
-L'application témoin garde ces bancs, rejouables d'une commande chacun dans Chrome ou Safari :
+Ces bancs sont dans `tests/benches/mixer/` du module, rejouables d'une commande chacun dans Chrome,
+Safari ou Firefox ([`outils.md`](outils.md)) :
 le mélangeur de bout en bout (avec prise), la sortie tirée d'un canvas, la relecture par tampons
 de pixels, le coût d'un mélange hors GPU, où dessiner (Worker ou page), le débit de l'encodeur
 selon la source, le canal entre Workers, les vumètres, et la reproduction du bogue WebKit
 #335907.
 
-### L'horloge à l'image près : le banc `calee`
+### L'horloge à l'image près (méthode du banc `calee`, resté dans l'application)
 
 Mesuré le 2026-12-20 (Mac Intel, Chrome 159), relevés dans l'ADR D18, « Amendement du
 2026-12-20 — l'image d'un fichier sur les cases de la régie ».
-
-```sh
-node frontend/src/tests/benches/mixer/run.mjs calee \
-  --q "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5"
-```
 
 - **Un fichier qui porte son numéro d'image** (20 pavés : 10 bits et leur complément, un pavé
   mêlé ne se lit pas de travers), généré par le lanceur ; la cible est un gris uni. Chaque image
@@ -197,15 +193,10 @@ node frontend/src/tests/benches/mixer/run.mjs calee \
   régimes (0,6 et 1,8 ms de médiane) selon la phase des vidéos : un seul passage de chaque côté
   fait croire à une régression.
 
-### Un décompte à l'image près, un repère image/son dans une prise : `decompte`, `synchro`
+### Un décompte à l'image près, un repère image/son dans une prise (méthode des bancs `decompte` et `synchro`, restés dans l'application)
 
 Mesurés le 2026-12-21 (Mac Intel, Chrome 159 et Safari 27.2), relevés dans l'ADR
 D19, « Amendement du 2026-12-21 ».
-
-```sh
-node frontend/src/tests/benches/mixer/run.mjs decompte --fois 5
-node frontend/src/tests/benches/mixer/run.mjs synchro --fois 5
-```
 
 - **`--fois <n>`** rejoue la suite des variantes et rend un bilan (verts sur total, la charge au
   départ et à la fin) : un banc ne se croit qu'identique d'un passage à l'autre. **Un rouge
@@ -232,28 +223,11 @@ frame=pts_time`) et compter depuis elle ; `aresample=first_pts=0` ne comble pas 
 - **Annulée, la prise ne doit contenir ni flash ni blip** : l'absence se mesure aussi (aucune
   image au-dessus de Y 200, crête du son sous −60 dBFS).
 
-## Les outils de l'application témoin
+## Les outils
 
-Dans `frontend/src/tests/` de l'application témoin ; ils pilotent de vrais navigateurs, fenêtre
-devant (recouverte, le navigateur cesse de donner les images d'une `<video>`). L'usage complet est
-en tête de chaque fichier. Les outils livrés avec le skill sont dans `scripts/` (`SKILL.md`, § 7).
-
-| Outil                                                                     | Répond à                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `livePlayer.mjs` `<chrome\|firefox\|safari> <chaîne\|rec:id> [s] [sauts]` | le lecteur du direct, ou d'un enregistrement (`rec:<id>`, avec des déplacements) : première image, images perdues, trous, erreurs de décodage, cadrage                                                                                                                                    |
-| `tvImage.mjs` `<chrome\|firefox> <service> <element\|decode> [s] [s]`     | l'image d'une chaîne donnée au mélangeur, par la `<video>` ou décodée par la lib, page visible puis CACHÉE : images différentes par seconde, trous, accord avec le son, processeur, refus ; `MIX=1` : à travers le vrai mélangeur ; `REPRISES=n` ; `HOLES=1` : les minuteurs en retard    |
-| `chromeDecodeErrors.mjs` `chrome <A> <B>`                                 | les octets exacts d'une image que Chrome refuse de décoder, gardés dans un dossier                                                                                                                                                                                                        |
-| `liveEntry.mjs` `<dossier de .ts>`                                        | l'arrivée sur un direct diffusé, refait depuis des segments gardés : ouvertures refusées, première image, retard ; `SEEKS=1` : déplacements en tampon ; `MEDIA=` : une autre version de la lib                                                                                            |
-| `replayDecodeErrors.mjs` `<dossier err…>`                                 | rejoue les octets gardés par `chromeDecodeErrors.mjs`, depuis le début puis depuis chaque image clé : quelle entrée Chrome refuse                                                                                                                                                         |
-| `entryKeys.mjs` `<fichier.ts>…`                                           | Chrome entre par CHAQUE image clé d'un enregistrement, réparée par le relais : clés refusées ; `RAW=1` : sans réparation, le témoin ; `IMAGES=1` : les images, comparées à la lecture continue ; `TWICE=1` : l'entrée relue mémoire non vide ; `LOG=1` : le journal du décodeur de Chrome |
-| `ownDecode.mjs` `<chrome\|firefox> <extrait> <video\|own>`                | un `VideoDecoder` dans un Worker contre la `<video>`, page visible puis cachée                                                                                                                                                                                                            |
-| `consoleTake.mjs` (Chrome), `consoleTakeSafari.mjs`                       | une vraie prise de la console, découpée par étape ; `--jank` : la fluidité                                                                                                                                                                                                                |
-| `consoleFirefox.mjs` `<chaîne> [s]`                                       | où les images se perdent dans Firefox : montrées, copiées, entrées au mélangeur, sorties                                                                                                                                                                                                  |
-| `consoleSourcesUi.mjs` (Chrome), `consoleSourcesSafari.mjs`               | brancher, zapper, retirer chaque type de source par de vrais clics                                                                                                                                                                                                                        |
-| `screenShareLoad.mjs`                                                     | le partage d'écran du navigateur seul, au calme puis sous charge                                                                                                                                                                                                                          |
-| `audioNodeLeak.mjs`                                                       | un nœud micro retiré est-il rendu ? page nue : départage une fuite à nous et une du navigateur                                                                                                                                                                                            |
-| `takeCheck.mjs`                                                           | ce qu'une prise contient vraiment (images, son, coupes, claps)                                                                                                                                                                                                                            |
-| `mediaSize.mjs`                                                           | le poids de chaque entrée de la lib                                                                                                                                                                                                                                                       |
+Chaque outil — la question à laquelle il répond, sa commande, ce qu'on lit, ses pièges — est dans
+[`outils.md`](outils.md) : ceux livrés avec le skill, ceux du dossier `tests/` du module, et ceux
+restés dans l'application témoin (pas livrés).
 
 Safari ne donne pas le rythme d'AFFICHAGE d'un flux natif à la page (`requestVideoFrameCallback`
 muet constaté sur certains essais) : ses images décodées et perdues se lisent, sa fluidité se juge
@@ -261,13 +235,21 @@ muet constaté sur certains essais) : ses images décodées et perdues se lisent
 
 ## Prouver sous Node et au navigateur
 
-Détail du § 7 du `SKILL.md`.
+- **Un conteneur** (lire ou écrire une boîte MP4, ajouter un codec) : la syntaxe se vérifie
+  MÉCANIQUEMENT contre `references/mpeg/` — l'outil de test de la lib
+  (`tests/fixtures/isoSyntax.ts`, `clientMediaMp4Syntax.test.ts`) relit chaque boîte écrite :
+  code, conteneur, version, drapeaux, taille ; une boîte que le JSON ne décrit pas (spec de
+  codec, 3GPP) se vérifie contre sa spec, section citée dans le test. La lecture se prouve sur
+  les **fichiers de conformité MPEG** (`node tests/fixtures/mpegConformance.ts` les télécharge,
+  commit épinglé, md5 ; `clientMediaMp4Conformance.test.ts` les compare à
+  `ffprobe -show_packets`) et sur des fixtures ffmpeg — ffmpeg est un témoin, pas la norme.
+- **Sur la cible** : un vumètre qui bouge ne prouve pas le son. Écouter.
 
 - **Sous Node, rendu réel** : `node-web-audio-api` (devDependency, version exacte) rend le graphe
   dans un `OfflineAudioContext` — passer la fabrique par `createContext`. Un test de fondu doit
   **tomber** si l'on remplace la rampe par un saut : mesurer le plus grand écart entre deux
   échantillons voisins du rendu. Ni `<audio>`/`<video>` (pas de `MediaElementAudioSourceNode`), ni
-  `MediaRecorder` n'existent sous Node. Les pièges de `node-web-audio-api` (2.2.0) :
+  `MediaRecorder` n'existent sous Node. Les pièges de `node-web-audio-api` (2.3.0) :
   - l'importer par son nom (`from "node-web-audio-api"`) ; ses classes sont typées comme celles
     du DOM. `AudioWorkletNode` n'est pas global : le poser (`vi.stubGlobal`) pour le code qui
     l'attend ;
@@ -345,7 +327,7 @@ juge ou de la machine : dans cet ordre, avant de soupçonner le code.
    (`ffprobe -show_entries packet=stream_index,pts_time,duration_time` sur `init.mp4` + le
    segment) : un segment sans image = la source s'est tue (voir `pieges.md`, « piste
    muette ») ; une image de plusieurs dizaines de secondes = la même chose, vue de
-   l'écrivain. Le banc « source qui CALE » (`clientMediaCaptureChrome.test.ts`) rejoue ce
+   l'écrivain. Le banc « source qui CALE » (`tests/clientMediaCaptureChrome.test.ts`) rejoue ce
    cas — pause de la `<video>` 4 s, relecture par hls.js jusqu'au bout — en 20 s.
 
 8. **Où se perdent les images : découper par étape** (le 2026-12-12, la cause de l'image
@@ -357,13 +339,13 @@ juge ou de la machine : dans cet ordre, avant de soupçonner le code.
    système de fenêtres. Ce qui a parlé : la vidéo à 125 / 125, la page sans tâche longue, les
    accusés en 2 à 7 ms, mais le `dropped` du cœur qui monte — la file de l'encodeur. Puis une
    sonde nue (un `VideoEncoder` nourri par la même `<video>`) pour comparer à la prise : ce
-   qui diffère est la cause. Les relevés sont dans l'ADR `0034-media-contrat.md`, D15, « L'image
+   qui diffère est la cause. Les relevés sont dans l'ADR média, D15, « L'image
    sautée console VISIBLE ».
    **Prêts à rejouer** : [`scripts/take-steps.js`](../scripts/take-steps.js), collé dans la
    console du navigateur avant REC, donne ces relevés sur une prise faite à la main ; l'application
    témoin a un script qui lance la prise entière en fenêtre et la relit (à écrire pour chaque
-   application : il clique sur SES libellés). Les bancs vitest : `NODEFONY_CHROME_HEADFUL=1`
-   (fenêtre), `NODEFONY_CHROME_REQUIRED=1` (Chrome absent = échec), `KEEP_BENCH=1` (garde les
+   application : il clique sur SES libellés). Les bancs vitest : `NF_CHROME_HEADFUL=1`
+   (fenêtre), `NF_CHROME_REQUIRED=1` (Chrome absent = échec), `NF_KEEP_BENCH=1` (garde les
    fichiers produits), `-t "source TV de la console"` (SD et HD).
 9. **L'accord son/image d'un son décodé à côté de l'élément** (le 2026-12-13, `openLiveAudio`).
    À chaque image montrée (`requestVideoFrameCallback`), trois écarts séparés : son − image, image −
@@ -418,7 +400,7 @@ seul), Firefox non.
 - **Le banc sans écran** ne reproduit ni le rappel d'image muet aux bascules d'affichage, ni
   l'encodeur matériel qui cale (24 encodeurs 1080p : lents, jamais muets) : ces défauts ne se
   voient que sur la vraie machine.
-  `NODEFONY_CHROME_HEADFUL=1` lance les bancs dans une vraie fenêtre (écran et carte
+  `NF_CHROME_HEADFUL=1` lance les bancs dans une vraie fenêtre (écran et carte
   graphique de la machine) ; même là, une source HD locale ne perd rien à une file de 3 —
   seule la console réelle avec le direct a montré les pertes : la reproduire elle (point 8).
 - **VLC 3.0** se fige (« buffer deadlock ») sur un MP4 fragmenté dont une piste est écrite très

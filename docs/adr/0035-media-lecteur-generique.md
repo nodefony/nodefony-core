@@ -1,27 +1,25 @@
 ---
-adr: TBD
-title: @nodefony/media/web/player — un lecteur de streaming générique, sans framework, et son Web Component
+adr: 35
+title: "@nodefony/media/web/player — un lecteur de streaming générique, sans framework, et son Web Component"
 lang: fr
 navTitle: Lecteur vidéo générique
 date: 2026-12-06
 status: accepted
+publish: false
 deciders: [Christophe CAMENSULI]
 tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 ---
 
-# ADR-00XX — `@nodefony/media/web/player` : un lecteur de streaming générique
+# ADR-0035 — `@nodefony/media/web/player` : un lecteur de streaming générique
 
-> **Le lecteur est développé dans l'application d'origine**, la plateforme multimédia, à
-> côté du code qu'il remplace (le lecteur du direct de l'application et
-> `RecordingPlayer.svelte`) ; suivi : epic **l'application d'origine #1**. Le jour de la
-> migration de la lib (epic **#459** du core), le code part avec elle dans
-> `@nodefony/media/web/player`, et cet ADR dans `docs/adr/` du core sous le
-> prochain numéro libre, comme `0034-media-contrat.md`. Il prolonge la « façade de
-> lecteur » de l'ADR média (D9).
+> **Le lecteur est né dans une application**, à côté des deux lecteurs qu'il
+> remplace ; il vit dans `@nodefony/media/web/player` (epic **#459**). Il
+> prolonge la « façade de lecteur » de l'ADR média (D9).
 >
-> Il s'appuie sur le **rapport de veille du 2026-12-06 (version 2)**, à ranger
-> à côté de lui sous `veille-lecteur-2026-12-06.md` : le détail, les mesures et
-> toutes les sources y sont. Cet ADR n'en garde que les conclusions.
+> Il s'appuie sur le rapport de veille du 2026-12-06 (version 2),
+> [`veille-lecteur-2026-12-06.md`](media/veille-lecteur-2026-12-06.md) : le
+> détail, les mesures et toutes les sources y sont. Cet ADR n'en garde que les
+> conclusions.
 
 ## Statut
 
@@ -142,7 +140,7 @@ savoir resté dans un seul des deux lecteurs.
 
 Un lecteur **parfait**, **un seul**, utilisable par toute application Nodefony,
 **quel que soit son framework** (React, Vue, Angular, Svelte, HTML sans
-framework). Et d'abord : « […] ».
+framework). Et d'abord : **le direct est sa spécialité**.
 
 ## État de l'art (veille du 2026-12-06)
 
@@ -624,7 +622,7 @@ navigateur place donc chaque `VTTCue` par défaut (WebVTT §7, ligne `auto`).
 Chacune porte son statut : certaines sont tranchées par la mesure, d'autres
 attendent une décision ou un essai.
 
-### a — Vidéo en trames séparées (PAFF) : le client déclare, le serveur choisit [décidé ; Firefox et Safari à mesurer]
+### a — Vidéo en trames séparées (PAFF) : le client déclare, le serveur choisit [décidé ; bénéfice du réassemblage à mesurer dans Safari]
 
 La mesure tranche la question « serveur ou client » : **dans Chrome, le
 réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
@@ -642,8 +640,8 @@ réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
   symptôme sans réassemblage y est documenté (image tissée,
   [tomotv #101](https://github.com/keiver/tomotv/issues/101)), son bénéfice
   reste **[à mesurer]** sur nos flux.
-- **Firefox : à mesurer** — copie seule, puis copie réassemblée — avant de
-  choisir.
+- **Firefox** : lu par WebCodecs, 50 trames par seconde [mesuré le 2026-12-30,
+  ADR média, D27] ; par MSE (copie seule, puis réassemblée), à mesurer.
 - **La négociation** : le lecteur déclare une **capacité PAFF**
   (`"native" | "merged" | "software" | "none"`) **fondée sur un essai réel**
   (une courte séquence PAFF décodée ou non), jamais sur le nom du navigateur ;
@@ -887,9 +885,10 @@ précédent, sa liste de références dépasse les images présentes à l'entré
 `null` et le segment partait intact. Réécrire les MMCO ne suffit pas (mesuré :
 refus au même paquet) ; il faut retirer l'image. Une image non référence
 (ISO/IEC 14496-10 §3, §7.4.1) se retire sans rien changer au décodage des
-suivantes : ses tranches passent au `nal_unit_type` 30, non spécifié, sans
+suivantes : ses tranches passaient au `nal_unit_type` 30, non spécifié, sans
 effet sur le décodage (§7.4.1, tableau 7-1) — un octet par tranche, à longueur
-égale ; pas le bourrage du PES entier, qui ne s'aligne pas toujours sur une
+égale (depuis le 2026-12-31, au type 12, du remplissage : hls.js jetait le type 30 et
+recollait la fin de l'image au NAL d'avant, 9 clés refusées sur 226, 0 depuis) ; pas le bourrage du PES entier, qui ne s'aligne pas toujours sur une
 image. Une image de référence à la liste trop longue reste un refus. Banc :
 111 segments réels capturés, chaque arrivée réparée lue par hls.js dans Chrome
 159 macOS (décodeur matériel, puis `--disable-accelerated-video-decode`) :
@@ -1079,7 +1078,7 @@ Référence du zap, relevée sur le Pi le 2026-12-07 à chaud (journal, lignes
 Faire maintenant le test de vingt lignes : `VideoDecoder` en
 `prefer-software`, nourri d'un segment PAFF, trames fusionnées puis séparées.
 **Écrit le 2026-12-07** (banc Chrome, `clientMediaPlayerChrome.test.ts`) :
-extrait réel local (`NODEFONY_PAFF_SAMPLE`, 1080i High@4.0, `field_pic_flag
+extrait réel local (`NF_PAFF_SAMPLE`, 1080i High@4.0, `field_pic_flag
 = 1` sur toutes les tranches, aucune IDR), jamais commité. La fixture
 `paff/field-pictures` ne convient pas : tronquée, ffmpeg y trouve lui-même des
 erreurs, et aucun encodeur libre ne produit de PAFF.
@@ -1329,7 +1328,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
   l'étape 2 : c'est une console (une tranche `ChannelStrip` sur le moteur
   audio), sa vraie place. Son import public ne change pas : il reste publié
   par `@nodefony/media/web`. Seuls bougent un chemin interne et les mentions
-  du fichier dans `MIGRATION.md`.
+  du fichier dans le plan de migration.
 - **L'élément est une entrée à part, et se déclare par une fonction** : la
   classe `extends HTMLElement` est créée dans `defineNodefonyPlayer()`, pas au
   premier niveau du module. L'entrée se charge donc sans DOM (garde 5 du
@@ -1353,7 +1352,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
   deux entrées de plus dans le champ `imports` et dans `ENTRIES` (voir
   « Les entrées », ci-dessous).
 - **Migration** : rien dans le lecteur ne dépend de l'application d'origine ; il part dans
-  `@nodefony/media/web/player` avec le reste de la lib (epic #459, `MIGRATION.md`).
+  `@nodefony/media/web/player` avec le reste de la lib (epic #459, le plan de migration).
 - **Tests** : la logique du moteur (choix du moteur, capacité PAFF, reprises,
   chien de garde, déplacements) sous Node, sur un faux `<video>` ; la lecture
   réelle — décodage, variantes PAFF, déplacements, désentrelacement à l'écran —
@@ -1445,7 +1444,7 @@ Chaque étape est livrable seule et vérifiable :
    mesure de la page seule (`requestVideoFrameCallback`) : écart ≤ 11 ms.
 
    Les cas PAFF lisent un extrait réel **local, jamais commité**, désigné
-   par `NODEFONY_PAFF_SAMPLE` ; sans lui, ils sont sautés et le disent.
+   par `NF_PAFF_SAMPLE` ; sans lui, ils sont sautés et le disent.
 
    **Trames séparées** : le critère « lit une fixture en trames séparées »
    n'est pas tenable dans Chrome côté client — mesuré, ni MSE ni WebCodecs ne
@@ -1615,7 +1614,7 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
 - Une seule implémentation de la lecture : une correction (comme la capacité
   PAFF) vaut pour le direct, la VOD et toute application.
 - Deux entrées publiques à figer avant la migration : leur API (D1, D2)
-  passe la même relecture que les autres (`MIGRATION.md`, § 3 ter).
+  passe la même relecture que les autres (plan de migration).
 - Le lecteur du direct, le plus riche, est démonté en dernier : il sert de
   référence fonctionnelle jusqu'à la bascule.
 - Coût accepté : tant que ni Chrome ni le décodeur de secours ne lisent le PAFF,

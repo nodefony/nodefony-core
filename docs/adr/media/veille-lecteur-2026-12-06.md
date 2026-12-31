@@ -1,3 +1,10 @@
+---
+title: "Veille technique — lecteur vidéo web générique @nodefony/media/web/player"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille technique — lecteur vidéo web générique `@nodefony/media/web/player`
 
 Date : 6 décembre 2026. Version 2 (remplace le rapport livré plus tôt le même jour).

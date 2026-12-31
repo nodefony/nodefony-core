@@ -13,6 +13,8 @@
  * @usage    node scripts/fragment-dates.mjs seg_00001.m4s seg_00002.m4s …
  * @option   --track      numéro de piste de l'image (défaut 1)
  * @option   --timescale  unités par seconde de la piste (défaut 90000)
+ * @requires Node 18 ou plus ; ni ffmpeg ni ffprobe
+ * @output   texte : le nombre d'images et de dates en double, puis une ligne par date en double (instant, fichier et rang de chaque image) ; code 1 s'il y en a, 2 pour un mauvais usage
  */
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";

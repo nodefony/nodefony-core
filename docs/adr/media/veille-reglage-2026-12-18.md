@@ -1,3 +1,10 @@
+---
+title: "Veille — les signaux de réglage : PLUGE et bruit (2026-12-18)"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — les signaux de réglage : PLUGE et bruit (2026-12-18)
 
 Pour l'ADR `0034-media-contrat.md`, D19 (amendement du 2026-12-18). Textes lus sur

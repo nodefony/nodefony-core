@@ -110,6 +110,12 @@ l'ultra-HD. Tester d'abord avec `dvbv5-scan` et `probe.mjs` sur une capture.
 
 ## 5. Écrire une réception RTSP
 
+**Avant d'écrire la réception, écoute la source** : `rtsp-probe.mjs` ouvre une session RTSP sans
+ffmpeg et dit ce qu'elle annonce (pistes, délai de session), si les paquets s'arrêtent, quand, et
+si la source le dit (RTCP BYE). Avec `--keepalive 0`, l'instant du premier silence est le délai
+RÉEL de la source : le signe de vie de ta réception doit revenir plus souvent. Commande, lecture du
+résultat et limites (éprouvé contre un serveur local seulement) : [`outils.md`](outils.md).
+
 - `DESCRIBE` → `SETUP` (deux ports UDP qui se suivent, le premier pair, RFC 3550 § 11) → `PLAY`. Total
   0,3 à 0,5 s (C). La description se garde d'un zap à l'autre ; l'oublier si `SETUP` est refusé.
 - **Tenir la session** : `Session: …;timeout=30` → un `GET_PARAMETER` avant l'échéance (RFC 2326 § 12.37).

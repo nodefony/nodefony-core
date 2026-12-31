@@ -1,3 +1,10 @@
+---
+title: "Veille technique — la mire de la régie (image, son, décompte)"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille technique — la mire de la régie (image, son, décompte)
 
 Date : 18 décembre 2026. Instruit la source « mire » générée par la lib

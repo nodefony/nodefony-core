@@ -9,43 +9,50 @@
  * responsable). Répond à « des images manquent dans une prise : la page les
  * a-t-elle fournies ? » — si oui, c'est l'encodeur ou la machine, pas la page.
  *
- * Le sélecteur `section.tv video` est celui de l'application témoin : à
- * adapter. La cadence supposée est 25 i/s (`0.04`) : à adapter aussi.
+ * À adapter en tête : `SELECTOR` (la `<video>` ; la première de la page par
+ * défaut), `FRAME_S` (la durée d'une image : 0,04 s à 25 images/s) et
+ * `TAB_SELECTOR` (l'onglet ouvert de TA page, s'il y en a : ARIA `tab`).
+ *
+ * @usage    coller dans la console du navigateur, vidéo en lecture, puis agir sur la page pendant 90 s
+ * @requires un navigateur qui a `requestVideoFrameCallback` ; `long-animation-frame` : Chrome 123 ou plus
+ * @output   dans la console, après 91 s : deux tables (images manquées, blocages de plus de 80 ms) puis un JSON : `callbacks`, `missed`, `tabs`, `longFrames`, `totalBlockedMs`, `worst` (les 8 blocages les plus longs : `at`, `ms`, `blocking`, `scripts`)
  */
 (() => {
-  const v = document.querySelector("section.tv video");
-  if (!v || v.readyState < 2) {
+  const SELECTOR = "video";
+  const FRAME_S = 0.04;
+  const TAB_SELECTOR = "[role=tab][aria-selected=true]";
+  const video = document.querySelector(SELECTOR);
+  if (!video || video.readyState < 2) {
     console.warn("vidéo absente ou pas encore lue");
     return;
   }
   const t0 = performance.now(),
     gaps = [],
-    loafs = [],
+    longFrames = [],
     tabs = [];
   let last = null,
-    n = 0;
-  const cb = (now, m) => {
+    callbacks = 0;
+  const onFrame = (now, metadata) => {
     if (last !== null) {
-      const miss = Math.round((m.mediaTime - last) / 0.04) - 1;
-      if (miss > 0 && miss < 100)
+      const missed = Math.round((metadata.mediaTime - last) / FRAME_S) - 1;
+      if (missed > 0 && missed < 100)
         gaps.push({
-          à: ((now - t0) / 1000).toFixed(1) + " s",
-          manquées: miss,
-          onglet: document.querySelector("[role=tab][aria-selected=true]")
-            ?.textContent,
+          at: ((now - t0) / 1000).toFixed(1) + " s",
+          missed,
+          tab: document.querySelector(TAB_SELECTOR)?.textContent,
         });
     }
-    last = m.mediaTime;
-    n++;
-    if (now - t0 < 90000) v.requestVideoFrameCallback(cb);
+    last = metadata.mediaTime;
+    callbacks++;
+    if (now - t0 < 90000) video.requestVideoFrameCallback(onFrame);
   };
-  v.requestVideoFrameCallback(cb);
-  const po = new PerformanceObserver((l) => {
-    for (const e of l.getEntries())
-      loafs.push({
-        à: ((e.startTime - t0) / 1000).toFixed(1) + " s",
+  video.requestVideoFrameCallback(onFrame);
+  const observer = new PerformanceObserver((list) => {
+    for (const e of list.getEntries())
+      longFrames.push({
+        at: ((e.startTime - t0) / 1000).toFixed(1) + " s",
         ms: Math.round(e.duration),
-        bloquant: Math.round(e.blockingDuration ?? 0),
+        blocking: Math.round(e.blockingDuration ?? 0),
         scripts: (e.scripts ?? [])
           .filter((s) => s.duration > 10)
           .map(
@@ -56,16 +63,16 @@
           .join(" | "),
       });
   });
-  po.observe({ type: "long-animation-frame" });
+  observer.observe({ type: "long-animation-frame" });
   document.addEventListener(
     "click",
     (e) => {
-      const t = e.target.closest?.("[role=tab]");
-      if (t)
+      const tab = e.target.closest?.("[role=tab]");
+      if (tab)
         tabs.push(
           ((performance.now() - t0) / 1000).toFixed(1) +
             " s → " +
-            t.textContent,
+            tab.textContent,
         );
     },
     true,
@@ -74,22 +81,21 @@
     "Mesure lancée pour 90 s : change d'onglet, tape des sous-titres…",
   );
   setTimeout(() => {
-    po.disconnect();
-    console.log(
-      `Rappels d'image : ${n}, images manquées : ${gaps.reduce((s, g) => s + g.manquées, 0)}`,
-    );
+    observer.disconnect();
+    const missed = gaps.reduce((sum, g) => sum + g.missed, 0);
+    console.log(`Rappels d'image : ${callbacks}, images manquées : ${missed}`);
     console.log("Changements d'onglet :", tabs.join(", "));
     console.table(gaps);
-    console.table(loafs.filter((l) => l.ms > 80));
+    console.table(longFrames.filter((f) => f.ms > 80));
     console.log(
       JSON.stringify(
         {
-          n,
-          manquées: gaps.reduce((s, g) => s + g.manquées, 0),
+          callbacks,
+          missed,
           tabs,
-          longues: loafs.filter((l) => l.ms > 80).length,
-          totalBloquéMs: loafs.reduce((s, l) => s + l.ms, 0),
-          pires: loafs.toSorted((a, b) => b.ms - a.ms).slice(0, 8),
+          longFrames: longFrames.filter((f) => f.ms > 80).length,
+          totalBlockedMs: longFrames.reduce((sum, f) => sum + f.ms, 0),
+          worst: longFrames.toSorted((a, b) => b.ms - a.ms).slice(0, 8),
         },
         null,
         1,

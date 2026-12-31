@@ -1,25 +1,21 @@
 ---
-adr: TBD
-title: @nodefony/media et @nodefony/media/web — figer le contrat du modèle média partagé et du moteur audio du navigateur
+adr: 34
+title: "@nodefony/media et @nodefony/media/web — figer le contrat du modèle média partagé et du moteur audio du navigateur"
 lang: fr
 navTitle: Modèle média et moteur audio
 date: 2026-11-29
 status: proposed
+publish: false
 deciders: [Christophe CAMENSULI]
 tags: [client, media, audio, web-audio, isomorphisme, release-10]
 ---
 
-# ADR-00XX — `@nodefony/media/model` et `@nodefony/media/web` : figer le contrat
+# ADR-0034 — `@nodefony/media/model` et `@nodefony/media/web` : figer le contrat
 
-> **Brouillon rédigé dans l'application d'origine**, à côté du code qu'il décrit
-> (`app/frontend/src/client/media/`). Le jour de la migration :
->
-> - il part dans `docs/adr/` du core sous le prochain numéro libre (0032 au
->   29/11/2026) ;
-> - il est référencé dans `docs/adr/README.md` ;
-> - il passe `anchor-check`.
->
-> Il répond au ticket **#624**, sous-ticket 1 de l'epic **#459**.
+> Écrit et éprouvé dans une application réelle, à côté du code qu'il décrit
+> (le module `@nodefony/media`). Il répond au ticket **#624**, sous-ticket 1 de
+> l'epic **#459**. Les veilles et la revue de la D18 qu'il cite sont
+> dans [`media/`](media/).
 
 ## Statut
 
@@ -51,7 +47,7 @@ navigateur. L'epic #459 a instruit :
 
 Rien ne pouvait s'écrire avant que ce contrat soit figé. Entre-temps, le
 sous-ticket 4 (moteur, session, sources typées, routage) a été livré dans
-l'application d'origine, avec une console complète et un lecteur TV. Le terrain a confirmé
+une application réelle, avec une console complète et un lecteur TV. Le terrain a confirmé
 le modèle, et en a corrigé plusieurs points. Cet ADR fige le résultat.
 
 ### Ce que la brique apporte, et ce qu'elle n'invente pas
@@ -231,8 +227,9 @@ retiré est d'abord fondu à zéro (8 τ ≈ −70 dB).
 
 **Critère** : la dérivée seconde du signal, pendant toute bascule (fader, mute,
 solo, PFL/AFL, master/solo), reste au plus **× 1,0 à × 1,44** celle du signal
-sans bascule. Un saut témoin donne × 2 à × 38. Ce critère est porté par les
-tests de rendu, qui tombent si une rampe devient un saut (21 tests sur 62).
+sans bascule. Un saut témoin donne × 2 à × 38. Les tests de rendu tombent à
+× 2 pour les gestes, à × 1,44 pour l'égaliseur et la spatialisation ; ils
+tombent donc si une rampe devient un saut (21 tests sur 62).
 
 ### D6 — La console (couche 2) [mesuré, en partie conçu]
 
@@ -617,7 +614,7 @@ Ce qui pèse (gzip, mesuré en retirant chaque part) : les groupes 0,74 Ko
 qui parle et le focus du contrôleur 0,14, les noms d'enceintes et les
 anneaux le reste ; 9,28 Ko avant les retouches.
 
-**Décision (2026-12-11, demandée par l'auteur : « […] »)** :
+**Décision (2026-12-11, demandée par l'auteur)** :
 `web/capture` passe de 4 à **4,1 Ko** au-dessus de `format/mp4/mux`, au
 strict nécessaire (mesure arrondie au dixième supérieur, sans marge). Ce que
 la différence achète, mesuré : l'origine de la prise est prise au premier
@@ -1531,11 +1528,14 @@ interface ISample {
   readonly trackId: number;
   readonly dts: number | null; // ordre de décodage ; null si le conteneur ne le dit pas
   readonly pts: number | null; // instant d'affichage ; null si irreconstructible
-  readonly duration: number;
+  readonly durationTicks: number;
   readonly key: boolean;
   readonly data: Uint8Array;
   /** Trames à jeter au début ou à la fin de ce morceau (Opus, MP3, AAC). */
-  readonly discard?: { readonly start: number; readonly end: number };
+  readonly discard?: {
+    readonly startFrames: number;
+    readonly endFrames: number;
+  };
 }
 
 interface IMediaInfo {
@@ -2167,7 +2167,7 @@ decodeQueueSize < 4` (l'évènement `dequeue` relance). Un minuteur réarmé
 par piste audio, trois rangées de crêtes (graves < 250 Hz, médiums, aigus
 
 > 2,5 kHz), 0 … 255 — l'onde des têtes de tranche de la maquette validée
-> (`maquettes/tranche-fichier.html`). Choix et raisons :
+> (`tranche-fichier.html`). Choix et raisons :
 
 - **Une fois, hors du fil de la page** : un Worker (le fichier passe en
   `Blob`, sans copie d'octets ; les ondes reviennent transférées), sinon
@@ -2245,7 +2245,7 @@ conformité `09_text`, `22_tx3g`) et sa norme se lit gratuitement.
 
 **Le modèle** (`format/core/types.ts`) : un 4ᵉ genre de piste,
 `ITextTrack` (`kind: "text"`, `codec: "tx3g" | "wvtt"`, `language`,
-`role`), et une phrase horodatée `ITextCue` (`start`, `end` en ticks de la
+`role`), et une phrase horodatée `ITextCue` (`startTicks`, `endTicks` en ticks de la
 piste, `text`, `settings?` : les réglages WebVTT bruts d'un `sttg`, W3C
 WebVTT §4.4, gardés tels quels). La lib DONNE et PREND des phrases :
 `readTextSample(track, sample)` → `ITextCue | null` (`null` : un moment sans
@@ -2566,7 +2566,7 @@ compose aussi la page (sonde : encodeur nu, console visible) ; une file de
 s), en temps réel comme en `quality`. La même prise réelle : **0 image
 sautée en 1 min 28**, 125 / 125 par tranche de 5 s, la `<video>` toujours à
 25 i/s (pas de décodeur affamé par la file plus longue). Le laboratoire sans
-écran, puis AVEC fenêtre (`NODEFONY_CHROME_HEADFUL=1`), source HD locale :
+écran, puis AVEC fenêtre (`NF_CHROME_HEADFUL=1`), source HD locale :
 0 sautée même à 3 — la panne ne se voit qu'avec la console et le direct
 réels ; d'où la méthode ci-dessus, rangée dans `skill/references/mesures.md`.
 
@@ -2608,7 +2608,7 @@ dans la lib :
 
 - `hlsAudioFeed` (`media/web/player`, un `hlsAttach`) recopie ce qu'hls.js
   ajoute au tampon SON (`BUFFER_APPENDING`), avec le `timestampOffset`
-  qu'il applique (`offset` : instant de l'élément = instant de
+  qu'il applique (`offsetS` : instant de l'élément = instant de
   l'échantillon + décalage, W3C MSE §3.5.8) ;
 - `LiveMp4Demuxer` (`media/format/mp4/live`, isomorphe) lit ces ajouts :
   initialisation puis fragments, recouvrement remplacé et `remove` suivis
@@ -2728,7 +2728,7 @@ n'ôte pas l'image de l'antenne ; « le son suit l'image » sera une
 option, jamais le défaut.
 
 **Mêmes boutons aux mêmes places** [exigé par l'auteur le 2026-12-11 :
-« […] »]. Toutes les tranches, son, image ou les deux,
+les gestes d'une régie sont des réflexes]. Toutes les tranches, son, image ou les deux,
 gardent la même colonne de commandes, aux mêmes hauteurs ; rien ne
 s'insère dans la tranche. L'image d'une source vit AU-DESSUS, sur un
 « pont d'écrans » aligné sur les tranches (comme le pont de vumètres
@@ -2815,7 +2815,7 @@ Chaque étape se finit en tranche verticale, utilisable de bout en bout,
 avant d'ouvrir la suivante.
 
 **La maquette retenue** [validée comme base par l'auteur le 2026-12-13 ;
-passe de finition plus tard] : [`maquettes/regie-tv.html`](maquettes/regie-tv.html).
+passe de finition plus tard] : `regie-tv.html` (les maquettes citées ici sont restées dans le dépôt d'origine).
 Elle remplace la précédente sur quatre choix :
 
 1. **Les tranches sont les colonnes du mélangeur** : une régie a une
@@ -2873,7 +2873,8 @@ préréglage (`cornerLayer`), comme la grille (`gridLayers`).
   mélangeur vit dans un Worker, un refus n'en reviendrait pas.
 - **17 au plus** (4 × 4 et son fond) : une borne contre l'emballement, pas une
   cadence promise. Relu aux pixels dans Chrome 159 et Firefox 162 ; les calques
-  nouveaux (grille, opacité, recadrage) **pas encore relus dans Safari**.
+  nouveaux (grille, opacité, recadrage) relus justes dans Safari 27.2 le
+  2026-12-31 (banc `incrust`).
 
 **Ce que la maquette retenue change à D16** [tranché par l'auteur le
 2026-12-13] :
@@ -2893,8 +2894,8 @@ préréglage (`cornerLayer`), comme la grille (`gridLayers`).
   (3 Ko ; 1,60 Ko mesurés) : le modèle `@nodefony/media/model` (5,6 Ko pour 6)
   ne l'absorbe pas, et un serveur peut le tenir (témoins, télécommande).
 
-**L'ancienne maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
-(validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
+**L'ancienne maquette** : `regie-image.html`
+(validée provisoirement par l'auteur le 2026-12-11 ; les détails se
 règlent à l'étape 2, sur la vraie console). **L'emplacement des images ne
 plaît pas à l'auteur** (2026-12-12) : à reprendre à l'étape 2, avant
 d'écrire ; ce qui en est retenu pour le fichier source (#1227, étape 3) :
@@ -2989,9 +2990,9 @@ rejouables de l'application témoin, `frontend/src/tests/benches/mixer/`,
 - **Le son qui suit l'image** [écrit le 2026-12-17] : `IConsoleChannel.afv(gain)` reçoit `afvGain(id)` du mélangeur et le porte par le gain du mute — aucun nœud de plus ; le fader garde sa position (une régie AFV ne déplace pas le fader de l'opérateur). Permis au programme protégé : c'est une décision d'antenne, pas un traitement. Ce qui part de la sortie de la tranche le suit (mix, envois post-fader, mix-minus) ; les écoutes PFL et AFL et les envois pré-fader l'ignorent (un retour de scène ne se coupe pas quand la caméra change de plan), comme sur une console dont le fader est commandé par le mélangeur vidéo. La liaison mélangeur → tranche reste à l'application (quelle tranche suit quelle image) : recette dans le skill, `references/api.md` « Le son suit l'image ».
 - **L'interface, livrée** [écrite le 2026-12-17] : tranches à image (écran, PRÊT, ANT., son qui suit), webcam (`getUserMedia`) et partage d'écran (`getDisplayMedia`, W3C Screen Capture, son de l'onglet compris) en sources, master image (écrans PRÊT et ANTENNE, MIX, NOIR, VOLET, durées en s:images, CUT, AUTO, FONDU AU NOIR, T-bar avec afficheur du reste de la transition), REC dans le master image, clavier (1…9, Maj + chiffre, Espace, Entrée).
 - **Le secours et l'écran PRÊT dans le mélangeur** [validé par l'auteur le 2026-12-17] : le `Watchdog` tourne là où arrivent les images (le mélangeur), sans message de plus ; une source sans image depuis `stallS` est dite figée (`on("fault")`), une fois, et rétablie à sa première image ; un `fromCanvas` n'est pas surveillé. L'écran PRÊT est un 2ᵉ canvas confié au mélangeur (`showPreview`) : la PRÊTE, décodée de toute façon, y est dessinée sans repasser par la page, et le rendu principal n'en reçoit qu'une image par seconde. `followImage` fait la liaison mélangeur → tranche (`references/api.md`). Le mélangeur sur place (sans Worker) est un morceau chargé à la demande : le budget de `web/mixer` (8 Ko) tient. Suite, dans l'ordre : les sources générées (mire, décompte), la gestion des blancs (silence du master, carton de secours), l'image du fichier, la composition.
-- **Coût d'abord** [exigé par l'auteur : « […] » — la visio (WebRTC) demandera de la ressource, la console doit en laisser]. Une image ne quitte pas le GPU quand elle peut y rester ; rien ne se dessine hors de la vue ni dans un onglet caché ; une vignette de tranche se montre par l'élément lui-même quand la source est une piste (le compositeur du navigateur, sans copie), sinon à cadence réduite ; seul l'écran PRÊT suit la cadence de la source ; l'écran d'ANTENNE est le canvas du mélangeur (dessiné seulement s'il est montré). Une webcam est demandée à la taille et à la cadence de la sortie, jamais au-delà.
+- **Coût d'abord** [exigé par l'auteur : la visio (WebRTC) demandera de la ressource, la console doit en laisser]. Une image ne quitte pas le GPU quand elle peut y rester ; rien ne se dessine hors de la vue ni dans un onglet caché ; une vignette de tranche se montre par l'élément lui-même quand la source est une piste (le compositeur du navigateur, sans copie), sinon à cadence réduite ; seul l'écran PRÊT suit la cadence de la source ; l'écran d'ANTENNE est le canvas du mélangeur (dessiné seulement s'il est montré). Une webcam est demandée à la taille et à la cadence de la sortie, jamais au-delà.
 
-**La composition : des calques, prête pour la visio** [proposé le 2026-12-17, avant tout code ; la crainte de l'auteur : « […] »]. Une composition est une SOURCE comme les autres (maquette, point 4) : elle se met en PRÊT, passe à l'antenne, s'enregistre. Ce qui doit être vrai dès maintenant :
+**La composition : des calques, prête pour la visio** [proposé le 2026-12-17, avant tout code ; exigence : ne rien fixer qui gênerait une visio par SFU]. Une composition est une SOURCE comme les autres (maquette, point 4) : elle se met en PRÊT, passe à l'antenne, s'enregistre. Ce qui doit être vrai dès maintenant :
 
 | Ce que la visio demandera                         | Ce qui le permet                                                                                                                                                                                                                                                           |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3156,7 +3157,7 @@ doit pas s'y adosser.
 
 #### Rien n'est interdit, tout est un réglage
 
-**La règle** [demandée par l'auteur le 2026-12-12 : « […] »] : chaque couche a
+**La règle** [demandée par l'auteur le 2026-12-12 : ne rien interdire] : chaque couche a
 plusieurs réalisations **interchangeables** ; les valeurs par défaut sont des
 **recommandations mesurées**, jamais des interdits ; une limite du matériel
 ou du navigateur se dit par un **refus codé** (D11), jamais par une fonction
@@ -3416,8 +3417,10 @@ est la recopie du serveur.
 **Le besoin** [exprimé par l'auteur le 2026-12-17]. La tranche d'un fichier
 (D16, étape 4, 8055812) a une **SORTIE CALÉE** : l'AUTO de retour part à temps
 pour finir **sur la dernière image** du fichier. Écrite d'abord avec un
-minuteur de la page, elle a amené la question : « […] », puis « […] », « […] », et « […] ». La veille est
-rangée à part : `veille-horloge-2026-12-17.md`.
+minuteur de la page, elle a amené la vraie question : quelle horloge est le
+maître du temps, sachant qu'en audiovisuel c'est l'image, et que la lumière et
+le son ont leurs protocoles ? L'heure doit se lire à la milliseconde, et la
+console doit dire d'où elle vient. La veille est rangée à part : `veille-horloge-2026-12-17.md`.
 
 #### L'état de départ [code lu le 2026-12-17]
 
@@ -3660,7 +3663,7 @@ et refuserait tout autre AUTO (`switcher.ts`). Donc :
 - **les conflits, tranchés** : une coupe ou un AUTO à la main avant
   l'échéance **désarme** le geste (journalisé) ; un changement du PRÊT ne
   change pas la cible nommée ; un changement de durée pendant l'armement
-  recalcule `at` pour la sortie calée (la fin reste sur la dernière image) ;
+  recalcule `atS` pour la sortie calée (la fin reste sur la dernière image) ;
 - file des gestes armés **bornée** (8), vidée à l'arrêt.
 
 **Le son qui suit, programmé** (F7). Aujourd'hui l'AFV et le mute agissent
@@ -3734,7 +3737,7 @@ exp(−t/τ)`, ou interpolation de sa copie de la courbe — jamais
   d'une seconde), le rendu étant en avance de `currentTime` ;
 - **avance** `max(20 ms, baseLatency + 256 / sampleRate)` (`afvLead`) ;
   les gestes armés n'en ont pas besoin ;
-- **conversion par le décalage** `off` de `createRegie` (`IRegie.offset`,
+- **conversion par le décalage** `off` de `createRegie` (`IRegie.offsetS`,
   NaN en roue libre) : un calage fait sauter la droite sans toucher
   `off`, les courbes restent justes ; recalage sur `regie.onState`, pas
   `onLine` (qui reposerait chaque courbe une fois par seconde) ;
@@ -3825,7 +3828,7 @@ du timecode (externe ou générateur) en couleur. L'ATEM n'affiche pas le
 verrouillage de sa référence : un manque, pas un modèle.
 
 **Où la montrer** [proposé le 2026-12-17, à essayer sur une maquette ; maquette
-`maquettes/horloge-regie.html` (2026-12-19) : le fil de temps et sa fenêtre,
+`horloge-regie.html` (2026-12-19) : le fil de temps et sa fenêtre,
 validée par l'auteur le 2026-12-19 ; FAIT le 2026-12-19 dans la console :
 `ConsoleClock.svelte`, `consoleClock.ts` — la fenêtre est sa propre
 documentation (chaque élément expliqué au survol, au doigt ou au clavier,
@@ -3835,7 +3838,8 @@ partir de 3 par minute, tenues 3 s, acquittables ; le frame sync par source
 vient de `IMixerStats.sources`. Pas encore : l'écart son/image (banc
 « synchro », D19), le prochain geste daté (étape 3), le lien du journal vers
 la prise, la tuile HORLOGE du multiviewer (étape « écrans »)].
-L'auteur, le 2026-12-17 : « […] ». Une régie n'a pas UNE horloge : il y en a une
+Le besoin (2026-12-17) : plusieurs écrans, comme une régie — les tranches sur
+l'un, le master image complet sur un autre, en plein écran. Une régie n'a pas UNE horloge : il y en a une
 au-dessus du multiviewer et une à la console son. Les multiviewers en font
 une tuile : Ross règle une horloge et un timecode hh:mm:ss:ff, en place et en
 taille, sur son multiviewer [V,
@@ -3906,7 +3910,8 @@ Ce que la fenêtre de détail et les alertes contiennent :
 
 #### Les usages précis : tous datés sur la régie, tous montrés [ajouté le 2026-12-17]
 
-L'auteur, le 2026-12-17 : « […] ». Chacun de ces gestes
+Le besoin (2026-12-17) : un fichier peut devoir partir à un instant précis, et sa
+tranche doit alors montrer le temps. Chacun de ces gestes
 est un **instant de régie** (point 4 de la décision), jamais un minuteur de
 la page ; chacun se **voit** là où on agit. Ce tableau dit ce que la D18
 **permet** ; hormis LANCER et SORTIE CALÉE (étape 3), chaque usage est
@@ -4362,7 +4367,7 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
 "auto", at, { to, end })`, `disarm`, `state.armed` (un tableau neuf
    à chaque changement de la file, jamais par image), `onArmedEnd`
    (`fired`, `disarmed`, `overridden`, `void`) ; cible fixée à
-   l'armement, calé sur sa fin (`end` : une autre durée déplace le départ),
+   l'armement, calé sur sa fin (`endS` : une autre durée déplace le départ),
    8 au plus, vidée à l'arrêt ; un geste à la main (coupe, AUTO, levier)
    désarme tout ; la prise d'une transition datée de sa FIN. Le Switcher du
    cœur vit sur le temps de régie (point 3) : chaque image lui donne
@@ -4382,7 +4387,7 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    gardée. Worker du mélangeur : +34 octets gzip. **3b, deuxième temps, codé
    le 2026-12-20** : `createAfv` / `afvBetween` (`web/console/afv.ts`),
    `afvCurve` sur les tranches (stéréo, multicanale, programme protégé,
-   banque WebAssembly), `followImage(…, clock)` programmé, `IRegie.offset`
+   banque WebAssembly), `followImage(…, clock)` programmé, `IRegie.offsetS`
    et `context` ; tests hors ligne (node-web-audio-api) et de forme ; banc
    Chromium fait le 2026-12-20 (`tests/afvChrome.mts`, mesures en F7).
    `#media/web` : 26,79 Ko gzip ; budget relevé de 26 à 27 Ko (accord de
@@ -4446,7 +4451,8 @@ correspondance, messages par transition, AFV programmé, fin de transition
 sur la case, fil de temps à l'image, fuites sur 50 ouvertures, taille) :
 la liste est dans la revue, elle fait foi.
 
-**Validée par l'auteur le 2026-12-17** (« […] »), puis amendée le même jour d'après la revue critique (« […] »). **Questions ouvertes** : l'origine du timecode par
+**Validée par l'auteur le 2026-12-17**, puis amendée le même jour d'après les
+13 points de la revue critique. **Questions ouvertes** : l'origine du timecode par
 défaut (départ du son ou heure du jour) ; les seuils d'alerte et
 d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
@@ -4460,7 +4466,7 @@ ni case ajoutée.
 
 **La carte — trois horloges, une seule vérité.** Le compteur d'échantillons
 du contexte audio est la vérité (D18, point 1). La régie en fait une droite
-(`createRegie` : régie = contexte + `offset`). Le fichier compte ses
+(`createRegie` : régie = contexte + `offsetS`). Le fichier compte ses
 échantillons dans le processeur (`container.worklet.ts` : l'ancre `{ n, at,
 run }`), donc `contextTimeAt(s)` est exact. Jusqu'ici l'IMAGE du fichier
 quittait cette vérité : un minuteur de la page la donnait « à son instant »,
@@ -4576,7 +4582,7 @@ tampon, donc sans latence : un choix de l'auteur, pas pris ici. Une image
 donnée par une page en retard de plus de son avance (100 ms) sort à son
 arrivée. Pi 3 et Safari : non mesurés.
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21 ; étape 6 faite le 2026-12-21 : `normes.md`, `api.md` et `MIGRATION.md`]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21 ; étape 6 faite le 2026-12-21 : `normes.md`, `api.md` et le plan de migration]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
@@ -4733,10 +4739,10 @@ norme ; ce qui n'en a pas est marqué [A].
 5. Le décompte et le banc « synchro » — après les gestes datés (D18,
    étape 3).
 6. Skill (`references/normes.md` : les normes de la veille, références
-   seules ; `api.md`) et `MIGRATION.md`. [Faite le 2026-12-21 : neuf normes
+   seules ; `api.md`) et le plan de migration. [Faite le 2026-12-21 : neuf normes
    ajoutées à `normes.md`, avec la section qui fonde chaque choix ; `api.md`
    documente `media/generate` en entier, et `colorBarsSource` et
-   `plugeSource` du mélangeur ; `MIGRATION.md` dit ce qui couvre D19 sous Node
+   `plugeSource` du mélangeur ; le guide des tests (`tests/README.md`) dit ce qui couvre D19 sous Node
    et quels bancs restent dans l'application.]
 
 **Écarté** : dessiner la mire dans un canvas (le −2 % disparaît) ; un
@@ -4885,7 +4891,7 @@ source en PRÊT au clic, figée ; sa case est décidée dans le mélangeur.
 
 **La lib** (additif) :
 
-- `countdownSource({ zero?, ident? })` (`web/mixer`) : une image générée de
+- `countdownSource({ zeroS?, ident? })` (`web/mixer`) : une image générée de
   plus (`IGeneratedImage`, variante `countdown`), dans le morceau chargé à la
   demande. À l'arrêt : « 10 » et l'identification. Lancée : **chaque image est
   faite et donnée au cœur 1,5 s d'avance avec SON instant de régie** — le cœur
@@ -4896,11 +4902,11 @@ source en PRÊT au clic, figée ; sa case est décidée dans le mélangeur.
   passage direct ; les chiffres, un canvas. Hors du morceau : une ligne dans
   l'hôte (l'instant de l'image relayé), et la page qui joint la cadence et
   l'instant du 0 sur l'horloge du cœur (il ne sert qu'à PRÉPARER à temps).
-- `blip({ sampleRate, rate?, crest? })`, `LEADER_S`, `LEADER_FLASH_S`,
+- `blip({ sampleRate, fps?, crest? })`, `LEADER_S`, `LEADER_FLASH_S`,
   `LEADER_LAST_DIGIT` (`media/generate`) ; `timecodeToSeconds` (`web/clock`).
 - Le blip est branché par l'APPLICATION : un `AudioBufferSourceNode` par
-  décompte, parti à `round((zero − 2 − offset) × fréquence) / fréquence`,
-  reprogrammé si `offset` change. La lib donne le tampon et la règle
+  décompte, parti à `round((zeroS − 2 − offsetS) × fréquence) / fréquence`,
+  reprogrammé si `offsetS` change. La lib donne le tampon et la règle
   (`references/api.md`).
 - Le Switcher, le cœur et le protocole ne changent pas.
 
@@ -4985,7 +4991,7 @@ distance au centre la saturation ; les barres d'une mire tombent dans des
 cases dessinées). Ils montrent ce que l'œil ne voit pas : un gain de trop,
 un noir relevé (plage convertie deux fois), une formule SD (BT.601) au lieu
 de HD (BT.709), une saturation fausse. Sans eux, la mire de la console ne
-peut que se regarder. Maquette : `maquettes/mesures-image.html` (elle
+peut que se regarder. Maquette : `mesures-image.html` (elle
 simule ces quatre défauts sur une mire simplifiée).
 
 #### La décision (cinq points proposés, validés dans le principe)
@@ -5197,13 +5203,13 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
      essai) : c'est le `PannerNode` HRTF de Blink quand sa position glisse,
      pas la scène. Défaut antérieur, à traiter pour lui-même (D14) ; le banc
      vérifie que la scène ne fait pas pire que la voix.
-4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`
+4. Docs : `api.md`, le plan de migration, skill ; budgets mesurés (`web`
    25 Ko, `web/spatial` 6 Ko), un dépassement soumis à l'auteur.
    **Faite le 2026-12-21** : `api.md` « La tranche multicanale » (déclarer, refus et
    `allows`, ce que devient la source selon l'écoute, rotation, preuves), `dialogue(on)`
    ajouté aux méthodes de la tranche, `pieges.md` et `SKILL.md` § 3. Les budgets ont été
    relevés depuis avec l'accord de l'auteur (`web` 27 Ko, `web/spatial` 7,5 Ko : tableau de
-   `MIGRATION.md`). Depuis D22, le casque d'une tranche multicanale passe par l'encodeur
+   le plan de migration). Depuis D22, le casque d'une tranche multicanale passe par l'encodeur
    ambisonique et le décodeur du master, plus par un `PannerNode` par canal : la mesure
    « × 4,0 au casque » de l'étape 3 est celle du `PannerNode`, à refaire sur le binaural.
 
@@ -5228,10 +5234,10 @@ aujourd'hui) ; une entrée directe du master réservée aux signaux de réglage
 navigateur faire la conversion (`channelInterpretation` `"speakers"`
 au-delà du 5.1 retombe sur `"discrete"`, D14).
 
-Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
+Maquette : `tranche-multicanale.html` (ce n'est pas une
 spécification : la référence reste `ConsoleStrip.svelte`).
 
-### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, décodeur complet, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite et écoutée (DT 770 : « […] », sans clic) ; étape 2 faite et relue par Fable : bus ambisonique à 18 canaux, module `ku100`, application branchée ; étape 3 faite (« Binaural » et son bouton (i)) ; étape 4 faite (docs ; budgets tenus)]
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, décodeur complet, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite et écoutée (DT 770 : validée, sans clic) ; étape 2 faite et relue par Fable : bus ambisonique à 18 canaux, module `ku100`, application branchée ; étape 3 faite (« Binaural » et son bouton (i)) ; étape 4 faite (docs ; budgets tenus)]
 
 **Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
 (voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un
@@ -5354,12 +5360,12 @@ le flou. Ce prix est mesuré à l'étape 1, avant toute ligne de la lib.
    Chrome.
 3. **Console** : rien ne change à l'écran (VIRTUEL, ROT.) ; l'aide est mise à
    jour.
-4. **Docs et budgets** : `api.md`, `MIGRATION.md`, skill. Le budget du code et
+4. **Docs et budgets** : `api.md`, le plan de migration, skill. Le budget du code et
    la place des 16 Ko de filtres sont soumis à l'auteur : soit un fichier
    chargé, soit dans le paquet.
 
 **Étape 1 — le banc, mesuré le 2026-12-19** (`tests/binaural.ts`,
-`tests/clientMediaBinauralBench.test.ts`, `BINAURAL_BENCH=1` ; données
+`tests/clientMediaBinauralBench.test.ts`, `NF_BINAURAL_BENCH=1` ; données
 SADIE II v2-2, `D1.zip` de Zenodo, hors dépôt). Décodeur MagLS d'ordre 3,
 coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
 (quadrature par anneaux, Σ poids = 4π à 10⁻⁵), 256 prises :
@@ -5406,19 +5412,20 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
   il est écarté.
 
 - **Écoute** : les fichiers A / C / REF (la HRIR mesurée, immobile) sont
-  dans `~/.cache/nodefony-media/ecoute-binaural/index.html` (`BINAURAL_LISTEN=1`),
+  dans `~/.cache/nodefony-media/ecoute-binaural/index.html` (`NF_BINAURAL_LISTEN=1`),
   au même niveau efficace : voix de face, voix qui tourne, table ronde à
   5 voix, chaque enceinte du 7.1, scène 7.1 qui tourne.
 - **Première écoute de l'auteur** (2026-12-19, casque Bluetooth grand public,
-  pas une écoute de référence) : C « […] »
-  que A. Écoute de référence au casque fermé DT 770, le même jour : « […] », sans clic.
+  pas une écoute de référence) : C jugé plus réaliste et plus clair que A,
+  et sans clic. Écoute de référence au casque fermé DT 770, le même jour :
+  validée, sans clic.
 - **Tranché par l'auteur le 2026-12-19** : décodeur complet ; en mode
   casque, les bus de la console passent à 18 canaux (2 directs + 16
   ambisoniques, ACN/SN3D) et un seul décodeur se pose à la sortie du master ;
   les filtres vivent dans un module de données à part,
   `#media/web/spatial/ku100`, chargé par l'application (la lib accepte tout
   décodeur).
-- **Les suites, tranchées par l'auteur le 2026-12-19** (« […] ») :
+- **Les suites, tranchées par l'auteur le 2026-12-19** :
   1. filtres en entiers 16 bits si le banc ne mesure aucun écart avec les
      flottants (sinon flottants 32 bits) ;
   2. l'application charge `ku100` au premier passage en mode casque
@@ -5450,7 +5457,7 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
       précisément le rendu (ce qu'il fait, la tête KU100, le casque
       requis, la musique laissée en balance, le décodeur remplaçable).
 - **Relecture de Fable (2026-12-19)** : tous les choix validés, aucun défaut
-  bloquant. Tranché par l'auteur ensuite (« […] ») : 14. `listen({ mode: "hrtf" })` sans `decoder` reprend le décodeur en
+  bloquant. Tranché par l'auteur ensuite : 14. `listen({ mode: "hrtf" })` sans `decoder` reprend le décodeur en
   service (un choix explicite déjà fait, pas un repli) ; sans décodeur en
   service, le refus codé reste ; 15. l'écart de gain gauche/droite de SADIE dans le grave (+0,2 dB de 125 Hz
   à 2 kHz, de face) se mesure au banc ; s'il vient de la chaîne de
@@ -5534,7 +5541,7 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
 proche, la salle (réverbération), la tête suivie. Signaler le défaut à
 Chromium (rien trouvé sur le mouvement en azimut) se fera avec l'auteur.
 
-### D23 — La hauteur et l'étendue d'une source sur les enceintes : le rendu des objets de l'ITU-R BS.2127 [demandé par l'auteur le 2026-12-21 : « […] » ; fait sur les enceintes, comparé au renderer de référence de l'UER]
+### D23 — La hauteur et l'étendue d'une source sur les enceintes : le rendu des objets de l'ITU-R BS.2127 [demandé par l'auteur le 2026-12-21, avec une exigence : suivre la norme, pas égaler un produit ; fait sur les enceintes, comparé au renderer de référence de l'UER]
 
 **Le problème, entendu.** Sur un 5.1 ou un 7.1, la lib plaçait une source en
 VBAP à deux dimensions (D14) : l'élévation ignorée, la distance réduite à un
@@ -5611,7 +5618,7 @@ BSD, ebu/ebu_adm_renderer) sert de preuve : ses gains, écrits par
      de la forme, seuils comparés sur sinus et cosinus. En 7.1, médiane de 15
      passes : de 3,1 µs (étendue de 5°) à 32,9 µs (360 × 360) par point, au
      lieu de 75 à 91 µs ; 0,39 µs pour une source ponctuelle. Banc :
-     `tests/benches/bs2127/` (`BS2127_BENCH=1`).
+     `tests/benches/bs2127/` (`NF_BS2127_BENCH=1`).
      Une trajectoire à 30 images/s compte une dizaine de points par place :
      moins d'1 ms par place et par canal. Le poids de `web/spatial` passe de
      7,2 à 9,6 Ko gzip : budget relevé de 7,5 à 10 Ko, accord de l'auteur le
@@ -5827,7 +5834,7 @@ mixage, comme le grondement d'un hélicoptère ou une grosse caisse.
 
 ### D25 — Les sorties : une sortie est un objet, le binaural en est un format [proposé le 2026-12-21, amendé et VALIDÉ par l'auteur le 2026-12-22 ; veille `veille-sorties-2026-12-21.md`]
 
-**Le problème.** L'auteur, le 2026-12-21 : « […] ». La lib sait aujourd'hui :
+**Le problème** (2026-12-21). La lib sait aujourd'hui :
 
 - envoyer la régie vers un appareil (`AudioContext.setSinkId`) ;
 - copier un bus vers un `MediaStream` (`addOutput`, `createMixMinus`, D6) ;
@@ -5954,8 +5961,8 @@ entre elles.
      lecture deviennent une **alarme** de la régie (D18 : anti-rebond,
      acquittement).
 
-5. **Une sortie peut porter l'image avec le son** (idée validée le
-   2026-12-17 : « […] »).
+5. **Une sortie peut porter l'image avec le son** (principe validé
+   le 2026-12-17).
    - **`image`** : l'ANTENNE ou le PRÊT du master image (D16), ou
      **l'image d'une tranche**, vers une fenêtre en plein écran sur l'écran
      choisi. L'image d'une tranche est celle de la source, telle qu'elle
@@ -6056,7 +6063,7 @@ sortie et la sortie programme.
     dérivation égale à ce qui sort, aucun clic, rendu au retrait (200
     cycles).
 - **Budget** : `@nodefony/media/web` passe de 26,88 à 28,40 Ko gzip ; budget
-  porté à 30 Ko par l'auteur (MIGRATION.md).
+  porté à 30 Ko par l'auteur (journal des budgets).
 
 **Étape 2 FAITE (2026-12-22).** Le casque de la régie en binaural, par
 enceintes virtuelles.
@@ -6171,7 +6178,7 @@ enceintes virtuelles.
      tranches ? (En enceintes, ses canaux sont ceux du master : le même
      étage devrait suffire. Son jumeau stéréo, lui, ne porte que le repli.)
 6. **Le budget de `@nodefony/media/web/spatial`** : porté à 12 Ko par
-   l'auteur (MIGRATION.md).
+   l'auteur (journal des budgets).
 
 **Étape 3 FAITE (2026-12-22).** Les retours vers des canaux de la carte.
 
@@ -6232,7 +6239,7 @@ enceintes virtuelles.
 1. **Le budget : l'étape 4 a son entrée, `@nodefony/media/web/screens`.**
    - Elle est chargée à la demande (`import()`), seulement quand une sortie
      vers un écran s'ouvre. `@nodefony/media/web` reste à 30 Ko.
-   - Son budget est fixé sur la mesure et soumis à l'auteur (MIGRATION.md).
+   - Son budget est fixé sur la mesure et soumis à l'auteur (journal des budgets).
 2. **Pas de destination `device` dans la lib** : accepté.
    - Un autre appareil est un flux (`stream`) joué par l'application.
    - Le témoin `aligned === false` le dit « non calé ».
@@ -6424,7 +6431,7 @@ L'interface de l'application reste à câbler.
     abonné. Elle ne passe ni par `video.image` ni par `wants` : le
     mélangeur n'en sait rien, et reçoit toujours les siennes d'avance.
   - **Une source générée** (mire, PLUGE, amorce) :
-    `generatedFeed(source, { width?, height?, rate?, now? })` de
+    `generatedFeed(source, { width?, height?, fps?, now? })` de
     `@nodefony/media/web/mixer`. Le même gestionnaire et le même calcul que
     la mire du cœur, dans la page, chargés à la demande (`web/mixer/solo.ts`).
     Une mire : UNE image faite, une copie de poignée par abonné, aucun
@@ -6471,7 +6478,7 @@ L'interface de l'application reste à câbler.
 (« `@nodefony/media/web/screens` », « Toute tranche à image », « La
 grille », « Le son et le calage »), `skill/references/pieges.md`
 (« Sorties vers un écran »), `skill/SKILL.md` (vingt-quatre entrées, les
-façades) et `MIGRATION.md` (l'entrée, son budget dans le bloc, ce qui migre
+façades) et le plan de migration (l'entrée, son budget dans le bloc, ce qui migre
 avec les étapes 3 et 4).
 
 **Jalon 4 — le retour multicanal et le patch de sortie [PROPOSÉ le
@@ -6647,7 +6654,7 @@ d'un prototype mesuré.
    de programme dans le mauvais appareil est l'erreur à ne pas faire.
 
 **Le multiview et la visio : une grille réutilisable** [décidé par
-l'auteur le 2026-12-22 : « […] »].
+l'auteur le 2026-12-22, en vue de la visio].
 
 Une galerie de visio (participants en mosaïque, celui qui parle encadré,
 plusieurs pages quand ils sont nombreux) et le multiview de la régie sont
@@ -6679,7 +6686,7 @@ l'épinglage d'un participant, les modes galerie / orateur, la bande passante
 simulcast, D16).
 
 **L'interface de l'application** (maquettes validées par l'auteur le
-2026-12-22, `maquettes/sorties.html` et `maquettes/console-reglages.html` ;
+2026-12-22, `sorties.html` et `console-reglages.html` ;
 ce ne sont pas des spécifications) :
 
 - **le panneau à onglets de droite disparaît** : la console prend toute la
@@ -6723,9 +6730,11 @@ alarme), à valider par l'auteur. Puis un **banc** :
   Linux) : Chrome voit-il tous ses canaux, et quelle dérive reste-t-il ;
 - le coût de N écrans de tranches et du multiview sur la box.
 
-### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, « […] » ; maquette `maquettes/sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source, le flux de son par adresse, le micro, la caméra, le partage et le fichier (étapes 1 à 5), le HLS et la chaîne du boîtier (étape 6), la console branchée (étape 7) ; reste la radio dans Safari, et l'étape 8]
+### D26 — Les sources : une source est un objet, la tranche la choisit [demandé par l'auteur et VALIDÉ le 2026-12-22, à confirmer à l'usage ; maquette `sources-tranche.html` ; codé le 2026-12-22 dans `web/sources` : types, registre, les signaux de réglage, la tranche qui change de source, le flux de son par adresse, le micro, la caméra, le partage et le fichier (étapes 1 à 5), le HLS et la chaîne du boîtier (étape 6), la console branchée (étape 7) ; reste la radio dans Safari, et l'étape 8]
 
-**Le problème.** L'auteur, le 2026-12-22 : « […] », « […] », « […] ».
+**Le problème** (2026-12-22). Une source peut être une télévision, une radio ou un
+MP4, mais une tranche n'a pas le choix de la sienne ; et une sortie est un objet,
+pas une source.
 
 Constaté dans le code :
 
@@ -6998,12 +7007,12 @@ export type SourceDrivers = Readonly<Record<string, IAnySourceDriver>>;
 /** Ce que le registre reçoit de la console, une fois. */
 export type SourcesHost = Pick<ISourceHost, "context" | "element" | "input">;
 
-type AskOf<D> = D extends {
+type DriverAsk<D> = D extends {
   readonly open: (ask: infer A, host: ISourceHost) => Promise<IConsoleSource>;
 }
   ? A
   : never;
-type LiveOf<D> = D extends {
+type DriverSource<D> = D extends {
   readonly open: (
     ask: never,
     host: ISourceHost,
@@ -7027,13 +7036,13 @@ export interface ISources<D extends SourceDrivers> {
   /** Une étagère par type : `sources.types.tv.open(…)`. */
   readonly types: {
     readonly [K in keyof D]: ISourceShelf<
-      AskOf<D[K]>,
-      LiveOf<D[K]> & { readonly type: K }
+      DriverAsk<D[K]>,
+      DriverSource<D[K]> & { readonly type: K }
     >;
   };
   /** Les sources ouvertes ; `type` dit laquelle, et le compilateur suit. */
   readonly list: readonly {
-    [K in keyof D]: LiveOf<D[K]> & { readonly type: K };
+    [K in keyof D]: DriverSource<D[K]> & { readonly type: K };
   }[keyof D][];
   /** Les ouvertures en cours : à montrer, et à annuler. */
   readonly opening: readonly {
@@ -7159,7 +7168,7 @@ export interface IEmptyChannelSpec {
     part donc 20 ms plus tard ;
   - `play()` tient sa promesse avant que le son sorte du nœud : on attend
     0,1 s de lecture avant de croiser.
-- **Non essayé dans Safari.**
+- **Safari** : l'écoute ci-dessus ; les trois mesures de Chrome n'y sont pas refaites.
 
 **Ce que la relecture du CODE a corrigé (2026-12-22).**
 
@@ -7235,7 +7244,7 @@ désarme la sortie calée de l'autre.
 - **Mesuré avant et après**, banc `consoleTake` : processeur et carte
   graphique avec 1 puis 8 sources ; aucune tâche longue à l'échange.
 
-#### D26 — les appareils et le fichier, codés [2026-12-22 ; relus deux fois par Fable, essayés dans Chrome avec de faux appareils ; Safari et Firefox non essayés]
+#### D26 — les appareils et le fichier, codés [2026-12-22 ; relus deux fois par Fable, essayés dans Chrome avec de faux appareils ; micro et caméra simulés jugés dans Safari le même jour ; Firefox non essayé]
 
 - **L'état se LIT sur les pistes**, il ne se déduit pas des événements : une
   fin de piste pendant un réglage serait perdue (première écriture : une
@@ -7265,7 +7274,8 @@ désarme la sortie calée de l'autre.
 
 #### D26 — chaque source suit sa norme ; un fournisseur ne fait qu'ajouter [demandé par l'auteur le 2026-12-22]
 
-« […] » Trois étages :
+L'exigence : une source HLS générique, dont la source d'un boîtier hérite avec ses
+particularités. Trois étages :
 
 1. **`IConsoleSource`** : ce que la console lit de toute source.
 2. **Une source par NORME, dans la lib** : elle n'expose que ce que la norme
@@ -7542,7 +7552,7 @@ quelque part n'est supposé par le pilote :
   `null` quand le lecteur ne sait pas (X : tout ; Twitch en direct : `seek`).
   La personne se sert alors des commandes du lecteur, dans la scène. Une
   capacité se RELIT à chaque usage : elle change avec le média.
-- **Chaque fait d'état peut manquer** : `position`, `duration`, `live`,
+- **Chaque fait d'état peut manquer** : `positionS`, `durationS`, `live`,
   `title`, `ad` valent `null` quand le lecteur ne le dit pas.
 - **`status()` répond tout de suite** : un lecteur qui ne parle que par
   promesse ou par événement (Vimeo, Dailymotion) garde son dernier état.
@@ -7615,9 +7625,115 @@ Mesures du chemin (latence, tenue sur dix minutes) : dans la veille.
 - **Le son suit l'appareil de sortie du système** (cadence, taille des blocs) ;
   un changement d'appareil pendant la capture n'a pas été essayé.
 
+### D29 — Les services du module : le direct et les enregistrements [accordé par l'auteur le 2026-12-30 ; codé, éprouvé dans une application réelle]
+
+Demandé par l'auteur le 2026-12-30 : une application ne doit pas réécrire autour
+de `createHlsLiveRelay` ce que toutes réécriraient. Le module livre donc de vrais
+services (injection, configuration, journal, arrêt propre), dans `nodefony/`,
+écrits et testés ICI, dans la lib, et qui partent avec elle. Le core fournit
+seulement le module d'accueil (déclaration, configuration, construction). Ils
+APPELLENT `server/`, qui reste sans framework : il se teste sans démarrer de
+serveur, et une application peut s'en servir seule.
+
+Relevé dans le service TV de l'application d'origine (1 400 lignes) :
+
+| À qui                    | Quoi                                                                                                                                                                                                                                                                                                                              |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **le service du module** | un direct par clé, partagé entre spectateurs ; présence d'un spectateur prouvée par ses requêtes ; délai de grâce avant l'arrêt ; nombre de directs à la fois ; encodeur relancé s'il sort ou se tait, abandon après N échecs avec une raison ; arrêt de tout quand l'application s'arrête ; `createHlsLiveRelay` et son `forget` |
+| **l'application**        | ce qui produit les fichiers (la commande de l'encodeur et ses arguments), les droits, le nom des chaînes, tout réglage d'une machine (cœurs, priorité)                                                                                                                                                                            |
+
+Deux services, **accordés par l'auteur le 2026-12-30**, écrits et testés dans la
+lib, qui en fixe le contrat (`nodefony/IMediaLive.ts`, `IMediaRecordings.ts`).
+
+**Le direct** — `MediaLiveService` (conteneur : `mediaLive`), sur
+`createHlsLiveRelay`. Un groupe par sorte de directs ; l'application en fournit
+le producteur :
+
+```ts
+live.register("tv", {
+  open: (id) => producerOf(id), // null : inconnu, 404
+  oneLivePerViewer: true, // changer de direct ferme celui qu'on quitte
+});
+// Dans le contrôleur, APRÈS le contrôle des droits :
+await live.respond("tv", id, file, { viewer, paff, entry, at }, range);
+
+interface IMediaLiveProducer {
+  /** Écrit à partir de `run.startNumber`, dit sa fin par `run.end(…)`. */
+  start(run: IMediaLiveRun): Promise<IMediaLiveProcess> | IMediaLiveProcess;
+}
+interface IMediaLiveProcess {
+  readonly source: ILiveSource;
+  stop(): Promise<number | void> | number | void; // une fois par lancement, sorti ou non
+  clear?(): Promise<void> | void; // efface ; d'ici là, ses segments restent servis
+  watch?(): Promise<void> | void; // sa propre surveillance, à la place des listes
+}
+```
+
+Ajouté en y rebranchant le service TV de l'application d'origine — chaque point
+sert à toute application :
+
+- `open(group, id, { viewer, format, readySegments, onProgress })` : ouvrir et
+  attendre sans passer par le manifeste du relais, pour l'application qui
+  compose le sien ou qui raconte l'ouverture ; chaque lecteur dit combien de
+  segments il exige ;
+- `IMediaLiveProducer.format(name, run)` : un second format nourri par la même
+  réception, avec ses lecteurs, ses échecs et sa numérotation ; `"main"` quand
+  la sortie principale l'écrit déjà. Au relais, il se demande par le dernier
+  argument de `respond`, à porter par le chemin de la route ;
+- `run.step(name)` (une étape franchie), `run.failures`, et `end({ delayMs })` ;
+- `onEvent` : l'application écrit le journal avec ses mots, celui du service se
+  tait pour ce direct ;
+- `within` : un groupe compte aussi dans la limite d'un autre (« deux en tout,
+  dont un ré-encodé ») ;
+- un segment demandé sans `viewer` ne prouve plus de présence : il retenait le
+  direct que son spectateur venait de quitter.
+
+Une fin est un échec (relancé, puis abandonné), une relance voulue
+(`restart`, sans échec compté) ou un refus définitif (`refused`). `reason` va au
+spectateur, `detail` au journal seulement. Le silence se lit dans les listes, sans
+rien demander au producteur, et jamais plus tôt que 1,5 fois la durée cible
+(RFC 8216 §6.2.1).
+
+**Les enregistrements** — `MediaRecordingsService` (conteneur :
+`mediaRecordings`), sur `createHlsAssistant`, plusieurs bibliothèques nommées :
+
+```ts
+recordings.register("pvr", { open, reencode }); // options de createHlsAssistant
+await recordings.respond("pvr", id, file, query, range);
+recordings.forget("pvr", id); // fichier effacé ou modifié
+```
+
+L'application garde : où sont les fichiers (`open`), leur éventuelle version
+ré-encodée (`reencode`), et les droits, contrôlés dans son contrôleur avant
+`respond`.
+
+**Ce que le module fournit** :
+
+- `@services([MediaLiveService, MediaRecordingsService])`, et leurs deux noms
+  réexportés un par un par l'entrée `"."` (rien par `nodefony/client`) ;
+- deux clés de sa configuration, `live` et `recordings`, posées avec les schémas
+  de `nodefony/config.ts` (`mediaLiveConfigSchema`,
+  `mediaRecordingsConfigSchema`, source unique des défauts) :
+  `live: mediaLiveConfigSchema.prefault({})` ;
+- `nodefony` et `zod`, déjà ses dépendances. Aucun programme externe lancé, aucun
+  dossier écrit, aucune route, aucun droit : tout cela est à l'application.
+
+Il importe `@nodefony/media/server` et `@nodefony/media/format` par leur nom
+public : une seule copie du code isomorphe par processus.
+
+Gardes : `clientMediaIsomorphic` (zone `media/nodefony`, la seule à tirer
+`nodefony` et `zod` ; exports nommés ; options serveur du module). Pas de budget
+de taille : ce code ne va jamais dans une page. Tests : `clientMediaLiveService`,
+`clientMediaRecordingsService`.
+
+Preuve : le service TV de l'application d'origine est réécrit sur celui du
+module (2026-12-30), 15 changements de direct sur 15, image en 1,3 s (médiane). Il garde ce qui n'est qu'à lui : la réception et les
+commandes de l'encodeur, ce qu'il apprend des flux (langues, forme des points,
+trames séparées), sa surveillance fichier par fichier, et les mots du journal.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
-l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
+L'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
 la forme ; les valeurs restent à mesurer.
 
 - **Fichier** : `web/capture/VoiceCapture.ts`.
@@ -7750,7 +7866,7 @@ Ces sujets sont écartés par décision, pas par oubli :
   UIT-R BT.814-4, UER Tech 3276, UIT-R BS.1116-3, SMPTE ST 2095-1:2023 ; veille
   du 2026-12-18 : `veille-reglage-2026-12-18.md`.
 - D20 (forme d'onde et vecteurscope) : SMPTE RP 219-1 annexe B (cases) ;
-  UER R 103 à lire ; maquette `maquettes/mesures-image.html`.
+  UER R 103 à lire ; maquette `mesures-image.html`.
 - D22 (rendu binaural) : W3C Web Audio API (§ automationRate constraints,
   §6.3.2, `DelayNode`, `ConvolverNode`) ; Schörkhuber, Zaunschirm, Höldrich,
   « Binaural Rendering of Ambisonic Signals via Magnitude Least Squares »,
@@ -7763,5 +7879,4 @@ Ces sujets sont écartés par décision, pas par oubli :
   2026-12-21 : `veille-taille-source-2026-12-21.md`. D23 bis (part diffuse) :
   BS.2127-1 §7.4, `decorrelate.py` de `ear` ; M. Matsumoto et T. Nishimura,
   « Mersenne Twister », ACM TOMACS 8(1), 1998.
-- Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
-  `client/media/MIGRATION.md`.
+- Code : `@nodefony/media` (`src/`) ; tests : `tests/clientMedia*.test.ts`.

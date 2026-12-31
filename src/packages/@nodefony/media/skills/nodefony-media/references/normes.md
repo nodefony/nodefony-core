@@ -154,7 +154,7 @@ pour la HDR : hors sujet tant que la lib sort du BT.709), ARIB STD-B28, SMPTE ST
 (amorces de film), UIT-R BS.645. Les PDF de l'UER sont librement téléchargeables sur
 `tech.ebu.ch`, ceux de la SMPTE cités ici sur `smpte.org` : sous copyright, ils ne se copient
 pas dans le dépôt. Le relevé complet, avec ce qui est vérifié ([V]) ou non : la veille
-`adr/veille-mire-2026-12-18.md`.
+la veille « mire » du 2026-12-18 (ADR média, D19).
 
 ## W3C / WHATWG (vivantes)
 

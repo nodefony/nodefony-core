@@ -1,3 +1,10 @@
+---
+title: "Veille — le rendu binaural de la lib (2026-12-19)"
+lang: fr
+publish: false
+tags: [media, veille]
+---
+
 # Veille — le rendu binaural de la lib (2026-12-19)
 
 Pour l'ADR `0034-media-contrat.md`, D22. Code des moteurs lu dans les dépôts
@@ -15,7 +22,7 @@ commit `d8c4ec2ad617` du 2026-12-02) [V] :
   « Sample-accurate (a-rate) HRTF panner is not implemented, just k-rate. Just
   grab the current azimuth/elevation and use that. »
 - Fondu **linéaire** entre deux jeux de noyaux : `fade_frames = SampleRate() <=
-  48000 ? 2048 : 4096` (« around 45 milliseconds »). Un changement reçu pendant
+48000 ? 2048 : 4096` (« around 45 milliseconds »). Un changement reçu pendant
   un fondu est ignoré : « If we're in the middle of a transition, then we wait
   until it is complete before initiating a new transition. » Le noyau saute
   ensuite à l'indice courant, sans les positions intermédiaires.
@@ -76,30 +83,30 @@ Chromium : rien trouvé sur le mouvement en azimut [NV].
 
 Clics : dérivée seconde rapportée à celle d'un sinus, rotation 0 → 90° [M].
 
-| Rendu | 250 Hz | 1 kHz | 4 kHz |
-|---|---|---|---|
-| `PannerNode` HRTF qui bouge (45 à 1800 °/s) | × 48 à 97 | × 5,7 à 7,7 | × 1,2 à 1,7 |
-| Deux `PannerNode` immobiles en fondu cosinus | ≤ × 1,04 | ≤ × 1,04 | ≤ × 1,04 |
+| Rendu                                        | 250 Hz    | 1 kHz       | 4 kHz       |
+| -------------------------------------------- | --------- | ----------- | ----------- |
+| `PannerNode` HRTF qui bouge (45 à 1800 °/s)  | × 48 à 97 | × 5,7 à 7,7 | × 1,2 à 1,7 |
+| Deux `PannerNode` immobiles en fondu cosinus | ≤ × 1,04  | ≤ × 1,04    | ≤ × 1,04    |
 
 Creux de niveau pendant le fondu de deux `PannerNode` immobiles (dB) [M] —
 deux HRIR complètes, aux retards interauraux différents, sommées : un peigne.
 
 | Pas | 1 kHz | 4 kHz | 8 kHz | 12 kHz |
-|---|---|---|---|---|
-| 2° | 0,14 | 0,39 | 1,02 | 6,17 |
-| 5° | 0,25 | 0,84 | 4,49 | 6,35 |
-| 10° | 0,69 | 3,27 | 11,24 | 11,32 |
-| 15° | 1,35 | 5,41 | 15,05 | 16,52 |
+| --- | ----- | ----- | ----- | ------ |
+| 2°  | 0,14  | 0,39  | 1,02  | 6,17   |
+| 5°  | 0,25  | 0,84  | 4,49  | 6,35   |
+| 10° | 0,69  | 3,27  | 11,24 | 11,32  |
+| 15° | 1,35  | 5,41  | 15,05 | 16,52  |
 
 Coût : `OfflineAudioContext` 48 kHz, 20 s de bruit, meilleur de 3, en % d'un
 cœur (temps de rendu / durée du son) ; réponses de 256 prises ; Mac, charge
 vérifiée [M].
 
 | Sources | `PannerNode` fixe | `PannerNode` qui bouge | B au repos | B en fondu | C (ordre 3) | C en rotation |
-|---|---|---|---|---|---|---|
-| 1 | 0,14 | 0,86 | 0,27 | 0,49 | 1,80 | 3,06 |
-| 7 | 0,74 | 5,76 | 1,66 | 3,26 | 3,18 | 4,23 |
-| 18 | 1,86 | 14,67 | 4,19 | 8,54 | 5,30 | 6,49 |
+| ------- | ----------------- | ---------------------- | ---------- | ---------- | ----------- | ------------- |
+| 1       | 0,14              | 0,86                   | 0,27       | 0,49       | 1,80        | 3,06          |
+| 7       | 0,74              | 5,76                   | 1,66       | 3,26       | 3,18        | 4,23          |
+| 18      | 1,86              | 14,67                  | 4,19       | 8,54       | 5,30        | 6,49          |
 
 B : par source, un `ConvolverNode` stéréo (HRIR sans retard) et deux
 `DelayNode` en rampe ; deux convolveurs pendant un fondu. C : encodage de
@@ -149,15 +156,15 @@ Audio, 3D Tune-In, SSR).
 
 ## 5. Implémentations libres
 
-| Projet | Méthode | Licence |
-|---|---|---|
-| Resonance Audio | ordre 3, filtres SH tirés de SADIE | Apache 2.0 |
-| Omnitone (Web Audio) | ordres 1 à 3, `ConvolverNode` | Apache 2.0 |
-| Steam Audio | HRIR directe interpolée ; ambisonie | Apache 2.0 |
-| SAF | interpolation, retard à part | ISC (modules optionnels GPLv2) |
-| libmysofa | lecture SOFA | BSD 3 clauses |
-| 3D Tune-In Toolkit | HRIR directe, retard à part | LGPL-3.0 |
-| SPARTA, IEM Plugin Suite | MagLS, rotation | GPLv3 — articles seulement |
+| Projet                   | Méthode                             | Licence                        |
+| ------------------------ | ----------------------------------- | ------------------------------ |
+| Resonance Audio          | ordre 3, filtres SH tirés de SADIE  | Apache 2.0                     |
+| Omnitone (Web Audio)     | ordres 1 à 3, `ConvolverNode`       | Apache 2.0                     |
+| Steam Audio              | HRIR directe interpolée ; ambisonie | Apache 2.0                     |
+| SAF                      | interpolation, retard à part        | ISC (modules optionnels GPLv2) |
+| libmysofa                | lecture SOFA                        | BSD 3 clauses                  |
+| 3D Tune-In Toolkit       | HRIR directe, retard à part         | LGPL-3.0                       |
+| SPARTA, IEM Plugin Suite | MagLS, rotation                     | GPLv3 — articles seulement     |
 
 [V] fichiers LICENSE lus. Omnitone : 8 `ConvolverNode` stéréo à l'ordre 3 ;
 rotation par affectation directe de `gain.value` (un saut par bloc — des
@@ -165,18 +172,18 @@ rampes sont nécessaires) [V].
 
 ## 6. Les jeux de réponses (HRIR) et leurs licences
 
-| Jeu | Sujet | Directions | fs | Prises | Licence (lue) | Dans un paquet Apache 2.0 |
-|---|---|---|---|---|---|---|
-| **SADIE II v2-2 (Zenodo 12092466)** | KU100, KEMAR, 18 humains | 8802 (KU100, KEMAR), 2818 (humains) | 44,1 / 48 / 96 k | 256 (512 à 96 k) | Apache 2.0 (page York, Zenodo, attribut du fichier) | **oui** ; citer le jeu |
-| SADIE (copie sofacoustics, 2020) | idem | idem | 48 k | 256 | **non commerciale** (attribut du fichier) | **non** |
-| MIT KEMAR | KEMAR | 710 | 44,1 k | 512 | « free with no restrictions on use, provided the authors are cited » | oui, en citant |
-| FABIAN (TU Berlin) | mannequin | 11 950 | 44,1 k | 256 | CC BY 4.0 | oui, avis CC à part |
-| HUTUBS (TU Berlin) | 96 humains | 440 mesurées | 44,1 k | 256 | CC BY 4.0 | oui, avis CC à part |
-| CIPIC | 45 sujets | 1250 | 44,1 k | 200 | texte UC recopié dans le fichier ; original perdu | à éviter |
-| ARI | 97 humains | 1550 | 48 k | 256 | CC BY-SA 3.0 | tel quel seulement |
-| TH Köln KU100 | KU100 | 2702 (Lebedev) | 48 k | 128 | conflit BY / BY-SA 3.0 | à éviter |
-| IRCAM LISTEN | 50 humains | 187 | 44,1 k | 512 | usage tous buts ; modification non dite | à clarifier |
-| « Composite » des navigateurs | moyenne LISTEN | 240 | 44,1 k | 256 | aucune dans Chromium ; « Public Domain » selon Mozilla | incertain |
+| Jeu                                 | Sujet                    | Directions                          | fs               | Prises           | Licence (lue)                                                        | Dans un paquet Apache 2.0 |
+| ----------------------------------- | ------------------------ | ----------------------------------- | ---------------- | ---------------- | -------------------------------------------------------------------- | ------------------------- |
+| **SADIE II v2-2 (Zenodo 12092466)** | KU100, KEMAR, 18 humains | 8802 (KU100, KEMAR), 2818 (humains) | 44,1 / 48 / 96 k | 256 (512 à 96 k) | Apache 2.0 (page York, Zenodo, attribut du fichier)                  | **oui** ; citer le jeu    |
+| SADIE (copie sofacoustics, 2020)    | idem                     | idem                                | 48 k             | 256              | **non commerciale** (attribut du fichier)                            | **non**                   |
+| MIT KEMAR                           | KEMAR                    | 710                                 | 44,1 k           | 512              | « free with no restrictions on use, provided the authors are cited » | oui, en citant            |
+| FABIAN (TU Berlin)                  | mannequin                | 11 950                              | 44,1 k           | 256              | CC BY 4.0                                                            | oui, avis CC à part       |
+| HUTUBS (TU Berlin)                  | 96 humains               | 440 mesurées                        | 44,1 k           | 256              | CC BY 4.0                                                            | oui, avis CC à part       |
+| CIPIC                               | 45 sujets                | 1250                                | 44,1 k           | 200              | texte UC recopié dans le fichier ; original perdu                    | à éviter                  |
+| ARI                                 | 97 humains               | 1550                                | 48 k             | 256              | CC BY-SA 3.0                                                         | tel quel seulement        |
+| TH Köln KU100                       | KU100                    | 2702 (Lebedev)                      | 48 k             | 128              | conflit BY / BY-SA 3.0                                               | à éviter                  |
+| IRCAM LISTEN                        | 50 humains               | 187                                 | 44,1 k           | 512              | usage tous buts ; modification non dite                              | à clarifier               |
+| « Composite » des navigateurs       | moyenne LISTEN           | 240                                 | 44,1 k           | 256              | aucune dans Chromium ; « Public Domain » selon Mozilla               | incertain                 |
 
 SOFA (AES69-2015, reconfirmée 2020 et 2022) : conteneur HDF5/netCDF-4,
 convention `SimpleFreeFieldHRIR`, données en float64 [V] ; la norme elle-même

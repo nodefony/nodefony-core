@@ -9,18 +9,21 @@
  * `ack`), et ce que le cœur dit de lui-même (`stats` : `frames`, `dropped`,
  * `repeated`, `restarts`). Répond à « où se perdent les images d'une prise ? »
  * — la vidéo, la page, le passage au Worker, l'écriture, ou la file de
- * l'encodeur (`dropped` qui monte, le reste sain : la cause trouvée le
- * 2026-12-12, ADR `0034-media-contrat.md`, D15, « L'image sautée console VISIBLE »).
+ * l'encodeur (`dropped` qui monte, le reste sain : ADR média, D15, « L'image
+ * sautée console VISIBLE »).
  *
  * Il enveloppe le constructeur `Worker` de la page : seul un Worker créé
  * APRÈS le collage est suivi (d'où : coller, PUIS lancer la prise). Recharger
- * la page le retire. Le sélecteur de la `<video>` est celui de l'application
- * témoin : à adapter.
+ * la page le retire. `SELECTOR` désigne la `<video>` : la première de la page
+ * par défaut, à adapter.
+ *
+ * @usage    coller dans la console du navigateur AVANT de lancer la prise (`createMp4Capture`, Worker d'encodage) ; `window.stopTakeSteps()` l'arrête
+ * @requires un navigateur qui a `requestVideoFrameCallback` et `longtask` (Chrome)
+ * @output   une ligne dans la console toutes les 5 s : images montrées par la vidéo, tâches longues, images envoyées au Worker et accusées (médiane et pire, ms), durée des écritures (ms), compteurs du cœur (`frames`, `dropped`, `repeated`, `restarts`)
  */
 (() => {
-  const v =
-    document.querySelector("[data-help=tv] video") ??
-    document.querySelector("video");
+  const SELECTOR = "video";
+  const v = document.querySelector(SELECTOR);
   if (!v) {
     console.warn("pas de <video> : branchez la source d'abord");
     return;

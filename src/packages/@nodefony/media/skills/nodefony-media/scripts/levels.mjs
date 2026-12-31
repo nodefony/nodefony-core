@@ -23,7 +23,7 @@
  * @option   --duration  durée de la fenêtre, en secondes (indispensable sur un direct)
  * @option   --stream    piste son à mesurer, en spécificateur ffmpeg (défaut `0:a:0`)
  * @option   --timeout   délai accordé à ffmpeg, en secondes (défaut 120)
- * @env      FFMPEG_PATH  chemin d'ffmpeg s'il n'est pas dans le PATH
+ * @env      NF_FFMPEG_PATH   chemin d'ffmpeg s'il n'est pas dans le PATH (à défaut : FFMPEG_PATH)
  * @requires ffmpeg (PATH, ou variable ci-dessus)
  * @output   JSON : `channels` (crête et RMS en dBFS), `overall`, `loudness` (I en LUFS, LRA en LU, crête vraie en dBTP) ; `"-inf"` pour le silence ; code 2 si l'entrée, la piste ou l'outil manque
  */
