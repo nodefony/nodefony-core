@@ -57,6 +57,22 @@ function pages(dir) {
 
 const HREF = /(?:href|src)="([^"]+)"/g;
 
+/** Les candidats d'un `srcset` : `adresse largeur`, séparés par des virgules. */
+const SRCSET = /\ssrcset="([^"]+)"/g;
+
+/**
+ * Toutes les adresses qu'une page demande, `srcset` compris.
+ *
+ * @param {string} html - page rendue, blocs de code retirés.
+ * @yields {string} une adresse.
+ */
+function* hrefsOf(html) {
+  for (const m of html.matchAll(HREF)) yield m[1];
+  for (const m of html.matchAll(SRCSET))
+    for (const candidate of m[1].split(","))
+      yield candidate.trim().split(/\s+/)[0];
+}
+
 /** `id` de chaque page, lus une fois. */
 const idsByPage = new Map();
 function idsOf(file) {
@@ -115,8 +131,7 @@ for (const file of found) {
   );
   const fromDir = path.dirname(file);
   const frozen = isVersionDir(path.relative(ROOT, file).split(path.sep)[0]);
-  for (const m of html.matchAll(HREF)) {
-    const href = m[1];
+  for (const href of hrefsOf(html)) {
     // Une ancre de la page même se vérifie contre SES identifiants : l'accueil
     // renvoie à ses propres sections, et une section sans `id` y faisait un lien
     // mort que rien ne signalait.
