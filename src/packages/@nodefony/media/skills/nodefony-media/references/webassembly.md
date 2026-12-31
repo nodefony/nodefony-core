@@ -1,8 +1,9 @@
 # WebAssembly — quand oui, quand non
 
 > **La réponse courte : non pour le son, non pour manipuler des flux, non pour désentrelacer. Oui
-> pour UN cas : décoder une vidéo que le navigateur refuse, sur un ordinateur.** Tout a été écrit
-> et mesuré avant d'être écarté ; ne refais pas ces essais sans une raison nouvelle (§ 4).
+> pour UN cas : décoder une vidéo que le navigateur refuse, sur un ordinateur.** Le son et le
+> décodage ont été écrits et mesurés ; le reste est écarté par raisonnement, et le tableau le dit.
+> Ne refais pas ces essais sans une raison nouvelle (§ 4).
 
 ## 1. Le verdict, par usage
 
@@ -18,8 +19,8 @@
 | le même, sur une petite carte ARM        | **non**       | pas mesuré : le ré-encodage natif y prend déjà 2,2 à 2,4 cœurs                                                          | ré-encoder sur le serveur                                                  |
 
 Les pour cent sont ceux du budget du fil audio, sur un Raspberry Pi 3 B+ ; le protocole est dans
-[`mesures.md`](mesures.md). Sur un ordinateur, la console native a de la marge : il n'y a rien à
-gagner non plus.
+[`mesures.md`](mesures.md). Sur un ordinateur, le
+temps réel n'a pas été comparé ; la console native y a de la marge, donc peu à gagner.
 
 ## 2. Pourquoi ça ne paie pas pour le son
 
