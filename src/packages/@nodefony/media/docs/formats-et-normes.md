@@ -16,7 +16,7 @@ source: "format"
 
 > Avant de choisir un format ou d'annoncer une conformité, vois ce que la lib lit, écrit et mesure, et le texte officiel derrière.
 
-📍 Documentation › Média › **Formats et normes**
+📍 [Média](index.md) › Référence › **Formats et normes**
 
 ## Lexique
 

@@ -16,7 +16,7 @@ source: "web/sources"
 
 > Micro, caméra, radio, fichier, écran partagé : tu veux les ouvrir de la même façon, et remplacer l'une par l'autre sans toucher au reste.
 
-📍 Documentation › Média › **Les sources**
+📍 [Média](index.md) › Image › **Les sources**
 
 ## Lexique
 

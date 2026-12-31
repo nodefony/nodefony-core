@@ -2,11 +2,11 @@
 /**
  * Produit TOUTES les images de la documentation média, d'une seule commande :
  *
- *   node build.mjs          écrit ../docs/images/*.svg (clair et sombre)
+ * @usage node <chemin>/build.mjs — écrit docs/images/*.svg (clair et sombre)
  *
  * Les planches (figures.mjs, binaural-plates.mjs, wave.mjs) sont du calcul pur. Les courbes
- * (binaural-charts.mjs) passent par le moteur Apache ECharts du core, lu dans son dépôt :
- * NODEFONY_CORE=/chemin/vers/nodefony-core s'il n'est pas à côté de celui-ci.
+ * (binaural-charts.mjs) passent par le moteur Apache ECharts du core, que engine.mjs
+ * retrouve.
  *
  * Noms : <nom>.light.svg et <nom>.dark.svg. Une image dont le texte change avec la langue (G et D,
  * la virgule de « 1,2 m », les mots d'une courbe) sort en <nom>-fr et <nom>-en, titre et description
@@ -15,19 +15,17 @@
  *
  * Le test docImages.test.ts rejoue ce rendu et échoue si une image du dossier en a dévié.
  */
-import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { enginePath, imagesDir } from "./engine.mjs";
 import { PLATES } from "./binaural-plates.mjs";
 import { images as wavePlates } from "./wave.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-/** Le dossier des images, à côté des pages. */
-export const imagesDir = path.resolve(here, "../docs/images");
-const core = process.env.NODEFONY_CORE ?? path.resolve(here, "../../../../../../../nodefony-core");
+export { imagesDir };
 /** Vrai si le moteur de courbes du core est là : sans lui, seules les planches se rendent. */
-export const engineAvailable = existsSync(path.join(core, ".claude/skills/nodefony-html-report/lib/echarts.mjs"));
+export const engineAvailable = enginePath !== null;
 
 /** Titre et description des planches qui existent en anglais. */
 const ENGLISH = {
@@ -83,7 +81,7 @@ export async function renderCharts() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (!engineAvailable) throw new Error("moteur de courbes introuvable sous " + core + " : régler NODEFONY_CORE");
+  if (!engineAvailable) throw new Error("moteur de courbes introuvable : régler NODEFONY_CORE");
   const images = new Map([...renderPlates(), ...(await renderCharts())]);
   await mkdir(imagesDir, { recursive: true });
   let bytes = 0;

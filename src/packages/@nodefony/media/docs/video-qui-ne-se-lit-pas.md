@@ -16,7 +16,7 @@ source: "web/player"
 
 > Écran noir, son sans image, ou erreur dès le départ : trouve la cause en regardant d'abord le fichier, pas le lecteur.
 
-📍 Documentation › Média › **Une vidéo ne se lit pas**
+📍 [Média](index.md) › Lecture › **Une vidéo ne se lit pas**
 
 ## Lexique
 

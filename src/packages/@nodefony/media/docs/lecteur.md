@@ -16,7 +16,7 @@ source: "web/player"
 
 > Tu veux montrer une vidéo ou un direct dans ta page, sans écrire un lecteur : une balise suffit.
 
-📍 Documentation › Média › **Le lecteur**
+📍 [Média](index.md) › Lecture › **Le lecteur**
 
 ## Lexique
 

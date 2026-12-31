@@ -6,7 +6,7 @@
  * fois, en fonctions paramétrées : deux planches ne dessinent jamais deux têtes différentes.
  *
  * Emploi :
- *   import * as F from "./doc-figures.mjs";
+ *   import * as F from "./figures.mjs";
  *   const g = F.headGeometry({ cx: 200, cy: 150, u: 5 });          // 5 unités par centimètre
  *   const svg = F.figure({ width: 400, height: 300, theme: "dark", id: "p1", title: "…", desc: "…" },
  *     F.grid(12.5, 12.5, 387.5, 287.5, 25) + F.headTop(g, { labels: { left: "G", right: "D" } }) + F.number(1, 60, 60));

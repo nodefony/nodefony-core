@@ -16,7 +16,7 @@ source: "nodefony/service"
 
 > Tu as des heures de vidéo sur ton serveur, et tu veux y sauter n'importe où, tout de suite, sans les convertir.
 
-📍 Documentation › Média › **Relire des enregistrements**
+📍 [Média](index.md) › Serveur › **Relire des enregistrements**
 
 ## Lexique
 
@@ -89,7 +89,7 @@ export async function indexOf(path: string): Promise<IKeyframe[]> {
 
 ```ts
 import { open } from "node:fs/promises";
-import { Inject, Service, injectable } from "nodefony";
+import { Service, injectable } from "nodefony";
 import type { Module } from "nodefony";
 import type { IMediaRecordings } from "@nodefony/media";
 import type { IKeyframe } from "@nodefony/media/format";
@@ -104,26 +104,30 @@ interface IRecording {
 @injectable()
 export class ArchiveService extends Service {
   readonly catalog = new Map<string, IRecording>();
+  private recordings!: IMediaRecordings;
 
-  constructor(
-    module: Module,
-    @Inject("MediaRecordingsService") private readonly recordings: IMediaRecordings,
-  ) {
+  constructor(private readonly module: Module) {
     super("archive", module.container ?? undefined, module.notificationsCenter);
   }
 
   init(): Promise<this> {
-    this.recordings.register("archive", {
-      open: async (id) => {
-        const recording = this.catalog.get(id);
-        if (recording === undefined) return null; // 404
-        const handle = await open(recording.path, "r");
-        return {
-          bytes: await fileByteSource(handle),
-          keyframes: recording.keyframes,
-          packet: 188, // 192 pour un .m2ts
-        };
-      },
+    // `onBoot` : les services du module média n'existent pas avant.
+    this.module.hookKernel("onBoot", () => {
+      const recordings = this.get<IMediaRecordings>("mediaRecordings");
+      if (!recordings) throw new Error("@nodefony/media n'est pas chargé");
+      this.recordings = recordings;
+      recordings.register("archive", {
+        open: async (id) => {
+          const recording = this.catalog.get(id);
+          if (recording === undefined) return null; // 404
+          const handle = await open(recording.path, "r");
+          return {
+            bytes: await fileByteSource(handle),
+            keyframes: recording.keyframes,
+            packet: 188, // 192 pour un .m2ts
+          };
+        },
+      });
     });
     return Promise.resolve(this);
   }

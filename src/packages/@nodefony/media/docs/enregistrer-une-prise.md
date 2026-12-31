@@ -16,7 +16,7 @@ source: "web/capture"
 
 > Tu veux garder ce que tu mixes, son et image, dans un fichier MP4 que tout le monde sait ouvrir.
 
-📍 Documentation › Média › **Enregistrer une prise**
+📍 [Média](index.md) › Image › **Enregistrer une prise**
 
 ## Lexique
 

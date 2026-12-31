@@ -16,7 +16,7 @@ source: "nodefony"
 
 > Tu sais ce que tu veux faire, mais pas quoi importer : trouve l'entrée, copie l'exemple, puis laisse ton éditeur montrer le reste.
 
-📍 Documentation › Média › **La carte des entrées**
+📍 [Média](index.md) › Référence › **La carte des entrées**
 
 ## Lexique
 

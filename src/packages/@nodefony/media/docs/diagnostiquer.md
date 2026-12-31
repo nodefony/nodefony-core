@@ -16,7 +16,7 @@ source: "skill/scripts"
 
 > Ça ne marche pas, et tu ne sais pas si la faute est au fichier, au serveur ou à la page : pars de ce que tu constates.
 
-📍 Documentation › Média › **Diagnostiquer**
+📍 [Média](index.md) › Référence › **Diagnostiquer**
 
 ## Lexique
 

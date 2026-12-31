@@ -8,7 +8,8 @@
  *  - la carte fréquence × direction de l'oreille droite (dB, tiers d'octave × azimut) ;
  *  - ce que reçoit l'oreille droite par tiers d'octave (dB), devant, à la verticale et derrière.
  *
- * À rejouer quand le décodeur change (il faut tsx) :  npx tsx binaural-data.mjs
+ * À rejouer quand le décodeur change.
+ * @usage npx tsx <chemin>/binaural-data.mjs
  * Écrit binaural-data.json, que lisent les courbes ; puis rejouer build.mjs.
  */
 import { writeFile } from "node:fs/promises";

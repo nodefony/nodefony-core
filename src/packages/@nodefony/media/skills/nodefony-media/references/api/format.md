@@ -47,7 +47,7 @@ Signatures qui se devinent mal :
   devient des paquets nuls, le premier PES audio est aligné sur une trame ADTS.
 - `isCleanEntry(nals)` → `true` · `false` · `null` (les NAL s'arrêtent avant l'image clé
   suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches, drops, closed }` :
-  `drops`, les tranches des images B de tête à retirer (type de NAL 30, ignoré) ; `closed`, le
+  `drops`, les tranches des images B de tête à retirer (elles passent au type de NAL 12, du remplissage, qu'un décodeur saute) ; `closed`, le
   plan est complet (`false` : l'extrait finit trop tôt, donner plus d'octets).
   `patchedBytes(patch)` → `[rang dans le NAL, octet][]`, ou `null` si la réécriture toucherait un
   octet d'échappement. **Le rang peut valoir −1** : l'en-tête raccourci avance dans le NAL, le

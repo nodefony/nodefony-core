@@ -10,16 +10,16 @@
  * binaural-data.mjs. Rien n'est inventé ici.
  *
  * Ce module ne s'exécute pas seul : build.mjs lit sa table images.
- * (NODEFONY_CORE=/chemin/vers/nodefony-core si le dépôt du core n'est pas à côté de celui-ci.)
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { enginePath } from "./engine.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const core = process.env.NODEFONY_CORE ?? path.resolve(here, "../../../../../../../nodefony-core");
+if (enginePath === null) throw new Error("moteur de courbes introuvable : régler NODEFONY_CORE");
 const { rendre, nombre, PALETTE, POLICE, THEMES } = await import(
-  pathToFileURL(path.join(core, ".claude/skills/nodefony-html-report/lib/echarts.mjs")).href
+  pathToFileURL(enginePath).href
 );
 import { TONES, spectrum, waveform } from "./figures.mjs";
 

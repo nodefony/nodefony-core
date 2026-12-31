@@ -16,7 +16,7 @@ source: "nodefony/service"
 
 > Une caméra ou un logiciel de diffusion envoie un flux à ton serveur, et tu veux le montrer dans une page, sans laisser tourner un encodeur que personne ne regarde.
 
-📍 Documentation › Média › **Servir un direct**
+📍 [Média](index.md) › Serveur › **Servir un direct**
 
 ## Lexique
 
@@ -115,7 +115,7 @@ export async function startEncoder(
 ### 3. Le service
 
 ```ts
-import { Inject, Service, injectable } from "nodefony";
+import { Service, injectable } from "nodefony";
 import type { Module } from "nodefony";
 import type { IMediaLive, IMediaLiveProcess, IMediaLiveRun } from "@nodefony/media";
 import type { HlsQuery, IHlsReply } from "@nodefony/media/server";
@@ -126,21 +126,26 @@ const INPUTS = new Map([["stage", "rtmp://127.0.0.1:1935/live/stage"]]);
 
 @injectable()
 export class StageLiveService extends Service {
-  constructor(
-    module: Module,
-    @Inject("MediaLiveService") private readonly live: IMediaLive,
-  ) {
+  private live!: IMediaLive;
+
+  constructor(private readonly module: Module) {
     super("stageLive", module.container ?? undefined, module.notificationsCenter);
   }
 
   init(): Promise<this> {
-    this.live.register("stage", {
-      open: (id) => {
-        const input = INPUTS.get(id); // jamais une adresse venue de la page
-        return input === undefined
-          ? null // 404
-          : { start: (run) => startEncoder(input, run) };
-      },
+    // `onBoot` : les services du module média n'existent pas avant.
+    this.module.hookKernel("onBoot", () => {
+      const live = this.get<IMediaLive>("mediaLive");
+      if (!live) throw new Error("@nodefony/media n'est pas chargé");
+      this.live = live;
+      live.register("stage", {
+        open: (id) => {
+          const input = INPUTS.get(id); // jamais une adresse venue de la page
+          return input === undefined
+            ? null // 404
+            : { start: (run) => startEncoder(input, run) };
+        },
+      });
     });
     return Promise.resolve(this);
   }
@@ -205,7 +210,7 @@ export function watchStage(player: INodefonyPlayerElement): void {
 }
 ```
 
-Tu dois voir l'image après quelques secondes, le temps que deux morceaux soient prêts. Ouvre une seconde page : elle rejoint le même encodeur. Ferme tout : ffmpeg s'arrête une vingtaine de secondes plus tard.
+Tu dois voir l'image après environ cinq secondes, le temps que deux morceaux de 2 s soient prêts. Ouvre une seconde page : elle rejoint le même encodeur. Tue ffmpeg : la page garde ses derniers morceaux, un autre encodeur part, et la numérotation continue. Ferme tout : ffmpeg s'arrête une vingtaine de secondes plus tard.
 
 ### Ce que ta route répond
 
@@ -213,13 +218,14 @@ Tu dois voir l'image après quelques secondes, le temps que deux morceaux soient
 | --- | --- |
 | 404 | Direct inconnu : `open` a rendu `null`. |
 | 502 | Abandonné : la source a échoué trop de fois. |
-| 503 | Complet, ou encodeur en cours de relance : le lecteur réessaie. |
+| 503 | Complet, ou relance sans rien encore à servir : le lecteur réessaie. |
 | 504 | Pas prêt à temps. |
 
 `lives()` rend l'état de chaque direct ouvert ; affiche `present`, le nombre de spectateurs réellement là.
 
 ## Pièges
 
+- **Injecter `MediaLiveService` par `@Inject`** : ton application crée ses services avant ceux du module, le démarrage échoue. Prends-le à `onBoot`, comme à l'étape 3.
 - **Oublier `viewer`** : le service ne sait plus qui regarde ; un morceau demandé ne compte plus comme une présence, seul le manifeste compte.
 - **Une adresse de source prise dans la requête** : n'importe qui ferait ouvrir n'importe quoi à ton serveur. Garde une liste.
 - **`-c copy` ne répare rien** : si la source ne se lit pas, voir [Une vidéo ne se lit pas](video-qui-ne-se-lit-pas.md).
