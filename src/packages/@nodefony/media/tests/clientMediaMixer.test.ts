@@ -988,17 +988,15 @@ describe("mélangeur — le canal direct vers un autre fil", () => {
   it(`le fil d'en face en retard : au-delà de ${PIPE_IN_FLIGHT} images sans accusé, l'image est FERMÉE ici et comptée — le compte part avec la suivante`, async () => {
     const ch = channel();
     const sender = pipeSender(ch.port1);
-    const frames = Array.from({ length: 5 }, (_, i) => new FakeFrame(`f${i}`));
+    const frames = Array.from(
+      { length: PIPE_IN_FLIGHT + 2 },
+      (_, i) => new FakeFrame(`f${i}`),
+    );
+    const kept = frames.map((_, i) => i < PIPE_IN_FLIGHT);
     // Personne ne reçoit encore : aucun accusé.
     const sent = frames.map((f) => sender.send(as<VideoFrame>(f), 0));
-    expect(sent).toEqual([true, true, true, false, false]);
-    expect(frames.map((f) => f.closed)).toEqual([
-      false,
-      false,
-      false,
-      true,
-      true,
-    ]);
+    expect(sent).toEqual(kept);
+    expect(frames.map((f) => !f.closed)).toEqual(kept);
     expect(sender.dropped).toBe(2);
     const counts: number[] = [];
     pipeReceiver(ch.port2, (frame, _at, dropped) => {
@@ -1006,10 +1004,10 @@ describe("mélangeur — le canal direct vers un autre fil", () => {
       frame.close();
     });
     await tick();
-    // Les trois en route arrivent (envoyées avant les pertes : 0) ; leurs
+    // Celles en route arrivent (envoyées avant les pertes : 0) ; leurs
     // accusés rouvrent le canal, la suivante dit les 2 perdues.
-    expect(counts).toEqual([0, 0, 0]);
-    expect(sender.send(as<VideoFrame>(new FakeFrame("f5")), 0)).toBe(true);
+    expect(counts).toEqual(Array.from({ length: PIPE_IN_FLIGHT }, () => 0));
+    expect(sender.send(as<VideoFrame>(new FakeFrame("f")), 0)).toBe(true);
     await tick();
     expect(counts.at(-1)).toBe(2);
   });
@@ -1092,10 +1090,13 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
     const { o, wants } = outlets();
     const c = channel();
     o.pipe(1, c.port1, true);
-    const frames = Array.from({ length: 5 }, (_, i) => new FakeFrame(`f${i}`));
+    const frames = Array.from(
+      { length: PIPE_IN_FLIGHT + 2 },
+      (_, i) => new FakeFrame(`f${i}`),
+    );
     for (const f of frames) o.send(as<VideoFrame>(f), 0);
     expect(frames.every((f) => f.clones === 0)).toBe(true);
-    // Personne au bout : 3 en route, 2 perdues.
+    // Personne au bout : la limite en route, 2 perdues.
     expect(o.dropped).toBe(2);
     o.unpipe(1);
     expect(o.dropped).toBe(2);

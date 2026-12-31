@@ -466,8 +466,15 @@ export interface IFeedOptions {
   readonly repeats?: boolean;
 }
 
-/** Images envoyées par un canal sans accusé de réception, au plus. */
-export const PIPE_IN_FLIGHT = 3;
+/**
+ * Images envoyées par un canal sans accusé de réception, au plus. L'accusé
+ * part aussitôt, mais Safari 27.2 ne le remet à un Worker chargé qu'après ses
+ * autres messages, jusqu'à 1 s plus tard : à 3, une prise d'une composition y
+ * perdait 4 à 18 images en 11 s ; à 6, aucune (4 passages sur 4, banc
+ * `composition`, 2026-12-31). L'encodeur en garde 12 : ce n'est pas lui qu'on
+ * protège ici, mais un fil d'en face bloqué.
+ */
+export const PIPE_IN_FLIGHT = 6;
 
 /** Ce qui passe dans un canal d'images (`IFrameFeed.pipe`). */
 type PipeMessage =

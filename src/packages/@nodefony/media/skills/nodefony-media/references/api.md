@@ -2509,7 +2509,9 @@ desk.delays.enable(false); // plus personne n'attend
   l'arrivée, pas le glissement en cours. 0 pour un point inconnu.
 - **L'image** : un enregistrement prend `soundDelayS: () => desk.delays.at("rec-mp4")`
   (`createMp4Capture`), relu à chaque image. Ne pas l'ajouter si la source date déjà ses images avec
-  ce retard.
+  ce retard. L'écran d'antenne (`createMixer`) et ses sorties n'attendent PAS : le son y suit l'image
+  de `at("master")`, 5 ms avec le limiteur livré, 100 ms au plus (`delay`). Au-delà d'une image
+  (40 ms à 25 images/s), préférer un insert moins long.
 - **`setLive`** : la tranche n'attend personne et personne ne l'attend. Dans un sous-groupe mêlé, elle
   attend avec lui : l'envoyer droit au master.
 - **`returnOf`** : la console ne voit pas le branchement d'un retour d'effet ; sans cette ligne, le

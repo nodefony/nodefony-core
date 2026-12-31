@@ -4834,7 +4834,9 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
   mélangeur dans la PAGE (`worker: false`, le repli) fait tomber la page,
   mire ou non (banc `mixer`, `worker=0&rec=1`) — la signature de WebKit
   #335907 (SIGILL dans `SharedVideoFrameWriter::writeBuffer`). Le Worker,
-  chemin par défaut, n'est pas touché. À reprendre à part.
+  chemin par défaut, n'est pas touché. **Corrigé le 2026-12-31** : l'image du
+  canvas de la page est datée 0 (`web/mixer/host.ts`), sa date va à part ;
+  bancs `mixer` (`worker=0&rec=1`) et `composition` (`worker=0`) verts.
 
 #### Amendement du 2026-12-21 — le décompte (étape 5) : deux modes, DIRECT par défaut
 

@@ -100,6 +100,9 @@ const expected = (c: ICase): { id: string; box: Box }[] =>
     return [{ id, box: [even(x), even(y), even(x + iw), even(y + ih)] }];
   });
 
+/** `prise=1` : la prise seule (`sanslecteur=1` : la page ne lit pas la sortie pendant elle). */
+const only = query.has("prise");
+
 start(async () => {
   const frames = countFrames();
   const workerOpen = countedWorker(
@@ -215,7 +218,16 @@ start(async () => {
     return { lus, faux, ...(exemple === undefined ? {} : { exemple }) };
   };
 
-  for (const [id, track] of tracks) mixer.add(id, fromTrack(track));
+  // `films=1` : de vraies vidéos à la place des aplats (dans Safari, un canvas filmé coûte dix fois plus).
+  const films = query.has("films");
+  for (const [id, track] of tracks)
+    mixer.add(
+      id,
+      films
+        ? fromVideo(id === "rouge" || id === "bleue" ? film : autre)
+        : fromTrack(track),
+    );
+  if (films) clearInterval(painting);
   await wait(1200);
   let bank = 0;
   const put = (c: ICase): void => {
@@ -228,7 +240,7 @@ start(async () => {
   // 1. Chaque disposition : l'écran PRÊT, puis toute l'antenne.
   const cells: Record<string, unknown> = {};
   let wrong = 0;
-  for (const c of CASES) {
+  for (const c of only ? [] : CASES) {
     step(c.name);
     put(c);
     await wait(500);
@@ -282,7 +294,7 @@ start(async () => {
   ];
   // Les témoins : rien ne change, puis une coupe entre deux sources simples.
   const HOWS = ["coupe", "mix", "wipe", "témoin", "coupe simple"] as const;
-  for (const [i, how] of HOWS.entries()) {
+  for (const [i, how] of (only ? [] : HOWS).entries()) {
     step(`passage ${how}`);
     if (how === "coupe simple") {
       mixer.cutTo("rouge");
@@ -308,10 +320,15 @@ start(async () => {
   }
   mixer.setTransition("mix");
 
+  if (query.has("sanslecteur")) unread();
   // 3. La prise : chaque disposition deux secondes, un fondu entre les deux premières.
   step("prise");
   await context.resume();
   const sink = memorySink();
+  const sonde: unknown[] = [];
+  new BroadcastChannel("sonde").addEventListener("message", (e) =>
+    sonde.push(e.data),
+  );
   const rec = createMp4Capture({
     sink,
     audio: { node: silence, context },
@@ -343,15 +360,16 @@ start(async () => {
     }
     await wait(700);
     const boxes = expected(c);
-    verifier.push({
-      t: Math.round(performance.now() - t0) / 1000,
-      name: c.name,
-      points: boxes.map(({ id, box: [l, t, r, b] }, k) => ({
-        x: Math.round(k === 0 && c.kind === "corner" ? W / 2 : (l + r) / 2),
-        y: Math.round((t + b) / 2),
-        rgb: SOURCES[id]?.rgb ?? [0, 0, 0],
-      })),
-    });
+    if (!films)
+      verifier.push({
+        t: Math.round(performance.now() - t0) / 1000,
+        name: c.name,
+        points: boxes.map(({ id, box: [l, t, r, b] }, k) => ({
+          x: Math.round(k === 0 && c.kind === "corner" ? W / 2 : (l + r) / 2),
+          y: Math.round((t + b) / 2),
+          rgb: SOURCES[id]?.rgb ?? [0, 0, 0],
+        })),
+      });
     await wait(700);
   }
   const r = await rec.stop();
@@ -381,12 +399,16 @@ start(async () => {
       outputMs: s?.outputMs ?? null,
     };
   };
-  mixer.cutTo("film");
-  await measure("une source");
-  for (const c of [
-    solid("side", ["film", "autre"]),
-    solid("grid", ["film", "autre", "rouge", "verte"]),
-  ]) {
+  if (!only) {
+    mixer.cutTo("film");
+    await measure("une source");
+  }
+  for (const c of only
+    ? []
+    : [
+        solid("side", ["film", "autre"]),
+        solid("grid", ["film", "autre", "rouge", "verte"]),
+      ]) {
     put(c);
     await wait(300);
     mixer.cut();
@@ -425,6 +447,7 @@ start(async () => {
     previewed,
     cells,
     passages: pass,
+    sonde,
     prise: {
       images: r.frames,
       sautees: r.droppedFrames,

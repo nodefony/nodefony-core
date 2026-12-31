@@ -143,11 +143,16 @@ export function browserCore(
           // Une case comblée : l'image de la source, sinon la dernière
           // sortie gardée — jamais le canvas relu plus tard (son tampon de
           // dessin n'est pas garanti après composition).
+          //
+          // L'image du canvas est datée 0 : tirée du canvas de la PAGE avec une
+          // autre date, puis enveloppée par l'enregistreur, elle fait tomber
+          // Safari 27.2 de la même façon (2026-12-31, à la première image ;
+          // depuis un `OffscreenCanvas`, ou datée 0, elle passe).
           const from = repeat === true ? (direct ?? still) : direct;
           if (repeat === true && from === null) return;
           frame =
             from === null
-              ? new VideoFrame(canvas, { timestamp: Math.round(at * 1000) })
+              ? new VideoFrame(canvas, { timestamp: 0 })
               : from.clone();
           if (repeat !== true && repeats) {
             still?.close();

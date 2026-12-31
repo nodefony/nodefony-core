@@ -248,6 +248,16 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
     seule enveloppe, deux à la même date, ou `clone()` passent. L'enregistreur enveloppe chaque
     image pour la dater : lui donner une image d'origine ou un `clone()`. Le passage direct du
     mélangeur fait `clone()` — à garder même corrigé : `clone()` ne coûte rien.
+    Le même arrêt frappe une image du canvas de la PAGE créée avec une date non nulle, puis
+    enveloppée à une autre (dès la première image, 2026-12-31) ; créée avec `timestamp: 0`, ou
+    tirée d'un `OffscreenCanvas` de Worker, elle passe : le mélangeur date 0 toute image dessinée.
+  - **Safari sert les messages d'un `MessagePort` en dernier** : dans un Worker chargé, l'accusé d'une
+    image arrive jusqu'à 1 s après son envoi, alors que l'image elle-même est reçue en 10 ms. Une
+    limite « 3 images sans accusé » coupait l'envoi par paquets ; à 6 (`PIPE_IN_FLIGHT`), plus rien
+    n'est perdu.
+  - **Safari envoie un canvas filmé (`captureStream`) au GPU en 11 à 14 ms** par image, contre 1 ms
+    pour une vraie vidéo : quatre canvas en composition, à l'antenne et en PRÊT, saturent le Worker
+    (prise à 5 images/s). Avec quatre vidéos, environ 19 images/s (Mac Intel, 2026-12-31).
   - **Safari ignore `transfer` à la construction** (`new VideoFrame(buffer, { transfer })`) : il
     copie. Chrome prend le tampon.
   - **Safari relit le canvas** à `new VideoFrame(canvas)` : 9 à 13 ms par image à 1080p ; Chrome
