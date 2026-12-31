@@ -212,7 +212,16 @@ Gate de budget bundle des subpaths client (ADR-0007 D10).
 - **Usage** : `npm run size:check`
 - **Usage** : `npm run size:check -- --json`
 - **Appelé par** : `npm run size:check` · `release/release.mjs`
+- **Testé par** : `gates/size-check.test.mjs`
 - **Utilise** : `lib/repo-root.mjs`
+
+## [`size-check.test.mjs`](size-check.test.mjs)
+
+Le budget d'une entrée porte sur ce que la page télécharge en l'important : elle et ses imports statiques. Le code à la demande se lit à côté.
+
+- **Usage** : `npm run test:tooling`
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `gates/size-check.mjs`
 
 ## [`vitest-tmp-guard.test.mjs`](vitest-tmp-guard.test.mjs)
 
