@@ -88,7 +88,7 @@
   `busChannels(mode)` : les canaux des bus d'un mode (18 au casque, ceux de la sortie ailleurs).
 - **Les filtres** : `IBinauralFilters` = `{ order: 1 | 2 | 3, sampleRate, left, right }`, (N + 1)²
   filtres par oreille, un par canal ACN, tous de même longueur. Ceux de la tête Neumann KU100
-  (calculés depuis SADIE II, Apache 2.0, attribution dans `NOTICE`) sont l'entrée
+  (calculés depuis SADIE II, Apache 2.0, attribution et liens dans `NOTICE`, à citer aussi dans une application qui publie ce rendu) sont l'entrée
   `@nodefony/media/web/spatial/ku100` (`KU100`, 48 kHz, 15,3 Ko gzip) : à charger À LA DEMANDE,
   au premier passage au casque — `const { KU100 } = await import("@nodefony/media/web/spatial/ku100")`.
   Tout jeu de même forme la remplace : une autre tête, des HRTF mesurées sur l'auditeur. Un
