@@ -108,33 +108,34 @@ sauf `recettes.md`, `lecteur.md`, `video.md`, `reception.md` et `pieges.md`, dan
 
 ### Le son du navigateur — `…/web`
 
-| Tu veux…                                                                | La façade                                                                                        | Page               |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------ |
-| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters` (§ 5)                                     | `web.md`           |
-| l'intensité en LUFS d'un élément                                        | `media.audio.watchLoudness(true)`, événements `onLoudness` et `onLoudnessStatus`                 | `web.md`           |
-| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions`                                           | `model.md`         |
-| basculer entre programmes en fondu ; écouter en contrôle                | `createProgramSelector` ; `createMonitor`                                                        | `web.md`           |
-| savoir si quelqu'un parle ; enregistrer un mix                          | `createVoiceActivityTap` ; `createRecorderTap`                                                   | `web.md`           |
-| lister micros et caméras, en changer en direct, écouter avant           | `listVideoDevices`, `watchDevices`, `openCamera` ; `channel.replaceInput`, `desk.audition`       | `web.md`           |
-| un routage à toi                                                        | `createAudioEngine` → `attachSource`, `createBus`, `connect`                                     | `web.md`           |
-| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { node, kind })`                                        | `web-console.md`   |
-| un retour sans sa propre voix (N-1)                                     | `desk.createMixMinus(id, { from, exclude })`                                                     | `web-console.md`   |
-| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `desk.addOutput(id, { source: "master", destination: { kind: "stream" }, format: "stereo" })`    | `web-console.md`   |
-| retarder, couper, mesurer le programme                                  | `addOutput` vers `{ kind: "context" }` → `delay`, `fader`, `mute`, `openMeter`                   | `web-console.md`   |
-| un retour sur des canaux de la carte, calé                              | `addOutput` vers `{ kind: "context", channels: [2, 3] }` → `aligned`                             | `web-console.md`   |
-| baisser la musique quand quelqu'un parle                                | `await desk.channel(id).duck({ by: ["mic"], depthDb: 12 })` — tranche `music`, `depthDb` positif | `web-console.md`   |
-| diffuser ou enregistrer ailleurs (WHIP, un service à toi)               | `loadDelivery`                                                                                   | `web-console.md`   |
-| un traitement à toi dans une tranche ; compresseur, limiteur            | les inserts ; `loadDynamics`                                                                     | `web-console.md`   |
-| une source 5.1 ou 7.1 qui garde ses canaux                              | `addChannel(id, { node, kind: "music", layout: "5.1" })`                                         | `web-console.md`   |
-| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen`                                 | `web-spatial.md`   |
-| placer une tranche autour de l'auditeur, au-dessus, étendue             | `channel.place({ azimuth, elevation, width })` ; `channel.diffuse`                               | `web-spatial.md`   |
-| le casque en binaural                                                   | `listen({ mode: "binaural" }, { decoder: KU100 })` — `KU100` par `import()`                      | `web-spatial.md`   |
-| le casque de la régie pendant que la salle reste en enceintes           | `addOutput(id, { source: "monitor", format: "binaural", decoder: KU100, … })` — une SORTIE       | `web-spatial.md`   |
-| la fenêtre où l'on glisse les sources                                   | `createPlacementController`                                                                      | `web-spatial.md`   |
-| brancher radio, HLS, micro, caméra, partage, fichier, lecteur d'un site | `createSources(host, { … })` → `openStrip` ; `embedDriver`                                       | `web-sources.md`   |
-| changer la source d'une tranche sans perdre ses réglages                | `strip.setInput({ source })` ; `source.load(ask)`                                                | `web-sources.md`   |
-| un fichier MP4 comme source (chaque piste une tranche), son onde        | `openContainerSource` ; `computeWaveform`                                                        | `web-container.md` |
-| le son d'un direct MSE décodé à côté de l'élément (Safari)              | `openLiveAudio`                                                                                  | `web-container.md` |
+| Tu veux…                                                                | La façade                                                                                        | Page                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------- |
+| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters` (§ 5)                                     | `web.md`            |
+| l'intensité en LUFS d'un élément                                        | `media.audio.watchLoudness(true)`, événements `onLoudness` et `onLoudnessStatus`                 | `web.md`            |
+| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions`                                           | `model.md`          |
+| basculer entre programmes en fondu ; écouter en contrôle                | `createProgramSelector` ; `createMonitor`                                                        | `web.md`            |
+| savoir si quelqu'un parle ; enregistrer un mix                          | `createVoiceActivityTap` ; `createRecorderTap`                                                   | `web.md`            |
+| lister micros et caméras, en changer en direct, écouter avant           | `listVideoDevices`, `watchDevices`, `openCamera` ; `channel.replaceInput`, `desk.audition`       | `web.md`            |
+| un routage à toi                                                        | `createAudioEngine` → `attachSource`, `createBus`, `connect`                                     | `web.md`            |
+| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { node, kind })`                                        | `web-console.md`    |
+| un retour sans sa propre voix (N-1)                                     | `desk.createMixMinus(id, { from, exclude })`                                                     | `web-console.md`    |
+| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `desk.addOutput(id, { source: "master", destination: { kind: "stream" }, format: "stereo" })`    | `web-console.md`    |
+| retarder, couper, mesurer le programme                                  | `addOutput` vers `{ kind: "context" }` → `delay`, `fader`, `mute`, `openMeter`                   | `web-console.md`    |
+| un retour sur des canaux de la carte, calé                              | `addOutput` vers `{ kind: "context", channels: [2, 3] }` → `aligned`                             | `web-console.md`    |
+| baisser la musique quand quelqu'un parle                                | `await desk.channel(id).duck({ by: ["mic"], depthDb: 12 })` — tranche `music`, `depthDb` positif | `web-console.md`    |
+| diffuser ou enregistrer ailleurs (WHIP, un service à toi)               | `loadDelivery`                                                                                   | `web-console.md`    |
+| un traitement à toi dans une tranche ; compresseur, limiteur            | les inserts ; `loadDynamics`                                                                     | `web-console.md`    |
+| accélérer un calcul en WebAssembly (wasm, Rust, SIMD)                   | presque toujours **non**, mesuré : lis la page avant d'écrire                                    | `../webassembly.md` |
+| une source 5.1 ou 7.1 qui garde ses canaux                              | `addChannel(id, { node, kind: "music", layout: "5.1" })`                                         | `web-console.md`    |
+| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen`                                 | `web-spatial.md`    |
+| placer une tranche autour de l'auditeur, au-dessus, étendue             | `channel.place({ azimuth, elevation, width })` ; `channel.diffuse`                               | `web-spatial.md`    |
+| le casque en binaural                                                   | `listen({ mode: "binaural" }, { decoder: KU100 })` — `KU100` par `import()`                      | `web-spatial.md`    |
+| le casque de la régie pendant que la salle reste en enceintes           | `addOutput(id, { source: "monitor", format: "binaural", decoder: KU100, … })` — une SORTIE       | `web-spatial.md`    |
+| la fenêtre où l'on glisse les sources                                   | `createPlacementController`                                                                      | `web-spatial.md`    |
+| brancher radio, HLS, micro, caméra, partage, fichier, lecteur d'un site | `createSources(host, { … })` → `openStrip` ; `embedDriver`                                       | `web-sources.md`    |
+| changer la source d'une tranche sans perdre ses réglages                | `strip.setInput({ source })` ; `source.load(ask)`                                                | `web-sources.md`    |
+| un fichier MP4 comme source (chaque piste une tranche), son onde        | `openContainerSource` ; `computeWaveform`                                                        | `web-container.md`  |
+| le son d'un direct MSE décodé à côté de l'élément (Safari)              | `openLiveAudio`                                                                                  | `web-container.md`  |
 
 ### Lire — `…/web/player`, `…/web/video`
 
@@ -342,18 +343,19 @@ Index et copies hors ligne (`references/rfc/`, `references/w3c/`, `references/mp
 
 ## 11. Les références — n'ouvre que celle qu'il te faut
 
-| Fichier (sous `references/`)                    | Ouvre-le QUAND                                                                                 |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [`recettes.md`](references/recettes.md)         | tu vas écrire du code : geste et vumètre, lecteur HLS, console, et où sont les autres recettes |
-| [`api.md`](references/api.md)                   | tu cherches un export ou une signature : l'index mène à la page de SON entrée                  |
-| [`api/nodefony.md`](references/api/nodefony.md) | tu sers un direct ou des enregistrements depuis Nodefony : configuration, services, contrôleur |
-| [`pieges.md`](references/pieges.md)             | AVANT de toucher à un domaine ; ou devant un symptôme sans message                             |
-| [`outils.md`](references/outils.md)             | tu dois constater, mesurer ou prouver : quel outil, quelle commande, comment lire le résultat  |
-| [`lecteur.md`](references/lecteur.md)           | `<nodefony-player>` en détail, un menu par-dessus, ce que les lecteurs refusent, servir        |
-| [`video.md`](references/video.md)               | une vidéo refusée, entrelacée, PAFF, un direct lent ; hls.js à la main                         |
-| [`reception.md`](references/reception.md)       | recevoir la télévision (box, clé TNT, IPTV, RTSP) — en entier, **avant toute recherche**       |
-| [`ffmpeg.md`](references/ffmpeg.md)             | écrire une commande ffmpeg : encoder un direct, découper, sonder                               |
-| [`gstreamer.md`](references/gstreamer.md)       | la chaîne est en GStreamer                                                                     |
-| [`mesures.md`](references/mesures.md)           | AVANT d'annoncer un chiffre : protocole, étalonnage, bancs, juger une prise                    |
-| [`bs2127.md`](references/bs2127.md)             | le rendu 5.1/7.1 d'une source placée (ITU-R BS.2127)                                           |
-| [`normes.md`](references/normes.md)             | une affirmation sur un format : la norme, la section, la copie hors ligne                      |
+| Fichier (sous `references/`)                    | Ouvre-le QUAND                                                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [`recettes.md`](references/recettes.md)         | tu vas écrire du code : geste et vumètre, lecteur HLS, console, et où sont les autres recettes                    |
+| [`api.md`](references/api.md)                   | tu cherches un export ou une signature : l'index mène à la page de SON entrée                                     |
+| [`api/nodefony.md`](references/api/nodefony.md) | tu sers un direct ou des enregistrements depuis Nodefony : configuration, services, contrôleur                    |
+| [`pieges.md`](references/pieges.md)             | AVANT de toucher à un domaine ; ou devant un symptôme sans message                                                |
+| [`outils.md`](references/outils.md)             | tu dois constater, mesurer ou prouver : quel outil, quelle commande, comment lire le résultat                     |
+| [`lecteur.md`](references/lecteur.md)           | `<nodefony-player>` en détail, un menu par-dessus, ce que les lecteurs refusent, servir                           |
+| [`video.md`](references/video.md)               | une vidéo refusée, entrelacée, PAFF, un direct lent ; hls.js à la main                                            |
+| [`reception.md`](references/reception.md)       | recevoir la télévision (box, clé TNT, IPTV, RTSP) — en entier, **avant toute recherche**                          |
+| [`ffmpeg.md`](references/ffmpeg.md)             | écrire une commande ffmpeg : encoder un direct, découper, sonder                                                  |
+| [`gstreamer.md`](references/gstreamer.md)       | la chaîne est en GStreamer                                                                                        |
+| [`mesures.md`](references/mesures.md)           | AVANT d'annoncer un chiffre : protocole, étalonnage, bancs, juger une prise                                       |
+| [`webassembly.md`](references/webassembly.md)   | AVANT d'écrire du WebAssembly (wasm, Rust, SIMD) : ce qui a été mesuré, où il ne gagne rien, le seul cas qui paie |
+| [`bs2127.md`](references/bs2127.md)             | le rendu 5.1/7.1 d'une source placée (ITU-R BS.2127)                                                              |
+| [`normes.md`](references/normes.md)             | une affirmation sur un format : la norme, la section, la copie hors ligne                                         |

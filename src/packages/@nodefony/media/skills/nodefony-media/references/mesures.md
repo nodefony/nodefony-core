@@ -37,7 +37,7 @@
 | un message posté depuis un worklet       | ≈ 300 µs dans le bloc qui le poste                                                       |
 | le dessin des LED                        | gêne le fil audio sans s'y exécuter (contention)                                         |
 | priorité temps réel du fil audio         | sans effet mesurable                                                                     |
-| tranches réécrites en Rust/WebAssembly   | pas meilleures en temps réel : tranches TypeScript natives par défaut                    |
+| tranches réécrites en Rust/WebAssembly   | pas meilleures en temps réel, pires au silence : [`webassembly.md`](webassembly.md)      |
 | un processeur de worklet maison          | calcule même sur le silence : 72 % du budget, contre 41 % sans lui                       |
 | `AnalyserNode` lu à chaque image         | fenêtres qui se recouvrent : ×2,6 de travail ; crêtes brèves manquées                    |
 | dessin en `OffscreenCanvas`              | rien de gagné : le coût est dans les surfaces, pas dans le fil                           |
