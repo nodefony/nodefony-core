@@ -480,7 +480,7 @@ interface IRule {
 const FORBIDDEN: readonly IRule[] = [
   { pattern: /src\/packages\/@nodefony/u, why: "chemin des sources du dépôt" },
   { pattern: /\.claude\/skills/u, why: "chemin d'installation d'un agent" },
-  { pattern: /l'application d'origine/u, why: "dépôt de l'application témoin" },
+  { pattern: /nodefony-p[i]/u, why: "dépôt de l'application témoin" },
   { pattern: /frontend\/src\//u, why: "chemin de l'application témoin" },
   {
     pattern: /node_modules\/nodefony\//u,
