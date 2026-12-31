@@ -8,6 +8,7 @@
 // `RAW=1` : sans réparation, le témoin. `ONLY=<rang,rang>` : ces clés seules ;
 // `REPEAT=<n>` : n fois chacune, pour un refus qui ne vient pas à chaque coup.
 // `NO_HW=1` : décodage logiciel. `MEDIA=<client/media>` : une autre version.
+// `HLS=<hls.js>` : une autre version de hls.js.
 // `LANES=<n>` : lectures menées ensemble (6).
 // `IMAGES=1` : sans navigateur, ffmpeg décode chaque segment réparé et compare
 // ses images (MD5) à celles de l'enregistrement lu d'un trait.
@@ -188,7 +189,8 @@ if (process.env.IMAGES === "1") {
 }
 
 const hls = readFileSync(
-  createRequire(import.meta.url).resolve("hls.js/dist/hls.min.js"),
+  process.env.HLS ??
+    createRequire(import.meta.url).resolve("hls.js/dist/hls.min.js"),
 );
 const server = http.createServer((q, s) => {
   const m = /^\/(\d+)\.(m3u8|ts)$/.exec(q.url);

@@ -1901,7 +1901,7 @@ describe("MPEG-TS — paquets malformés", () => {
       }
     });
 
-    it("B de tête à retirer : ses tranches passent au type 30 (ignoré), un octet chacune, en place", () => {
+    it("B de tête à retirer : ses NAL passent au type 12 (remplissage), un octet chacun, en place", () => {
       // Entrée sur frame_num 0 (I référence : 1 image présente) ; la B de
       // tête, non référence, en vise 2.
       const lead: ISliceSpec = {
@@ -1920,12 +1920,44 @@ describe("MPEG-TS — paquets malformés", () => {
       expect(verdict(ts, 0)).toBe(true);
       const changed = [...ts.keys()].filter((i) => ts[i] !== before[i]);
       expect(changed.length).toBe(1);
-      expect(ts[must(changed.at(0))]).toBe(0x1e);
+      expect(ts[must(changed.at(0))]).toBe(0x0c);
       const types = splitNals(elementaryStream(ts, 0xdc, 1e6)).map(
         (n) => n.type,
       );
       expect(types).toEqual(
-        splitNals(es).map((n, k) => (k === 3 ? 30 : n.type)),
+        splitNals(es).map((n, k) => (k === 3 ? 12 : n.type)),
+      );
+    });
+
+    it("image retirée : son délimiteur et son SEI partent avec elle, pas ceux des voisines", () => {
+      const nal = (...bytes: number[]) => Uint8Array.of(0, 0, 0, 1, ...bytes);
+      const aud = nal(9, 0x10);
+      const sei = nal(6, 1, 1, 0x32, 0x80);
+      const lead: ISliceSpec = {
+        type: SLICE_B,
+        frameNum: 1,
+        refIdc: 0,
+        override: [2, 1],
+        tail: Array.from({ length: 300 }, (_, i) => 0x40 | (i % 0x3f)),
+      };
+      const plain = splitNals(gop([I(0), lead, P(1), I(2)]));
+      const es = concat(
+        plain.flatMap((n) =>
+          n.type === 1 || n.type === 5
+            ? [aud, sei, nal(...n.data)]
+            : [nal(...n.data)],
+        ),
+      );
+      const ts = packetize(0xdc, es, 150);
+      expect(prepareEntry(ts, 0xdc, [0])).toBe(0);
+      const before = splitNals(es).map((n) => n.type);
+      const after = splitNals(elementaryStream(ts, 0xdc, 1e6)).map(
+        (n) => n.type,
+      );
+      const slices = before.flatMap((t, k) => (t === 1 || t === 5 ? [k] : []));
+      const dropped = must(slices.at(1));
+      expect(after).toEqual(
+        before.map((t, k) => (k > dropped - 3 && k <= dropped ? 12 : t)),
       );
     });
 

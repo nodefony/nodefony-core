@@ -356,18 +356,31 @@ function extract(
 }
 
 /**
- * `nal_unit_type` 30 (`nal_ref_idc` 0) : un type « non spécifié », qui
- * n'affecte pas le décodage (ISO/IEC 14496-10 §7.4.1, tableau 7-1 : types 0
- * et 24 à 31).
+ * `nal_unit_type` 12 (`nal_ref_idc` 0) : du remplissage, qu'un décodeur saute
+ * (ISO/IEC 14496-10 §7.4.1, tableau 7-1). Le contenu reste celui de l'image,
+ * là où la norme écrit des `0xFF` (§7.3.2.7) : personne ne le lit.
+ *
+ * PAS un type « non spécifié » (0, 24 à 31), que la norme permet aussi :
+ * hls.js 1.7.5 le jette et, quand l'image finit dans le PES suivant, colle
+ * cette fin au NAL d'avant, le SEI, qui fait tomber le décodeur de Chrome.
+ * Mesuré le 2026-12-31 sur un direct 1080i : 9 clés refusées sur 226, 0 avec
+ * le type 12, et 0 aussi avec le type 30 si hls.js garde ce NAL.
  */
-const IGNORED_NAL_HEADER = 0x1e;
+const IGNORED_NAL_HEADER = 0x0c;
+/**
+ * Ce qui annonce une image (§7.4.1.2.3) part avec elle. Laissé seul, un
+ * délimiteur ouvre une image sans tranche : hls.js y met celle d'après, à la
+ * date de l'image retirée.
+ */
+const NAL_SEI = 6;
+const NAL_AUD = 9;
 
 /**
  * Rend une image clé de `ts` lisible par un décodeur qui part d'elle (cf
  * `planEntry`) : les MMCO qui visent des images d'avant elle sont réécrites
  * en place, à longueur égale — aucun octet ne bouge ; les images à retirer
- * (B de tête d'un GOP ouvert, qui visent le groupe précédent) passent, tranche
- * par tranche, à un type de NAL que le décodeur ignore — un octet chacune :
+ * (B de tête d'un GOP ouvert, qui visent le groupe précédent) passent, NAL par
+ * NAL — tranches, délimiteur et SEI —, à un type que le décodeur ignore, un octet chacun :
  * en diffusion un PES ne s'aligne pas toujours sur une image, le bourrage
  * d'un PES entier en emporterait une autre. Les candidates sont essayées
  * dans l'ordre.
@@ -414,10 +427,12 @@ export function findEntry(
     // D'abord le début : la mémoire du décodeur rejoint celle de l'encodeur en
     // quelques images. Tout le reste seulement si elle ne l'a pas fait.
     let v = mapNalHeads(ts.subarray(k, k + ENTRY_FIRST), videoPid);
-    let plan = planEntry(splitNals(v.es));
+    let nals = splitNals(v.es);
+    let plan = planEntry(nals);
     if (plan.verdict !== false && !plan.closed && k + ENTRY_FIRST < ts.length) {
       v = mapNalHeads(ts.subarray(k, k + ENTRY_SCAN), videoPid);
-      plan = planEntry(splitNals(v.es));
+      nals = splitNals(v.es);
+      plan = planEntry(nals);
     }
     if (plan.verdict === false) continue;
     const writes: [number, number][] = [];
@@ -431,7 +446,17 @@ export function findEntry(
       return bytes !== null;
     });
     if (!patched) continue;
-    for (const nal of plan.drops) change(nal, 0, IGNORED_NAL_HEADER);
+    const drops = new Set(plan.drops);
+    let heads: Uint8Array[] = [];
+    for (const nal of drops.size === 0 ? [] : nals) {
+      if (nal.type === NAL_AUD || nal.type === NAL_SEI) heads.push(nal.data);
+      else if (nal.type >= 1 && nal.type <= 5) {
+        if (drops.has(nal.data))
+          for (const n of [...heads, nal.data])
+            change(n, 0, IGNORED_NAL_HEADER);
+        heads = [];
+      }
+    }
     return { key: k, writes };
   }
   return null;

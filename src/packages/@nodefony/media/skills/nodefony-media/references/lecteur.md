@@ -216,9 +216,11 @@ if (videoPid !== null) {
   part entière (rang `0`), le décodeur se calera sur ce qu'il peut.
 - **Un relais écrit à la main avec `planEntry` applique AUSSI `drops`**, pas seulement
   `patches` : dans un GOP ouvert, une image B de tête peut viser plus d'images
-  que l'entrée n'en a. `planEntry` la rend dans `drops` ; ses tranches passent au type 30
-  (octet d'en-tête NAL `0x1e`, sans effet sur le décodage, H.264 §7.4.1 table 7-1), à longueur
-  égale. L'ignorer : Chrome refuse le segment (décodeur matériel ET logiciel), mesuré sur ~1,6 %
+  que l'entrée n'en a. `planEntry` la rend dans `drops` ; ses tranches, et le
+  délimiteur et les SEI qui les annoncent, passent au type 12 (octet d'en-tête NAL `0x0c`, du
+  remplissage qu'un décodeur saute, H.264 §7.4.1 table 7-1), à longueur égale. PAS un type
+  « non spécifié » (0, 24 à 31) : hls.js 1.7.5 le jette et colle la fin d'une image coupée entre
+  deux PES au NAL d'avant ; Chrome refuse alors l'entrée (9 clés sur 226, 0 avec le type 12). L'ignorer : Chrome refuse le segment (décodeur matériel ET logiciel), mesuré sur ~1,6 %
   des entrées d'un direct HD 1440×1080 entrelacé. `prepareEntry` le fait déjà. Et il écrit
   jusqu'au rang −1 de `patchedBytes` (l'octet `01` du code de début, parfois dans le paquet TS
   d'avant).
