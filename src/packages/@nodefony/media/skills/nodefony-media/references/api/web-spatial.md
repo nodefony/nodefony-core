@@ -64,7 +64,7 @@
     est étendue) ; **aucune normalisation** (une scène pleine peut dépasser
     0 dBFS une fois repliée) ; une fonction pure, que la console n'emploie pas (ses sorties prennent
     le rendu stéréo parallèle) ;
-  - `loudnessWeights(layout)` → poids BS.1770-4 (tableau 3) : 1,41 entre 60° et 120° d'azimut sous
+  - `loudnessWeights(layout)` → poids BS.1770-6 (annexe 3, tableau 7) : 1,41 entre 60° et 120° d'azimut sous
     30° d'élévation, 1 ailleurs, 0 au LFE. À passer à `createLoudnessTap(ctx, from, weights)` ;
   - `matrixSettings(matrix, sampleRate)` → réglages de `matrix` résolus (défauts −6 dB, 12 ms,
     18 ms, 7 kHz) ; hors bornes : `SpatialError` `option` ;

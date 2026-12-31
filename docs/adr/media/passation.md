@@ -42,7 +42,7 @@ Elles valent pour tout changement. La colonne de droite dit ce qui les garde.
 | **La performance ne se gagne jamais en retirant** une fonction, une piste ou de la qualité                                                                                                                               | bancs, budgets                                       |
 | **Chemin chaud** : aucune allocation par image ni par bloc audio, chaque `VideoFrame` fermée sur tous les chemins, chaque file bornée                                                                                    | bancs ; relecture                                    |
 | **Le navigateur travaille avant le serveur** quand il le peut                                                                                                                                                            | —                                                    |
-| **Horloges à l'image près** : la lib doit pouvoir tenir une conduite de spectacle (D18)                                                                                                                                  | `run.mjs calee`, resté dans l'application            |
+| **Horloges à l'image près** : la lib doit pouvoir tenir une conduite de spectacle (D18)                                                                                                                                  | `run.mjs cued`, resté dans l'application             |
 | **Une source qui a image et son est UNE tranche** ; une source et une sortie sont des objets typés, une source par norme (D25, D26)                                                                                      | types                                                |
 | **Le binaural est le format d'une SORTIE**, jamais un mode global : la salle reste en enceintes pendant que le casque écoute                                                                                             | types (D25)                                          |
 | **Changer d'écoute se prouve** : l'état affiché est RELU de ce qui est en service, jamais supposé                                                                                                                        | `listenWitness` côté application                     |
@@ -86,6 +86,8 @@ fenêtre** dans Safari échoue aussi sur la démonstration officielle de WebRTC 
 - L'écran PRÊT lu noir 2 fois sur 6 dans un banc, jamais revu : cause non trouvée ; le banc distingue
   depuis une lecture vide d'un noir dessiné.
 - Prise MP4 page cachée sous Firefox : l'image est tenue (#1274).
+- Sonie au-delà de 48 kHz : ITU-R BS.1770-6 (12/2026), annexe 1, pièce jointe 2 (p. 17-18 ; https://www.itu.int/rec/R-REC-BS.1770), demande de couper au-dessus de 24 kHz avant la
+  mesure ; `loudnessKernel` ne le fait pas. Sans effet à 48 kHz.
 - `ILatencyReport.roundTrip` n'est jamais rempli par la lib : c'est à l'application de le faire.
 
 ## 5. Ce qui n'a JAMAIS été essayé en vrai

@@ -436,7 +436,7 @@ export function createRenderer(
       // Une image à pixels non carrés (taille affichée ≠ celle de ses points)
       // part à la taille de ses POINTS : le dessin l'étire déjà (`rect`).
       // Envoyée à sa taille affichée, Firefox 162 la remet à l'échelle sur le
-      // processeur — 25 ms par image 1080p contre 0,1 (banc `envoi`,
+      // processeur — 25 ms par image 1080p contre 0,1 (banc `upload`,
       // 2026-12-30). La même ressource sous une autre enveloppe, fermée ici.
       let points: TexImageSource = image;
       let own: VideoFrame | null = null;

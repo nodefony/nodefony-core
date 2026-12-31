@@ -22,6 +22,7 @@
  * @output   une ligne dans la console toutes les 5 s : images montrées par la vidéo, tâches longues, images envoyées au Worker et accusées (médiane et pire, ms), durée des écritures (ms), compteurs du cœur (`frames`, `dropped`, `repeated`, `restarts`)
  */
 (() => {
+  const { document, window } = globalThis;
   const SELECTOR = "video";
   const v = document.querySelector(SELECTOR);
   if (!v) {

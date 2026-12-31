@@ -22,7 +22,7 @@ Dans les données MDN, Edge suit Chrome (Chromium) : il n'est pas répété.
 - **Format** : UN mode d'écoute global (`listen` : stéréo, casque binaural, 5.1, 7.1) ; les sorties en flux et l'enregistrement reçoivent le **rendu stéréo parallèle** (D14). Le binaural est posé sur le master seul (D22, point 6 : « un choix par sortie relève du chantier des sorties »). Brassage des enceintes : `speakerPatch`.
 - **Horloge** (D18, F8) : la régie est battue par la carte son ; les sorties secondaires ne sont pas à l'échantillon et l'écran le dit ; `outputLatency` relu à chaque recalage ; un **retard son/image réglable par source** est décidé.
 - **Image** : le master image (ANTENNE, PRÊT) dans le Worker du mélangeur ; « plusieurs écrans » écrit dans D18 (fenêtre propre, Window Management) mais non fait.
-- **Calage mesurable** : le décompte de D19 a un flash et un blip calés (banc « synchro »).
+- **Calage mesurable** : le décompte de D19 a un flash et un blip calés (banc « sync »).
 
 ## 1. Les familles de sorties d'une console
 

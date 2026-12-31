@@ -1062,17 +1062,17 @@ export function discreteRoute(
   };
 }
 
-/** Poids d'un canal surround dans l'intensité perçue : +1,5 dB (ITU-R BS.1770-4). */
+/** Poids d'un canal surround dans l'intensité perçue : +1,5 dB (ITU-R BS.1770-6, annexe 1, tableau 3). */
 export const SURROUND_WEIGHT = 1.41;
 
 /**
  * Les poids de l'intensité perçue (LUFS) de chaque canal d'une disposition,
- * ITU-R BS.1770-4, annexe 1, tableau 3 (pondération selon la position) :
+ * ITU-R BS.1770-6, annexe 3, tableau 7 (pondération selon la position) :
  * 1,41 pour une enceinte à moins de 30° d'élévation et entre 60° et 120°
  * d'azimut (de part ou d'autre) ; 1,0 ailleurs — avant, centre, arrières
  * au-delà de 120°, hauteur ; 0 pour le LFE (exclu de la mesure) et pour un
- * canal qu'aucune enceinte ne déclare. 5.1 : `1, 1, 1, 0, 1.41, 1.41` (le
- * tableau 2 de la norme) ; 7.1 : latéraux à ±90° pesés 1,41, arrières à
+ * canal qu'aucune enceinte ne déclare. 5.1 : `1, 1, 1, 0, 1.41, 1.41` (l'annexe 1,
+ * tableau 3) ; 7.1 : latéraux à ±90° pesés 1,41, arrières à
  * ±135° pesés 1,0.
  */
 export function loudnessWeights(

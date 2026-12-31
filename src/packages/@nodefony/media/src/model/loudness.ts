@@ -15,6 +15,8 @@
  *    à sa case (elle laisse passer des blocs jusqu'à 0,1 LU sous le seuil) ;
  *  - `maxPeak` est une crête d'ÉCHANTILLON, pas la crête vraie (« true peak »,
  *    annexe 2 de BS.1770, suréchantillonnage ×4) ;
+ *  - au-delà de 48 kHz, pas de coupure à 24 kHz avant la mesure (demandée par
+ *    BS.1770-6 ; jusqu'à 48 kHz, la -6 ne change rien au calcul) ;
  *  - avant 3 s de signal, `shortTerm` porte sur ce qui existe (≥ 400 ms).
  */
 
@@ -116,6 +118,10 @@ export function loudnessKernel(): ILoudnessKernel {
    * BS.1770 ne les donne qu'à 48 kHz ; ils sont recalculés depuis les
    * paramètres analogiques (fréquence, gain, Q) qui redonnent, à 48 kHz, les
    * valeurs de la norme (tableaux 1 et 2).
+   *
+   * Limite au-delà de 48 kHz : BS.1770-6 (12/2026, annexe 1, pièce jointe 2)
+   * demande de convertir à 48 kHz ou de couper au-dessus de 24 kHz avant la
+   * mesure. Ce passe-bas n'est pas fait : à 96 kHz, l'énergie inaudible compte.
    */
   const kWeighting = (sampleRate: number) => {
     const f1 = 1681.974450955533;

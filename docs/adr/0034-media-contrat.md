@@ -925,7 +925,7 @@ canaux). Sept choix, tranchés par l'auteur le 2026-12-10 :
    d'un étage HRTF monte en rampe : sa latence faisait démarrer sa sortie net
    après le début du fondu (× 2,6 sans la rampe, vérifié).
 5. **Vumètres du master : un par canal** (`meterChannels`, LFE vide) ; **LUFS
-   multicanal** par les poids d'ITU-R BS.1770-4, tableau 3
+   multicanal** par les poids d'ITU-R BS.1770-6, annexe 3, tableau 7
    (`loudnessWeights` : 1,41 entre 60° et 120° d'azimut sous 30°
    d'élévation, 1 ailleurs, LFE exclu). Stéréo : même nombre qu'avant (poids
    absents ou `[1, 1]`, identiques). Mesuré, 5.1 : une voix en surround
@@ -2855,7 +2855,7 @@ INCRUSTER met la source en PRÊT en petit dans un coin de l'antenne
   incrustation. Avec elle, plus de passage direct (l'image est recomposée).
 - **Sous le fondu au noir**, et par-dessus une transition.
 - La tranche Composition (côte à côte, 2×2) reste à faire ; ce dessin lui
-  servira. Banc aux pixels : `benches/mixer/run.mjs incrust`.
+  servira. Banc aux pixels : `benches/mixer/run.mjs inset`.
 
 **Des calques à la place de l'incrustation** [2026-12-30, avant toute
 publication : c'est l'API qui change]. `setInset` et `state.inset` deviennent
@@ -2874,7 +2874,7 @@ préréglage (`cornerLayer`), comme la grille (`gridLayers`).
 - **17 au plus** (4 × 4 et son fond) : une borne contre l'emballement, pas une
   cadence promise. Relu aux pixels dans Chrome 159 et Firefox 162 ; les calques
   nouveaux (grille, opacité, recadrage) relus justes dans Safari 27.2 le
-  2026-12-31 (banc `incrust`).
+  2026-12-31 (banc `inset`).
 
 **Ce que la maquette retenue change à D16** [tranché par l'auteur le
 2026-12-13] :
@@ -3025,7 +3025,7 @@ change d'appareil à l'antenne, sans toucher à la tranche.
 
 **Constaté** (Safari 27.2, console réelle) : webcam à l'antenne, MIX vers la TV — l'état dit
 la TV, l'antenne reste sur la dernière image de la webcam, aucun défaut. **Cause, reproduite
-sans caméra** (banc `figee`, une piste de boucle WebRTC) : Safari date l'image d'un flux en
+sans caméra** (banc `frozen`, une piste de boucle WebRTC) : Safari date l'image d'un flux en
 direct sur l'horloge de la machine (760 012 s) quand le rappel d'image dit 0 ; `mediaDating`
 ajoutait l'écart des deux, l'image partait 8,8 jours dans l'avenir ; le cœur, qui ne recule
 jamais (`lastOut`), refusait ensuite toute sortie, et son secours croyait la source fraîche.
@@ -3056,7 +3056,7 @@ cachée — sont mesurées FAUSSES (`pieges.md`, « Le rappel d'image … SURVIT
 **Mesures** (Safari 27.2, fenêtre à soi, 2026-12-22) : avant — après MIX, 0 sortie neuve, image
 de la webcam, aucun défaut ; après — l'antenne suit dans les deux sens ; vidéo muette cachée :
 `stalled`, cause `hidden`, 1,7 à 1,8 s après la pause, levé 0,1 s après le retour. Chrome 159,
-banc `figee` : les quatre cas suivent (machine chargée : 24 à 50 sorties par fenêtre de 2 s).
+banc `frozen` : les quatre cas suivent (machine chargée : 24 à 50 sorties par fenêtre de 2 s).
 Tailles : `web/mixer` 8,38 → 8,50 Ko (budget 8,5), son Worker 7,98 → 7,99 Ko (budget 8) — les
 deux au plafond.
 
@@ -3836,7 +3836,7 @@ chiffres lus des constantes de la lib) ; alarmes : ROUE LIBRE (le son pris au
 moins une fois, hors veille voulue), RECALAGE hors échauffement, calages à
 partir de 3 par minute, tenues 3 s, acquittables ; le frame sync par source
 vient de `IMixerStats.sources`. Pas encore : l'écart son/image (banc
-« synchro », D19), le prochain geste daté (étape 3), le lien du journal vers
+« sync », D19), le prochain geste daté (étape 3), le lien du journal vers
 la prise, la tuile HORLOGE du multiviewer (étape « écrans »)].
 Le besoin (2026-12-17) : plusieurs écrans, comme une régie — les tranches sur
 l'un, le master image complet sur un autre, en plein écran. Une régie n'a pas UNE horloge : il y en a une
@@ -4004,9 +4004,9 @@ coïncident (voir « Deux grilles »).
   image ; courbe du son à **0 échantillon** de l'instant de régie ; aucun geste
   daté exécuté en ROUE LIBRE sans être journalisé.
 
-#### Le « avant », mesuré [banc `horloge`, Mac Intel i9-8950HK, Chrome 159, sortie intégrée 48 kHz, le 2026-12-17]
+#### Le « avant », mesuré [banc `clock`, Mac Intel i9-8950HK, Chrome 159, sortie intégrée 48 kHz, le 2026-12-17]
 
-`node frontend/src/tests/benches/mixer/run.mjs horloge --q s=600` : Chrome
+`node frontend/src/tests/benches/mixer/run.mjs clock --q s=600` : Chrome
 **tel qu'il est** (sans les drapeaux qui empêchent de brider un onglet
 caché). Charge 3,6 sur 12 cœurs. L'onglet a été caché par moments (fenêtres
 de l'auteur devant, puis un onglet ouvert devant par le banc).
@@ -4134,7 +4134,7 @@ Ce qu'on en tire :
 
 #### Le banc dans Safari [Mac Intel i9-8950HK, Safari 27.2, sortie intégrée 48 kHz, le 2026-12-21]
 
-`node frontend/src/tests/benches/mixer/run.mjs horloge --safari --q s=600` : contexte
+`node frontend/src/tests/benches/mixer/run.mjs clock --safari --q s=600` : contexte
 `"playback"`, son à −50 dBFS, 10 min, Safari par `safaridriver`. Charge 1,6 sur 12 cœurs.
 L'onglet a été caché de 85 s à la fin (fenêtres devant).
 
@@ -4426,7 +4426,7 @@ end: true })`, réarmée à chaque lecture, pause, saut, attente, PRÊT,
    case en retard. Limites écrites : montage vide en tête et `media_rate`
    non lus ; fragmenté à images B sans `elst` : image et son partent à
    2 images (LANCER montre 2 cases sans image du fichier). Banc Chromium de
-   la sortie calée : fait (`calee`), et l'horloge de l'image corrigée d'après
+   la sortie calée : fait (`cued`), et l'horloge de l'image corrigée d'après
    lui — voir « Amendement du 2026-12-20 — l'image d'un fichier sur les cases
    de la régie ».
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
@@ -4459,7 +4459,7 @@ la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
 
 #### Amendement du 2026-12-20 — l'image d'un fichier sur les cases de la régie (l'horloge à l'image près)
 
-Le banc `calee` (SORTIE CALÉE et LANCER, chaque image de sortie relue) montrait
+Le banc `cued` (SORTIE CALÉE et LANCER, chaque image de sortie relue) montrait
 des images tenues, sautées, et la dernière image du fichier manquée. Cause
 cherchée par la mesure, pas par l'intuition ; corrigée sans tolérance élargie
 ni case ajoutée.
@@ -4474,7 +4474,7 @@ datée d'un relevé `performance.now()`, puis un message la portait au Worker,
 qui la prenait « quand elle arrivait ».
 
 **Les causes, mesurées** [Mac Intel i9-8950HK, Chrome 159, sortie intégrée
-48 kHz, charge 2,6 à 2,9 ; sonde `calee?sonde=1`] :
+48 kHz, charge 2,6 à 2,9 ; sonde `cued?probe=1`] :
 
 1. **Une image perdue en pleine lecture** (150 images dans le fichier, 149
    puis 147 reçues par le mélangeur ; toujours les mêmes : la 71, la 141).
@@ -4543,7 +4543,7 @@ qui la prenait « quand elle arrivait ».
 **Ce qui n'a pas été fait, et pourquoi** : pas de case d'avance sur la fin,
 pas de seuil élargi au banc, aucun cas particulier par machine. La
 correspondance des époques page / Worker reste une hypothèse du transport des
-dates (mesurée au banc `horloge` : écart ± 0,05 à 0,15 ms), mais l'image d'un
+dates (mesurée au banc `clock` : écart ± 0,05 à 0,15 ms), mais l'image d'un
 fichier n'en dépend plus.
 
 **La preuve** [même machine, charge 2,4 à 3,6, 6 passages × 4 variantes, banc
@@ -4565,7 +4565,7 @@ moins d'une case). C'est la conception, pas un défaut d'horloge.
 **Non-régression** : `vitest` complet (1 rouge, connu d'avant :
 `mediaImports`) ; banc `mixer` (écarts de sortie 39,6 / 40,1 / 40,7 ms contre
 39,6 / 40 / 40,5 avant ; latence médiane 1,7 à 1,9 ms avant comme après, sur 6
-et 9 passages) ; banc `horloge` 60 s (tics du Worker : médiane 6,8 ms, max
+et 9 passages) ; banc `clock` 60 s (tics du Worker : médiane 6,8 ms, max
 10,0 contre 6,9 et 10,2 ; aucun tic en retard). Le passage `rec=1` du banc
 `mixer` rend parfois « capture : empty » quand il suit les deux autres : 2 fois
 sur 4 AVANT ce travail, 3 sur 4 après, jamais seul (10 sur 10) — un défaut du
@@ -4582,7 +4582,7 @@ tampon, donc sans latence : un choix de l'auteur, pas pris ici. Une image
 donnée par une page en retard de plus de son avance (100 ms) sort à son
 arrivée. Pi 3 et Safari : non mesurés.
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21 ; étape 6 faite le 2026-12-21 : `normes.md`, `api.md` et le plan de migration]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « countdown » et « sync », voir l'amendement du 2026-12-21 ; étape 6 faite le 2026-12-21 : `normes.md`, `api.md` et le plan de migration]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
@@ -4675,7 +4675,7 @@ norme ; ce qui n'en a pas est marqué [A].
 5. **Le flash + blip mesure la synchro.** Dans une prise, l'image du flash
    et le premier échantillon du blip donnent l'écart son/image sans clap,
    jugé contre UER R 37 (par étage : son 5 ms en avance à 15 ms en retard ;
-   bout à bout : 40 / 60 ms) et UIT-R BT.1359-1. C'est le banc « synchro »
+   bout à bout : 40 / 60 ms) et UIT-R BT.1359-1. C'est le banc « sync »
    qui remplace les claps du 2026-12-18 (+30 ms mesurés à l'oreille et à
    l'œil).
 6. **Une source, une tranche** : la mire (image + son) est UNE tranche,
@@ -4723,7 +4723,7 @@ norme ; ce qui n'en a pas est marqué [A].
   une prise de la mire seule à l'antenne, relue par ffmpeg zone par zone
   (`signalstats`) : codes à ±1, PLUGE −2 % présent ; la même pendant un
   fondu : l'écrêtage attendu, mesuré ; son : crête, instants des coupures.
-- **Banc « synchro »** (avec le décompte) : écart flash/blip d'une prise,
+- **Banc « sync »** (avec le décompte) : écart flash/blip d'une prise,
   contre R 37 par étage.
 
 #### Dans quel ordre (une étape, un module)
@@ -4736,7 +4736,7 @@ norme ; ce qui n'en a pas est marqué [A].
    déclaré, réglages des sous-motifs) dans l'onglet Sources ; la démo
    synthé reprend la mire de la lib. — Élargie : voir l'amendement.
 4. Banc « mire » (Chrome, Safari) : rien n'est dit livré avant.
-5. Le décompte et le banc « synchro » — après les gestes datés (D18,
+5. Le décompte et le banc « sync » — après les gestes datés (D18,
    étape 3).
 6. Skill (`references/normes.md` : les normes de la veille, références
    seules ; `api.md`) et le plan de migration. [Faite le 2026-12-21 : neuf normes
@@ -4815,7 +4815,7 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
   « chaîne HDR » (BT.2100 du mélangeur au fichier), dont la mire BT.2111
   serait la première pièce ; non décidé.
 
-- **Mesuré au banc « mire »** (`benches/mixer/mire.page.ts`, 2026-12-18 ;
+- **Mesuré au banc « mire »** (`benches/mixer/bars.page.ts`, 2026-12-18 ;
   Chrome 159 et Safari 27.2, macOS, mélangeur dans le Worker) : à la sortie
   du mélangeur, la mire et le PLUGE sont identiques octet pour octet à
   `colorBars` / `pluge` ; dans la prise MP4, écart de 1 code au plus sur
@@ -4830,7 +4830,7 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
     convertit les images I420 suivantes : le sous-noir est écrêté (Y 12 →
     16), et pas seulement pour la mire, pour toute source en passage direct
     après un dessin. L'encodeur logiciel et Safari restent exacts (bancs
-    `noirenc`, `noirfix`, page autonome hors de la lib). Contournement dans
+    `subblack`, `subblackfix`, page autonome hors de la lib). Contournement dans
     l'enregistreur : une image YUV après une image RGB part dans un
     encodeur NEUF (l'ancien finit de rendre, la piste reste dans l'ordre) —
     une image clé par passage du dessin au passage direct. Ticket Chromium
@@ -4920,7 +4920,7 @@ les relèvera.
 
 **Mesuré** (Mac Intel i9-8950HK, 12 fils, macOS ; 2026-12-21) :
 
-- **Banc « decompte »** (DIRECT) : Chrome 159 (charge 2,5 à 3,6), 5 passages
+- **Banc « countdown »** (DIRECT) : Chrome 159 (charge 2,5 à 3,6), 5 passages
   × 7 cas, 35 verts ; Safari 27.2 (charge 2,5 à 3,6), 35 verts. Le 0 à 0 ms de
   son instant ; l'image 0 d'un fichier sur la case du 0, puis 25 cases de
   suite, écart max 0 ms (Chrome) ; un canvas : la case du 0 est la cible, la
@@ -4936,7 +4936,7 @@ les relèvera.
   35, un jour de charge — pris d'abord pour un effet de la charge, à tort.
   Corrigé (le minuteur attend le reste, test à l'appui) ; depuis, 35 sur 35
   dans les deux.
-- **Banc « synchro »** (AMORCE, une prise MP4 relue par ffmpeg ; Chrome 159,
+- **Banc « sync »** (AMORCE, une prise MP4 relue par ffmpeg ; Chrome 159,
   charge 3,0 à 3,7) : 5 passages × 4 cas, 20 verts, deux séries. Écart début
   du blip − image du flash : **de −0,09 à +0,10 ms** sur 30 prises (5
   échantillons au plus), les deux estimateurs à 0,02 ms l'un de l'autre —
@@ -7475,7 +7475,7 @@ MBAFF à 25 images/s, `tests/tvImage.mjs`) :
 Dates à la milliseconde de l'élément dans Chrome, ± 10 ms dans Firefox. À
 travers le mélangeur, Firefox plafonne à ~20 images/s dans les DEUX modes, page
 visible comprise : la relecture du canvas (22 ms par image), pas le décodage.
-[Précisé le 2026-12-30, banc `envoi` : la relecture (26 à 28 ms) tient dans une image ; ce qui
+[Précisé le 2026-12-30, banc `upload` : la relecture (26 à 28 ms) tient dans une image ; ce qui
 faisait tomber la cadence était l'envoi au GPU d'une image à pixels non carrés (1440 × 1080
 affichée en 1920 : 25 ms dans Firefox 162), corrigé dans `gl.ts` — sur des vidéos de synthèse,
 15,7 → 24,8 images/s avec deux images à l'antenne. La ligne du tableau n'a pas été remesurée

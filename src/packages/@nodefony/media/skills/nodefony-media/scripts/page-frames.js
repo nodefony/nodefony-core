@@ -18,6 +18,7 @@
  * @output   dans la console, après 91 s : deux tables (images manquées, blocages de plus de 80 ms) puis un JSON : `callbacks`, `missed`, `tabs`, `longFrames`, `totalBlockedMs`, `worst` (les 8 blocages les plus longs : `at`, `ms`, `blocking`, `scripts`)
  */
 (() => {
+  const { document } = globalThis;
   const SELECTOR = "video";
   const FRAME_S = 0.04;
   const TAB_SELECTOR = "[role=tab][aria-selected=true]";

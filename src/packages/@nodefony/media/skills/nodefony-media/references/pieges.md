@@ -333,7 +333,7 @@ Détail : [`api/web-mixer.md`](api/web-mixer.md).
   quittait (CUT, MIX), sans défaut, l'état disant la bonne source — constaté chez l'auteur.
   Remèdes : l'instant du rappel ne sert que s'il est sur la ligne des instants de l'image
   (`JUMP_S`, `engine/frames`) ; et le cœur date de son arrivée toute image « vue maintenant »
-  datée à plus d'1 s dans l'avenir (`FUTURE_MS`). Banc : `run.mjs figee`.
+  datée à plus d'1 s dans l'avenir (`FUTURE_MS`). Banc : `run.mjs frozen`.
   Ce que Safari 27.2 donne, par sorte de `<video>` (même mesure) : MSE — `timestamp` =
   `mediaTime` ; fichier — `timestamp` 0, `mediaTime` juste ; `captureStream()` d'un canvas —
   les DEUX à 0 (la lib n'en tirait qu'UNE image, puis « figée » : chaque image comptée par
@@ -349,20 +349,20 @@ Détail : [`api/web-mixer.md`](api/web-mixer.md).
   recouverte) et relancée par lui au retour (`pause` puis `play`, sans geste : aucun `play()`
   à faire). Le mélangeur la dit figée à 2 s, cause `hidden` (`IMixer.cause`). Au banc, une
   fenêtre en plein écran devant celle de Safari suffit : 0 image/s, 6 passages sur 6 le
-  2026-12-30 — lire `cachee`, `videos[].arretee` et `faults` du banc `incrust` avant de
-  soupçonner le mélangeur (`run.mjs --safari --devant` tient la fenêtre devant).
+  2026-12-30 — lire `pageHidden`, `videos[].paused` et `faults` du banc `inset` avant de
+  soupçonner le mélangeur (`run.mjs --safari --front` tient la fenêtre devant).
 - **Muette et cachée, une `<video>` en pause n'a pas perdu sa lecture** : Chrome aussi la
   suspend, pour l'énergie. Le chien de garde du lecteur la relançait : elle jouait un instant, la
   source se disait prête, puis tout s'arrêtait. Il attend donc le retour de la page quand la
   vidéo est muette ; avec du son, il redemande tout de suite (2026-12-31, banc « onglet caché »
   de `clientMediaSourceHlsChrome`).
 - **Page cachée, le mélangeur ne tient sa cadence que dans son Worker** : 25 sorties/s cachée
-  comme visible (Safari 27.2, la page jouant du son, banc `cachee`, 2026-12-30). Rendu sur
+  comme visible (Safari 27.2, la page jouant du son, banc `hidden`, 2026-12-30). Rendu sur
   place (`worker: false`, ou Worker refusé : `inWorker` faux), le minuteur de la page est bridé :
   1 sortie/s.
 - **Safari affame les minuteurs d'un Worker qui dépasse sa case** : deux sources canvas 1080p dont
   un calque, 36 ms de dessin et 13 ms de sortie par image de 40 ms — le fil ne fait plus que ses
-  messages, un `setInterval` de 40 ms y part 70 fois au lieu de 300 (Safari 27.2, banc `incrust`,
+  messages, un `setInterval` de 40 ms y part 70 fois au lieu de 300 (Safari 27.2, banc `inset`,
   2026-12-31). Le fondu au noir, l'AUTO ne partaient plus, sans défaut ni erreur : les images, elles,
   continuaient de sortir. Remède (`web/mixer/core.ts`, `frame`) : une image qui arrive bat le tic en
   retard d'une demi-case. Toute horloge d'un Worker qui reçoit des images doit avancer avec elles.
@@ -375,7 +375,7 @@ Détail : [`api/web-mixer.md`](api/web-mixer.md).
   `VideoFrame` dont la taille affichée n'est pas celle de ses points (1440 × 1080 affichée en
   1920 — toute la HD anamorphosée, et toute image prise avec `displayWidth`) coûte 25 à 27 ms
   par `texImage2D`, contre 0,1 ms à pixels carrés (Firefox 162, Mac Intel, 2026-12-30, banc
-  `run.mjs envoi`). Deux images à l'antenne dont une anamorphosée : 15 images/s, un AUTO à 11.
+  `run.mjs upload`). Deux images à l'antenne dont une anamorphosée : 15 images/s, un AUTO à 11.
   Remède (`web/mixer/gl.ts`) : l'envoyer sous une enveloppe à la taille de ses POINTS
   (`new VideoFrame(f, { displayWidth: visibleRect.width, displayHeight: visibleRect.height })`,
   fermée aussitôt — la même ressource, aucune copie), le dessin l'étire déjà : 0,1 ms, 24,8
@@ -457,7 +457,7 @@ timestamp: t2 })`avec`t2 ≠ t1`(même d'1 µs), puis`VideoEncoder.encode()`→ 
   - _un geste armé lointain suivi un peu tard par le son, onglet caché, surtout sous Safari_ :
     un geste armé n'est posé que 2 s avant son départ (`AFV_HORIZON_S`), par un minuteur de
     page. Safari bride ce minuteur à ~1 s une fois l'onglet caché, même quand la page joue du
-    son (banc `horloge`, 2026-12-21) : ça tient dans les 2 s ; minuteur manqué, l'état du
+    son (banc `clock`, 2026-12-21) : ça tient dans les 2 s ; minuteur manqué, l'état du
     départ pose la courbe depuis maintenant + avance — juste, plus à l'échantillon ;
   - _le nœud AFV absent du graphe_ (`graph.dump()`) : il est débranché quand il revient au repos
     à 1, rebranché au geste suivant ; une tranche à l'antenne ou qui ne suit pas n'en paie rien.

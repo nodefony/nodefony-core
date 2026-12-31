@@ -166,7 +166,7 @@ de pixels, le coût d'un mélange hors GPU, où dessiner (Worker ou page), le d�
 selon la source, le canal entre Workers, les vumètres, et la reproduction du bogue WebKit
 #335907.
 
-### L'horloge à l'image près (méthode du banc `calee`, resté dans l'application)
+### L'horloge à l'image près (méthode du banc `cued`, resté dans l'application)
 
 Mesuré le 2026-12-20 (Mac Intel, Chrome 159), relevés dans l'ADR D18, « Amendement du
 2026-12-20 — l'image d'un fichier sur les cases de la régie ».
@@ -184,30 +184,30 @@ Mesuré le 2026-12-20 (Mac Intel, Chrome 159), relevés dans l'ADR D18, « Amend
 - **Deux phases** : le fichier calé sur les cases de la régie, et à mi-case (le pire : toute
   comparaison d'instants y est au rasoir). Un défaut qui n'apparaît qu'une fois sur cinq est une
   course : le rejouer 5 fois au moins, la charge notée.
-- **La sonde** (`&sonde=1`) : ce que le décodeur rend, ce que la source donne (date, avance,
+- **La sonde** (`&probe=1`) : ce que le décodeur rend, ce que la source donne (date, avance,
   instant de régie lu par la date et par le son), ce qui sort, et les compteurs du mélangeur.
   C'est elle qui a montré les images jamais données (toujours les mêmes numéros) : une perte
   reproductible n'est pas du bruit.
 - **Avant / après** d'un changement d'horloge : rejouer aussi `run.mjs mixer` et
-  `run.mjs horloge --q "s=60"`, plusieurs fois des deux côtés — la latence du banc `mixer` a deux
+  `run.mjs clock --q "s=60"`, plusieurs fois des deux côtés — la latence du banc `mixer` a deux
   régimes (0,6 et 1,8 ms de médiane) selon la phase des vidéos : un seul passage de chaque côté
   fait croire à une régression.
 
-### Un décompte à l'image près, un repère image/son dans une prise (méthode des bancs `decompte` et `synchro`, restés dans l'application)
+### Un décompte à l'image près, un repère image/son dans une prise (méthode des bancs `countdown` et `sync`, restés dans l'application)
 
 Mesurés le 2026-12-21 (Mac Intel, Chrome 159 et Safari 27.2), relevés dans l'ADR
 D19, « Amendement du 2026-12-21 ».
 
-- **`--fois <n>`** rejoue la suite des variantes et rend un bilan (verts sur total, la charge au
+- **`--times <n>`** rejoue la suite des variantes et rend un bilan (verts sur total, la charge au
   départ et à la fin) : un banc ne se croit qu'identique d'un passage à l'autre. **Un rouge
-  « sous charge » se rejoue, mais ne s'excuse pas** : celui de `decompte` (un sur 35, charge 21)
+  « sous charge » se rejoue, mais ne s'excuse pas** : celui de `countdown` (un sur 35, charge 21)
   était un vrai défaut, que Safari a montré une fois sur deux au calme. Ce que le lanceur relit dans un fichier déposé
   compte dans le verdict.
-- **`decompte`** relit chaque image de sortie comme `calee` (`reads.ts`) : la case du 0 montre
+- **`countdown`** relit chaque image de sortie comme `cued` (`reads.ts`) : la case du 0 montre
   la cible (l'image 0 d'un fichier, puis une de plus par case), la précédente l'antenne d'avant.
   Les cas « rien ne doit partir » (source jamais prête, perdue avant le 0) se jugent sur
   l'absence : aucune prise, aucun geste armé au 0, l'antenne inchangée de bout en bout.
-- **`synchro`** enregistre une amorce entière et la relit par ffmpeg. L'image : la date de
+- **`sync`** enregistre une amorce entière et la relit par ffmpeg. L'image : la date de
   chaque image (`ffprobe`, `pts_time`) et sa luminance moyenne — le flash est la seule
   au-dessus de Y 200, elle dure une case, le noir la suit. Le son : le début du blip par DEUX
   estimateurs qui doivent s'accorder (le filtre adapté en quadrature — la position où un 1 kHz

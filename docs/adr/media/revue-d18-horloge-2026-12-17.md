@@ -8,7 +8,7 @@ tags: [media, design]
 # Revue de la D18 (horloge de la régie) — 2026-12-17
 
 Relecture critique de la D18 (`0034-media-contrat.md`), de la veille
-(`veille-horloge-2026-12-17.md`), du banc `horloge` et du code concerné,
+(`veille-horloge-2026-12-17.md`), du banc `clock` et du code concerné,
 faite à la demande de l'auteur par un second modèle (Fable), en lecture seule,
 sans exécution ni recherche web. Les fichiers cités sont
 ceux de ce jour-là. Les points « non vérifié » restent à vérifier ; rien
@@ -117,20 +117,20 @@ Découpage conseillé de l'étape 2 :
 
 ## D. Validité des mesures
 
-1. **Les sauts sont peut-être un artefact du banc.** Le banc ouvre le contexte en `latencyHint: "interactive"` (horloge.page.ts ; latence de base 5,33 ms). La session de la lib ouvre en `"playback"` (AudioSession.ts). Ce n'est pas le même tampon, donc pas le même risque de calage. « 5-6 sauts en 5 min » n'est pas transposable à la console. À refaire avec le contexte de la console, puis dans l'app réelle.
+1. **Les sauts sont peut-être un artefact du banc.** Le banc ouvre le contexte en `latencyHint: "interactive"` (clock.page.ts ; latence de base 5,33 ms). La session de la lib ouvre en `"playback"` (AudioSession.ts). Ce n'est pas le même tampon, donc pas le même risque de calage. « 5-6 sauts en 5 min » n'est pas transposable à la console. À refaire avec le contexte de la console, puis dans l'app réelle.
 
 2. **Les deux séries ne sont pas indépendantes.** « Aux mêmes instants sur les deux trames, donc ce n'est pas le relevé » : dans Chrome les deux dérivent des mêmes compteurs du fil de rendu (je crois, non vérifié). L'interprétation « le rendu cale » reste plausible, mais la preuve manque : son continu enregistré en boucle, ou compteur de coupures du navigateur.
 
 3. **−12,9 ppm et +11,7 ppm ne mesurent pas « ± 12 ppm ».** Deux séries du même quartz contre la même horloge, de signes opposés : c'est le plancher d'incertitude (≈ 7 ms d'écart sur 287 s). Le signe et la valeur de la dérive sont inconnus ; « 45 ms/h » n'est pas établi.
-   - Le seuil de 5 ms (horloge.page.ts) laisse passer les petits calages (un bloc de 2,67 ms, un tampon de 5,33 ms) dans la pente « hors sauts ».
+   - Le seuil de 5 ms (clock.page.ts) laisse passer les petits calages (un bloc de 2,67 ms, un tampon de 5,33 ms) dans la pente « hors sauts ».
    - `currentTime` avance par paquets de la taille du tampon : son bruit est du même ordre que le seuil.
    - Méthode : pente robuste par segment entre sauts (Theil-Sen ou pente commune), 30 min au moins, résidus publiés.
 
-4. **Bridage à 1/min : vrai pour une page muette seulement.** Le banc joue un `ConstantSourceNode` à 0 (horloge.page.ts). Chrome exempte du bridage renforcé une page qui a émis du son audible récemment (non vérifié sur la doc Chromium à jour). « Pire 58,5 s » est le pire cas d'une régie muette. La conclusion (pas de geste daté sur un minuteur de page) tient quand même : 1/s suffit à la condamner.
+4. **Bridage à 1/min : vrai pour une page muette seulement.** Le banc joue un `ConstantSourceNode` à 0 (clock.page.ts). Chrome exempte du bridage renforcé une page qui a émis du son audible récemment (non vérifié sur la doc Chromium à jour). « Pire 58,5 s » est le pire cas d'une régie muette. La conclusion (pas de geste daté sur un minuteur de page) tient quand même : 1/s suffit à la condamner.
 
-5. **Phases non contrôlées.** « Caché par moments, fenêtres de l'auteur devant » : les colonnes visible / caché sont mêlées, et l'étiquette est celle de l'instant de l'armement (horloge.page.ts).
+5. **Phases non contrôlées.** « Caché par moments, fenêtres de l'auteur devant » : les colonnes visible / caché sont mêlées, et l'étiquette est celle de l'instant de l'armement (clock.page.ts).
 
-6. **Le Worker mesuré est oisif** (horloge.worker.js). Ses 3,3 ms ne disent rien du Worker du mélangeur qui dessine en WebGL et reçoit des images. `lateTicks` du vrai mélangeur est relevé (horloge.page.ts) mais absent du tableau de la D18.
+6. **Le Worker mesuré est oisif** (clock.worker.js). Ses 3,3 ms ne disent rien du Worker du mélangeur qui dessine en WebGL et reçoit des images. `lateTicks` du vrai mélangeur est relevé (clock.page.ts) mais absent du tableau de la D18.
 
 7. **À mesurer en plus.** Bruit du couple `getOutputTimestamp` (résidus), écart d'époque page / Worker, `outputLatency` dans le temps (Bluetooth), Pi HDMI, Safari, charge réelle.
 
@@ -231,7 +231,7 @@ Le garder : `setTimeout` à 40 ms, non bridé (mesuré au Mac, Chrome), 3-5 ms d
 Peu, mais :
 
 - trois boucles tournent ensemble (tic de page, Worker de tic, mélangeur WebGL avec un AUTO toutes les 4 s) : pas de mesure isolée ;
-- les tableaux grossissent (`push`, ≈ 15 000 nombres par phase en 10 min, horloge.worker.js et horloge.page.ts) : ramasse-miettes possible dans le fil mesuré ; préallouer un `Float64Array` ;
+- les tableaux grossissent (`push`, ≈ 15 000 nombres par phase en 10 min, clock.worker.js et clock.page.ts) : ramasse-miettes possible dans le fil mesuré ; préallouer un `Float64Array` ;
 - le défaut principal reste la représentativité (D1, D4, D6).
 
 Conformément à la leçon passée : tout chiffre se confirme dans l'app (`consoleTake.mjs --no-debugbar --trace`).

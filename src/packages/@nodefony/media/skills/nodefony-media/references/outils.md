@@ -220,30 +220,30 @@ fichier ; il fait foi. Toute variable d'environnement lue par ces outils est pr�
 
 ```bash
 node tests/benches/mixer/run.mjs mixer
-node tests/benches/mixer/run.mjs mixer --safari --devant
+node tests/benches/mixer/run.mjs mixer --safari --front
 node tests/benches/mixer/run.mjs mixer --firefox
-node tests/benches/mixer/run.mjs mixer --q "worker=1&rec=1" --fois 5
+node tests/benches/mixer/run.mjs mixer --q "worker=1&rec=1" --times 5
 ```
 
 Un VRAI navigateur affiché (le GPU de la machine, pas un rendu logiciel) ; les vidéos de test sont
 générées par ffmpeg, les pages construites à chaque lancement. `run.mjs` n'offre que les bancs dont
-la page est présente. `--q` : les variantes (chacune une requête) ; `--fois n` : n passages et un
+la page est présente. `--q` : les variantes (chacune une requête) ; `--times n` : n passages et un
 bilan (verts sur total) — un banc ne se croit qu'identique d'un passage à l'autre.
 
-| Banc                                                                                 | Ce qu'il mesure                                                                                                            |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `mixer`                                                                              | la lib de bout en bout : passage direct, AUTO, CUT, fondu au noir, volet ; cadence, écarts, compteurs ; `rec=1` : la prise |
-| `composition`                                                                        | les dispositions : chaque point de chaque case relu, à l'antenne et en PRÊT ; une prise relue par ffmpeg                   |
-| `transition`                                                                         | les transitions livrées et une à soi, relues aux pixels ; un GLSL refusé                                                   |
-| `incrust`                                                                            | l'incrustation relue aux pixels : coins, bords, chute au plein écran ; la cadence sans et avec                             |
-| `mire`                                                                               | la mire et le PLUGE relus aux pixels de la sortie                                                                          |
-| `figee`                                                                              | l'antenne figée sans défaut : un flux daté sur une autre horloge que son rappel d'image                                    |
-| `cachee`                                                                             | le mélangeur page cachée : tics, sorties, coût du dessin                                                                   |
-| `horloge`                                                                            | la dérive carte son / système, les tics d'un mélangeur, page visible puis cachée                                           |
-| `inserts`                                                                            | un AudioWorklet en insert : posé, contourné, déplacé, retiré, en panne ; la plus grande marche entre deux échantillons     |
-| `worklet`                                                                            | les appels à `process` d'un AudioWorkletNode branché, débranché, arrêté                                                    |
-| `envoi`                                                                              | d'où vient le coût d'un dessin : chaque voie d'envoi d'une image à la carte graphique                                      |
-| `sortie`, `relecture`, `copie`, `compose`, `encodeur`, `canal`, `vumetres`, `webkit` | les mesures qui ont fait les choix d'architecture du compositeur (ADR média, D16)                                          |
+| Banc                                                                              | Ce qu'il mesure                                                                                                            |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `mixer`                                                                           | la lib de bout en bout : passage direct, AUTO, CUT, fondu au noir, volet ; cadence, écarts, compteurs ; `rec=1` : la prise |
+| `composition`                                                                     | les dispositions : chaque point de chaque case relu, à l'antenne et en PRÊT ; une prise relue par ffmpeg                   |
+| `transition`                                                                      | les transitions livrées et une à soi, relues aux pixels ; un GLSL refusé                                                   |
+| `inset`                                                                           | l'incrustation relue aux pixels : coins, bords, chute au plein écran ; la cadence sans et avec                             |
+| `bars`                                                                            | la mire et le PLUGE relus aux pixels de la sortie                                                                          |
+| `frozen`                                                                          | l'antenne figée sans défaut : un flux daté sur une autre horloge que son rappel d'image                                    |
+| `hidden`                                                                          | le mélangeur page cachée : tics, sorties, coût du dessin                                                                   |
+| `clock`                                                                           | la dérive carte son / système, les tics d'un mélangeur, page visible puis cachée                                           |
+| `inserts`                                                                         | un AudioWorklet en insert : posé, contourné, déplacé, retiré, en panne ; la plus grande marche entre deux échantillons     |
+| `worklet`                                                                         | les appels à `process` d'un AudioWorkletNode branché, débranché, arrêté                                                    |
+| `upload`                                                                          | d'où vient le coût d'un dessin : chaque voie d'envoi d'une image à la carte graphique                                      |
+| `output`, `readback`, `copy`, `compose`, `encoder`, `channel`, `meters`, `webkit` | les mesures qui ont fait les choix d'architecture du compositeur (ADR média, D16)                                          |
 
 Avant de croire un chiffre : [`mesures.md`](mesures.md) — la machine au calme, la fenêtre devant,
 les deux moteurs, et un chiffre de banc isolé se confirme dans l'application réelle.
@@ -259,5 +259,5 @@ Cités dans l'historique des mesures ; **ne les cherche pas** dans le module ni 
 | `consoleTake.mjs`, `consoleTakeSafari.mjs`         | une vraie prise de la console de l'application, découpée par étape  | `take-steps.js` (rayon 1), puis `takeCheck.mjs` (rayon 2)                 |
 | `consoleSourcesUi.mjs`, `consoleSourcesSafari.mjs` | brancher, changer, retirer chaque type de source par de vrais clics | les suites de tests des sources, dans `tests/` du module                  |
 | `consoleFirefox.mjs`, `consoleShot.ts`             | où les images se perdent dans Firefox ; des captures de l'écran     | `benches/mixer/run.mjs mixer --firefox`                                   |
-| les bancs `calee`, `decompte`, `synchro`           | l'horloge, le décompte et l'amorce de la console, à l'image près    | leur méthode est dans [`mesures.md`](mesures.md) ; le code est applicatif |
+| les bancs `cued`, `countdown`, `sync`              | l'horloge, le décompte et l'amorce de la console, à l'image près    | leur méthode est dans [`mesures.md`](mesures.md) ; le code est applicatif |
 | `mediaSize.mjs`                                    | le poids de chaque entrée                                           | `npm run size:check` du dépôt du framework                                |

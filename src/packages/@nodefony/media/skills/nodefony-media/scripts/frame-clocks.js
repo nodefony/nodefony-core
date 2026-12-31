@@ -17,6 +17,7 @@
  * @output   JSON dans la console, après 20 s : `frames`, `first`, `last` (`t`, `mediaTime`, `frameTime`, `currentTime`, en s), `gapMin`, `gapMax` (`frameTime − mediaTime`), `jumps` (les 15 premiers sauts de cet écart de plus de 20 ms), `jumpCount`
  */
 (() => {
+  const { document, VideoFrame } = globalThis;
   const SELECTOR = "video";
   const video = document.querySelector(SELECTOR);
   if (!video || video.readyState < 2) {

@@ -110,7 +110,7 @@ appareil débranché pour de vrai ; la qualité perçue.
 
 **Les sources générées** (mire, PLUGE, sons d'alignement, bruit, blip) se jugent
 sous Node : `clientMediaGenerate` (le calcul, contre les normes) et
-`clientMediaMixerGenerated` (faites par le mélangeur). `benches/mixer/run.mjs mire`
+`clientMediaMixerGenerated` (faites par le mélangeur). `benches/mixer/run.mjs bars`
 relit leurs codes à la sortie d'un vrai navigateur, sous-noir compris ; l'accord
 du flash et du blip est gardé par `clientMediaCaptureChrome`.
 

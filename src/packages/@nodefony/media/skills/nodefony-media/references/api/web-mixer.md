@@ -55,7 +55,7 @@ montre à SA case : celle des gestes datés. Une sortie calée sur la fin du fic
 cible, sans image tenue ni sautée ; un fichier programmé (`play(at − regie.offsetS)`) sur une coupe
 armée à `at` montre son image 0 à la case de la coupe. Sans `offsetS` (ou en roue libre) : à
 sa date, au bruit d'un relevé d'horloge près. Rien à faire côté application que passer les
-quatre nombres (ADR D18, amendement du 2026-12-20 ; banc `calee`).
+quatre nombres (ADR D18, amendement du 2026-12-20 ; banc `cued`).
 
 ### La mire et le PLUGE : `colorBarsSource`, `plugeSource` (ADR D19)
 
@@ -141,7 +141,7 @@ function armLeader(mixer: IMixer, regie: IRegie, ctx: AudioContext): void {
 - **Exactitude** : le flash et le noir sont des aplats I420 (plage réduite), exacts seuls à
   l'antenne ; les chiffres sont dessinés (un canvas), police sans empattement du système.
 - Preuves : `tests/clientMediaMixerGenerated.test.ts` « l'amorce faite par le cœur »,
-  `tests/clientMediaGenerate.test.ts` « le blip de l'amorce » ; banc `synchro`
+  `tests/clientMediaGenerate.test.ts` « le blip de l'amorce » ; banc `sync`
   (`references/mesures.md`).
 
 ### Le secours et l'écran PRÊT : le mélangeur les tient

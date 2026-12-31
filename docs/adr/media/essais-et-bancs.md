@@ -83,7 +83,7 @@ Chromium 156 embarqué sur une petite carte ARM. Un numéro entre crochets renvo
 | [10] | `clientMediaPlayerFileChrome` : Chrome seul n'affiche pas `tx3g`, la lib le fait. Safari montrait deux fois un sous-titre de fichier : corrigé le 2026-12-30                                                                                                                                                                                 |
 | [11] | `clientMediaDeinterlaceGpu` compare au calcul de référence, sur le GPU ou SwiftShader. Un vrai H.264 entrelacé, Safari et iOS n'y sont pas couverts (`tests/README.md`). Petite carte : environ 4 images/s en plein écran                                                                                                                    |
 | [12] | `clientMediaPlayerElementChrome`. Seize défauts reproduits dans trois navigateurs avant correction                                                                                                                                                                                                                                           |
-| [13] | `benches/mixer/run.mjs` : `mixer`, `incrust`, `transition`, `composition`, `envoi`, `cachee`. Safari : quatre canvas composés restent sous 25 images/s                                                                                                                                                                                       |
+| [13] | `benches/mixer/run.mjs` : `mixer`, `inset`, `transition`, `composition`, `upload`, `hidden`. Safari : quatre canvas composés restent sous 25 images/s                                                                                                                                                                                        |
 | [14] | `clientMediaCaptureChrome`. Safari : la prise du banc `composition`, quatre passages sur quatre. Firefox, page cachée : l'image est tenue (#1274)                                                                                                                                                                                            |
 | [15] | `clientMediaContainerChrome`. Safari passe pourtant par `openContainerSource` quand `openLiveAudio` décode un direct : ce chemin-là y a servi, pas l'ouverture d'un fichier. L'onde (`waveform`) : même état                                                                                                                                 |
 | [16] | `clientMediaSourcesChrome`. Safari : trois minutes d'écoute (AAC-LC, HE-AAC v2, MP3)                                                                                                                                                                                                                                                         |
@@ -152,19 +152,19 @@ affichent des chiffres.
 graphique et ffmpeg. Ce que mesure chaque banc : `references/outils.md`, § 2 ; les résultats :
 `tests/benches/mixer/README.md`. Le délai est la borne d'UNE variante, pas la durée habituelle.
 
-| Banc        | Délai (s) | Banc       | Délai (s) | Banc          | Délai (s)             |
-| ----------- | --------- | ---------- | --------- | ------------- | --------------------- |
-| `mixer`     | 40        | `encodeur` | 30        | `incrust`     | 75                    |
-| `sortie`    | 30        | `canal`    | 25        | `composition` | 100                   |
-| `relecture` | 40        | `vumetres` | 10        | `inserts`     | 40                    |
-| `copie`     | 30        | `webkit`   | 20        | `worklet`     | 30                    |
-| `compose`   | 30        | `mire`     | 40        | `transition`  | 45                    |
-| `envoi`     | 90        | `figee`    | 40        | `cachee`      | 60                    |
-| `noirenc`   | 30        | `noirfix`  | 60        | `horloge`     | 30, plus la durée `s` |
+| Banc       | Délai (s) | Banc          | Délai (s) | Banc          | Délai (s)             |
+| ---------- | --------- | ------------- | --------- | ------------- | --------------------- |
+| `mixer`    | 40        | `encoder`     | 30        | `inset`       | 75                    |
+| `output`   | 30        | `channel`     | 25        | `composition` | 100                   |
+| `readback` | 40        | `meters`      | 10        | `inserts`     | 40                    |
+| `copy`     | 30        | `webkit`      | 20        | `worklet`     | 30                    |
+| `compose`  | 30        | `bars`        | 40        | `transition`  | 45                    |
+| `upload`   | 90        | `frozen`      | 40        | `hidden`      | 60                    |
+| `subblack` | 30        | `subblackfix` | 60        | `clock`       | 30, plus la durée `s` |
 
-- Safari : `--safari --devant`, après `safaridriver --enable` et « Autoriser l'automatisation à distance ».
+- Safari : `--safari --front`, après `safaridriver --enable` et « Autoriser l'automatisation à distance ».
 - Firefox : `--firefox`, sa fenêtre doit rester visible.
-- `--fois 5` avant de croire un résultat. Le bilan écrit « verts sur total ».
+- `--times 5` avant de croire un résultat. Le bilan écrit « verts sur total ».
 - `webkit`, variante `ts=diff` : la page de Safari 27.2 **tombe**. C'est le défaut reproduit.
 - `noirenc` : l'encodeur H.264 garde-t-il le sous-noir ? `noirfix` : son contournement (un codeur neuf après
   une image RGB).
@@ -258,7 +258,7 @@ tout** : une page figée 250 ms lui a échappé. `patience.ts` ne porte que des 
 | toujours vert                 | rouge       | un défaut **du test** : le corriger, ne pas le relancer |
 | toujours vert                 | non jugé    | rien à faire                                            |
 
-**Un rouge sous charge se rejoue, mais ne s'excuse pas.** Le banc `decompte` a rougi une fois sur 35, à
+**Un rouge sous charge se rejoue, mais ne s'excuse pas.** Le banc `countdown` a rougi une fois sur 35, à
 charge 21. On a cru à la charge ; Safari a montré le même défaut au calme (`references/mesures.md`).
 
 ## 4. Ce qui se juge à l'oreille ou à l'œil

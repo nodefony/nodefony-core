@@ -624,7 +624,7 @@ export interface IOutputMeterOptions {
   readonly channels?: boolean | undefined;
   /**
    * Poids des canaux de la sonie (cf `createLoudnessTap`). Défaut d'un
-   * retour multicanal : ceux de sa disposition (ITU-R BS.1770-4, tableau 3).
+   * retour multicanal : ceux de sa disposition (ITU-R BS.1770-6, annexe 3, tableau 7).
    */
   readonly weights?: ArrayLike<number> | undefined;
   /** Fenêtre du vumètre, en échantillons (cf `createLevelTap`). */
