@@ -282,6 +282,21 @@ jobs:
       - name: Refuser un lien interne cassé
         run: node scripts/site/check-site-links.mjs dist-site
 
+      # Accessibilité, bonnes pratiques, référencement, temps d'affichage et
+      # stabilité BLOQUENT ; la note de vitesse avertit, elle suit la charge de la
+      # machine. Seuils : `scripts/site/lib/lighthouse-verdict.mjs`.
+      - name: Contrôler la vitesse et l'accessibilité (Lighthouse)
+        run: node scripts/site/check-site-lighthouse.mjs dist-site --out lighthouse-reports
+
+      - name: Garder les rapports Lighthouse
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighthouse
+          path: lighthouse-reports
+          if-no-files-found: ignore
+          retention-days: 14
+
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist-site

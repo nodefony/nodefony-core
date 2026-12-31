@@ -127,10 +127,11 @@ function protocolSignals(path) {
     .replace(/^[ \t]*(?:\/\/|#).*$/gmu, "");
   // Mentionner « docker » ou « localhost » ne suffit pas : un générateur de fichier d'exemple en
   // parle sans jamais s'en servir. On exige un APPEL — lancer le conteneur, frapper le port.
+  // `request.url` se LIT : c'est un script qui sert lui-même ses pages.
   if (/(?:docker\s+(?:run|exec|compose|ps)|docker-compose)/i.test(code))
     executes.push("monte un décor docker");
   if (
-    /(?:fetch|request|curl|WebSocket|autocannon|got)\s*\(?["'`]?[^\n]{0,40}(?:localhost|127\.0\.0\.1)/i.test(
+    /(?:fetch|request(?!\.url\b)|curl|WebSocket|autocannon|got)\s*\(?["'`]?[^\n]{0,40}(?:localhost|127\.0\.0\.1)/i.test(
       code,
     )
   )

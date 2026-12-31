@@ -54,6 +54,14 @@ Retrait des balises HTML — **une seule implémentation pour tout le dépôt**.
 - **Appelé par** : `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/readme-html.mjs`
 - **Testé par** : `site/html-text.test.mjs`
 
+## [`lighthouse-verdict.mjs`](lighthouse-verdict.mjs)
+
+Le JUGEMENT d'un relevé Lighthouse : médiane des passages, seuils, et ce qui bloque ou avertit. Aucune mesure ici — `check-site-lighthouse.mjs` la fait.
+
+- **Usage** : `import { judge, readReport, THRESHOLDS } from "./lib/lighthouse-verdict.mjs"`
+- **Appelé par** : `pages.yml` · `site/check-site-lighthouse.mjs`
+- **Testé par** : `site/lighthouse-verdict.test.mjs`
+
 ## [`llms-plan.mjs`](llms-plan.mjs)
 
 Le plan de lecture du site au format llms.txt (https://llmstxt.org) — en ANGLAIS, et COURT.
