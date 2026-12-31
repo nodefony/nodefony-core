@@ -7483,6 +7483,136 @@ ne la décode pas, ni par la `<video>`, ni par WebCodecs.
   chemin, la même pour les deux.
 - Safari non essayé.
 
+### D28 — Le lecteur embarqué d'un site comme source : le pilote `embed`, ses fournisseurs, la scène [demandé par l'auteur le 2026-12-31 ; veille `veille-sources-embarquees-2026-12-31.md` ; codé et mesuré le même jour dans `web/sources/embed`, YouTube seul ; à essayer à l'usage]
+
+**Le besoin.** Mettre une vidéo ou un direct d'un site (YouTube d'abord) dans
+une tranche : son image et son son, ensemble, mélangeables comme une autre
+source. Sans rien extraire du site, sans rien contourner : ni flux téléchargé,
+ni publicité retirée, ni blocage d'intégration forcé.
+
+**La décision : une scène.** Le lecteur OFFICIEL du site vit seul dans une
+page de l'application, de la même origine que la console, ouverte dans une
+fenêtre à part : la scène. Cette page capture son propre onglet (W3C Screen
+Capture, `getDisplayMedia` avec `preferCurrentTab`) : l'image est celle du
+lecteur, le son celui de cet onglet seul. La console lit ce flux par la
+fenêtre de la scène (même origine : les objets se partagent). Ce qui passe
+est ce que le lecteur montre, publicité comprise.
+
+Écartés, mesures dans la veille : capturer l'onglet de la console avec le
+lecteur dedans (le son de la console revient dans la capture, même avec
+`restrictOwnAudio`) ; deux lecteurs dans une scène (instable) ; recadrer
+(`cropTo`, `restrictTo`) — inutile, le lecteur remplit la scène.
+
+**Trois parts, dans `web/sources/embed` :**
+
+- _Le pilote_ (`embedDriver`, `ISourceDriver`) ne connaît aucun site. Il
+  reconnaît l'adresse par ses fournisseurs, ouvre la scène DANS le geste,
+  attend son flux, en fait une source (`IEmbedSource`), et rend tout à la
+  fermeture. Une scène et une demande du navigateur par source.
+- _Un fournisseur par site_ : sa fiche (`IEmbedProviderEntry` : nom,
+  conditions d'usage, lues sans charger son code) et son code
+  (`IEmbedProvider` : `parse` une adresse, `mount` son lecteur, ses
+  origines de cadre, sa taille minimale), chargé à la demande. `youtubeEmbed`
+  est le premier. En ajouter un ne touche ni au pilote ni à la console.
+- _La scène_ (`mountEmbedStage`) : monte le lecteur, dit quoi faire DESSOUS
+  (jamais dessus), demande la capture dans le clic de « Démarrer » — qui est
+  aussi le geste qu'exige une lecture avec son —, puis laisse le lecteur seul,
+  plein cadre. Elle se ferme avec la console.
+
+**Le contrat de fournisseur, confronté aux lecteurs officiels** (documents lus
+le 2026-12-31 ; seul YouTube est codé) :
+
+| Site        | Montage                                                                          | Prêt                       | Lecture, pause              | Position : lire / aller                        | Direct              | Erreurs                                                                | Document                                                                  |
+| ----------- | -------------------------------------------------------------------------------- | -------------------------- | --------------------------- | ---------------------------------------------- | ------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| YouTube     | cadre `youtube.com/embed/ID` + `YT.Player` ; 200 × 200 au moins                  | `onReady`                  | `playVideo`, `pauseVideo`   | `getCurrentTime` / `seekTo`                    | rien ne le dit      | `onError` : 2, 5, 100, 101, 150, 153                                   | <https://developers.google.com/youtube/iframe_api_reference>              |
+| Vimeo       | cadre `player.vimeo.com/video/ID` + `Vimeo.Player`                               | `ready()` (promesse)       | `play`, `pause` (promesses) | `getCurrentTime` (promesse) / `setCurrentTime` | non lu              | `error` : des NOMS (`PrivacyError`, `PasswordError`, `NotFoundError`…) | <https://github.com/vimeo/player.js>                                      |
+| Dailymotion | `createPlayer` dans un élément ; demande un identifiant de lecteur (un compte)   | `PLAYER_CRITICALPATHREADY` | `play`, `pause`             | état (`videoTime`, par promesse) / `seek`      | non lu              | `PLAYER_ERROR`, code dans l'état (`playerError`)                       | <https://developers.dailymotion.com/reference/web-sdk-player-methods.md>  |
+| Twitch      | cadre `player.twitch.tv` + `Twitch.Player` ; `parent` exigé ; 400 × 300 au moins | `READY`                    | `play`, `pause`             | `getCurrentTime` / `seek` : PAS dans un direct | `ONLINE`, `OFFLINE` | aucun code ; `PLAYBACK_BLOCKED`                                        | <https://dev.twitch.tv/docs/embed/video-and-clips/>                       |
+| Facebook    | `div.fb-video` + SDK (`FB.init`, une clé d'application)                          | `xfbml.ready`              | `play`, `pause`             | `getCurrentPosition` / `seek`                  | non dit             | `error`, sans code                                                     | <https://developers.facebook.com/docs/plugins/embedded-video-player/api/> |
+| X           | `twttr.widgets.createTweet` : un post ENTIER, pas un lecteur                     | —                          | **aucun pilotage**          | —                                              | —                   | —                                                                      | <https://docs.x.com/x-for-websites/embedded-posts/overview>               |
+
+Dailymotion est le seul à annoncer la publicité (`AD_START`, `AD_END`).
+
+Ce que la confrontation a fixé dans le contrat — rien de ce qui manque
+quelque part n'est supposé par le pilote :
+
+- **Chaque ordre est une capacité** : `play`, `pause`, `seek`, `load` valent
+  `null` quand le lecteur ne sait pas (X : tout ; Twitch en direct : `seek`).
+  La personne se sert alors des commandes du lecteur, dans la scène. Une
+  capacité se RELIT à chaque usage : elle change avec le média.
+- **Chaque fait d'état peut manquer** : `position`, `duration`, `live`,
+  `title`, `ad` valent `null` quand le lecteur ne le dit pas.
+- **`status()` répond tout de suite** : un lecteur qui ne parle que par
+  promesse ou par événement (Vimeo, Dailymotion) garde son dernier état.
+- **Une erreur garde le code du site, tel quel** (un nombre, un nom, ou rien),
+  et le fournisseur la range : `origin` (intégration refusée), `gone`,
+  `format`, `network`.
+- **L'identifiant d'un média est opaque** : un code, « chaîne ou vidéo », une
+  adresse entière — l'affaire du fournisseur.
+- **Le lecteur se monte dans une boîte** qu'il remplit : un cadre ou un
+  élément, selon le site. La taille minimale est déclarée.
+- **Un site à réglage** (identifiant de lecteur, clé d'application, domaine
+  parent) est une fonction qui rend sa fiche.
+- **Les origines de cadre sont déclarées** : la page de scène n'en autorise
+  aucune autre (`frame-src`, CSP Level 3 §6.1.5).
+
+Preuve : un second fournisseur d'essai, sans position, sans changement de
+média et sans condition d'usage (`tests/clientMediaEmbedExample.ts`), passe
+par le même pilote et la même scène sans qu'une ligne en soit changée.
+
+**Les conditions d'usage sont DÉCLARÉES par la source** (`ISourceRestrictions`,
+lues par `restrictionsOf(source)`) : `noRecording`, `noRebroadcast`,
+`noProcessing`, à qui elles sont, où est le texte. La lib les porte et les
+expose ; elle ne décide de rien, sauf d'une chose : `noProcessing` fait
+naître la source en `broadcast` (niveau seul, D3), quoi qu'on demande.
+L'application refuse d'enregistrer et de diffuser en UN point. Pas de valeur
+par défaut : chaque fiche écrit les siennes.
+
+| Site        | Garder une copie                                                    | Renvoyer vers un public              | Transformer, couvrir                                                 | Texte                                                            |
+| ----------- | ------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| YouTube     | interdit sans accord écrit (III.E.1.a)                              | interdit (III.G.1.a)                 | interdit de séparer ou modifier son et image (III.I.7) ; rien devant | <https://developers.google.com/youtube/terms/developer-policies> |
+| Vimeo       | interdit sans permission (§ 5.4 : « download, reproduce… archive ») | interdit (§ 5.4 : « redistribute »)  | interdit d'altérer un contenu (§ 5.4)                                | <https://vimeo.com/terms>                                        |
+| Dailymotion | lecture en continu seule (§ 6.9)                                    | interdit dans un lieu public (§ 6.9) | interdit de modifier ou bloquer le lecteur (§ 6.6)                   | <https://legal.dailymotion.com/en/terms-of-use/>                 |
+| Twitch      | **non lu** (l'accord développeur n'a pas pu être lu à la source)    | **non lu**                           | **non lu**                                                           | <https://legal.twitch.com/legal/developer-agreement/>            |
+| Facebook    | rien de propre à une vidéo dans les conditions de la plateforme     | idem                                 | idem                                                                 | <https://developers.facebook.com/terms/>                         |
+| X           | copie « raisonnable », à effacer si le post l'est (§ II.A, IV.B)    | interdit de redistribuer (§ III.A)   | modifier pour la mise en forme seulement (§ II.A)                    | <https://docs.x.com/developer-terms/agreement>                   |
+
+Sans avis juridique. Un fournisseur dont le texte n'a pas été lu déclare tout
+interdit.
+
+**Les refus de l'ouverture** (`SourceError.reason`, et `detail` pour qui veut
+plus fin) : adresse inconnue (`missing`, `address`) ; navigateur sans son
+d'onglet (`unsupported`, `browser`) ; fenêtre bloquée (`denied`, `blocked`) ;
+partage refusé (`denied`, `declined`) ; autre chose que l'onglet de la scène
+choisi (`denied`, `surface`) ; scène fermée avant la fin (`aborted`,
+`closed`) ; page de scène muette (`failed`, `silent`). Ouverte, une erreur
+du lecteur la met en `lost` ; le partage arrêté ou la scène fermée la FERMENT
+— seule la personne peut la rouvrir.
+
+**Mesuré** (2026-12-31, Chrome 159, macOS ; `tests/clientMediaSourceEmbedChrome.test.ts`,
+lecteur d'essai d'une autre origine) : image 30 par seconde ; son stéréo, sans
+traitement (`echoCancellation`, `noiseSuppression`, `autoGainControl` à
+faux, deux canaux) ; un son à −60 dBFS à gauche seule lu à −60,0 à gauche et
+absent à droite ; dix ouvertures et fermetures sans fenêtre ni piste restée.
+Avec YouTube, par la page de scène servie sous la politique de sécurité de
+l'application : lecture, 30,5 images/s, son stéréo, pause, position,
+changement de vidéo sans nouvelle demande, aucune violation de politique.
+Mesures du chemin (latence, tenue sur dix minutes) : dans la veille.
+
+**Limites connues :**
+
+- **Chrome et Edge sur ordinateur seulement** : ailleurs, aucun son d'onglet
+  (`embedSupported()` le dit avant d'offrir).
+- **Trois gestes par source**, et la fenêtre de la scène reste ouverte. Le
+  navigateur montre son bandeau de partage.
+- **La demande du navigateur n'a pas été lue telle qu'une personne la voit** :
+  le banc y répond par un drapeau de Chrome.
+- **Le titre** n'est pas donné par l'API de YouTube : la source porte le nom
+  du site et l'identifiant.
+- **Le direct** : non essayé. **Une publicité** passe à l'image et au son.
+- **Le son suit l'appareil de sortie du système** (cadence, taille des blocs) ;
+  un changement d'appareil pendant la capture n'a pas été essayé.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et

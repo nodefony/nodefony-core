@@ -1281,6 +1281,58 @@ Les listes de mots peuvent s'allonger : garder un cas par défaut.
   `openHls(ask, host)` → `{ source, load }` et `extendSource`. La norme reste dans la lib, le
   fournisseur dans l'application.
 
+### Le lecteur embarqué d'un site : le pilote `embed`
+
+Le lecteur OFFICIEL d'un site (YouTube) comme source : image et son dans une tranche (ADR
+`0034-media-contrat.md`, D28). Il vit seul dans une page de l'application, la SCÈNE, ouverte dans une
+fenêtre à part ; cette page capture son propre onglet. Rien n'est extrait du site. Chrome et Edge
+sur ordinateur.
+
+```ts
+import {
+  embedDriver,
+  embedSupported,
+  mountEmbedStage,
+  restrictionsOf,
+  youtubeEmbed,
+} from "@nodefony/media/web/sources";
+
+// La console : un type de source de plus.
+const sources = createSources(host, {
+  video: embedDriver({ stageUrl: "/stage", providers: [youtubeEmbed] }),
+});
+if (embedSupported()) await sources.types.video.prepare(); // AVANT le geste
+button.onclick = async () => {
+  const source = await sources.types.video.open({ url }); // DANS le geste : ouvre la scène
+  source.controls.pause?.(); // `null` : ce lecteur ne sait pas
+  if (restrictionsOf(source)?.noRecording === true) refuseRecording();
+};
+
+// La page de scène (`/stage`, même origine), rien d'autre dedans :
+await mountEmbedStage({ providers: [youtubeEmbed] });
+```
+
+| Export                                                          | Ce que c'est                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `embedDriver({ stageUrl, providers, label?, stageTimeoutMs? })` | le pilote. Demande : `{ url, label?, kind? }`. `prepare()` charge aussi les fournisseurs : sans lui, `open` ne part pas dans le geste et la fenêtre est bloquée                                                                                        |
+| `IEmbedSource`                                                  | une tranche image + son : `provider`, `media`, `status` (`state`, `position`, `duration`, `live`, `title`, `ad` ; `null` : le lecteur ne le dit pas), `controls` (`play`, `pause`, `seek`, chacun ou `null`), `fault`, `restrictions`, `load({ url })` |
+| `mountEmbedStage({ providers, root?, texts? })`                 | monte la scène dans SA page ; rend `close()`. Les mêmes fournisseurs que le pilote                                                                                                                                                                     |
+| `youtubeEmbed`                                                  | le fournisseur YouTube (IFrame Player API). Adresses : `watch?v=`, `youtu.be/`, `/live/`, `/shorts/`, `/embed/`, début `t=`                                                                                                                            |
+| `restrictionsOf(source)` → `ISourceRestrictions` ou `null`      | ce que les conditions du site interdisent : `noRecording`, `noRebroadcast`, `noProcessing`, `holder`, `terms`. La source DÉCLARE, l'application décide                                                                                                 |
+| `embedSupported()`                                              | ce navigateur capture un onglet avec son son                                                                                                                                                                                                           |
+
+- **Les refus** : `reason`, et `detail` plus fin — `address` (`missing`), `browser`
+  (`unsupported`), `blocked`, `declined`, `surface` (`denied`), `closed` (`aborted`), `silent`
+  (`failed`). Ouverte : une erreur du lecteur la met en `lost` (`fault.code` est le code du site) ;
+  le partage arrêté ou la scène fermée la FERMENT.
+- **`noProcessing`** fait naître la source en `broadcast`, quoi qu'on demande.
+- **Un autre site** : une fiche `IEmbedProviderEntry` (`name`, `label`, `restrictions`, `load`) et
+  son code `IEmbedProvider` (`parse(url)`, `mount(media, box, tell)` → `IEmbedPlayer`,
+  `frameOrigins`, `minSize`). Ce que son lecteur ne sait pas vaut `null`. Ni le pilote ni la scène
+  ne changent.
+- **La page de scène** autorise en cadre les `frameOrigins` de ses fournisseurs, et rien d'autre
+  (`frame-src`).
+
 ### Une source à soi, dans l'application
 
 L'application écrit un pilote et le range dans SA table ; rien à toucher dans la lib. Une source qui

@@ -476,6 +476,8 @@ const ZONES: {
         "web/sources/hlsLive.ts",
       ],
       "../screens/types": "web/sources/types.ts",
+      // Le pilote `embed` (D28), un cran plus bas : l'image de sa piste.
+      "../../mixer/sources": "web/sources/embed/live.ts",
     },
   },
   {

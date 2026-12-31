@@ -15,6 +15,34 @@ export type {
   IShareAsk,
   IShareSource,
 } from "./capture";
+export {
+  embedDriver,
+  embedSupported,
+  mountEmbedStage,
+  restrictionsOf,
+  youtubeEmbed,
+} from "./embed/driver";
+export type {
+  IEmbedStage,
+  IEmbedStageOptions,
+  IEmbedStageTexts,
+} from "./embed/stage";
+export type {
+  EmbedControls,
+  EmbedPlayerEvent,
+  EmbedPlayerState,
+  EmbedRefusal,
+  IEmbedAsk,
+  IEmbedDriverOptions,
+  IEmbedFault,
+  IEmbedMedia,
+  IEmbedPlayer,
+  IEmbedProvider,
+  IEmbedProviderEntry,
+  IEmbedSource,
+  IEmbedStatus,
+  ISourceRestrictions,
+} from "./embed/types";
 export { fileDriver } from "./file";
 export type { FileContent, IFileAsk, IFileSource } from "./file";
 export { createSources } from "./createSources";

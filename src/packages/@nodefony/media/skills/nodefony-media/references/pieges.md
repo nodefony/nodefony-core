@@ -439,6 +439,27 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
     `holders(source)` est vide, sinon le micro ou la place du boîtier reste pris.
   - **Partage d'écran, « Timeout starting video source »** : ordinateur trop chargé, ou autorisation
     du système en attente. Demander une image plus petite n'y change rien (mesuré).
+- **Lecteur embarqué d'un site** (`embedDriver` ; ADR `0034-media-contrat.md`, D28) :
+  - **Capturer l'onglet de la console avec le lecteur dedans** ramène le son de la console dans la
+    capture, même avec `restrictOwnAudio` (mesuré). D'où la scène : une page à part, le lecteur seul.
+  - **Le son d'un onglet arrive abîmé par défaut** : mono, filtré par l'annulation d'écho (15 kHz à
+    −11 dB, mesuré). Demander `echoCancellation`, `noiseSuppression`, `autoGainControl` à faux et
+    `suppressLocalAudioPlayback` — sans ce dernier, le son a 277 ms de retard au lieu de 43.
+  - **Un Chrome lancé muet (`--mute-audio`) capture du silence**, sans erreur.
+  - **Une fenêtre par geste** : `prepare()` avant, `open` dans le clic ; deux ouvertures dans le
+    même geste, la seconde est bloquée (`denied`, `blocked`).
+  - **La demande de partage part de la page qui est DEVANT** : c'est la scène qui la fait, dans son
+    propre clic. Depuis une page derrière : `InvalidStateError`.
+  - **Rien par-dessus le lecteur** dans la page de scène : pas de barre d'outils de développement,
+    pas de bandeau. Ce qui est posé dessus part dans l'image, et les sites l'interdisent.
+  - **YouTube, erreur 153** : le cadre n'a pas envoyé l'adresse de la page. Une page servie en
+    `Referrer-Policy: no-referrer` doit poser `referrerpolicy="strict-origin-when-cross-origin"`
+    sur le cadre ; le fournisseur le fait.
+  - **`frame-src`** : la page de scène n'autorise que les `frameOrigins` de ses fournisseurs. Le
+    script de pilotage du site, chargé par un script signé, passe par `'strict-dynamic'`.
+  - **Le partage arrêté ferme la source** : elle ne se reprend pas seule, il faut le geste.
+  - **Les conditions du site** (`restrictionsOf`) : la lib les expose, l'application les applique.
+    Une tranche `broadcast` n'empêche pas d'enregistrer le master.
 - **Sorties vers un écran** (`references/api.md`, `@nodefony/media/web/screens` ; ADR
   `0034-media-contrat.md`, D25, étape 4) :
   - **Une fenêtre par geste** : Chrome n'ouvre qu'UNE fenêtre par geste de la personne ; la

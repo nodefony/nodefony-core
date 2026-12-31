@@ -1,0 +1,154 @@
+<!doctype html>
+<!--
+  La scène : une page À NOUS, dans un second onglet (ou une fenêtre), qui ne
+  porte QUE les lecteurs embarqués. Elle rend à la console (`opener`) la cible
+  de recadrage de chaque lecteur (W3C Region Capture : un CropTarget se copie
+  par postMessage) et lui relaie ce que les lecteurs disent.
+-->
+<meta charset="utf-8" />
+<title>EMBED-STAGE</title>
+<body style="margin: 0; background: #00f; overflow: hidden">
+  <script>
+    const q = new URLSearchParams(location.search);
+    const urls = JSON.parse(q.get("players"));
+    const allow =
+      q.get("allow") ??
+      "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    const frames = urls.map((src, i) => {
+      // Un contexte d'empilement isolé par lecteur : ce que restrictTo exige.
+      const box = document.createElement("div");
+      box.style.cssText =
+        q.get("fill") === "1"
+          ? "isolation:isolate;position:absolute;inset:0"
+          : "isolation:isolate;position:absolute;top:20px;width:320px;height:180px;left:" +
+            (20 + i * 340) +
+            "px";
+      const frame = document.createElement("iframe");
+      frame.allow = allow;
+      frame.referrerPolicy =
+        q.get("referrer") ?? "strict-origin-when-cross-origin";
+      frame.style.cssText = "display:block;border:0;width:100%;height:100%";
+      frame.src = src;
+      box.append(frame);
+      document.body.append(box);
+      return { box, frame };
+    });
+    addEventListener("message", (e) => {
+      if (e.source !== opener)
+        opener?.postMessage({ ...e.data, from: e.origin }, location.origin);
+    });
+    /** La place de chaque lecteur, en fractions de la fenêtre : de quoi recadrer soi-même une capture entière. */
+    const rects = (window.stageRects = () =>
+      frames.map(({ frame }) => {
+        const r = frame.getBoundingClientRect();
+        return {
+          x: r.x / innerWidth,
+          y: r.y / innerHeight,
+          w: r.width / innerWidth,
+          h: r.height / innerHeight,
+        };
+      }));
+    /**
+     * La scène se capture ELLE-MÊME (preferCurrentTab : une question simple, pas
+     * de liste où chercher) et garde le flux ; la console, de même origine, le
+     * lit par `stage.captured`. Demande un geste DANS cette fenêtre.
+     */
+    window.captureSelf = async (audio) => {
+      window.captured = await navigator.mediaDevices.getDisplayMedia({
+        // Sans borne, Chrome agrandit l'image de l'onglet bien au-delà de sa taille.
+        video: {
+          width: { max: 1280 },
+          height: { max: 720 },
+          frameRate: { max: 30 },
+        },
+        audio,
+        preferCurrentTab: true,
+        selfBrowserSurface: "include",
+      });
+      return window.captured.getTracks().map((t) => t.kind);
+    };
+    // À la main (--manual) : le bouton donne le geste que la capture demande, et que la lecture avec son demande aussi.
+    if (q.get("button") === "1") {
+      const button = document.createElement("button");
+      button.textContent = "Start";
+      button.style.cssText =
+        "position:absolute;z-index:2;left:8px;bottom:8px;font:16px system-ui";
+      button.onclick = async () => {
+        try {
+          await window.captureSelf({
+            suppressLocalAudioPlayback: true,
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          });
+          button.remove();
+        } catch (e) {
+          button.textContent = String(e);
+        }
+      };
+      document.body.append(button);
+    }
+    // Le lecteur YouTube se pilote par son script officiel (IFrame Player API).
+    if (q.get("api") === "youtube") {
+      const tell = (what, data) =>
+        opener?.postMessage(
+          { type: "player", what, data, at: Date.now() },
+          location.origin,
+        );
+      window.onYouTubeIframeAPIReady = () => {
+        const player = new YT.Player(frames[0].frame, {
+          events: {
+            onReady: () =>
+              tell("ready", {
+                duration: player.getDuration(),
+                url: player.getVideoUrl?.(),
+              }),
+            onStateChange: (e) =>
+              tell("state", {
+                state: e.data,
+                time: player.getCurrentTime(),
+                duration: player.getDuration(),
+              }),
+            onError: (e) => tell("error", e.data),
+            onAutoplayBlocked: () => tell("autoplayBlocked", null),
+          },
+        });
+        window.player = player;
+      };
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      document.head.append(s);
+    }
+    Promise.all(
+      frames.map(async ({ box, frame }) => ({
+        crop: await CropTarget.fromElement(frame),
+        restrict:
+          "RestrictionTarget" in self
+            ? await RestrictionTarget.fromElement(box)
+            : null,
+      })),
+    ).then(
+      (targets) =>
+        opener?.postMessage(
+          {
+            type: "targets",
+            targets,
+            rects: rects(),
+            visibility: document.visibilityState,
+          },
+          location.origin,
+        ),
+      (e) =>
+        opener?.postMessage(
+          { type: "targets", error: String(e) },
+          location.origin,
+        ),
+    );
+    document.addEventListener("visibilitychange", () =>
+      opener?.postMessage(
+        { type: "visibility", state: document.visibilityState, at: Date.now() },
+        location.origin,
+      ),
+    );
+  </script>
+</body>
