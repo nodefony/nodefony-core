@@ -148,6 +148,8 @@ const ALLOWED: ReadonlySet<string> = new Set<string>([
   "renderMediaStream",
   "renderBytes",
   "requestLogger",
+  "onKernelBoot",
+  "onBoot",
   // Réglages de TypeScript : ceux qui font perdre les types sans erreur.
   "NodeNext",
   "skipLibCheck",

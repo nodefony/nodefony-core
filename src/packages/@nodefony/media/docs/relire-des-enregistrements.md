@@ -125,6 +125,7 @@ export class ArchiveService extends Service {
             bytes: await fileByteSource(handle),
             keyframes: recording.keyframes,
             packet: 188, // 192 pour un .m2ts
+            close: () => handle.close(),
           };
         },
       });
@@ -158,6 +159,7 @@ Certains enregistrements de diffusion sont en PAFF, que Chrome n'affiche pas. Le
 
 ## Pièges
 
+- **Oublier `close`** : chaque enregistrement lu laisserait un fichier ouvert sur ton serveur. Le service l'appelle quand plus personne ne lit.
 - **Un index d'un autre fichier** : les sauts tombent à côté. Refais-le si le fichier change, puis appelle `forget("archive", id)`.
 - **Réécrire les en-têtes de cache** : ceux de la réponse sont déjà les bons.
 - **Un fichier effacé** : la page reçoit un 502, la vraie cause est dans le journal du serveur.

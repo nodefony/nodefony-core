@@ -15,13 +15,18 @@ serveur sans Nodefony.
 | `MediaLiveService`       | `mediaLive`           | `IMediaLive`       | un direct par clé, partagé entre spectateurs : ouverture, présence, places, relance, abandon, arrêt      |
 | `MediaRecordingsService` | `mediaRecordings`     | `IMediaRecordings` | la relecture HLS d'enregistrements MPEG-TS, par bibliothèques nommées, au contrat de `<nodefony-player>` |
 
-Injection : `@Inject("MediaLiveService") private readonly live: IMediaLive` (le type vient de
-`@nodefony/media`, par `import type`). Une page n'importe JAMAIS `@nodefony/media` sans
+Prends le service **au démarrage**, par son nom d'instance : `this.get<IMediaLive>("mediaLive")` (le
+type vient de `@nodefony/media`, par `import type`). Une page n'importe JAMAIS `@nodefony/media` sans
 sous-chemin : c'est du code serveur.
 
-Deux noms à ne pas confondre : `@Inject` prend le nom de la **classe** (`"MediaLiveService"`), le
-conteneur celui du **service** (`get<IMediaLive>("mediaLive")`). `get("MediaLiveService")` rend
-`null` : le code compile et tombe au démarrage. Préfère `@Inject`.
+| Où tu l'écris                        | Ce qui est appelé au démarrage                           |
+| ------------------------------------ | -------------------------------------------------------- |
+| dans un service de l'application     | l'événement : `module.hookKernel("onBoot", () => { … })` |
+| dans la classe de l'app ou du module | la méthode `onKernelBoot()` ; rends `this` à la fin      |
+
+Une méthode nommée `onBoot` n'est jamais appelée, sans un message. Dans `init()` d'un service de
+l'application, `get` peut encore rendre `null`. Il rend aussi `null` pour un nom de classe
+(`get("MediaLiveService")`) : le code compile et tombe au démarrage.
 
 ## Qui fait quoi
 
@@ -79,7 +84,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Inject, Service, injectable } from "nodefony";
+import { Service, injectable } from "nodefony";
 import type { Module } from "nodefony";
 import type {
   IMediaLive,
@@ -96,10 +101,9 @@ const INPUTS: Readonly<Record<string, string>> = {
 
 @injectable()
 export class StageLiveService extends Service {
-  constructor(
-    module: Module,
-    @Inject("MediaLiveService") private readonly live: IMediaLive,
-  ) {
+  private live!: IMediaLive;
+
+  constructor(private readonly module: Module) {
     super(
       "stageLive",
       module.container ?? undefined,
@@ -109,9 +113,14 @@ export class StageLiveService extends Service {
 
   /** Une fois, au démarrage : le groupe et son producteur. */
   init(): Promise<this> {
-    this.live.register("stage", {
-      open: (id) => this.#producer(id), // null : 404 ; ne lance rien
-      maxLives: 2,
+    this.module.hookKernel("onBoot", () => {
+      const live = this.get<IMediaLive>("mediaLive");
+      if (!live) throw new Error("@nodefony/media n'est pas chargé");
+      this.live = live;
+      live.register("stage", {
+        open: (id) => this.#producer(id), // null : 404 ; ne lance rien
+        maxLives: 2,
+      });
     });
     return Promise.resolve(this);
   }
@@ -295,7 +304,7 @@ des images clés. Les options de `register` sont celles de `createHlsAssistant`
 
 ```ts
 import { open } from "node:fs/promises";
-import { Inject, Service, injectable } from "nodefony";
+import { Service, injectable } from "nodefony";
 import type { Module } from "nodefony";
 import type { IMediaRecordings } from "@nodefony/media";
 import type { IKeyframe } from "@nodefony/media/format";
@@ -312,41 +321,44 @@ interface IRecording {
 @injectable()
 export class ArchiveService extends Service {
   readonly #catalog = new Map<string, IRecording>();
+  private recordings!: IMediaRecordings;
 
-  constructor(
-    module: Module,
-    @Inject("MediaRecordingsService")
-    private readonly recordings: IMediaRecordings,
-  ) {
+  constructor(private readonly module: Module) {
     super("archive", module.container ?? undefined, module.notificationsCenter);
   }
 
   init(): Promise<this> {
-    this.recordings.register("archive", {
-      // `null` : inconnu (404). Appelée une fois par identifiant tant qu'il reste ouvert.
-      open: async (id) => {
-        const recording = this.#catalog.get(id);
-        if (recording === undefined) return null;
-        const handle = await open(recording.path, "r");
-        return {
-          bytes: {
-            size: recording.size,
-            // Le second nombre est une LONGUEUR, pas une fin.
-            read: async (offset, length) => {
-              const buffer = new Uint8Array(length);
-              const { bytesRead } = await handle.read(
-                buffer,
-                0,
-                length,
-                offset,
-              );
-              return buffer.subarray(0, bytesRead);
+    this.module.hookKernel("onBoot", () => {
+      const recordings = this.get<IMediaRecordings>("mediaRecordings");
+      if (!recordings) throw new Error("@nodefony/media n'est pas chargé");
+      this.recordings = recordings;
+      recordings.register("archive", {
+        // `null` : inconnu (404). Appelée une fois par identifiant tant qu'il reste ouvert.
+        open: async (id) => {
+          const recording = this.#catalog.get(id);
+          if (recording === undefined) return null;
+          const handle = await open(recording.path, "r");
+          return {
+            bytes: {
+              size: recording.size,
+              // Le second nombre est une LONGUEUR, pas une fin.
+              read: async (offset, length) => {
+                const buffer = new Uint8Array(length);
+                const { bytesRead } = await handle.read(
+                  buffer,
+                  0,
+                  length,
+                  offset,
+                );
+                return buffer.subarray(0, bytesRead);
+              },
             },
-          },
-          keyframes: recording.keyframes,
-          packet: 188, // 192 pour un M2TS
-        };
-      },
+            keyframes: recording.keyframes,
+            packet: 188, // 192 pour un M2TS
+            close: () => handle.close(), // appelé quand plus rien ne lit
+          };
+        },
+      });
     });
     return Promise.resolve(this);
   }

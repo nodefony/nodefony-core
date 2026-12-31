@@ -31,6 +31,11 @@ export interface ITsVodSource {
   readonly keyframes: readonly IKeyframe[];
   /** 188 : TS ; 192 : M2TS (4 octets d'horodatage devant chaque paquet). */
   readonly packet: typeof TS_PACKET | typeof M2TS_PACKET;
+  /**
+   * Rend ce que la source tient ouvert (un fichier) : l'assistant l'appelle une
+   * fois, quand il ne garde plus la relecture et que plus rien ne la lit.
+   */
+  close?(): void | Promise<void>;
 }
 
 /** Le découpage d'une VOD. */

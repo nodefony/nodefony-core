@@ -330,6 +330,87 @@ describe("media/server — l'assistant HLS", () => {
     expect(opened).toEqual(["a", "b", "a", "a"]);
   });
 
+  describe("`close` d'une source", () => {
+    /** Une source dont la lecture attend `gate`, et qui compte ses fermetures. */
+    const closing = (id: string, log: string[], gate?: Promise<void>) => {
+      const s = source();
+      return {
+        ...s,
+        bytes: {
+          size: s.bytes.size,
+          read: async (offset: number, length: number) => {
+            if (offset > 0) await gate;
+            if (log.includes(id)) throw new Error("lue après sa fermeture");
+            return s.bytes.read(offset, length);
+          },
+        },
+        close: () => {
+          log.push(id);
+        },
+      };
+    };
+
+    it("une fois, quand la relecture n'est plus gardée ; jamais tant qu'elle l'est", async () => {
+      const closed: string[] = [];
+      const assistant = createHlsAssistant({
+        open: (id) => Promise.resolve(closing(id, closed)),
+        keep: 1,
+        ...OPTIONS,
+      });
+      await assistant.respond("a", "index.m3u8");
+      await assistant.respond("a", "0.ts");
+      expect(closed).toEqual([]);
+      await assistant.respond("b", "index.m3u8");
+      await vi.waitFor(() => expect(closed).toEqual(["a"]));
+      assistant.forget();
+      assistant.forget();
+      expect(closed).toEqual(["a", "b"]);
+    });
+
+    it("pas sous une lecture en cours : elle finit, puis la source se ferme", async () => {
+      const closed: string[] = [];
+      const gate = Promise.withResolvers<void>();
+      const assistant = createHlsAssistant({
+        open: (id) => Promise.resolve(closing(id, closed, gate.promise)),
+        ...OPTIONS,
+      });
+      await assistant.respond("a", "index.m3u8");
+      const reading = assistant.respond("a", "1.ts");
+      await new Promise((r) => setTimeout(r, 5));
+      assistant.forget("a");
+      expect(closed).toEqual([]);
+      gate.resolve();
+      expect((await reading).status).toBe(200);
+      await vi.waitFor(() => expect(closed).toEqual(["a"]));
+    });
+
+    it("une source ouverte mais illisible est fermée ; un `close` qui échoue va au journal", async () => {
+      const told: unknown[] = [];
+      const assistant = createHlsAssistant({
+        open: () =>
+          Promise.resolve({
+            ...source(),
+            bytes: {
+              size: 1000,
+              read: () => Promise.reject(new Error("disque")),
+            },
+            close: () => Promise.reject(new Error("fermeture")),
+          }),
+        onError: (id, error) => {
+          told.push(`${id} ${String(error)}`);
+        },
+        ...OPTIONS,
+      });
+      expect((await assistant.respond("a", "index.m3u8")).status).toBe(502);
+      await vi.waitFor(() =>
+        expect(told.toSorted()).toEqual([
+          "a Error: disque",
+          "a Error: fermeture",
+        ]),
+      );
+    });
+  });
+
   describe("variante PAFF", () => {
     const reencoded = (): ITsVodSource => source(false, 20);
     const segments = (body: Uint8Array | string) =>

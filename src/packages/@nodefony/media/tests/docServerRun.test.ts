@@ -24,7 +24,7 @@ import {
   mediaRecordingsConfigSchema,
 } from "../nodefony";
 import type { IMediaLive } from "../nodefony";
-import { MEDIA, sourceOf, split } from "./mediaExamples";
+import { DOCS, MEDIA, sourceOf, split } from "./mediaExamples";
 
 /**
  * Les pages « Servir un direct » et « Relire des enregistrements » se
@@ -47,7 +47,7 @@ const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
 const blocks = (page: string, language: string): string[] =>
-  split(page, readFileSync(path.join(MEDIA, "docs", page), "utf8"))
+  split(page, readFileSync(path.join(DOCS, page), "utf8"))
     .blocks.filter((b) => b.language === language)
     .map((b) => b.code);
 /** Le seul bloc de la page qui porte ce texte. */

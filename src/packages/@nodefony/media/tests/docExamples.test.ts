@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MEDIA, compile, split } from "./mediaExamples";
+import { DOCS, compile, split } from "./mediaExamples";
 import type { IBlock } from "./mediaExamples";
 
 /**
@@ -10,7 +10,6 @@ import type { IBlock } from "./mediaExamples";
  * paquet (la méthode et la table des entrées du banc du skill). Un fragment
  * qui ne se compile pas seul se met en `js` ou en texte.
  */
-const DOCS = path.join(MEDIA, "docs");
 
 const BLOCKS: readonly IBlock[] = readdirSync(DOCS)
   .filter((f) => f.endsWith(".md"))

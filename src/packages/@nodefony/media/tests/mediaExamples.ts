@@ -10,6 +10,12 @@ import ts from "typescript";
  */
 export const MEDIA = path.join(import.meta.dirname, "../src");
 
+/** Les pages de la documentation : dans la lib ici, à la racine du module d'accueil là-bas. */
+export const DOCS =
+  [path.join(MEDIA, "docs"), path.join(MEDIA, "../docs")].find((dir) =>
+    existsSync(dir),
+  ) ?? path.join(MEDIA, "docs");
+
 /** Les services Nodefony : dans la lib ici, à la racine du module d'accueil là-bas. */
 export const SERVICES =
   [path.join(MEDIA, "nodefony"), path.join(MEDIA, "../nodefony")].find((dir) =>
@@ -18,35 +24,36 @@ export const SERVICES =
 if (SERVICES === "") throw new Error("services introuvables");
 
 /** Chaque entrée du paquet : sa source, puis la ou les pages qui la décrivent. */
-export const ENTRIES: Readonly<Record<string, readonly string[]>> = {
-  model: ["index.ts", "model.md"],
-  format: ["format/index.ts", "format.md"],
-  "format/core": ["format/core/index.ts", "format-mp4.md"],
-  "format/mp4/demux": ["format/mp4/demux.ts", "format-mp4.md"],
-  "format/mp4/mux": ["format/mp4/mux.ts", "format-mp4.md"],
-  record: ["record/index.ts", "format-mp4.md"],
-  server: ["server/index.ts", "server.md"],
-  web: ["web/index.ts", "web.md", "web-console.md"],
-  "web/video": ["web/video/index.ts", "web-video.md"],
-  "web/spatial": ["web/spatial/index.ts", "web-spatial.md"],
-  "web/spatial/ku100": ["web/spatial/ku100.ts", "web-spatial.md"],
-  "web/spatial/ui": ["web/spatial/ui/index.ts", "web-spatial.md"],
-  "web/player": ["web/player/index.ts", "web-player.md"],
-  "web/player/element": ["web/player/element/index.ts", "web-player.md"],
-  "web/capture": ["web/capture/index.ts", "web-capture.md"],
-  "web/container": ["web/container/index.ts", "web-container.md"],
-  "web/container/live": ["web/container/live.ts", "web-container.md"],
-  "web/container/waveform": ["web/container/waveform.ts", "web-container.md"],
-  "web/mixer": ["web/mixer/index.ts", "web-mixer.md"],
-  "web/clock": ["web/clock/index.ts", "web-mixer.md"],
-  "web/screens": ["web/screens/index.ts", "web-screens.md"],
-  "web/sources": ["web/sources/index.ts", "web-sources.md"],
-  switcher: ["switcher/index.ts", "switcher.md"],
-  generate: ["generate/index.ts", "generate.md"],
-  testing: ["web/testing/index.ts", "testing.md"],
-  // Le socle WebAssembly n'existe que dans le module d'accueil.
-  runtime: ["runtime/index.ts", "web.md"],
-};
+export const ENTRIES: Readonly<Record<string, readonly string[] | undefined>> =
+  {
+    model: ["index.ts", "model.md"],
+    format: ["format/index.ts", "format.md"],
+    "format/core": ["format/core/index.ts", "format-mp4.md"],
+    "format/mp4/demux": ["format/mp4/demux.ts", "format-mp4.md"],
+    "format/mp4/mux": ["format/mp4/mux.ts", "format-mp4.md"],
+    record: ["record/index.ts", "format-mp4.md"],
+    server: ["server/index.ts", "server.md"],
+    web: ["web/index.ts", "web.md", "web-console.md"],
+    "web/video": ["web/video/index.ts", "web-video.md"],
+    "web/spatial": ["web/spatial/index.ts", "web-spatial.md"],
+    "web/spatial/ku100": ["web/spatial/ku100.ts", "web-spatial.md"],
+    "web/spatial/ui": ["web/spatial/ui/index.ts", "web-spatial.md"],
+    "web/player": ["web/player/index.ts", "web-player.md"],
+    "web/player/element": ["web/player/element/index.ts", "web-player.md"],
+    "web/capture": ["web/capture/index.ts", "web-capture.md"],
+    "web/container": ["web/container/index.ts", "web-container.md"],
+    "web/container/live": ["web/container/live.ts", "web-container.md"],
+    "web/container/waveform": ["web/container/waveform.ts", "web-container.md"],
+    "web/mixer": ["web/mixer/index.ts", "web-mixer.md"],
+    "web/clock": ["web/clock/index.ts", "web-mixer.md"],
+    "web/screens": ["web/screens/index.ts", "web-screens.md"],
+    "web/sources": ["web/sources/index.ts", "web-sources.md"],
+    switcher: ["switcher/index.ts", "switcher.md"],
+    generate: ["generate/index.ts", "generate.md"],
+    testing: ["web/testing/index.ts", "testing.md"],
+    // Le socle WebAssembly n'existe que dans le module d'accueil.
+    runtime: ["runtime/index.ts", "web.md"],
+  };
 
 /** La source d'une entrée, ou `undefined` si elle n'existe pas ici. */
 export const sourceOf = (entry: string): string | undefined => {
@@ -56,6 +63,7 @@ export const sourceOf = (entry: string): string | undefined => {
   const full = path.join(MEDIA, file);
   return existsSync(full) ? full : undefined;
 };
+
 export const pagesOf = (entry: string): readonly string[] =>
   entry === "." ? ["nodefony.md"] : (ENTRIES[entry]?.slice(1) ?? []);
 export const ENTRY_NAMES = [".", ...Object.keys(ENTRIES)].filter(

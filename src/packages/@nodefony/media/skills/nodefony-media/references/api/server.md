@@ -31,11 +31,13 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | `segmentMs`                     | durée visée d'un segment, en ms                                                                                                                                                | `6000` |
 | `firstSegmentMs`                | durée visée du PREMIER segment (borné à `segmentMs`)                                                                                                                           | `2000` |
 
-`ITsVodSource` = `{ bytes, keyframes, packet }` : `bytes` est l'`IByteSource` commun aux
+`ITsVodSource` = `{ bytes, keyframes, packet, close? }` : `bytes` est l'`IByteSource` commun aux
 conteneurs (`read(offset, length)`, ci-dessus « Les conteneurs »), de taille **connue** (`size`
 nombre : une VOD est un fichier) — `await fileByteSource(handle)` en donne une ; `keyframes` les
 `IKeyframe` (`{ ms, offsetBytes }`, croissants, positions alignées sur les paquets) ; `packet` `188`
-(TS) ou `192` (M2TS).
+(TS) ou `192` (M2TS). **`close`** : appelé une fois, quand la relecture n'est plus gardée (`keep`,
+`forget`, arrêt) et qu'aucune lecture n'est en cours. Un fichier ouvert dans `open` se ferme LÀ :
+sans lui, chaque enregistrement lu laisse un descripteur ouvert.
 
 | Méthode                             | À savoir                                                                                                                                                                                                                                                                           |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

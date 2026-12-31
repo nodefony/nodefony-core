@@ -39,7 +39,8 @@ import type { ITsVod, ITsVodOptions, ITsVodSource } from "./tsVod";
 export interface IHlsAssistantOptions extends ITsVodOptions {
   /**
    * La source d'un identifiant ; `null` : inconnu (404). Appelée une fois par
-   * identifiant tant qu'il reste parmi les `keep` derniers servis.
+   * identifiant tant qu'il reste parmi les `keep` derniers servis ; ensuite,
+   * son `close` est appelé : un fichier ouvert ici s'y referme.
    */
   open(id: string): Promise<ITsVodSource | null>;
   /**
@@ -48,7 +49,7 @@ export interface IHlsAssistantOptions extends ITsVodOptions {
    */
   reencode?(id: string, original: ITsVod): Promise<ITsVodSource | null>;
   /**
-   * Une source a échoué (réponse 502) : l'erreur entière, pour le journal. Le
+   * Une source a échoué (réponse 502), ou son `close` : l'erreur entière, pour le journal. Le
    * client, lui, ne reçoit qu'un texte fixe.
    */
   onError?(id: string, error: unknown): void;
@@ -98,6 +99,14 @@ interface IOpened {
    * ne le fait pas relire sur la source à chaque plage.
    */
   last?: { n: number; body: Uint8Array<ArrayBuffer> };
+  /** L'identifiant, pour dire quel `close` a échoué. */
+  readonly id: string;
+  /** Lectures en cours : la source ne se ferme pas sous elles. */
+  users: number;
+  /** Plus gardée : à fermer dès que `users` vaut 0. */
+  dropped: boolean;
+  /** La source à fermer ; retirée au moment de le faire, une seule fois. */
+  source?: ITsVodSource | undefined;
 }
 
 /**
@@ -112,22 +121,71 @@ export function createHlsAssistant(
   /** Par clé : `id`, ou `id` + `#reencoded`. */
   const opened = new Map<string, IOpened>();
 
+  /** Ferme la source si plus personne ne la garde ni ne la lit. */
+  const settle = (p: IOpened): void => {
+    if (!p.dropped || p.users > 0) return;
+    const { source } = p;
+    p.source = undefined;
+    if (source?.close === undefined) return;
+    const failed = (error: unknown): void => report(options, p.id, error);
+    try {
+      Promise.resolve(source.close()).catch(failed);
+    } catch (error) {
+      failed(error);
+    }
+  };
+
+  const hold = (p: IOpened): IOpened => {
+    p.users += 1;
+    return p;
+  };
+
+  const release = (p: IOpened): void => {
+    p.users -= 1;
+    settle(p);
+  };
+
+  /** Ne garde plus la relecture de cette clé. */
+  const drop = (key: string): void => {
+    const entry = opened.get(key);
+    if (entry === undefined) return;
+    opened.delete(key);
+    entry.dropped = true;
+    settle(entry);
+  };
+
   const remember = (
     key: string,
-    load: () => Promise<ITsVod | null>,
+    id: string,
+    load: () => Promise<ITsVodSource | null>,
   ): IOpened => {
     const known = opened.get(key);
     if (known !== undefined) {
       known.at = Date.now();
       return known;
     }
-    const entry: IOpened = { vod: load(), at: Date.now(), ahead: new Map() };
+    const start = async (): Promise<ITsVod | null> => {
+      const source = await load();
+      if (source === null) return null;
+      entry.source = source;
+      return openTsVod(source, options);
+    };
+    const entry: IOpened = {
+      vod: Promise.resolve(null),
+      at: Date.now(),
+      ahead: new Map(),
+      id,
+      users: 1, // l'ouverture elle-même
+      dropped: false,
+    };
+    entry.vod = start();
     opened.set(key, entry);
     // Un échec ou une absence ne sont pas gardés : la demande suivante réessaie.
-    const drop = (): void => {
-      if (opened.get(key) === entry) opened.delete(key);
-    };
-    entry.vod.then((v) => (v === null ? drop() : undefined), drop);
+    void (async () => {
+      const vod = await entry.vod.catch(() => null);
+      if (vod === null && opened.get(key) === entry) drop(key);
+      release(entry);
+    })();
     while (opened.size > keep) {
       let oldest: string | null = null;
       let at = Number.POSITIVE_INFINITY;
@@ -137,15 +195,10 @@ export function createHlsAssistant(
           oldest = k;
         }
       if (oldest === null) break;
-      opened.delete(oldest);
+      drop(oldest);
     }
     return entry;
   };
-
-  const openSource = async (
-    source: ITsVodSource | null,
-  ): Promise<ITsVod | null> =>
-    source === null ? null : openTsVod(source, options);
 
   /**
    * La relecture à servir : la copie (`o`) ou la variante ré-encodée (`r`).
@@ -158,10 +211,10 @@ export function createHlsAssistant(
     id: string,
     paff: PaffCapability | null,
     named: string | undefined,
+    held: IOpened[],
   ): Promise<{ p: IOpened; v: "o" | "r" } | null> => {
-    const original = remember(id, async () =>
-      openSource(await options.open(id)),
-    );
+    const original = hold(remember(id, id, () => options.open(id)));
+    held.push(original);
     const vod = await original.vod;
     if (vod === null) return null;
     const wanted =
@@ -173,9 +226,14 @@ export function createHlsAssistant(
           ? "o"
           : "r";
     if (wanted === "o") return { p: original, v: "o" };
-    const variant = remember(`${id}#reencoded`, async () =>
-      openSource((await options.reencode?.(id, vod)) ?? null),
+    const variant = hold(
+      remember(
+        `${id}#reencoded`,
+        id,
+        async () => (await options.reencode?.(id, vod)) ?? null,
+      ),
     );
+    held.push(variant);
     if ((await variant.vod) !== null) return { p: variant, v: "r" };
     // Segment nommé d'une variante disparue : rien à servir à sa place.
     return named === "r" ? null : { p: original, v: "o" };
@@ -195,11 +253,19 @@ export function createHlsAssistant(
   };
 
   const readAhead = (p: IOpened, vod: ITsVod, n: number): void => {
-    if (!prefetch || n >= vod.segments.length || p.ahead.has(n)) return;
+    if (!prefetch || p.dropped) return;
+    if (n >= vod.segments.length || p.ahead.has(n)) return;
     p.ahead.clear();
+    hold(p);
     const bytes = readTsVodSegment(vod, n);
     // Un échec d'avance n'est pas une erreur : le segment sera relu à la demande.
-    bytes.catch(() => p.ahead.delete(n));
+    bytes.then(
+      () => release(p),
+      () => {
+        p.ahead.delete(n);
+        release(p);
+      },
+    );
     p.ahead.set(n, bytes);
   };
 
@@ -213,12 +279,14 @@ export function createHlsAssistant(
     const n = SEGMENT.exec(file);
     if (file !== "index.m3u8" && n === null)
       return json(404, "fichier inconnu");
+    const held: IOpened[] = [];
     try {
       // Un manifeste choisit ; un segment suit le choix nommé dans son URL.
       const chosen = await playback(
         id,
         paff,
         n === null ? undefined : query["v"],
+        held,
       );
       const p = chosen?.p ?? null;
       const vod = p === null ? null : await p.vod;
@@ -260,6 +328,8 @@ export function createHlsAssistant(
     } catch (error) {
       report(options, id, error);
       return unreadable();
+    } finally {
+      for (const p of held) release(p);
     }
   };
 
@@ -290,10 +360,10 @@ export function createHlsAssistant(
       );
     },
     forget(id) {
-      if (id === undefined) opened.clear();
+      if (id === undefined) for (const key of opened.keys()) drop(key);
       else {
-        opened.delete(id);
-        opened.delete(`${id}#reencoded`);
+        drop(id);
+        drop(`${id}#reencoded`);
       }
     },
   };
