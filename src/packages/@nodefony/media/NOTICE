@@ -28,3 +28,15 @@ https://www.neumann.com/en/products/microphones/ku-100/
 « Neumann » et « KU 100 » appartiennent à leur propriétaire et ne servent ici
 qu'à nommer la tête mesurée. Cette lib n'est ni un produit de Neumann ni de
 l'University of York, et n'est approuvée par aucun des deux.
+
+Images de la documentation (docs/images/) :
+
+- les captures montrent la console construite avec cette lib, prises le
+  31 décembre 2026 ; l'image « Caméra 1 » est calculée ;
+- « Caméra 2 » : « Snow and sunset at Isolation Lake », Sergei Akulich,
+  Wikimedia Commons, CC0 1.0
+  https://commons.wikimedia.org/wiki/File:Snow_and_sunset_at_Isolation_Lake_(Unsplash).jpg
+- « Caméra 3 » : « Le Badaboum Paris concert stage », Shawndeney,
+  Wikimedia Commons, CC0 1.0
+  https://commons.wikimedia.org/wiki/File:Le_Badaboum_Paris_concert_stage.jpg
+- les schémas et les courbes sont calculés par scripts/figures/.
