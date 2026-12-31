@@ -34,29 +34,15 @@ import {
   createLaunchFinder,
   readSources,
 } from "../lib/script-doc.mjs";
-
-const SKILLS_DIR = ".claude/skills";
-
-/**
- * Les skills LIVRÉS aux applications, par le paquet npm `@nodefony/devkit`.
- *
- * Ils sont de vrais skills — ils partent chez l'utilisateur, dans
- * `.agents/skills/` de son application — mais ils ne vivent pas dans
- * `.claude/skills`, qui ne porte que ceux du dépôt. Sans ce second emplacement,
- * le contrôle « aucun renvoi vers un skill inexistant » déclare MORT tout renvoi
- * vers eux : un skill du dépôt ne pouvait pas nommer ce que le produit livre,
- * et l'exception se serait posée à la main, une par une, en se périmant.
- */
-const SKILLS_LIVRES_DIR = "src/packages/@nodefony/devkit/skills";
+import { SKILLS_DIR, findSkill, skillRoots } from "../lib/skill-dirs.mjs";
 
 /**
- * Un nom désigne-t-il un skill RÉEL — du dépôt, ou livré par npm ?
+ * Un nom désigne-t-il un skill RÉEL — du dépôt, ou livré par un paquet npm ?
  *
  * @param {string} nom - le nom cité entre accents graves.
  * @returns {boolean}
  */
-const estUnSkill = (nom) =>
-  existsSync(join(SKILLS_DIR, nom)) || existsSync(join(SKILLS_LIVRES_DIR, nom));
+const estUnSkill = (nom) => findSkill(nom) !== null;
 const OUT_DIR = "docs/skills";
 const CHECK_ONLY = process.argv.includes("--check");
 // Champs de frontmatter autorisés par le standard Agent Skills. Source :
@@ -271,8 +257,8 @@ function deadResourceRefsOf(dir) {
     if (paths.length === 0) return;
     const owners = [dir];
     for (const m of line.matchAll(/`(nodefony-[a-z][a-z-]*)`/g)) {
-      const other = join(SKILLS_DIR, m[1]);
-      if (existsSync(other)) owners.push(other);
+      const other = findSkill(m[1]);
+      if (other !== null) owners.push(other);
     }
     for (const p of paths) {
       if (!owners.some((o) => existsSync(join(o, p)))) dead.add(p);
@@ -302,10 +288,7 @@ function triggers(description) {
  */
 function skillsAControler() {
   const out = [];
-  for (const [racine, livre] of [
-    [SKILLS_DIR, false],
-    [SKILLS_LIVRES_DIR, true],
-  ]) {
+  for (const { dir: racine, packaged: livre } of skillRoots()) {
     if (!existsSync(racine)) continue;
     for (const name of readdirSync(racine).sort())
       out.push({ name, dir: join(racine, name), livre });

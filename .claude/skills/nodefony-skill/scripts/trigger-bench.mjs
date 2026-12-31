@@ -23,8 +23,8 @@
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { SKILLS_DIR, skillRoots } from "../lib/skill-dirs.mjs";
 
-const SKILLS_DIR = ".claude/skills";
 const VERBOSE = process.argv.includes("--verbose");
 const LIST_ONLY = process.argv.includes("--list");
 
@@ -454,29 +454,13 @@ const words = (s) =>
     .filter((w) => w.length > 2 && !STOP.has(w));
 
 /**
- * Les dossiers où vivent des skills de ce dépôt.
- *
- * Les skills du REPO (`.claude/skills/`) servent à développer le framework ; ceux
- * des PAQUETS (`src/packages/@nodefony/<m>/skills/`) partent sur npm et servent à
- * développer AVEC. Les seconds sont exposés au même risque que les premiers — une
- * description resserrée, et le skill cesse de se déclencher sans que rien ne le
- * dise — sauf qu'ils sont chez des utilisateurs, où personne ne peut plus le
- * corriger. Ils sont donc mesurés ici, par le même banc : une capacité livrée à
- * un agent arrive AVEC sa mesure, et cette règle vaut aussi pour les skills.
+ * Les skills du dépôt ET ceux des paquets : une description resserrée, et le skill
+ * cesse de se déclencher sans que rien ne le dise. Une capacité livrée à un agent
+ * arrive AVEC sa mesure, et cette règle vaut aussi pour les skills.
  */
-function skillDirs() {
-  const dirs = [SKILLS_DIR];
-  const packages = "src/packages/@nodefony";
-  for (const pkg of existsSync(packages) ? readdirSync(packages).sort() : []) {
-    const d = join(packages, pkg, "skills");
-    if (existsSync(d)) dirs.push(d);
-  }
-  return dirs;
-}
-
 function loadSkills() {
   const out = [];
-  const entries = skillDirs().flatMap((dir) =>
+  const entries = skillRoots().flatMap(({ dir }) =>
     readdirSync(dir)
       .sort()
       .map((name) => ({ dir, name })),

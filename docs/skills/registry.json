@@ -2,8 +2,8 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-30",
-  "count": 46,
+  "generatedAt": "2026-12-31",
+  "count": 47,
   "repoScripts": [
     {
       "path": "scripts/lib/conformance-verdict.mjs",
@@ -3557,7 +3557,7 @@
       "testedBy": []
     }
   ],
-  "conformant": 46,
+  "conformant": 47,
   "skills": [
     {
       "name": "nodefony-browser",
@@ -12029,6 +12029,17 @@
             ],
             "output": "",
             "selfDocumented": false
+          },
+          {
+            "path": "lib/skill-dirs.mjs",
+            "purpose": "Où vivent les skills de ce dépôt — la SEULE liste, lue par la fiche (`skills-doc.mjs`) et par le banc de déclenchement (`trigger-bench.mjs`).",
+            "usage": [
+              "import { packagedSkillDirs, skillRoots, findSkill } from \"../lib/skill-dirs.mjs\""
+            ],
+            "options": [],
+            "env": [],
+            "output": "",
+            "selfDocumented": true
           }
         ]
       },
@@ -15622,6 +15633,113 @@
       "links": {
         "source": "src/packages/@nodefony/devkit/skills/nodefony-upgrade/SKILL.md",
         "doc": "docs/skills/nodefony-upgrade.md"
+      }
+    },
+    {
+      "name": "nodefony-media",
+      "summary": "Charge un Web Worker, un AudioWorklet ou un module WebAssembly dans une application Nodefony par `@nodefony/media` (expérimental) : `compileWasm`, `addProcessor`, `createAudioKernel`, options `blobMedia` et `wasm`, codes d'erreur.",
+      "family": "Autres",
+      "version": "1.0.0",
+      "keywords": [
+        "@nodefony/media",
+        "compileWasm",
+        "addProcessor",
+        "createAudioKernel",
+        "blobMedia",
+        "wasm"
+      ],
+      "triggers": [
+        "AudioWorklet",
+        "processeur audio",
+        "charger un .wasm",
+        "WebAssembly dans la page",
+        "wasm-unsafe-eval",
+        "blob: refusé par la CSP",
+        "la vidéo HLS reste noire",
+        "addModule échoue"
+      ],
+      "description": "Charge un Web Worker, un AudioWorklet ou un module WebAssembly dans une application Nodefony par `@nodefony/media` (expérimental) : `compileWasm`, `addProcessor`, `createAudioKernel`, options `blobMedia` et `wasm`, codes d'erreur. À charger AVANT d'écrire un processeur audio ou de charger un .wasm : la politique de contenu (CSP) par défaut les refuse. Déclencheurs : \"AudioWorklet\", \"processeur audio\", \"charger un .wasm\", \"WebAssembly dans la page\", \"wasm-unsafe-eval\", \"blob: refusé par la CSP\", \"la vidéo HLS reste noire\", \"addModule échoue\".",
+      "cost": {
+        "bodyLines": 58,
+        "approxTokens": 840
+      },
+      "requires": [],
+      "resources": {
+        "references": [],
+        "referenceFilesTotal": 0,
+        "scripts": []
+      },
+      "related": [
+        "nodefony-browser"
+      ],
+      "conformance": {
+        "ok": true,
+        "checks": [
+          {
+            "key": "name conforme et égal au dossier",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "en-tête analysable par un vrai parseur YAML",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "description de 1 à 1024 caractères",
+            "ok": true,
+            "detail": "547",
+            "advisory": false
+          },
+          {
+            "key": "aucun champ hors standard",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "compatibility ≤ 500 caractères (si présent)",
+            "ok": true,
+            "detail": "absent",
+            "advisory": false
+          },
+          {
+            "key": "dossier de ressources nommé `references/`",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers un skill inexistant",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers une ressource inexistante",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun numéro de ticket dans la prose",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "corps < 500 lignes",
+            "ok": true,
+            "detail": "58",
+            "advisory": true
+          }
+        ]
+      },
+      "links": {
+        "source": "src/packages/@nodefony/media/skills/nodefony-media/SKILL.md",
+        "doc": "docs/skills/nodefony-media.md"
       }
     }
   ]

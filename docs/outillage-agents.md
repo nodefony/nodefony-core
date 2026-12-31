@@ -79,7 +79,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme v1.1.0 · ⚙️ 17 scripts · 📎 1 réf" },
   { "icon": "🧩", "title": "skill", "href": "skills/nodefony-skill.md",
     "desc": "Créer, éditer, fusionner, retirer ou auditer un skill du dépôt Nodefony. Dérive de `skill-creator` (qui porte la mécanique générique) et ajoute ce que Nodefony exige en propre : nommage `nodefony-*`, description calibrée pour se DÉCLENCHER (formulations de besoin, pas de noms d'outils),…",
-    "meta": "🟢 conforme v1.2.0 · ⚙️ 5 scripts" }
+    "meta": "🟢 conforme v1.2.0 · ⚙️ 6 scripts" }
 ]
 ```
 
@@ -247,7 +247,10 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script" },
   { "icon": "🔧", "title": "upgrade", "href": "skills/nodefony-upgrade.md",
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
-    "meta": "🟢 conforme v1.4.0" }
+    "meta": "🟢 conforme v1.4.0" },
+  { "icon": "🔧", "title": "media", "href": "skills/nodefony-media.md",
+    "desc": "Charge un Web Worker, un AudioWorklet ou un module WebAssembly dans une application Nodefony par `@nodefony/media` (expérimental) : `compileWasm`, `addProcessor`, `createAudioKernel`, options `blobMedia` et `wasm`, codes d'erreur.",
+    "meta": "🟢 conforme v1.0.0" }
 ]
 ```
 <!-- skills-cards:end -->

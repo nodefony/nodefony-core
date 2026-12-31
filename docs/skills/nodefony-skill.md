@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-11-12
+updated: 2026-12-31
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-skill/SKILL.md"
 ---
@@ -33,7 +33,7 @@ source: ".claude/skills/nodefony-skill/SKILL.md"
 | Description | 991 / 1024 caractères |
 | Déclencheurs | 11 |
 | Ressources `references/` | 0 page(s) |
-| Scripts | 5 |
+| Scripts | 6 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
@@ -83,6 +83,7 @@ script, donc toujours à jour après régénération.
 | `scripts/trigger-bench.mjs` | trigger-bench — prouve qu'une phrase réelle élit le bon skill. | `--verbose` `--list` | — |
 | `lib/script-doc.mjs` | Ce qu'on sait d'un script du dépôt — sa documentation et l'automate qui le lance — en une seule implémentation. | — | — |
 | `lib/script-doc.test.mjs` | `analyzeScript` — ce que la fiche publique d'un skill dit de chacun de ses scripts. | `--color` `--count` `--fast` `--json` `--no-config` `--port` | `NF_PROBE_PORT` |
+| `lib/skill-dirs.mjs` | Où vivent les skills de ce dépôt — la SEULE liste, lue par la fiche (`skills-doc.mjs`) et par le banc de déclenchement (`trigger-bench.mjs`). | — | — |
 
 **Invocation telle que documentée dans chaque script :**
 
@@ -90,6 +91,7 @@ script, donc toujours à jour après régénération.
 node .claude/skills/nodefony-skill/scripts/scripts-audit.mjs
 node .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 node .claude/skills/nodefony-skill/scripts/trigger-bench.mjs
+import { packagedSkillDirs, skillRoots, findSkill } from "../lib/skill-dirs.mjs"
 ```
 
 **Toutes les variables lues par ce skill** : `NF_PROBE_PORT` · `SKILLS_DOC_DATE`
@@ -139,6 +141,13 @@ node .claude/skills/nodefony-skill/scripts/trigger-bench.mjs --verbose
 | --- | --- |
 | `--verbose` | affiche le top-3 par phrase + les recouvrements arbitrés et les cas fragiles |
 | `--list` | liste les cas du banc sans les exécuter |
+
+#### `lib/skill-dirs.mjs`
+
+
+```bash
+import { packagedSkillDirs, skillRoots, findSkill } from "../lib/skill-dirs.mjs"
+```
 
 ## Conformité au standard Agent Skills
 
