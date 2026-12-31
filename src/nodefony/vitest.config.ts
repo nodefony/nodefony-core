@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { oxcDecorators } from "../../scripts/test/vitest/oxc.ts";
@@ -45,6 +45,87 @@ export const expectations: GateExpectations = () => [
 ];
 
 /**
+ * Bancs qui démarrent l'application du DÉPÔT et chargent le `dist/` de ses
+ * modules. Ils passent APRÈS tous les autres (`groupOrder`) : `CliIntegration`
+ * fait rebâtir `src/modules/test` dans ses cas de rechargement, et `cleanDir`
+ * vide ce `dist/` avant de l'écrire. En parallèle, le démarrage tombait au
+ * hasard sur un fichier absent (« import en échec : @nodefony/test (ENOENT) »).
+ */
+const REPO_APP_RUNS = [
+  "src/tests/explicitStore.test.ts",
+  "src/tests/lightRunApp.test.ts",
+];
+
+/** Options communes aux deux projets — un projet n'hérite pas de la racine. */
+const shared = {
+  ...transformCache,
+  globals: true,
+  setupFiles: [r("./src/tests/vitest.setup.ts")],
+  // ⏱️ Plafond d'ATTENTE, pas seuil de mesure — la distinction décide si
+  // l'allonger est honnête ou non. Aucun cas ici n'asserte une durée : ceux
+  // qui dépassent attendent un travail DÉLÉGUÉ dont la latence appartient à
+  // la machine — un process `prettier` externe, un `npm` réel. Vécu : verts en isolation,
+  // rouges sous `npm test`, où turbo lance les 21 espaces de travail en
+  // parallèle et sature ce qu'ils attendent. Le défaut de 5 s mesurait donc
+  // la charge du moment. Un vrai blocage reste attrapé, très en deçà.
+  // Svelte publie DEUX constructions derrière le même spécificateur, et
+  // choisit par condition d'export : `browser` rend `mount()`, tout le reste
+  // rend la construction serveur, où `mount()` LÈVE. Vitest exécute par le
+  // pipeline SSR de Vite, donc il prend la seconde — et le banc Svelte
+  // échouait sur « lifecycle_function_unavailable », ce qui ressemble à un
+  // défaut de la liaison alors que c'est une résolution de module.
+  //
+  // Trois ancres EXACTES plutôt qu'une condition globale : `conditions:
+  // ["browser"]` s'appliquerait à toutes les dépendances de toute la suite du
+  // cœur, pour le besoin d'un seul fichier. Et des ancres par PRÉFIXE
+  // détourneraient `svelte/internal/client` — celui qu'importent les fixtures
+  // compilées, et qui n'a qu'une seule construction.
+  //
+  // `svelte/internal/init-operations` (Svelte ≥ 5.60) : sans condition
+  // `browser`, son export rend la version SERVEUR, inerte — les opérations DOM
+  // ne s'initialisent jamais, et tout `mount()` lève `invalid_bundler_config`.
+  alias: [
+    {
+      find: /^svelte\/internal\/init-operations$/,
+      replacement: r(
+        "../../node_modules/svelte/src/internal/init-operations.js",
+      ),
+    },
+    {
+      find: /^svelte$/,
+      replacement: r("../../node_modules/svelte/src/index-client.js"),
+    },
+    {
+      find: /^svelte\/reactivity$/,
+      replacement: r(
+        "../../node_modules/svelte/src/reactivity/index-client.js",
+      ),
+    },
+  ],
+  testTimeout: 30000,
+  hookTimeout: 30000,
+};
+
+/** Transformation des sources, commune aux deux projets. */
+const pipeline = {
+  // Le compilateur Svelte, pour le SEUL banc qui en a besoin
+  // (`clientSvelte.test.ts` et sa fixture `.svelte`).
+  //
+  // Pourquoi une fixture COMPILÉE plutôt qu'un simulacre : les runes et les
+  // effets de Svelte n'existent qu'APRÈS compilation. Un harnais qui les
+  // imiterait mesurerait le harnais. Or ce que ce banc doit prouver — l'instant
+  // où l'abonnement est pris, et celui où il est rendu — est décidé par le
+  // système d'effets réel, pas par la liaison.
+  //
+  // Le plugin ne touche que les `.svelte` : les autres bancs ne le voient pas.
+  plugins: [svelte({ compilerOptions: { dev: false } })],
+  oxc: oxcDecorators,
+  resolve: {
+    alias: {},
+  },
+};
+
+/**
  * Vitest du workspace core `nodefony` — remplace mocha (`.mocharc.cjs` +
  * `perf-skip.cjs`). Migration vers Vitest 4 (ESM-natif, esbuild) : aligne le core
  * sur le reste du repo et retire `mocha` du `node_modules` (avec lui les transitifs
@@ -71,8 +152,6 @@ export default defineConfig({
       r("./src/tests/symbolsGraph.global.ts"),
       r("./src/tests/reloadProbe.global.ts"),
     ),
-    ...transformCache,
-    globals: true,
     // Les DEUX serveurs de logs que le cœur sait alimenter — et que rien
     // n'exigeait.
     //
@@ -99,51 +178,26 @@ export default defineConfig({
     // plateforme qui ne l'a pas l'énonce (`NF_GATES_ALLOW=pty`). Fonction, pas
     // liste : lue en FIN de passe.
     reporters: ["default", gateReporter(expectations)],
-    include: ["src/tests/**/*.test.ts"],
-    setupFiles: [r("./src/tests/vitest.setup.ts")],
-    // ⏱️ Plafond d'ATTENTE, pas seuil de mesure — la distinction décide si
-    // l'allonger est honnête ou non. Aucun cas ici n'asserte une durée : ceux
-    // qui dépassent attendent un travail DÉLÉGUÉ dont la latence appartient à
-    // la machine — un process `prettier` externe, un `npm` réel. Vécu : verts en isolation,
-    // rouges sous `npm test`, où turbo lance les 21 espaces de travail en
-    // parallèle et sature ce qu'ils attendent. Le défaut de 5 s mesurait donc
-    // la charge du moment. Un vrai blocage reste attrapé, très en deçà.
-    // Svelte publie DEUX constructions derrière le même spécificateur, et
-    // choisit par condition d'export : `browser` rend `mount()`, tout le reste
-    // rend la construction serveur, où `mount()` LÈVE. Vitest exécute par le
-    // pipeline SSR de Vite, donc il prend la seconde — et le banc Svelte
-    // échouait sur « lifecycle_function_unavailable », ce qui ressemble à un
-    // défaut de la liaison alors que c'est une résolution de module.
-    //
-    // Trois ancres EXACTES plutôt qu'une condition globale : `conditions:
-    // ["browser"]` s'appliquerait à toutes les dépendances de toute la suite du
-    // cœur, pour le besoin d'un seul fichier. Et des ancres par PRÉFIXE
-    // détourneraient `svelte/internal/client` — celui qu'importent les fixtures
-    // compilées, et qui n'a qu'une seule construction.
-    //
-    // `svelte/internal/init-operations` (Svelte ≥ 5.60) : sans condition
-    // `browser`, son export rend la version SERVEUR, inerte — les opérations DOM
-    // ne s'initialisent jamais, et tout `mount()` lève `invalid_bundler_config`.
-    alias: [
+    projects: [
       {
-        find: /^svelte\/internal\/init-operations$/,
-        replacement: r(
-          "../../node_modules/svelte/src/internal/init-operations.js",
-        ),
+        ...pipeline,
+        test: {
+          ...shared,
+          name: "core",
+          include: ["src/tests/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, ...REPO_APP_RUNS],
+        },
       },
       {
-        find: /^svelte$/,
-        replacement: r("../../node_modules/svelte/src/index-client.js"),
-      },
-      {
-        find: /^svelte\/reactivity$/,
-        replacement: r(
-          "../../node_modules/svelte/src/reactivity/index-client.js",
-        ),
+        ...pipeline,
+        test: {
+          ...shared,
+          name: "repo-app",
+          include: REPO_APP_RUNS,
+          sequence: { groupOrder: 1 },
+        },
       },
     ],
-    testTimeout: 30000,
-    hookTimeout: 30000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
@@ -151,20 +205,5 @@ export default defineConfig({
       reporter: ["text-summary", "json-summary", "lcov"],
       reportsDirectory: ".coverage",
     },
-  },
-  // Le compilateur Svelte, pour le SEUL banc qui en a besoin
-  // (`clientSvelte.test.ts` et sa fixture `.svelte`).
-  //
-  // Pourquoi une fixture COMPILÉE plutôt qu'un simulacre : les runes et les
-  // effets de Svelte n'existent qu'APRÈS compilation. Un harnais qui les
-  // imiterait mesurerait le harnais. Or ce que ce banc doit prouver — l'instant
-  // où l'abonnement est pris, et celui où il est rendu — est décidé par le
-  // système d'effets réel, pas par la liaison.
-  //
-  // Le plugin ne touche que les `.svelte` : les autres bancs ne le voient pas.
-  plugins: [svelte({ compilerOptions: { dev: false } })],
-  oxc: oxcDecorators,
-  resolve: {
-    alias: {},
   },
 });
