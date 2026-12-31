@@ -242,6 +242,37 @@ describe("renderApiPages — pages et découpe", () => {
     expect(titles).toContain(`"Référence d'API — nodefony/client — client"`);
   });
 
+  it("ne donne pas au point d'entrée le titre du sommaire, quand il tient sur une page", () => {
+    const symbols = (prefix) =>
+      Array.from({ length: 20 }, (_, i) => ({
+        name: `${prefix}${i}`,
+        kind: "function",
+        location: [prefix],
+        summary: "Une fonction de décor dont la phrase prend place. ".repeat(3),
+        deprecated: null,
+        signatures: [`function ${prefix}${i}(value: string): void`],
+        members: [],
+      }));
+    const sub = (subpath, specifier) => ({
+      subpath,
+      specifier,
+      symbols: symbols(specifier.split("/").at(-1)),
+    });
+    const name = "@nodefony/media";
+    const model = [
+      {
+        name,
+        version: "9.9.9",
+        subpaths: [sub(".", name), sub("./client", `${name}/client`)],
+      },
+    ];
+    const titles = renderApiPages(model, { maxBytes: 8 * 1024 }).map(
+      (p) => p.title,
+    );
+    expect(titles).toHaveLength(4);
+    expect(new Set(titles).size).toBe(4);
+  });
+
   it("tranche un fichier trop lourd à lui seul", () => {
     const pages = renderApiPages(bigModel(), { maxBytes: 3 * 1024 });
     const kernel = pages.filter((p) => p.relPath.startsWith("api/core/kernel"));

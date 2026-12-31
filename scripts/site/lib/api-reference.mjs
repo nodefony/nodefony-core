@@ -556,7 +556,7 @@ function partsOf(pkg, fits) {
         // nom (`nodefony/syslog` et `src/syslog/`) : le sous-chemin le dit.
         fromSubpath: sk !== "",
         label:
-          pieces.length === 1
+          pieces.length === 1 && sk !== ""
             ? sub.specifier
             : `${sub.specifier} — ${piece.trail?.join("/") || "racine"}`,
         sections: [{ ...sub, symbols: piece.symbols }],
