@@ -42,7 +42,7 @@ Construit le SITE de documentation publié — toute la doc Nodefony en HTML aut
 - **Usage** : `node scripts/site/build-docs-site.mjs [--out tmp/sites/docs] [--mount /docs] [--channel published|next] [--quiet]`
 - **Usage** : `node scripts/site/build-docs-site.mjs --list`
 - **Appelé par** : `node.js.yml` · `.githooks/pre-push` · `site/build-site.mjs` · `.claude/skills/nodefony-devkit-bench/scripts/bench-first-impression.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs` · `.claude/skills/nodefony-documentation/scripts/render-figures.mjs`
-- **Utilise** : `lib/doc-links.mjs` · `lib/repo-root.mjs` · `site/lib/admonitions.mjs` · `site/lib/adr-publication.mjs` · `site/lib/api-reference.mjs` · `site/lib/doc-images.mjs` · `site/lib/html-text.mjs` · `site/lib/markdown-source.mjs` · `site/lib/module-docs.mjs` · `site/lib/out-dir.mjs` · `site/lib/page-summary.mjs` · `site/lib/seo-head.mjs` · `site/lib/site-nav.mjs` · `site/lib/site-versions.mjs` · `site/lib/translations.mjs` · `site/lib/webmcp-tools.mjs` · `site/markdown-highlight.mjs`
+- **Utilise** : `lib/doc-links.mjs` · `lib/repo-root.mjs` · `site/lib/admonitions.mjs` · `site/lib/adr-publication.mjs` · `site/lib/api-reference.mjs` · `site/lib/doc-images.mjs` · `site/lib/html-text.mjs` · `site/lib/markdown-source.mjs` · `site/lib/module-docs.mjs` · `site/lib/out-dir.mjs` · `site/lib/page-chrome.mjs` · `site/lib/page-summary.mjs` · `site/lib/seo-head.mjs` · `site/lib/site-nav.mjs` · `site/lib/site-versions.mjs` · `site/lib/translations.mjs` · `site/lib/webmcp-tools.mjs` · `site/markdown-highlight.mjs`
 
 ## [`build-perf-site.mjs`](build-perf-site.mjs)
 
@@ -67,14 +67,14 @@ Publie le PLAN du site : `llms.txt`, `sitemap.xml` et `robots.txt`.
 - **Usage** : `npm run site:plan`
 - **Usage** : `node scripts/site/build-site-plan.mjs [--out tmp/sites/docs] [--base <url>]`
 - **Appelé par** : `npm run site:plan` · `site/build-site.mjs`
-- **Utilise** : `lib/repo-root.mjs` · `site/lib/app-template-deps.mjs` · `site/lib/llms-plan.mjs` · `site/lib/seo-check.mjs` · `site/lib/sitemap.mjs`
+- **Utilise** : `lib/repo-root.mjs` · `site/lib/app-template-deps.mjs` · `site/lib/llms-plan.mjs` · `site/lib/search-agreement.mjs` · `site/lib/seo-check.mjs` · `site/lib/sitemap.mjs`
 
 ## [`build-site.mjs`](build-site.mjs)
 
 Rend UN site complet — accueil, documentation, mesures, qualité, plan — dans un dossier, pour une version donnée.
 
 - **Usage** : `node scripts/site/build-site.mjs --out dist-site [--channel published|next] [--site-url <url>]`
-- **Appelé par** : `pages.yml` · `release.yml`
+- **Appelé par** : `node.js.yml` · `pages.yml` · `release.yml`
 - **Testé par** : `site/site-versions.test.mjs`
 - **Utilise** : `lib/repo-root.mjs` · `generate/generate-symbols.ts` · `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/build-qualite-site.mjs` · `site/build-site-plan.mjs` · `site/check-site-seo.mjs` · `site/lib/out-dir.mjs` · `site/lib/site-versions.mjs` · `site/readme-html.mjs` · `repo/turbo.mjs`
 
@@ -141,6 +141,13 @@ markdown-highlight.mjs — coloration syntaxique des blocs de code du site publi
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `site/lib/markdown-source.mjs`
 
+## [`page-chrome.test.mjs`](page-chrome.test.mjs)
+
+Le bouton de langue ne se montre que sur une page RÉELLEMENT traduite, et l'habillage d'une page parle sa langue.
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `site/lib/admonitions.mjs` · `site/lib/page-chrome.mjs` · `site/lib/translations.mjs`
+
 ## [`perf-figures.test.mjs`](perf-figures.test.mjs)
 
 Le registre des figures du dossier de performance : chaque nombre dessiné doit se retrouver dans le jeu publié, et une figure appelée sans données doit faire échouer la page au lieu d'y laisser un trou.
@@ -177,6 +184,13 @@ Les diagrammes de séquence du site tiennent leurs libellés — sur le CORPUS r
 
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `lib/repo-root.mjs`
+
+## [`search-agreement.test.mjs`](search-agreement.test.mjs)
+
+Le plan et l'index de recherche, confrontés page à page, langues comprises.
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `site/lib/search-agreement.mjs`
 
 ## [`seo-check.test.mjs`](seo-check.test.mjs)
 

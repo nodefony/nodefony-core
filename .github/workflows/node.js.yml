@@ -719,6 +719,14 @@ jobs:
         shell: bash
         run: node .claude/skills/nodefony-documentation/scripts/mermaid-check.mjs
 
+      # Le site PUBLIÉ, bâti en entier. Ses contrôles croisés (plan, index de
+      # recherche, traductions) ne tournent que sur ce canal, donc seulement le
+      # jour d'une publication : un écart introduit ici attendrait jusque-là.
+      - name: Gate — le site publié se construit
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '26.x'
+        shell: bash
+        run: node scripts/site/build-site.mjs --out tmp/sites/publie --channel published
+
       # Les fichiers d'INSTRUCTIONS (`CLAUDE.md`, `MEMORY.md`) décrivent le code à
       # un agent, et rien ne les relisait quand le code bougeait. L'étage
       # ci-dessus ne peut pas les couvrir : il reçoit les pages PUBLIÉES, dont

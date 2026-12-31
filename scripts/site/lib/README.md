@@ -20,6 +20,7 @@ Les encarts GitHub (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUT
 
 - **Usage** : `import { ADMONITION_CSS, decorateAdmonitions } from "./lib/admonitions.mjs"`
 - **Appelé par** : `site/build-docs-site.mjs` · `site/readme-html.mjs`
+- **Testé par** : `site/page-chrome.test.mjs`
 
 ## [`adr-publication.mjs`](adr-publication.mjs)
 
@@ -103,6 +104,15 @@ Dossier de sortie d'un générateur du site : neuf à chaque rendu, ou refusé.
 - **Appelé par** : `site/assemble-site.mjs` · `site/build-docs-site.mjs` · `site/build-site.mjs`
 - **Testé par** : `site/site-versions.test.mjs`
 
+## [`page-chrome.mjs`](page-chrome.mjs)
+
+L'habillage d'une page de documentation, dans SA langue : menu, recherche, sommaire, encarts, bandeau, pied de page — et le bouton qui mène aux autres versions de la page.
+
+- **Usage** : `import { chromeOf, languageSwitch } from "./lib/page-chrome.mjs"`
+- **Appelé par** : `site/build-docs-site.mjs`
+- **Testé par** : `site/page-chrome.test.mjs`
+- **Utilise** : `site/lib/translations.mjs`
+
 ## [`page-summary.mjs`](page-summary.mjs)
 
 Le résumé d'une page publiée : l'extrait qu'un moteur de recherche montrera (`<meta name="description">`), et que le plan `llms.txt` cite à côté du lien. Sans lui, le moteur en invente un — souvent le fil d'Ariane ou une ligne de code, ce qui ne dit rien de la page.
@@ -110,6 +120,14 @@ Le résumé d'une page publiée : l'extrait qu'un moteur de recherche montrera (
 - **Usage** : `import { pageSummary } from "./lib/page-summary.mjs"`
 - **Appelé par** : `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/build-qualite-site.mjs` · `.claude/skills/nodefony-load-test/scripts/prod-readiness-report.mjs`
 - **Testé par** : `site/llms-plan.test.mjs`
+
+## [`search-agreement.mjs`](search-agreement.mjs)
+
+Le plan du site et l'index de recherche décrivent-ils le MÊME corpus ?
+
+- **Usage** : `import { searchDisagreement } from "./lib/search-agreement.mjs"`
+- **Appelé par** : `site/build-site-plan.mjs`
+- **Testé par** : `site/search-agreement.test.mjs`
 
 ## [`seo-check.mjs`](seo-check.mjs)
 
@@ -157,8 +175,8 @@ Le plan pour les moteurs au format sitemap 0.9 — fonctions PURES, éprouvées 
 Les pages TRADUITES du site : qui traduit quoi, et la traduction est-elle à jour de sa source ?
 
 - **Usage** : `import { translationGroups, staleTranslations, sourceFingerprint } from "./lib/translations.mjs"`
-- **Appelé par** : `site/build-docs-site.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs`
-- **Testé par** : `site/translations.test.mjs`
+- **Appelé par** : `site/build-docs-site.mjs` · `site/lib/page-chrome.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs`
+- **Testé par** : `site/page-chrome.test.mjs` · `site/translations.test.mjs`
 
 ## [`webmcp-tools.mjs`](webmcp-tools.mjs)
 

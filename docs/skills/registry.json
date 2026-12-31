@@ -1875,6 +1875,7 @@
       "env": [],
       "output": "",
       "calledBy": [
+        "node.js.yml",
         "pages.yml",
         "release.yml"
       ],
@@ -1979,7 +1980,9 @@
         "scripts/site/build-docs-site.mjs",
         "scripts/site/readme-html.mjs"
       ],
-      "testedBy": []
+      "testedBy": [
+        "scripts/site/page-chrome.test.mjs"
+      ]
     },
     {
       "path": "scripts/site/lib/adr-publication.mjs",
@@ -2161,6 +2164,23 @@
       ]
     },
     {
+      "path": "scripts/site/lib/page-chrome.mjs",
+      "test": false,
+      "purpose": "L'habillage d'une page de documentation, dans SA langue : menu, recherche, sommaire, encarts, bandeau, pied de page — et le bouton qui mène aux autres versions de la page.",
+      "usage": [
+        "import { chromeOf, languageSwitch } from \"./lib/page-chrome.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/site/build-docs-site.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/page-chrome.test.mjs"
+      ]
+    },
+    {
       "path": "scripts/site/lib/page-summary.mjs",
       "test": false,
       "purpose": "Le résumé d'une page publiée : l'extrait qu'un moteur de recherche montrera (`<meta name=\"description\">`), et que le plan `llms.txt` cite à côté du lien. Sans lui, le moteur en invente un — souvent le fil d'Ariane ou une ligne de code, ce qui ne dit rien de la page.",
@@ -2178,6 +2198,23 @@
       ],
       "testedBy": [
         "scripts/site/llms-plan.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/site/lib/search-agreement.mjs",
+      "test": false,
+      "purpose": "Le plan du site et l'index de recherche décrivent-ils le MÊME corpus ?",
+      "usage": [
+        "import { searchDisagreement } from \"./lib/search-agreement.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/site/build-site-plan.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/search-agreement.test.mjs"
       ]
     },
     {
@@ -2292,9 +2329,11 @@
       "output": "",
       "calledBy": [
         "scripts/site/build-docs-site.mjs",
+        "scripts/site/lib/page-chrome.mjs",
         ".claude/skills/nodefony-documentation/scripts/doc-lint.mjs"
       ],
       "testedBy": [
+        "scripts/site/page-chrome.test.mjs",
         "scripts/site/translations.test.mjs"
       ]
     },
@@ -2372,6 +2411,19 @@
       "testedBy": []
     },
     {
+      "path": "scripts/site/page-chrome.test.mjs",
+      "test": true,
+      "purpose": "Le bouton de langue ne se montre que sur une page RÉELLEMENT traduite, et l'habillage d'une page parle sa langue.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
       "path": "scripts/site/perf-figures.test.mjs",
       "test": true,
       "purpose": "Le registre des figures du dossier de performance : chaque nombre dessiné doit se retrouver dans le jeu publié, et une figure appelée sans données doit faire échouer la page au lieu d'y laisser un trou.",
@@ -2430,6 +2482,19 @@
       "path": "scripts/site/schemas-sequence.test.mjs",
       "test": true,
       "purpose": "Les diagrammes de séquence du site tiennent leurs libellés — sur le CORPUS réel.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/site/search-agreement.test.mjs",
+      "test": true,
+      "purpose": "Le plan et l'index de recherche, confrontés page à page, langues comprises.",
       "usage": [],
       "options": [],
       "env": [],
@@ -6271,8 +6336,8 @@
       ],
       "description": "Kit de dev de la DOCUMENTATION Nodefony, trois faces. (1) Le SITE PUBLIC : générateur `build-docs-site.mjs`, tri de ce qui devient public (dossier, statut, clé `publish`), liens relatifs, flux GitHub Pages unique, gate anti-lien-mort. (2) Le PORTAIL de la console d'administration et le module `@nodefony/documentation` (DocLayout, MarkdownDoc, data plane anti-traversée). (3) Le SYSTÈME D'ÉCRITURE : standard de rédaction et ses gates doc-lint, anchor-check, code-check, gen-counters. Déclencheurs : \"publier la doc\", \"site de documentation\", \"GitHub Pages\", \"cette page doit-elle être publique ?\", \"retirer une page du site\", \"publish\", \"portail doc\", \"DocLayout\", \"MarkdownDoc\", \"écrire une page de doc\", \"doc de référence\", \"standard de rédaction\", \"doc-lint\", \"anchor-check\", \"corpus doc\", \"reprendre la doc\", \"la doc dit-elle encore vrai ?\", \"corriger un écart doc↔code\".",
       "cost": {
-        "bodyLines": 493,
-        "approxTokens": 9427
+        "bodyLines": 494,
+        "approxTokens": 9506
       },
       "requires": [
         "base de données"
@@ -6754,7 +6819,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "493",
+            "detail": "494",
             "advisory": true
           }
         ]
