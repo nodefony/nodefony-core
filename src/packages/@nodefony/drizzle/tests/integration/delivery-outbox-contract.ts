@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,11 +13,14 @@ import { DrizzleOrm } from "../../nodefony/src/orm-core/index";
 import { registerDeliveryOutboxEntity } from "../../nodefony/entity/deliveryOutboxEntity";
 import type { SqlDialect } from "../../nodefony/interfaces/IDrizzleConfig";
 import { runDeliveryOutboxContract } from "../../../../../nodefony/src/tests/support/deliveryOutboxContract";
+import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { execRaw } from "./kit-migration";
 
 /**
  * Enveloppe Drizzle du **banc de contrat UNIQUE** de la boîte d'envoi (le banc
  * vit au cœur, propriétaire de `IDeliveryOutbox`) : cycle de vie ORM et harnais,
- * **aucune assertion ici**. Deux connexions sur la même base — la reprise
+ * **aucune assertion du contrat ici**. Deux connexions sur la même base — la reprise
  * concurrente se joue entre deux pools, comme entre deux instances.
  *
  * SQLite : un fichier temporaire (une base `:memory:` ne se partage pas entre
@@ -27,6 +31,21 @@ export interface IDeliveryOutboxContractOptions {
   connector: string;
   /** URL du serveur ; absente = SQLite sur fichier temporaire. */
   url?: string | undefined;
+}
+
+/**
+ * Retire l'attente du disque sur une connexion SQLite, et vérifie que c'est fait.
+ *
+ * Le contrat n'éprouve pas la survie à une coupure de courant. Avec l'attente,
+ * le cas des gros corps (~5 Mo écrits) durait 0,4 s ou 24 s selon le disque de
+ * la machine Windows de la CI, et dépassait le délai du test.
+ */
+async function skipDiskSync(orm: DrizzleOrm): Promise<void> {
+  await execRaw(orm, "sqlite", "PRAGMA synchronous = OFF");
+  const row = orm
+    .getNativeConnection<{ get(query: SQL): unknown }>()
+    .get(sql`PRAGMA synchronous`);
+  assert.deepEqual(row, { synchronous: 0 });
 }
 
 export function runDeliveryOutboxContractOn(
@@ -54,6 +73,10 @@ export function runDeliveryOutboxContractOn(
     await orm.connect();
     peerOrm = new DrizzleOrm(peerConnector, { dialect, ...target });
     await peerOrm.connect();
+    if (dialect === "sqlite") {
+      await skipDiskSync(orm);
+      await skipDiskSync(peerOrm);
+    }
     outbox = new RepositoryDeliveryOutbox(
       orm.getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
     );
