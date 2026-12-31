@@ -1954,6 +1954,19 @@
       "testedBy": []
     },
     {
+      "path": "scripts/site/french-spacing.test.mjs",
+      "test": true,
+      "purpose": "",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
       "path": "scripts/site/html-text.test.mjs",
       "test": true,
       "purpose": "",
@@ -2052,6 +2065,23 @@
       ],
       "testedBy": [
         "scripts/site/doc-images.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/site/lib/french-spacing.mjs",
+      "test": false,
+      "purpose": "Espaces insécables de la typographie française, posées au RENDU : l'auteur écrit des espaces ordinaires, et un deux-points ne se retrouve jamais seul en début de ligne.",
+      "usage": [
+        "importé par `build-docs-site.mjs` ; ne se lance pas seul."
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/site/build-docs-site.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/french-spacing.test.mjs"
       ]
     },
     {

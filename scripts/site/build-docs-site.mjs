@@ -93,6 +93,7 @@ try {
   process.exit(1);
 }
 const {
+  orderPages,
   scanDocsDir,
   pathToSlug,
   rewriteInternalLinks,
@@ -110,6 +111,7 @@ import {
 import { mapRelativeLinks, resolveRepoTarget } from "../lib/doc-links.mjs";
 import { schema } from "../../.claude/skills/nodefony-html-report/lib/schemas.mjs";
 import { NODEFONY_BRAND } from "../../.claude/skills/nodefony-html-report/lib/brand.mjs";
+import { frenchSpacing, frenchSpacingPlugin } from "./lib/french-spacing.mjs";
 import { anchorHeadings } from "./lib/html-text.mjs";
 import {
   DOC_IMAGE_CSS,
@@ -571,6 +573,7 @@ const md = new MarkdownIt({
   typographer: true,
   highlight,
 });
+md.use(frenchSpacingPlugin);
 md.use(docImagesPlugin);
 
 /**
@@ -789,6 +792,7 @@ const MODULE_FAMILIES = [
     modules: ["security", "user"],
   },
   { key: "temps-reel", label: "Temps réel", icon: "📡", modules: ["realtime"] },
+  { key: "media", label: "Média", icon: "🎬", modules: ["media"] },
   {
     key: "outils",
     label: "Outils",
@@ -832,31 +836,14 @@ function buildNav(pages, current) {
         }${p.navTitle !== p.title ? ` title="${esc4(p.title)}"` : ""}>${esc4(p.navTitle)}</a></li>`
       : "";
 
-  /**
-   * Le HUB d'une section passe DEVANT ses pages.
-   *
-   * Un accueil de section s'appelle `index.md` ou `README.md`, et son URL est
-   * celle du dossier lui-même. Trié comme les autres — sur son titre — il
-   * atterrit au milieu de ses propres pages : « Tous les guides » tombait entre
-   * « Publier une release » et « Session storage ». La porte d'entrée d'une
-   * section devenait invisible, alors que c'est la page à lire en premier.
-   *
-   * Le portail d'administration applique déjà cette règle
-   * (`DocumentationService.#orderPages`) ; le site ne l'appliquait pas, et les
-   * deux ne montraient donc pas la même chose du même corpus.
-   */
-  const hubDevant = (items) => {
-    const estHub = (p) =>
-      /(^|\/)(index|README)$/.test(p.relPath.replace(/\.md$/i, ""));
-    return [...items].sort((a, b) => (estHub(b) ? 1 : 0) - (estHub(a) ? 1 : 0));
-  };
-
+  // L'ordre d'un groupe — accueil, `order:`, libellé — est celui du portail
+  // d'administration : la même fonction (`orderPages`) range les deux.
   const group = (label, icon, items, open, cls = "", ordered = false) =>
     items.length
       ? `<details${open ? " open" : ""}${cls ? ` class="${cls}"` : ""}>` +
         `<summary><span aria-hidden="true">${icon}</span> ${esc4(label)} ` +
         `<span class="n">${items.length}</span></summary>` +
-        `<ul>${(ordered ? items : hubDevant(items)).map(li).join("")}</ul></details>`
+        `<ul>${(ordered ? items : orderPages(items)).map(li).join("")}</ul></details>`
       : "";
 
   const parts = [];
@@ -1282,7 +1269,8 @@ main th { background:var(--card); }
 /* Assombris pour tenir 4,5:1 sur fond clair — les valeurs précédentes
    (#2e9e5b, #b58100) sortaient à 3,41 et 3,9, mesurées par axe-core. */
 .badge.ok { color:#1a7040; border-color:#1a7040; }
-.badge.warn { color:#8a6200; border-color:#8a6200; }
+/* Marge et taille reprises : la classe warn seule est aussi un encadré de la page. */
+.badge.warn { color:#8a6200; border-color:#8a6200; margin:0; font-size:11.5px; }
 .nf-cards { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
   margin:18px 0; }
 .nf-card { display:flex; flex-direction:column; gap:4px; padding:13px 15px; border-radius:9px;
@@ -1566,7 +1554,10 @@ function renderPage(d, published, index, publishedPaths) {
   const t = chromeOf(lang);
   const toc = [];
   const html = decorate(
-    anchorHeadings(md.render(linked, { docImages }), { toc, selfLink: true }),
+    anchorHeadings(md.render(linked, { docImages, lang }), {
+      toc,
+      selfLink: true,
+    }),
     t,
   );
 
@@ -1593,7 +1584,7 @@ function renderPage(d, published, index, publishedPaths) {
   const canonical = `${SITE_URL}${d.url}`;
   const updated = metaString(d.meta, "updated");
   const page = doc({
-    title: d.title,
+    title: lang === "fr" ? frenchSpacing(d.title) : d.title,
     lang,
     // L'onglet — et le lien bleu d'un résultat de recherche — porte la marque ;
     // le h1 reste le titre éditorial de la page.
