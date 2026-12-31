@@ -37,7 +37,7 @@
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
     "@nodefony/realtime": "*",
-    "@tabler/icons-react": "3.64.0",
+    "@tabler/icons-react": "3.65.0",
     "@types/dagre": "0.7.54",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

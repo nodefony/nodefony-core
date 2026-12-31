@@ -126,10 +126,10 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Le chat de la démo : coloration du code (BSD-3) et formules (MIT), chargées
   // par `import()` au premier bloc qui en a besoin.
   "highlight.js": "^11.13.0",
-  katex: "^0.19.5",
+  katex: "^0.19.6",
   vue: "^3.5.48",
   "@vitejs/plugin-vue": "^6.1.2",
-  svelte: "^5.63.1",
+  svelte: "^5.64.0",
   "@sveltejs/vite-plugin-svelte": "^7.4.0",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
