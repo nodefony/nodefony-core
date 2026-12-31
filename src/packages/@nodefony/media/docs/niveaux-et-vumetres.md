@@ -6,8 +6,7 @@ topic: media-niveaux-et-vumetres
 audience: [developer]
 tags: [media, audio, vumètre, LUFS]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "model"
 ---

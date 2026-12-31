@@ -6,8 +6,7 @@ topic: media-relire-enregistrements
 audience: [developer]
 tags: [media, serveur, enregistrement, hls]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "nodefony/service"
 ---

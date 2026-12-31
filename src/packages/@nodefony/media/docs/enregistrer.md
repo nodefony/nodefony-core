@@ -6,8 +6,7 @@ topic: media-enregistrer
 audience: [developer]
 tags: [media, mode d'emploi, enregistrement, MP4]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/capture"
 ---

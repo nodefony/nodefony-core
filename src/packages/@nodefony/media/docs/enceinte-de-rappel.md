@@ -7,8 +7,7 @@ topic: media-enceinte-de-rappel
 audience: [developer]
 tags: [media, audio, console, retard]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/console"
 ---

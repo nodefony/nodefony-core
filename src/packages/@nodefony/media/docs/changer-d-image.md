@@ -6,8 +6,7 @@ topic: media-changer-d-image
 audience: [developer]
 tags: [media, image, mode d'emploi, transition]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/mixer"
 ---

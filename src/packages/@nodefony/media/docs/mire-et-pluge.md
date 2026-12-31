@@ -6,8 +6,7 @@ topic: media-mire-et-pluge
 audience: [developer]
 tags: [media, image, mire, PLUGE]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "generate"
 ---

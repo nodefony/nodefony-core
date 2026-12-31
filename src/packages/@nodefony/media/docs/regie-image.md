@@ -7,8 +7,7 @@ topic: media-regie-image
 audience: [developer]
 tags: [media, image, régie, transition]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "switcher"
 ---

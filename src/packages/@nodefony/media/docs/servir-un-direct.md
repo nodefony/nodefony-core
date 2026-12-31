@@ -6,8 +6,7 @@ topic: media-servir-direct
 audience: [developer]
 tags: [media, serveur, direct, hls, ffmpeg]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "nodefony/service"
 ---

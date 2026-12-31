@@ -6,8 +6,7 @@ topic: media-trajet-du-signal
 audience: [developer]
 tags: [media, audio, console, bus]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/console"
 ---

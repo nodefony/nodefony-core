@@ -6,8 +6,7 @@ topic: media-placer-un-son
 audience: [developer]
 tags: [media, audio, mode d'emploi, placement, binaural]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/spatial/ui"
 ---

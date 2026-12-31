@@ -6,8 +6,7 @@ topic: media-sources
 audience: [developer]
 tags: [media, sources, micro, camera, fichier]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/sources"
 ---

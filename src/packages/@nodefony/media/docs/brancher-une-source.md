@@ -6,8 +6,7 @@ topic: media-brancher-une-source
 audience: [developer]
 tags: [media, audio, mode d'emploi, source, niveau]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/sources"
 ---

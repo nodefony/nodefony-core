@@ -6,8 +6,7 @@ topic: media-ecoutes-et-sorties
 audience: [developer]
 tags: [media, audio, solo, auxiliaire, sortie, N-1]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/console"
 ---

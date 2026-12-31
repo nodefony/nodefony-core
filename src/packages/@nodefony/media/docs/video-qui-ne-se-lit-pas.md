@@ -6,8 +6,7 @@ topic: media-video-refusee
 audience: [developer]
 tags: [media, video, codec, depannage]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/player"
 ---

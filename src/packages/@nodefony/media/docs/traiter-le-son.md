@@ -6,8 +6,7 @@ topic: media-traiter-le-son
 audience: [developer]
 tags: [media, audio, égaliseur, compresseur, limiteur]
 tests: none
-status: draft
-draft: true
+status: stable
 updated: 2026-12-31
 source: "web/console"
 ---
