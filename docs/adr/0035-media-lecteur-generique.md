@@ -673,11 +673,13 @@ Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
   si le navigateur ne lit pas le HLS nativement) : 189,5 Ko gzip mesuré pour la
   1.7.4 complète. Sa variante `light` retire l'audio alterné et les
   sous-titres : inutilisable pour le multi-langues. _Décidé par l'auteur le
-  2026-12-07_ : le paquet le déclare en `peerDependencies` **optionnelle**
-  (`peerDependenciesMeta`, `"hls.js": "^1.7.4"`) — qui lit du HLS
-  l'installe, une application audio seule ne paie rien (même logique que
-  les entrées séparées) ; écartés : `dependencies` (installé chez tous),
-  rien (panne au premier chargement, sans signal).
+  2026-12-07_ en `peerDependencies` optionnelle, **revu par l'auteur le
+  2026-12-31** : le paquet le déclare en `dependencies`
+  (`"hls.js": "^1.7.4"`). Sans lui, un direct ne se lit ni dans Chrome ni
+  dans Firefox, et le lecteur passe par lui dans Safari sur Mac aussi : un module média doit lire dès son installation, avec une
+  série de versions que ses tests connaissent. Le prix est sur le disque
+  (32 Mo installés, 1.7.5), même pour une application audio ; la page, elle,
+  ne le télécharge qu'au premier lecteur qui en a besoin.
 - Le module WebAssembly, s'il existe (f), est hors budget et jamais chargé sans
   flux PAFF à décoder.
 

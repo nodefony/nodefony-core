@@ -3,7 +3,7 @@ title: "The player"
 description: "Show a video or a live stream in your page with one tag, and handle autoplay, languages, subtitles and errors."
 lang: en
 translationOf: ../lecteur.md
-sourceHash: df8084e74f4c
+sourceHash: b8aa56f6a8b7
 module: "@nodefony/media"
 topic: media-lecteur
 audience: [developer]
@@ -61,7 +61,7 @@ export function show(host: HTMLElement, url: string): void {
 }
 ```
 
-For an HLS stream, also install `hls.js` (version 1.7.4 or later, within major version 1): the library does not bundle it and loads it on first use.
+For an HLS stream, there is nothing to install: `hls.js` comes with the module. The page only downloads it for the first player that needs it.
 
 ## How the library does it: one tag, three engines
 
@@ -120,13 +120,13 @@ export async function start(
 
 The player retries by itself, five times by default, then fires `error` with a reason.
 
-| `reason`      | What you can tell the person                                  |
-| ------------- | ------------------------------------------------------------- |
-| `network`     | The video does not load: network, address, or missing hls.js. |
-| `unsupported` | This browser cannot play this video.                          |
-| `decode`      | The picture or the sound cannot be decoded.                   |
-| `no-picture`  | The stream arrives, but no picture comes out.                 |
-| `stalled`     | Playback is stuck.                                            |
+| `reason`      | What you can tell the person                                     |
+| ------------- | ---------------------------------------------------------------- |
+| `network`     | The video does not load: network, address, or hls.js not loaded. |
+| `unsupported` | This browser cannot play this video.                             |
+| `decode`      | The picture or the sound cannot be decoded.                      |
+| `no-picture`  | The stream arrives, but no picture comes out.                    |
+| `stalled`     | Playback is stuck.                                               |
 
 A "Try again" button calls `player.reload()`.
 

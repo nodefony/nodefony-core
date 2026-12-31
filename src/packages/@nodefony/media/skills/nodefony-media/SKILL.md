@@ -95,8 +95,8 @@ chaque export : la page indiquée, sous `references/api/` (index : [`api.md`](re
 - **Le serveur n'importe jamais `…/web`, `…/web/video` ni `…/web/player`** ; `…/model` lui donne
   le même vocabulaire que le navigateur, `…/web/spatial` se charge sans DOM pour vérifier une scène.
 - **Ne réexporte pas les entrées d'un module commun** : un lecteur audio paierait le compositeur.
-  `hls.js` n'est chargé qu'au premier lecteur qui en a besoin, et c'est l'application qui
-  l'installe (`hls.js@^1.7.4`, dépendance _peer_ optionnelle).
+  `hls.js` s'installe avec le module (dépendance `^1.7.4`) et n'est chargé qu'au premier lecteur
+  qui en a besoin : ne l'installe pas, ne l'importe pas toi-même.
 - **`…/format` travaille sur des `Uint8Array`**, jamais un `Buffer` ni un fichier. Plusieurs
   fonctions **réécrivent leur tampon en place** (`prepareEntry`, `entrySegment`, `alignAdts`,
   `nullPacket`) : leur donner une copie si l'original doit rester intact.

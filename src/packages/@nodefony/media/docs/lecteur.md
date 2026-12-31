@@ -58,7 +58,7 @@ export function show(host: HTMLElement, url: string): void {
 }
 ```
 
-Pour un flux HLS, installe aussi `hls.js` (version 1.7.4 ou plus récente, dans la série 1) : la lib ne l'embarque pas et le charge au premier besoin.
+Pour un flux HLS, tu n'as rien à installer : `hls.js` vient avec le module. La page ne le télécharge qu'au premier lecteur qui en a besoin.
 
 ## La vision de la lib : une balise, trois moteurs
 
@@ -117,13 +117,13 @@ export async function start(
 
 Le lecteur réessaie seul, cinq fois par défaut, puis envoie `error` avec une raison.
 
-| `reason`      | Ce que tu peux dire à la personne                              |
-| ------------- | -------------------------------------------------------------- |
-| `network`     | La vidéo ne se charge pas : réseau, adresse, ou hls.js absent. |
-| `unsupported` | Ce navigateur ne sait pas lire cette vidéo.                    |
-| `decode`      | L'image ou le son est illisible.                               |
-| `no-picture`  | Le flux arrive, mais aucune image ne sort.                     |
-| `stalled`     | La lecture n'avance plus.                                      |
+| `reason`      | Ce que tu peux dire à la personne                                  |
+| ------------- | ------------------------------------------------------------------ |
+| `network`     | La vidéo ne se charge pas : réseau, adresse, ou hls.js pas chargé. |
+| `unsupported` | Ce navigateur ne sait pas lire cette vidéo.                        |
+| `decode`      | L'image ou le son est illisible.                                   |
+| `no-picture`  | Le flux arrive, mais aucune image ne sort.                         |
+| `stalled`     | La lecture n'avance plus.                                          |
 
 Un bouton « Réessayer » appelle `player.reload()`.
 

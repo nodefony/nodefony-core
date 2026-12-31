@@ -5,14 +5,13 @@
 
 ## Lire : `<nodefony-player>`
 
-Ne réécris pas un lecteur hls.js : `<nodefony-player>` choisit le moteur (HLS natif sur Safari,
-hls.js ailleurs), relance, surveille l'image, change de langue, tient le différé du direct, la
+Ne réécris pas un lecteur hls.js : `<nodefony-player>` choisit le moteur (hls.js dès que
+le navigateur le permet, Safari sur Mac compris ; le HLS natif sinon), relance, surveille l'image, change de langue, tient le différé du direct, la
 télécommande, et rend chaque panne **codée**.
 
 **hls.js n'est pas embarqué** : le moteur l'importe à la demande (`import("hls.js")`, version
-**complète** 1.7.x — la variante `light` ignore les langues). Le paquet le déclare en dépendance
-_peer_ **optionnelle** : l'application qui lit du HLS l'installe elle-même (`hls.js@^1.7.4`).
-Sans lui, un empaqueteur refuse l'import au build ; sinon la lecture hors Safari tombe en
+**complète** 1.7.x — la variante `light` ignore les langues). C'est une dépendance du paquet :
+elle s'installe avec lui. Son morceau introuvable (déploiement incomplet) : la lecture tombe en
 `network` (détail `engine-load`) dès le premier chargement.
 `options.loadHls` charge une autre version ou un autre découpage.
 

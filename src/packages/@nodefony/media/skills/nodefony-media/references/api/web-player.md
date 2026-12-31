@@ -98,13 +98,13 @@ va être vidée — émis AVANT, de façon synchrone, l'image se lit encore par 
 une vidéo vide, ni pour un changement de langue), `firstframe` (`{ ms, timeline }`, à chaque
 chargement : démarrage, relance, déplacement réparé).
 
-| `PlayerError.reason` | Quand                                                                                                                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unsupported`        | ni MSE ni HLS natif ; jamais relancé                                                                                                                             |
-| `network`            | manifeste ou segments injoignables après les réessais du moteur ; `hls.js` qui ne se charge pas (`detail: "engine-load"` : pas installé, ou morceau introuvable) |
-| `decode`             | le décodeur refuse le flux, après une reprise sur place                                                                                                          |
-| `no-picture`         | aucune image en `firstFrameMs`, ou le temps avance sans image (le PAFF dans Chrome)                                                                              |
-| `stalled`            | rien n'avance plus pendant `stallMs`, ou la lecture saute sans jouer (moins d'un tiers)                                                                          |
+| `PlayerError.reason` | Quand                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsupported`        | ni MSE ni HLS natif ; jamais relancé                                                                                                            |
+| `network`            | manifeste ou segments injoignables après les réessais du moteur ; `hls.js` qui ne se charge pas (`detail: "engine-load"` : morceau introuvable) |
+| `decode`             | le décodeur refuse le flux, après une reprise sur place                                                                                         |
+| `no-picture`         | aucune image en `firstFrameMs`, ou le temps avance sans image (le PAFF dans Chrome)                                                             |
+| `stalled`            | rien n'avance plus pendant `stallMs`, ou la lecture saute sans jouer (moins d'un tiers)                                                         |
 
 `PlayerError.detail` porte le détail du moteur pour le diagnostic (`details` de hls.js,
 `media:<code>` suivi du code `PIPELINE_ERROR_…` de Chrome, `first-frame`, `stall`, `jumping`, `blind`) ; le

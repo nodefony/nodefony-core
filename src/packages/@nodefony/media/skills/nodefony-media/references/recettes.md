@@ -146,8 +146,7 @@ export async function startPlayer(
 ```
 
 Attributs, pannes, différé, langue, sous-titres, zap : [`lecteur.md`](lecteur.md) « Lire ».
-`hls.js` n'est pas embarqué : l'application qui lit du HLS hors Safari l'installe
-(`hls.js@^1.7.4`, version complète).
+`hls.js` s'installe avec le module : rien à ajouter.
 
 ## 3. Une console
 
