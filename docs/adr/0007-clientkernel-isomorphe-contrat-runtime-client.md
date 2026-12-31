@@ -598,6 +598,13 @@ tarball existe et la tentation de « voir plus tard » gagne.
 > sur le client (`base`) — une page qui ne l'importe pas n'en paie pas un octet. Ce qui la ferait
 > déborder ici, c'est une ligne qui la tire depuis le barrel du client : à refuser.
 >
+> **Révisé le 2026-12-30 — le code à la demande ne compte plus dans un budget** (#1417). Le gate
+> réunissait en un seul fichier tout ce qu'une entry peut atteindre, `import()` compris : il
+> refusait une entry justement parce qu'elle était bien découpée. Il juge maintenant ce que la page
+> télécharge en l'important — l'entry et ses imports STATIQUES, à toute profondeur — et affiche la
+> part à la demande à côté. Un module importé des deux façons reste compté. Aucun budget ne bouge :
+> les sept entries de ce jour n'ont pas de code à la demande, leur mesure est identique.
+>
 > Un dépassement de budget = blocker de release, pas un warning.
 > L'implémentation Phase 3.2 commence par un **prototype + mesure** avant tout engagement de code
 > définitif (garde-fou déjà acté dans la vision).

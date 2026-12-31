@@ -47,6 +47,7 @@ import { Csrf } from "./csrf";
 import { Cors } from "./cors";
 import {
   responseKindOf,
+  purgeNonceForDocument,
   SecurityHeaders,
   type ICspParts,
 } from "./securityHeaders";
@@ -1650,10 +1651,13 @@ class Firewall extends Service implements IFirewall {
    */
   #warnInertScriptSources(moduleName: string, fragment: CspFragment): void {
     const { base, fragments } = this.#cspParts();
-    for (const [directive, source] of findInertScriptSources(
-      fragment,
-      mergeCspFragments(base, fragments),
-    )) {
+    const merged = mergeCspFragments(base, fragments);
+    // Sans nonces, la politique ENVOYÉE peut avoir perdu `'strict-dynamic'` :
+    // même retrait que l'envoi, sinon un hôte actif serait dit inerte.
+    const sent = this.#config?.headers.cspNonces
+      ? merged
+      : purgeNonceForDocument(merged);
+    for (const [directive, source] of findInertScriptSources(fragment, sent)) {
       this.log(
         `CSP : « ${source} » déclarée par ${moduleName} dans ${directive} est INERTE sous 'strict-dynamic' (navigateurs CSP3) — conservée pour CSP2 ; charger ce script depuis un script signé.`,
         "WARNING",

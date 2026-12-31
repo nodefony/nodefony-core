@@ -499,7 +499,7 @@ const NONCE_OR_HASH = /^'(?:nonce|sha256|sha384|sha512)-/i;
  * La politique d'un script (worker) n'y passe pas : ce qu'un worker charge
  * n'est pas « inséré par l'analyseur », et `'strict-dynamic'` l'autorise.
  */
-function purgeNonceForDocument(csp: string): string {
+export function purgeNonceForDocument(csp: string): string {
   const purged = purgeNoncePlaceholder(csp);
   if (purged === csp || !purged.includes(STRICT_DYNAMIC)) return purged;
   const directives = parseCsp(purged);

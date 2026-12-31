@@ -178,7 +178,8 @@ export interface IRealtimeHarness<C extends RealtimeController> {
    * Appelle une action (requête → réponse), appariée par identifiant.
    *
    * @returns le `result` de l'action.
-   * @throws L'erreur JSON-RPC rendue, ou un délai dépassé si rien ne répond.
+   * @throws L'erreur JSON-RPC rendue ; « aucune réponse » si rien n'arrive en
+   *   4 s, ou dès que la connexion se ferme.
    */
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
   /** Envoie une notification cliente (plein-duplex entrant). */
@@ -202,23 +203,26 @@ const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
- * Attend qu'une condition devienne vraie, en bornant l'attente.
+ * Borne d'une attente. Sous les 5 s qu'un lanceur de tests laisse par défaut à
+ * un cas : c'est l'erreur du harnais, qui nomme l'action, que l'on lit.
+ */
+const REPLY_TIMEOUT_MS = 4_000;
+
+/** Horloge RÉELLE, prise avant qu'un test ne pose de fausses minuteries. */
+const now = performance.now.bind(performance);
+
+/**
+ * Attend qu'une condition devienne vraie, en bornant l'attente en TEMPS.
  *
  * Les chemins du controller mêlent synchrone (refus d'Origin) et asynchrone
- * (authentification, action `async`) : attendre un nombre FIXE de tours rend un
- * test fragile dans un sens et lent dans l'autre.
- *
- * @returns `true` si la condition s'est réalisée avant la borne.
+ * (authentification, action `async`) : un nombre de tours de boucle dure
+ * quelques dizaines de millisecondes, moins qu'une base ou un agent sur une
+ * machine lente. La condition doit donc aussi devenir vraie quand plus aucune
+ * réponse ne peut venir, sinon l'appelant paie la borne entière.
  */
-async function waitFor(
-  predicate: () => boolean,
-  ticks: number,
-): Promise<boolean> {
-  for (let i = 0; i < ticks; i++) {
-    if (predicate()) return true;
-    await tick();
-  }
-  return predicate();
+async function waitFor(predicate: () => boolean): Promise<void> {
+  const deadline = now() + REPLY_TIMEOUT_MS;
+  while (!predicate() && now() < deadline) await tick();
 }
 
 /**
@@ -435,6 +439,13 @@ export function createRealtimeHarness<C extends RealtimeController>(
     await tick();
   };
 
+  // La connexion s'est-elle terminée DEPUIS cet instant, d'un côté ou de
+  // l'autre ? Plus aucune réponse ne partira alors.
+  const endedSince = (): (() => boolean) => {
+    const before = closes.length;
+    return () => closed || closes.length > before;
+  };
+
   const rpc = (payload: Record<string, unknown>): Record<string, unknown> => ({
     jsonrpc: "2.0",
     ...payload,
@@ -476,8 +487,8 @@ export function createRealtimeHarness<C extends RealtimeController>(
         await waitFor(
           () =>
             received.some((f) => f.method === "realtime:welcome") ||
-            failures.length > 0,
-          10,
+            failures.length > 0 ||
+            closes.length > 0,
         );
       } finally {
         syslog?.removeListener("onLog", onLog);
@@ -508,12 +519,15 @@ export function createRealtimeHarness<C extends RealtimeController>(
 
     async subscribe(channel: string): Promise<void> {
       const from = received.length;
+      const ended = endedSince();
       await feed(rpc({ method: "subscribe", params: { channel } }));
       // Attendre la RÉPONSE du serveur — acquittement ou refus —, pas seulement
       // l'envoi : sans quoi une publication faite juste après pouvait précéder
-      // l'abonnement réel et se perdre. Borné : un `subscribe` malformé n'en
-      // reçoit aucune, et le cas qui l'éprouve ne doit pas rester suspendu.
+      // l'abonnement réel et se perdre. Un nom vide n'en reçoit aucune, par
+      // protocole : rien à attendre.
+      if (channel === "") return;
       await waitFor(() => {
+        if (ended()) return true;
         for (let i = from; i < received.length; i++) {
           const f = received[i];
           if (
@@ -525,7 +539,7 @@ export function createRealtimeHarness<C extends RealtimeController>(
             return true;
         }
         return false;
-      }, 20);
+      });
     },
 
     subscriptions(): readonly string[] {
@@ -540,15 +554,13 @@ export function createRealtimeHarness<C extends RealtimeController>(
 
     async call<T = unknown>(method: string, params?: unknown): Promise<T> {
       const id = nextId++;
+      const ended = endedSince();
       await feed(
         rpc(params === undefined ? { id, method } : { id, method, params }),
       );
-      const answered = await waitFor(
-        () => received.some((f) => f.id === id),
-        20,
-      );
+      await waitFor(() => received.some((f) => f.id === id) || ended());
       const response = received.find((f) => f.id === id);
-      if (!answered || response === undefined) {
+      if (response === undefined) {
         throw new Error(
           `createRealtimeHarness: aucune réponse à l'action "${method}".`,
         );
