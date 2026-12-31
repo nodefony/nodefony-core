@@ -117,8 +117,9 @@ kind: "context", channels } })`, 6 ou 8 prises dans l'ordre de `SPEAKER_LAYOUTS`
     qui joue sur `ctx.destination` en direct (une sonde de test) n'y passe pas. Refus codé
     `MediaGraphError` `unsupported` si `map` n'est pas une permutation. Coût : aucun nœud sans brassage ; sinon un `ChannelSplitter` et un `ChannelMerger` ;
   - le mode est celui du **master** : un master envoyé aux haut-parleurs d'une salle en
-    `binaural` y porte un rendu fait pour un casque. Un choix binaural par sortie (auxiliaire,
-    solo) n'existe pas encore (chantier des sorties) ;
+    `binaural` y porte un rendu fait pour un casque. Le casque de la régie, lui, se prend par une sortie
+    `binaural` (plus haut), de source `master` ou `monitor` ; un auxiliaire ou un sous-groupe
+    n'en a pas ;
   - aux, bus de solo, sorties en flux et mix-minus restent stéréo ; le solo et une tranche non
     placée sortent sur `stereoPair` de la disposition ; mix-minus et sorties d'auxiliaire sont
     pris avant la place : ils ne dépendent pas du mode ;
