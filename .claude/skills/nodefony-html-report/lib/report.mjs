@@ -852,7 +852,10 @@ body.deck .foot, body.deck .topbar, body.deck .sub { display:none; }
 .rep-head { padding:12px 0 10px; align-items:center; }
 .brand-logo { height:30px; }
 #theme-toggle { min-width:36px; min-height:36px; font-size:15px; }
-@media (max-width:600px) { .brand-tag { display:none; } }
+/* L'accroche masquée, la marque ne réserve plus que sa largeur : sinon le reste de
+   l'en-tête passe à la ligne sur un téléphone. */
+@media (max-width:600px) { .brand-tag { display:none; } .brand { flex-basis:auto; }
+  .rep-head { column-gap:10px; } }
 
 /* ── Échelle des titres : 38 · 28 · 21 · 17 · 15 px, un seul rapport (≈ 1,3) ─ */
 h1, h2, h3, h4, h5, h6 { text-wrap:balance; max-width:var(--measure); }
