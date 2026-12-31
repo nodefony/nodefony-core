@@ -46,7 +46,7 @@ source: "switcher"
 
 With the MIX transition, the share of each picture follows the travel of the T-bar.
 
-![Two straight lines crossing at mid-travel: the share of the outgoing picture falls from 100 to 0%, that of the incoming one rises from 0 to 100%. Four numbered points at 0, 33, 67 and 100% of the travel.](../images/tbar-shares-en.light.svg "Points 1 to 4 are the four screenshots of the \"Changing the picture\" page.")
+![Two straight lines crossing at mid-travel: the share of the outgoing picture falls from 100 to 0%, that of the incoming one rises from 0 to 100%. Four numbered points at 0, 33, 67 and 100% of the travel.](../images/tbar-shares-en.light.svg "Points 1 to 4 are the four screenshots of the page Changing the picture.")
 
 What you should see: at the end of the travel, preview and program swap their pictures. The step-by-step moves are in [Changing the picture](changer-d-image.md).
 
