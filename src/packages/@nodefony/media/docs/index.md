@@ -123,7 +123,9 @@ Sans code : ce que tu vois à l'écran, et le geste à faire.
   { "icon": "🩺", "title": "Diagnostiquer", "href": "diagnostiquer.md",
     "desc": "Partir de ce que tu constates." },
   { "icon": "🗺️", "title": "La carte des entrées", "href": "api.md",
-    "desc": "Quoi importer pour ce que tu veux faire." }
+    "desc": "Quoi importer pour ce que tu veux faire." },
+  { "icon": "⚙️", "title": "Réglages et WebAssembly", "href": "reglages-et-webassembly.md",
+    "desc": "Les réglages du module, et charger ton propre calcul." }
 ]
 ```
 

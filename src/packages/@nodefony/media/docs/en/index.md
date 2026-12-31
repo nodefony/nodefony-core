@@ -2,7 +2,7 @@
 title: "Media"
 lang: en
 translationOf: ../index.md
-sourceHash: 08239d82ee9f
+sourceHash: 20b33f9df8d0
 description: "Mix sound, switch pictures, play and serve video, in the browser and on your server."
 module: "@nodefony/media"
 topic: media-media
@@ -129,7 +129,9 @@ No code: what you see on screen, and what to do.
   { "icon": "🩺", "title": "Troubleshooting", "href": "diagnostiquer.md",
     "desc": "Start from what you observe." },
   { "icon": "🗺️", "title": "The entry map", "href": "api.md",
-    "desc": "What to import for what you want to do." }
+    "desc": "What to import for what you want to do." },
+  { "icon": "⚙️", "title": "Settings and WebAssembly", "href": "reglages-et-webassembly.md",
+    "desc": "The module's settings, and loading your own code." }
 ]
 ```
 

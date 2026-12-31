@@ -3,7 +3,7 @@ title: "The entry map"
 description: "Every public entry point of the library, where it runs, and a short example to copy."
 lang: en
 translationOf: ../api.md
-sourceHash: 1d193118aec3
+sourceHash: 6b683c81c7d4
 module: "@nodefony/media"
 topic: media-api
 audience: [developer]
@@ -41,6 +41,7 @@ The library is split into small doors, so that your page only loads what it uses
 | Record | `/web/capture` | page |
 | Serve a live stream or a recording | `@nodefony/media` | server |
 | Read or write an MP4 | `/format/mp4/demux`, `/format/mp4/mux` | anywhere |
+| Load your own WebAssembly | `/runtime`, see [Settings and WebAssembly](reglages-et-webassembly.md) | page |
 
 ## How the library does it: pay for what you use
 

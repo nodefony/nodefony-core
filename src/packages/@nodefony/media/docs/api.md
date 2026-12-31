@@ -38,6 +38,7 @@ La lib est coupée en petites portes, pour que ta page ne charge que ce dont ell
 | Enregistrer | `/web/capture` | page |
 | Servir un direct ou un enregistrement | `@nodefony/media` | serveur |
 | Lire ou écrire un MP4 | `/format/mp4/demux`, `/format/mp4/mux` | partout |
+| Charger du WebAssembly à toi | `/runtime`, voir [Réglages et WebAssembly](reglages-et-webassembly.md) | page |
 
 ## La vision de la lib : payer ce qu'on emploie
 
