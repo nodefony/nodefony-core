@@ -17,7 +17,7 @@ source: "web/spatial"
 
 > Le rendu au casque de la lib vient des mesures d'une tête artificielle. Cette page dit ce que la lib en garde, et comment mettre une autre tête.
 
-📍 Documentation › Média › **Tête artificielle**
+📍 [Média](index.md) › Son › **Tête artificielle**
 
 ## Lexique
 
@@ -63,8 +63,15 @@ interface IBinauralFilters {
   readonly left: readonly Float32Array[]; // un filtre par canal, ordre ACN
   readonly right: readonly Float32Array[]; // idem, tous de même longueur
 }
+```
 
-console.listen({ mode: "binaural" }, { decoder: myFilters });
+```ts
+import type { IConsole } from "@nodefony/media/web";
+import type { IBinauralFilters } from "@nodefony/media/web/spatial";
+
+export function listenWithOwnHead(desk: IConsole, filters: IBinauralFilters): void {
+  desk.listen({ mode: "binaural" }, { decoder: filters });
+}
 ```
 
 ## Pièges
@@ -76,7 +83,8 @@ console.listen({ mode: "binaural" }, { decoder: myFilters });
 
 ## Pour aller plus loin
 
-- ⬆️ **Retour** : [Le binaural, par le dessin](binaural.md)
+- ⬆️ **Retour au hub** : [Média](index.md)
+- Ensuite : [Le binaural, par le dessin](binaural.md)
 - Mesures : jeu SADIE II, version 2-2, AudioLab, University of York, licence Apache 2.0 : [doi:10.5281/zenodo.12092466](https://doi.org/10.5281/zenodo.12092466).
 - Format des canaux : Nachbar, Zotter, Deleflie, Sontacchi, [« ambiX – A Suggested Ambisonics Format », Ambisonics Symposium 2011](https://ambisonics-symposium.org/proceedings-of-the-ambisonics-symposium-2011/ambix-a-suggested-ambisonics-format/view).
 - KU 100 est un produit Neumann : [fiche du KU 100](https://www.neumann.com/en/products/microphones/ku-100/).

@@ -18,7 +18,7 @@ source: "web/spatial"
 > Comment un casque ordinaire fait entendre un son devant, derrière ou sur le côté, en neuf dessins.
 > Pour qui écoute ou mixe au casque ; presque pas de code.
 
-📍 Documentation › Média › **Binaural**
+📍 [Média](index.md) › Son › **Binaural**
 
 ## Lexique
 
@@ -93,8 +93,12 @@ Chaque direction laisse une paire de réponses, une par oreille. La lib en calcu
 7. La commande : déplacer une voix ne change que ses 16 gains, en rampe. Aucun filtre ne bouge, donc aucun clic.
 
 ```ts
-const { KU100 } = await import("@nodefony/media/web/spatial/ku100");
-console.listen({ mode: "binaural" }, { decoder: KU100 });
+import type { IConsole } from "@nodefony/media/web";
+
+export async function listenOnHeadphones(desk: IConsole): Promise<void> {
+  const { KU100 } = await import("@nodefony/media/web/spatial/ku100");
+  desk.listen({ mode: "binaural" }, { decoder: KU100 });
+}
 ```
 
 Le décodeur est chargé à la demande, au premier passage au casque.
@@ -150,6 +154,7 @@ Source à 60° : +4,4 dB à droite, −11,7 dB à gauche. Le retard entre les or
 
 ## Pour aller plus loin
 
-- ⬆️ **Retour** : [La tête artificielle](tete-artificielle.md) · [Caler une enceinte de rappel](enceinte-de-rappel.md)
+- ⬆️ **Retour au hub** : [Média](index.md)
+- Ensuite : [La tête artificielle](tete-artificielle.md) · [Caler une enceinte de rappel](enceinte-de-rappel.md)
 - Filtres du décodeur : jeu SADIE II, version 2-2, AudioLab, University of York, licence Apache 2.0 : [doi:10.5281/zenodo.12092466](https://doi.org/10.5281/zenodo.12092466).
 - Méthode du décodeur : Schörkhuber, Zaunschirm, Höldrich, [« Binaural Rendering of Ambisonic Signals via Magnitude Least Squares », DAGA 2018](https://pub.dega-akustik.de/DAGA_2018/data/articles/000301.pdf).

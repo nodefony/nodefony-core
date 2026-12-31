@@ -17,7 +17,7 @@ source: "web/console"
 
 > « Au fond de la salle, j'entends deux fois. » L'enceinte de rappel joue avant que le son de la scène arrive : il faut la retarder. La console de la lib le fait, sortie par sortie.
 
-📍 Documentation › Média › **Enceinte de rappel**
+📍 [Média](index.md) › Son › **Enceinte de rappel**
 
 ## Lexique
 
@@ -48,17 +48,20 @@ Le retard à donner au rappel est la distance entre les deux enceintes, divisée
 Chaque sortie de la console porte son retard, de 0 à 1 000 ms (343 m à 20 °C), et son fader. Le retard se change en cours de jeu.
 
 ```ts
-// Vitesse du son dans l'air sec, en m/s.
-const speed = 331.3 * Math.sqrt(1 + celsius / 273.15);
-const delayMs = (40 / speed) * 1000; // 116,5 ms à 20 °C
+import type { IConsole } from "@nodefony/media/web";
 
-const fill = console.addOutput("rappel", {
-  source: "master",
-  destination: { kind: "stream" },
-  delayMs,
-});
-fill.fader(-3); // son niveau, en dB
-fill.delay(delayMs); // plus tard, si la température change
+export function delayFill(desk: IConsole, celsius: number): void {
+  // Vitesse du son dans l'air sec, en m/s.
+  const speed = 331.3 * Math.sqrt(1 + celsius / 273.15);
+  const delayMs = (40 / speed) * 1000; // 116,5 ms à 20 °C
+  const fill = desk.addOutput("fill", {
+    source: "master",
+    destination: { kind: "stream" },
+    delayMs,
+  });
+  fill.fader(-3); // son niveau, en dB
+  fill.delay(delayMs); // plus tard, si la température change
+}
 ```
 
 ## Pièges
@@ -81,4 +84,5 @@ Source : Urban, Heil, Bauman, [« Wavefront Sculpture Technology », JAES, 2003]
 
 ## Pour aller plus loin
 
-- ⬆️ **Retour** : [Le binaural, par le dessin](binaural.md)
+- ⬆️ **Retour au hub** : [Média](index.md)
+- Ensuite : [Le binaural, par le dessin](binaural.md)

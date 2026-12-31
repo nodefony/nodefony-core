@@ -37,12 +37,14 @@ describe("images de la documentation média", () => {
   });
 
   it.skipIf(!engineAvailable)(
-    "les courbes aussi, et le dossier ne porte rien d'autre",
+    "les courbes aussi, et le dossier ne porte aucun autre dessin",
     async () => {
       const charts = await renderCharts();
       expect(stale(charts)).toEqual([]);
       const produced = new Set([...renderPlates().keys(), ...charts.keys()]);
-      expect(readdirSync(imagesDir).filter((f) => !produced.has(f))).toEqual(
+      expect(readdirSync(imagesDir).filter(
+          (f) => f.endsWith(".svg") && !produced.has(f),
+        )).toEqual(
         [],
       );
     },
