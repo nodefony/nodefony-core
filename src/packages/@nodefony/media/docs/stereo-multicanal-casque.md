@@ -67,7 +67,7 @@ export async function listenAround(graph: IAudioGraph, mic: MediaStream): Promis
 - Une source 5.1 ou 7.1 déclare sa disposition (`layout`) : la lib ne la déduit pas du nombre de canaux.
 - Une musique se place sur des enceintes ; au casque elle reste en balance. Une source `broadcast` ne se place jamais.
 - Le canal LFE n'est pas rendu en stéréo ni au casque.
-- Un enregistrement ou une sortie en flux reçoit le mix stéréo, quel que soit le mode d'écoute.
+- Un enregistrement ou une sortie en flux ordinaire (mono, stéréo) reçoit le mix stéréo, quel que soit le mode d'écoute. Deux sorties suivent le mode : la sortie `format: "binaural"` (le casque de la régie pendant que la salle reste en enceintes) et un retour 5.1 ou 7.1 sur la carte son.
 - Le binaural est fait pour un casque : sur des enceintes, le son est coloré.
 
 ## Pour aller plus loin

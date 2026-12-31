@@ -125,6 +125,8 @@ Source à 60° : +4,4 dB à droite, −11,7 dB à gauche. Le retard entre les or
 4. Une sortie « salle », au format 5.1 : la salle garde ses enceintes.
 5. Une sortie « casque », au format binaural, en même temps.
 
+La salle est le mode d'écoute de la console (`listen`) ; le casque est une sortie de plus (`format: "binaural"`), du master ou de l'écoute de la régie. Voir [Stéréo, multicanal, casque](stereo-multicanal-casque.md).
+
 ## Pièges
 
 ### 8. Ses limites

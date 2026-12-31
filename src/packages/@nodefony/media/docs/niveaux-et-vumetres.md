@@ -34,7 +34,7 @@ source: "model"
 
 1. L'entrée.
 2. Le nom et le type de la source.
-3. La crête d'entrée, avant tout réglage.
+3. La crête d'entrée (IN), avant tout réglage : repères −18 et −9, témoin PK en haut.
 4. Le gain d'entrée, de −20 à +20 dB.
 
 Règle d'abord le gain, en lisant la crête d'entrée. Puis le fader, en lisant le vumètre de sortie.
@@ -51,7 +51,7 @@ Le vumètre est vert sous −18 dBFS, ambre jusqu'à −9 dBFS, rouge au-delà. 
 ![La tranche master : la mesure d'intensité en LUFS, le fader et le vumètre du programme.](images/master-n-800.webp "Le master est ce qui part : ses valeurs LUFS se lisent avant tout le reste.")
 
 1. L'intensité, en LUFS : momentanée (400 ms), court terme (3 s), intégrée (depuis le début).
-2. Les traitements du master.
+2. Les inserts du master.
 3. Le mute.
 4. Le fader.
 

@@ -39,7 +39,7 @@ source: "web/console"
 5. Le gain, de −20 à +20 dB.
 6. Le coupe-bas : 180 Hz, 12 dB par octave.
 7. Le mono : gauche et droite additionnées.
-8. L'égaliseur.
+8. La courbe de l'égaliseur ; la touche EQ le met en service.
 9. Les inserts.
 
 Le type de la source décide de ce qui est permis :
@@ -52,9 +52,9 @@ Le type de la source décide de ce qui est permis :
 
 ![La fenêtre de l'égaliseur d'une tranche : la courbe de réponse et ses trois bandes.](images/eq-n-1600.webp "La courbe montre ce que l'oreille va entendre. Ici : grave −6 dB, médium +4 dB à 2 kHz, aigu +2 dB.")
 
-1. Le grave, en plateau, repère 80 Hz.
-2. Le médium, en cloche, de 100 Hz à 8 kHz.
-3. L'aigu, en plateau, repère 12 kHz.
+1. Le grave (G), en plateau, à 121 Hz.
+2. Le médium (M), en cloche, réglable de 100 Hz à 8 kHz.
+3. L'aigu (A), en plateau, à 8,9 kHz.
 
 Chaque bande va de −15 à +15 dB.
 
