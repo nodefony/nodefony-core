@@ -31,6 +31,8 @@ const BIN = {
       "--remote-debugging-port=" + port,
       "--user-data-dir=" + dir,
       "--no-first-run",
+      // La page suit la langue du navigateur ; ce script cherche ses noms français.
+      "--accept-lang=fr-FR,fr",
       "--no-default-browser-check",
       "--mute-audio",
       "--disable-backgrounding-occluded-windows",
