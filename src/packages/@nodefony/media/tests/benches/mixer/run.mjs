@@ -49,6 +49,7 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
+import { checkComposition } from "./composition.check.mjs";
 import { checkMire } from "./mire.check.mjs";
 import { checkSynchro } from "./synchro.check.mjs";
 
@@ -109,10 +110,18 @@ const BENCHES = {
   },
   // L'incrustation : relue aux pixels de la sortie, et la cadence avec elle.
   incrust: { q: "worker=1,worker=0", timeoutS: 75 },
+  // Les compositions : toute la sortie relue, les passages, le coût, la prise.
+  composition: {
+    q: "worker=1,worker=0",
+    timeoutS: 100,
+    check: checkComposition,
+  },
   // Les inserts audio en temps réel : un AudioWorklet posé, déplacé, qui tombe.
   inserts: { q: "", timeoutS: 40 },
+  // Quand un AudioWorkletNode cesse d'être appelé : `true`, `false`, débranché.
+  worklet: { q: "", timeoutS: 30 },
   // Les transitions livrées, une à soi et un GLSL refusé, aux pixels.
-  transition: { q: "worker=1,worker=0,worker=1&webgl1=1", timeoutS: 30 },
+  transition: { q: "worker=1,worker=0,worker=1&webgl1=1", timeoutS: 45 },
   // Le mélangeur page CACHÉE (Safari : la fenêtre réduite par le lanceur).
   cachee: { q: "worker=1,worker=0", timeoutS: 60 },
   // D'où vient le coût d'un dessin à deux images : chaque voie d'envoi au GPU.
@@ -293,6 +302,10 @@ const limitS = (q) =>
 const pageUrl = (q, click) =>
   `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
+/** Un passage qui n'a pas fini : où il en était, si la page le dit (`R.step`). */
+const late = (state) =>
+  `délai dépassé${state?.step ? ` (à l'étape « ${state.step} »)` : ""}`;
+
 const show = (q, value) => {
   // Ce que le lanceur relit dans le fichier déposé compte dans le verdict.
   let checked;
@@ -418,7 +431,7 @@ async function chrome() {
       if (opened !== undefined)
         await cdp("Target.closeTarget", { targetId: opened });
       if (!bench.threads) {
-        show(q, state?.done ? (state.error ?? state.result) : "délai dépassé");
+        show(q, state?.done ? (state.error ?? state.result) : late(state));
         continue;
       }
       // Le coût par fil, d'après une trace de 4 s.
@@ -620,10 +633,7 @@ async function safari() {
         if (fronted > 0)
           console.log(`Safari recouvert, repassé devant ${fronted} fois`);
         if (!bench.threads) {
-          show(
-            q,
-            state?.done ? (state.error ?? state.result) : "délai dépassé",
-          );
+          show(q, state?.done ? (state.error ?? state.result) : late(state));
           continue;
         }
         // Le coût par processus, d'après `ps` : 5 relevés à 1 s.
@@ -744,7 +754,7 @@ async function firefox() {
         state = JSON.parse(r.result?.result?.value ?? "null");
         if (state?.done) break;
       }
-      show(q, state?.done ? (state.error ?? state.result) : "délai dépassé");
+      show(q, state?.done ? (state.error ?? state.result) : late(state));
     }
     ws.close();
   } finally {

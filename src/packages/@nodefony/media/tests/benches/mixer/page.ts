@@ -8,6 +8,8 @@ export interface IBenchState {
   error?: string;
   /** La page demande au lanceur de la CACHER (fenêtre réduite, Safari). */
   hide?: boolean;
+  /** Où en est la page : dit par le lanceur si le délai est dépassé. */
+  step?: string;
 }
 
 export const R: IBenchState = { ready: false, done: false };
@@ -17,6 +19,25 @@ export const query = new URLSearchParams(location.search);
 
 export const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Dit où en est la page, et depuis quand : lente avant, ou bloquée là ? */
+export function step(name: string): void {
+  R.step = `${name}, commencée à ${(performance.now() / 1000).toFixed(0)} s`;
+}
+
+/** La page visible pendant la mesure ? Cachée, le navigateur peut arrêter ses vidéos. */
+export function watchHidden(): () => { cachee?: string } {
+  let hidden = document.visibilityState === "hidden" ? 1 : 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hidden++;
+  });
+  return () =>
+    hidden === 0
+      ? {}
+      : {
+          cachee: `page cachée ${String(hidden)} fois (${document.visibilityState} à la fin)`,
+        };
+}
 
 /**
  * Les vidéos de test (générées par run.mjs), lues en boucle et muettes. À

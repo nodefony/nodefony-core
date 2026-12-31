@@ -26,6 +26,7 @@ import {
   generatedFeed,
 } from "../src/web/mixer/sources";
 import { GenerateError } from "../src/generate";
+import { layoutLayers } from "../src/switcher";
 
 /** Les images ouvertes du banc en cours : elles doivent toutes finir fermées. */
 let alive = new Set<Frame>();
@@ -291,6 +292,42 @@ describe("mélangeur — la mire faite par le cœur (D19)", () => {
     await settle();
     b.advance(2240);
     expect(b.outputs.at(-1)).toBe("mire1'");
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("dans une composition : son image est donnée à l'écran PRÊT quand la composition devient PRÊTE, et quand ses cases changent — jamais une fois par image", async () => {
+    const b = bench();
+    b.start("cam", "tv", "mire");
+    b.generated.set("mire", BARS);
+    await settle();
+    const ready: string[] = [];
+    b.core.preview({
+      upload: (id, f) => ready.push(`${id}:${f.name}`),
+      show: () => undefined,
+      forget: () => undefined,
+    });
+    const compose = (ids: readonly string[]) =>
+      b.core.gesture({
+        g: "compose",
+        id: "duo",
+        layers: layoutLayers("side", ids),
+      });
+    compose(["cam", "mire"]);
+    b.core.gesture({ g: "preview", id: "duo" });
+    await settle();
+    expect(ready).toEqual(["mire:mire1'"]);
+    b.advance(1000);
+    await settle();
+    expect(ready).toHaveLength(1);
+    compose(["mire", "tv"]);
+    await settle();
+    expect(ready).toHaveLength(2);
+    // Un écran PRÊT rebranché la redemande.
+    b.generated.refresh("duo");
+    await settle();
+    expect(ready).toHaveLength(3);
     b.generated.stop();
     b.core.stop();
     expect(alive.size).toBe(0);

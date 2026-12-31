@@ -318,7 +318,7 @@ describe("inserts — les réglages et les refus", () => {
     return { ctx, desk, node };
   };
 
-  it("réglages : ceux du pilote, bornés ; le retard des seuls inserts en service", async () => {
+  it("réglages : ceux du pilote, bornés ; contourné, le retard reste (le direct attend autant)", async () => {
     const { desk, node } = deskOf();
     desk.addChannel("mic", { kind: "voice", node });
     const rack = desk.inserts("mic");
@@ -332,7 +332,11 @@ describe("inserts — les réglages et les refus", () => {
     });
     expect([rack.latencyS, late.latencyS]).toEqual([0.005, 0.005]);
     late.enable(false);
-    expect([rack.latencyS, late.latencyS, late.state]).toEqual([0, 0, "off"]);
+    expect([rack.latencyS, late.latencyS, late.state]).toEqual([
+      0.005,
+      0.005,
+      "off",
+    ]);
   });
 
   it("programme protégé, point inconnu, nom pris, fabrique qui ne sait pas", async () => {

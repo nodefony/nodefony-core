@@ -165,6 +165,15 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
     images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.
 - **Mélangeur d'images** (`references/api.md`, `@nodefony/media/web/mixer`) :
+  - **Le bord d'un calque tombe sur un point PAIR** : en 4:2:0 un échantillon de couleur couvre
+    2 × 2 points ; un bord impair mêle les couleurs de deux cases. La norme ne le demande que pour
+    l'origine du rectangle visible d'une image `I420` (W3C WebCodecs § 9.9 : « MUST be even ») ; le
+    même raisonnement est appliqué ici aux cases. L'arrondi se fait une fois, au rendu
+    (`web/mixer/place.ts`), à la taille réelle, sur les BORDS et non les tailles : deux cases
+    voisines partagent le leur, ni trait noir ni recouvrement. Un bord bouge donc d'un point au plus
+    (3,5 % de 1280 : 44, pas 44,8). Ne pas arrondir avant, dans une disposition.
+  - **Changer de disposition par une transition demande DEUX noms** : `compose` sur le nom déjà à
+    l'antenne la change d'un coup. La console alterne deux noms (`consoleVision.svelte.ts`).
   - **Safari dit « tainted » une `<video>` dont le flux n'a pas encore d'image** : `srcObject`
     posé, `readyState` 0 → `new VideoFrame(video)` lève `SecurityError` (« Video element is
     tainted »), là où la norme veut `InvalidStateError` (WebCodecs §9.4.2 : l'utilisabilité, étape
@@ -205,6 +214,12 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     comme visible (Safari 27.2, la page jouant du son, banc `cachee`, 2026-12-30). Rendu sur
     place (`worker: false`, ou Worker refusé : `inWorker` faux), le minuteur de la page est bridé :
     1 sortie/s.
+  - **Safari affame les minuteurs d'un Worker qui dépasse sa case** : deux sources canvas 1080p dont
+    un calque, 36 ms de dessin et 13 ms de sortie par image de 40 ms — le fil ne fait plus que ses
+    messages, un `setInterval` de 40 ms y part 70 fois au lieu de 300 (Safari 27.2, banc `incrust`,
+    2026-12-31). Le fondu au noir, l'AUTO ne partaient plus, sans défaut ni erreur : les images, elles,
+    continuaient de sortir. Remède (`web/mixer/core.ts`, `frame`) : une image qui arrive bat le tic en
+    retard d'une demi-case. Toute horloge d'un Worker qui reçoit des images doit avancer avec elles.
   - **En passage direct, l'antenne quittée garde sa dernière image** (jamais envoyée au GPU : un
     AUTO de retour part d'elle, pas du noir) — jusqu'à l'image suivante de cette source (une par
     seconde hors de l'image), qui rafraîchit sa texture et la libère. Avant le 2026-12-30 elle
@@ -524,6 +539,20 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
     `Page.bringToFront`, et toujours écrire `document.hidden` à côté du chiffre.
   - **Compter les images DIFFÉRENTES sur le temps ÉCOULÉ**, pas les rappels sur la durée demandée :
     sans quoi une image répétée passe pour de la fluidité (27 images/s d'un flux à 25).
+- **Un AudioWorklet débranché tourne toujours** (banc `run.mjs worklet`, 2026-12-31) : tant que
+  `process` rend `true`, il est appelé à chaque bloc, nœud débranché ou non (Chrome 159, Safari
+  27.2, Firefox 162 : 1,00 appel par bloc) — vingt inserts posés puis retirés, vingt traitements
+  qui tournent jusqu'à la fin du contexte. Et rendre `false` « quand il n'y a pas d'entrée » le tue :
+  Chrome et Safari ne le rappellent JAMAIS, même rebranché (son à 0), ni s'il est né avant son
+  branchement ; Firefox, si. Donc : `true` toute sa vie, puis un message « stop » à la fermeture,
+  après lequel il rend `false`.
+- **Deux rampes d'un même croisement se donnent au même instant, et un peu d'avance** : deux
+  `setTargetAtTime` à `currentTime`, l'un après l'autre, tombent parfois dans deux blocs de son. La
+  somme direct + traité allait de 0,92 à 1,08 dans Safari 27.2 et descendait à 0,91 dans Chrome 159
+  (aucun clic : une bosse douce, que seul le niveau dit). Lire l'heure UNE fois, viser 20 ms plus tard
+  (`rampAt`, `console/inserts.ts`). Reste, dans Safari, un écart
+  d'un bloc (± 0,5 dB, sans clic) sur 4 passages de 61 bascules sur 32 — cause non établie ; un seul
+  signal qui mène les deux gains l'exclurait par construction (non essayé).
 - **Un compresseur, un limiteur à soi** (le 2026-12-30, `engine/worklets/dynamics.worklet.ts`) :
   - **Borner les échantillons ne borne pas le son** : un 12 kHz à 48 kHz, écrêté à −1 dBFS, sort
     à +2 dBTP. Mesurer la crête vraie (UIT-R BS.1770-4, annexe 2), et la recalculer dans le TEST
@@ -536,6 +565,33 @@ channels }`, ADR D25 étape 3) : il sort droit sur ses canaux. Le `dim`, le mute
   - **Un signal d'essai coupé net fait une crête** à la coupure : finir sur un bloc entier.
   - **Une page `<dialog>` modale couvre tout** : une fenêtre ouverte depuis elle s'affiche
     derrière. La fermer après avoir lu ce dont le geste a besoin : sa vue part avec elle.
+- **Le retard des inserts est rattrapé** (le 2026-12-31, `console/align.ts` ; ADR
+  `socle-et-kits.md`, § 3.2) :
+  - **Un fondu entre deux retards creuse le son** : les deux versions du même son s'annulent en route
+    (−11 à −20 dB, clic × 9 à × 26). Faire glisser TOUTES les lignes ensemble, en droite, du même
+    départ à la même arrivée. Une ligne qui glisse seule fait un peigne ; un glissement interrompu
+    aussi : le suivant part à l'arrivée du précédent.
+  - **Le contourné doit attendre autant que le traité**, sinon comparer les deux déplace tout le mix.
+  - **Un câble posé vers un point plus en retard** sonne tout de suite ; les autres le rejoignent en
+    glissant (1 à 2 s de décalage). Un envoi à −∞ compte comme un câble. La borne de 100 ms n'est
+    refusée qu'à la pose d'un insert : un câblage qui la dépasse ensuite s'arrête à 100 ms.
+  - **Une tranche en direct dans un sous-groupe mêlé attend avec lui.** Deux retours qui se croisent
+    comptent pour zéro. La commande d'une atténuation (ducking) n'est pas alignée : au plus 100 ms
+    d'écart, 5 avec un limiteur, contre 150 ms de descente.
+  - **Un programme protégé (`broadcast`) peut recevoir ce retard**, et lui seul : ni gain, ni
+    traitement.
+  - **`node-web-audio-api` se trompe** quand une ligne à retard change de nombre de canaux en marche
+    (passage en 5.1 : un canal claque) ; Chrome y est exact (−180 dB). Essayer ce passage dans un
+    navigateur.
+  - **Une fin de fondu se lit sur l'horloge du contexte**, pas par un `setTimeout` seul : sous charge,
+    le son prend du retard sur la montre et l'on débranche un fondu à −48 dB. Et ce qui part à la fin
+    d'un glissement part un peu APRÈS : 1 ms trop tôt, c'est une marche.
+  - **Changer un câble n'est pas atomique dans Chrome** : `connect` puis `disconnect` dans la même
+    tâche laissent parfois passer un bloc où les deux sonnent (1 à 9 fois sur 10 900 échanges, Chrome
+    159, mesuré sans la lib). Cela vaut pour tout le graphe, pas pour les inserts seuls. Le seul
+    remède sûr est un croisement de deux gains programmé dans le moteur ; ici, un seul câble change
+    par geste, le reste est posé avant.
+  - **Mesurer les fuites** : compter les nœuds après `gc()` (Chrome, `--js-flags=--expose-gc`).
 - **Une sortie refaite laisse passer une bouffée** : `addOutput` puis `fader` ou `mute` part de
   0 dB (crête 0 dBFS, 34,5 ms au-dessus de -60 dBFS, mesuré hors ligne le 2026-12-30). Donner
   `faderDb` et `muted` à l'ouverture.

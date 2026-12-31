@@ -13,10 +13,13 @@ import {
   afvDefault,
   afvGainAt,
   LAYERS_MAX,
+  SAFE_AREA,
   blackAt,
   cornerLayer,
   gridLayers,
   layersRefusal,
+  layoutCells,
+  layoutLayers,
   positionAt,
   shareIn,
   type ILayer,
@@ -349,6 +352,167 @@ describe("media/switcher — les calques", () => {
       expect(
         layersRefusal(gridLayers(all.slice(0, n)), () => true, null),
       ).toBeNull();
+  });
+});
+
+describe("media/switcher — les dispositions toutes faites", () => {
+  const cells = (...a: Parameters<typeof layoutCells>) =>
+    layoutCells(...a).map((c) =>
+      [c.x, c.y, c.w, c.h].map((v) => Math.round(v * 1e4) / 1e4),
+    );
+
+  it("côte à côte, 2 × 2, une grande et des petites, une petite dans un coin", () => {
+    expect(cells("side", 2)).toEqual([
+      [0, 0, 0.5, 1],
+      [0.5, 0, 0.5, 1],
+    ]);
+    expect(cells("grid", 4)).toEqual([
+      [0, 0, 0.5, 0.5],
+      [0.5, 0, 0.5, 0.5],
+      [0, 0.5, 0.5, 0.5],
+      [0.5, 0.5, 0.5, 0.5],
+    ]);
+    expect(cells("main", 4)).toEqual([
+      [0, 0, 0.6667, 1],
+      [0.6667, 0, 0.3333, 0.3333],
+      [0.6667, 0.3333, 0.3333, 0.3333],
+      [0.6667, 0.6667, 0.3333, 0.3333],
+    ]);
+    // La petite dans l'action sûre (UER R 95, 3,5 %), la grande plein cadre.
+    expect(cells("corner", 2)).toEqual([
+      [0, 0, 1, 1],
+      [0.665, 0.665, 0.3, 0.3],
+    ]);
+    expect(cells("corner", 2, { corner: "tl", size: 0.25 }).at(1)).toEqual([
+      0.035, 0.035, 0.25, 0.25,
+    ]);
+  });
+
+  it("marge et espace : rien ne sort de la zone sûre, l'espace est le même dans les deux sens à l'écran", () => {
+    const { action, graphics } = SAFE_AREA;
+    expect([action, graphics]).toEqual([0.035, 0.05]);
+    for (const kind of ["side", "grid", "main"] as const)
+      for (const n of [2, 3, 4])
+        for (const c of layoutCells(kind, n, { margin: action, gap: 0.01 })) {
+          expect(c.x).toBeGreaterThanOrEqual(action - 1e-9);
+          expect(c.y).toBeGreaterThanOrEqual(action - 1e-9);
+          expect(c.x + c.w).toBeLessThanOrEqual(1 - action + 1e-9);
+          expect(c.y + c.h).toBeLessThanOrEqual(1 - action + 1e-9);
+        }
+    const [a, b, c] = layoutCells("grid", 4, { gap: 0.02 });
+    if (a === undefined || b === undefined || c === undefined)
+      throw new Error("quatre cases");
+    const across = (b.x - a.x - a.w) * 1920;
+    const down = (c.y - a.y - a.h) * 1080;
+    expect(across).toBeCloseTo(38.4, 6);
+    expect(down).toBeCloseTo(across, 6);
+  });
+
+  it("les calques : un fond noir, une source par case, une case vide garde sa place ; la petite d'un coin y reste collée", () => {
+    const l = layoutLayers("grid", ["tv", null, "cam", null], { fit: "cover" });
+    expect(l.map((x) => [x.id, x.source])).toEqual([
+      ["back", null],
+      ["cell-0", "tv"],
+      ["cell-2", "cam"],
+    ]);
+    expect(l.at(2)?.rect).toEqual({ x: 0, y: 0.5, w: 0.5, h: 0.5 });
+    expect(l.at(1)?.fit).toBe("cover");
+    expect(
+      layoutLayers("corner", ["tv", "cam"], { corner: "tr" }).at(2)?.align,
+    ).toEqual({ x: 1, y: 0 });
+  });
+
+  it("chaque disposition est montrable ; un réglage qui ne laisse plus de place est refusé (`rect`), pas corrigé en silence", () => {
+    const known = () => true;
+    const ids = ["a", "b", "c", "d"];
+    for (const kind of ["side", "grid", "main", "corner"] as const)
+      for (const n of kind === "corner" ? [2] : [2, 3, 4])
+        expect(
+          layersRefusal(
+            layoutLayers(kind, ids.slice(0, n), { margin: 0.05, gap: 0.01 }),
+            known,
+            null,
+          ),
+        ).toBeNull();
+    expect(
+      layersRefusal(layoutLayers("side", ids, { margin: 0.6 }), known, null),
+    ).toBe("rect");
+    expect(
+      layersRefusal(layoutLayers("corner", ids, { size: 0.5 }), known, null),
+    ).toBe("rect");
+  });
+});
+
+describe("media/switcher — les compositions", () => {
+  const duo = (a: string, b: string) => layoutLayers("side", [a, b]);
+
+  it("une source comme une autre : PRÊT, coupe, AUTO, geste armé ; ses sources sont dites prêtes, puis à l'antenne", () => {
+    const s = rig();
+    expect(s.compose("duo", duo("cam", "guest"), 0)).toBeNull();
+    expect(s.sources).toContain("duo");
+    expect(s.tally("guest")).toBeNull();
+    expect(s.setPreview("duo")).toBe(true);
+    expect([s.tally("duo"), s.tally("cam"), s.tally("guest")]).toEqual([
+      "preview",
+      "preview",
+      "preview",
+    ]);
+    s.cut(1);
+    expect([s.tally("cam"), s.tally("guest"), s.tally("tv")]).toEqual([
+      "program",
+      "program",
+      "preview",
+    ]);
+    expect(s.arm("retour", "auto", 5, { to: "tv" })).toBe(true);
+    s.tick(5.5);
+    expect(s.transitioning).toBe(true);
+    s.tick(6);
+    expect(s.program).toBe("tv");
+  });
+
+  it("refusée, sans rien changer : le nom d'une source, une composition dans une composition, une source inconnue", () => {
+    const s = rig();
+    expect(s.compose("tv", duo("cam", "guest"), 0)).toBe("id");
+    expect(s.compose("", duo("cam", "guest"), 0)).toBe("id");
+    expect(s.compose("duo", duo("cam", "nobody"), 0)).toBe("source");
+    expect(s.compose("duo", duo("cam", "guest"), 0)).toBeNull();
+    expect(s.compose("trio", duo("duo", "tv"), 0)).toBe("source");
+    expect(s.setLayers(duo("duo", "tv"))).toBe("source");
+    expect([...s.scenes.keys()]).toEqual(["duo"]);
+  });
+
+  it("remplacée sur place, retirée, et sans la source qui part", () => {
+    const s = rig();
+    s.compose("duo", duo("cam", "guest"), 0);
+    s.cutTo("duo", 1);
+    const before = s.scenes;
+    s.compose("duo", duo("tv", "guest"), 2);
+    expect(s.scenes).not.toBe(before);
+    expect(s.program).toBe("duo");
+    expect(s.tally("tv")).toBe("program");
+    s.remove("guest", 3);
+    expect(s.scenes.get("duo")?.map((l) => l.source)).toEqual([null, "tv"]);
+    expect(s.compose("duo", null, 4)).toBeNull();
+    expect(s.program).toBeNull();
+    expect(s.scenes.size).toBe(0);
+    expect(s.sources).toEqual(["tv", "cam"]);
+  });
+
+  it("le son qui suit l'image : celui de sa PREMIÈRE source ; commune à deux compositions, il ne creuse pas pendant le fondu", () => {
+    const s = rig();
+    s.compose("a", duo("tv", "cam"), 0);
+    s.compose("b", duo("tv", "guest"), 0);
+    s.compose("c", duo("cam", "guest"), 0);
+    s.cutTo("a", 1);
+    expect([s.afvGain("tv"), s.afvGain("cam")]).toEqual([1, 0]);
+    s.setPreview("b");
+    s.setLever(0.5, 2);
+    expect(s.afvGain("tv")).toBeCloseTo(1, 12);
+    s.setLever(1, 3);
+    s.setPreview("c");
+    s.setLever(0.5, 4);
+    expect(s.afvGain("tv")).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(s.afvGain("cam")).toBeCloseTo(Math.SQRT1_2, 6);
   });
 });
 

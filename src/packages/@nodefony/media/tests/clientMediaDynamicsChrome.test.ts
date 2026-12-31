@@ -121,7 +121,7 @@ describe.runIf(runnable)("compresseur et limiteur dans Chrome", () => {
     expect(gap).toBeLessThan(-90);
   });
 
-  it("le processeur tombe : l'insert le dit, et le son d'origine reste", async () => {
+  it("le processeur tombe : l'insert le dit, et le son d'origine reste, à la même heure", async () => {
     expect(
       await chrome.evaluate(`(async () => {
         ${SETUP}
@@ -138,7 +138,7 @@ describe.runIf(runnable)("compresseur et limiteur dans Chrome", () => {
           return slot;
         });
         let gap = 0;
-        for (let i = SR / 2; i < SR; i++) gap = Math.max(gap, Math.abs(fell.x[i] - plain.x[i]));
+        for (let i = SR / 2; i < SR; i++) gap = Math.max(gap, Math.abs(fell.x[i] - plain.x[i - 249]));
         return { state: fell.kept.state, same: gap < 1e-4 };
       })()`),
     ).toEqual({ state: "failed", same: true });

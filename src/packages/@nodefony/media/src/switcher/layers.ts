@@ -46,15 +46,12 @@ export const LAYERS_MAX = 17;
 export type LayersRefusal =
   "count" | "id" | "source" | "on-air" | "rect" | "crop" | "align" | "opacity";
 
-const unit = (v: number): boolean => v >= 0 && v <= 1;
+/** Une part : 0 … 1. */
+export const unit = (v: number): boolean => v >= 0 && v <= 1;
 /** Une somme de parts arrondies (1/3 + 2/3) peut dépasser 1 d'un rien. */
-const inside = (r: IRect): boolean =>
-  r.x >= 0 &&
-  r.y >= 0 &&
-  r.w > 0 &&
-  r.h > 0 &&
-  r.x + r.w <= 1 + 1e-9 &&
-  r.y + r.h <= 1 + 1e-9;
+const span = (at: number, size: number): boolean =>
+  at >= 0 && size > 0 && at + size <= 1 + 1e-9;
+const inside = (r: IRect): boolean => span(r.x, r.w) && span(r.y, r.h);
 
 /** La liste est-elle montrable ? `null` : oui ; sinon la première raison. */
 export function layersRefusal(
@@ -72,9 +69,8 @@ export function layersRefusal(
       if (l.yields === true && l.source === program) return "on-air";
     }
     if (!inside(l.rect)) return "rect";
-    if (l.crop !== undefined && !inside(l.crop)) return "crop";
-    if (l.align !== undefined && !(unit(l.align.x) && unit(l.align.y)))
-      return "align";
+    if (!inside(l.crop ?? l.rect)) return "crop";
+    if (!unit(l.align?.x ?? 0) || !unit(l.align?.y ?? 0)) return "align";
     if (!unit(l.opacity)) return "opacity";
   }
   return null;
@@ -91,6 +87,22 @@ export function layered(layers: readonly ILayer[], source: string): boolean {
 /** Le coin d'une incrustation : haut ou bas, gauche ou droite. */
 export type LayerCorner = "tl" | "tr" | "bl" | "br";
 
+/** Un coin, dit comme `ILayer.align`. */
+export const cornerAlign = (
+  corner: LayerCorner,
+): NonNullable<ILayer["align"]> => ({
+  x: corner.endsWith("r") ? 1 : 0,
+  y: corner.startsWith("b") ? 1 : 0,
+});
+
+/** Le fond noir d'une composition. */
+export const BACK: ILayer = {
+  id: "back",
+  source: null,
+  rect: { x: 0, y: 0, w: 1, h: 1 },
+  opacity: 1,
+};
+
 /** Marge d'une incrustation au bord de la sortie, en part de sa taille (un choix, pas une norme). */
 const CORNER_MARGIN = 0.04;
 
@@ -106,53 +118,19 @@ export function cornerLayer(
   size: number,
 ): ILayer {
   const margin = Math.min(CORNER_MARGIN, 1 - size);
-  const right = corner === "tr" || corner === "br";
-  const bottom = corner === "bl" || corner === "br";
+  const room = 1 - size - 2 * margin;
+  const align = cornerAlign(corner);
   return {
+    ...BACK,
     id: "corner",
     source,
     rect: {
-      x: right ? 1 - size - margin : margin,
-      y: bottom ? 1 - size - margin : margin,
+      x: margin + align.x * room,
+      y: margin + align.y * room,
       w: size,
       h: size,
     },
-    align: { x: right ? 1 : 0, y: bottom ? 1 : 0 },
-    opacity: 1,
+    align,
     yields: true,
   };
-}
-
-/**
- * Une grille : les sources rangées ligne par ligne sur un fond noir, chacune
- * entière dans sa case. Deux sources : côte à côte ; quatre : 2 × 2 ; neuf :
- * 3 × 3. Une dernière ligne incomplète est centrée. Vide : aucun calque.
- */
-export function gridLayers(
-  sources: readonly string[],
-  fit: "contain" | "cover" = "contain",
-): readonly ILayer[] {
-  const n = sources.length;
-  if (n === 0) return [];
-  const cols = Math.ceil(Math.sqrt(n));
-  const rows = Math.ceil(n / cols);
-  return [
-    { id: "back", source: null, rect: { x: 0, y: 0, w: 1, h: 1 }, opacity: 1 },
-    ...sources.map((source, i): ILayer => {
-      const row = Math.floor(i / cols);
-      const inRow = Math.min(cols, n - row * cols);
-      return {
-        id: `cell-${i}`,
-        source,
-        rect: {
-          x: ((i % cols) + (cols - inRow) / 2) / cols,
-          y: row / rows,
-          w: 1 / cols,
-          h: 1 / rows,
-        },
-        fit,
-        opacity: 1,
-      };
-    }),
-  ];
 }

@@ -31,7 +31,7 @@ export type {
   IFollowSource,
   IFollowTarget,
 } from "./follow";
-export { fitRect } from "./gl";
+export { fitRect } from "./place";
 export type { IDraw } from "./gl";
 export type { ITransitionSpec } from "../../switcher/transitions";
 export type { IFrameFeed } from "../engine/frames";

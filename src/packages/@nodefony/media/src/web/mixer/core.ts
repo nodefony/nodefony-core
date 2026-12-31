@@ -63,7 +63,6 @@
  * d'elle (la page l'envoie alors à pleine cadence). Le rendu principal n'en
  * reçoit qu'une par seconde (sa texture reste fraîche pour une transition).
  */
-import { layered } from "../../switcher/layers";
 import type { ILayer } from "../../switcher/layers";
 import { validShares } from "../../switcher/transitions";
 import type { ITransitionSpec } from "../../switcher/transitions";
@@ -76,6 +75,7 @@ import type {
   ITake,
   TransitionKind,
 } from "../../switcher/switcher";
+import { onAir, sceneOf, shows } from "../../switcher/view";
 import type { IDraw } from "./gl";
 import { Watchdog } from "../../switcher/watchdog";
 import type { Fault } from "../../switcher/watchdog";
@@ -110,8 +110,8 @@ export interface ICoreRenderer<F extends ICoreImage> {
  */
 export interface ICorePreview<F extends ICoreImage> {
   upload(id: string, image: F, width: number, height: number): void;
-  /** Montre la texture de `id` (noir sans texture, ou `null`). */
-  show(id: string | null): void;
+  /** Montre la texture de `id` (noir sans texture, ou `null`), ou les calques de cette composition. */
+  show(id: string | null, scene: readonly ILayer[]): void;
   forget(id: string): void;
 }
 
@@ -124,6 +124,12 @@ export type MixerGesture =
   | { readonly g: "ftb" }
   | { readonly g: "preview"; readonly id: string }
   | { readonly g: "layers"; readonly layers: readonly ILayer[] }
+  /** Une composition, posée ou remplacée ; `null` : retirée. */
+  | {
+      readonly g: "compose";
+      readonly id: string;
+      readonly layers: readonly ILayer[] | null;
+    }
   | { readonly g: "transition"; readonly kind: TransitionKind }
   | { readonly g: "duration"; readonly s: number }
   /** Un geste daté (ADR D18) : `at` en secondes de régie ; refusé sans régie (`clock`). */
@@ -326,23 +332,18 @@ export function createMixerCore<F extends ICoreImage>(
   if (!Number.isFinite(rate) || rate <= 0)
     throw new RangeError(`cadence invalide : ${String(rate)}`);
   const period = 1000 / rate;
-  const sw = new Switcher({
-    ...(options.transition === undefined
-      ? {}
-      : { transition: options.transition }),
-    ...(options.durationS === undefined
-      ? {}
-      : { durationS: options.durationS }),
-  });
+  const sw = new Switcher(options);
   const slots = new Map<string, ISlot<F>>();
-  const watchdog = new Watchdog(
-    options.stallS === undefined ? {} : { stallS: options.stallS },
-  );
+  const watchdog = new Watchdog(options);
   /** Le dernier défaut dit de chaque source surveillée. */
   const faults = new Map<string, Fault>();
   let screen: ICorePreview<F> | null = null;
   let shownPreview: string | null = null;
+  /** L'écran PRÊT montre une composition, dont une image est arrivée : redessiné au tic, une fois pour toutes. */
+  let screenStale = false;
   let laid: readonly ILayer[] = [];
+  let staged = laid;
+  let shownScene = laid;
   let dirty = true;
   let lastOut = -Infinity;
   /** La grille des sorties : son origine (ms) et la dernière case servie. */
@@ -380,7 +381,21 @@ export function createMixerCore<F extends ICoreImage>(
     kind: "mix",
     position: 0,
     black: 0,
-    layers: [],
+    sceneA: laid,
+    sceneB: laid,
+    layers: laid,
+  };
+
+  /** Des calques retirés : l'image gardée de chaque source sortie de l'antenne est rendue (elle tient un tampon de son décodeur), sa texture reste fraîche. */
+  const release = (was: readonly ILayer[]): void => {
+    for (const l of was)
+      if (l.source !== null && !onAir(sw, l.source)) upload(l.source);
+  };
+  const showPreview = (): void => {
+    screenStale = false;
+    shownPreview = sw.preview;
+    shownScene = sceneOf(sw, shownPreview);
+    screen?.show(shownPreview, shownScene);
   };
 
   const offState = sw.onChange((s) => {
@@ -391,17 +406,16 @@ export function createMixerCore<F extends ICoreImage>(
     }
     // Une autre source PRÊTE : sa texture si l'écran l'a déjà, sinon le noir
     // jusqu'à sa prochaine image (au plus une période, la page l'envoie).
-    if (screen !== null && s.preview !== shownPreview) {
-      shownPreview = s.preview;
-      screen.show(shownPreview);
-    }
-    // Un calque retiré : l'image gardée de sa source est rendue (elle tient
-    // un tampon de son décodeur), sa texture reste fraîche.
-    const was = laid;
+    if (
+      screen !== null &&
+      (s.preview !== shownPreview || sceneOf(s, s.preview) !== shownScene)
+    )
+      showPreview();
+    if (laid !== s.layers) release(laid);
     laid = s.layers;
-    if (was !== laid)
-      for (const l of was)
-        if (l.source !== null && !onScreen(l.source)) upload(l.source);
+    const stage = sceneOf(s, s.program);
+    if (staged !== stage) release(staged);
+    staged = stage;
     host.state(s);
   });
   const offTake = sw.onTake((t) => {
@@ -422,11 +436,6 @@ export function createMixerCore<F extends ICoreImage>(
   /** Le dernier instant donné au `Switcher` (s) : son temps ne recule jamais. */
   let swT = -Infinity;
   const swNow = (s: number): number => (s > swT ? (swT = s) : swT);
-  /** Dans l'image de l'antenne : la source à l'antenne, celles des calques, l'entrante d'une transition. */
-  const onScreen = (id: string): boolean =>
-    id === sw.program ||
-    layered(sw.layers, id) ||
-    (id === sw.preview && sw.position > 0);
   /** Quand la source à l'antenne a changé pour la dernière fois (ms). */
   let changedAt = -Infinity;
   let lastProgram: string | null = null;
@@ -439,12 +448,15 @@ export function createMixerCore<F extends ICoreImage>(
     const program = sw.program;
     if (program === null || sw.position > 0 || sw.black > 0) return true;
     if (program !== leader) {
+      if (now - changedAt >= STALL_PERIODS * period) return true;
+      // Une composition : l'image fraîche de CHACUNE de ses sources.
+      for (const l of staged) {
+        const s = slots.get(l.source ?? "");
+        if (s !== undefined && s.received > 0 && s.lastAt < changedAt)
+          return false;
+      }
       const slot = slots.get(program);
-      return (
-        slot === undefined ||
-        slot.received === 0 ||
-        now - changedAt >= STALL_PERIODS * period
-      );
+      return slot === undefined || slot.received === 0;
     }
     return !leads(now);
   };
@@ -492,6 +504,9 @@ export function createMixerCore<F extends ICoreImage>(
     img.close();
     slot.pending = null;
     slot.out = false;
+  };
+  const uploadAll = (layers: readonly ILayer[]): void => {
+    for (const l of layers) upload(l.source);
   };
   /** L'image de la source à l'antenne, si elle peut ÊTRE la sortie. */
   const passable = (): F | null => {
@@ -608,8 +623,12 @@ export function createMixerCore<F extends ICoreImage>(
     const position = sw.position;
     upload(program);
     upload(preview);
-    for (const l of sw.layers) upload(l.source);
     scene.layers = sw.layers;
+    scene.sceneA = sceneOf(sw, program);
+    scene.sceneB = sceneOf(sw, position > 0 ? preview : null);
+    uploadAll(scene.layers);
+    uploadAll(scene.sceneA);
+    uploadAll(scene.sceneB);
     scene.a = program;
     scene.b = position > 0 ? preview : null;
     scene.kind = sw.transition;
@@ -677,19 +696,21 @@ export function createMixerCore<F extends ICoreImage>(
   /** Une image d'une source, à son instant `at` (ms) : arrivée, ou gardée jusque-là. */
   const accept = (id: string, slot: ISlot<F>, image: F, at: number): void => {
     watchdog.frame(id, sec(at));
-    if (screen !== null && id === sw.preview) {
+    const ready = screen !== null && shows(sw, sw.preview, id);
+    if (ready) {
       // L'écran PRÊT la montre à chaque image (pendant une transition aussi :
       // il montre l'entrante, comme un moniteur PRÊT de régie).
-      screen.upload(id, image, image.displayWidth, image.displayHeight);
-      screen.show(id);
+      screen?.upload(id, image, image.displayWidth, image.displayHeight);
+      if (id === sw.preview) showPreview();
+      else screenStale = true;
     }
-    if (!onScreen(id)) {
+    if (!onAir(sw, id)) {
       // Hors de l'image (la page n'en envoie qu'une par seconde, sauf à
       // l'écran PRÊT) : sa texture reste fraîche, une transition vers elle
       // ne part pas du noir.
       slot.lastAt = at;
       // La PRÊTE montrée à pleine cadence : une image par seconde au rendu principal.
-      if (screen !== null && id === sw.preview && at - slot.warmAt < WARM_MS) {
+      if (ready && at - slot.warmAt < WARM_MS) {
         image.close();
         return;
       }
@@ -746,6 +767,8 @@ export function createMixerCore<F extends ICoreImage>(
 
   const tick = (): void => {
     if (stopped) return;
+    // Aucun minuteur posé tant que le tic court : `arm` le repose à la fin.
+    timer = -1;
     const now = host.now();
     const late = now - next > period / 2;
     if (late) lateTicks++;
@@ -765,6 +788,7 @@ export function createMixerCore<F extends ICoreImage>(
     // tant qu'il dure, chaque tic redessine.
     if (sw.moving) dirty = true;
     watch(now);
+    if (screenStale) showPreview();
     let served = false;
     if (dirty && tickDraws(at)) {
       // L'horloge reprend la main (d'une source, ou après un long silence) :
@@ -876,6 +900,13 @@ export function createMixerCore<F extends ICoreImage>(
         image.close();
         return;
       }
+      // Le minuteur n'est pas venu : un fil dont le dessin dépasse la case ne
+      // fait plus que ses messages (Safari 27.2 : 70 minuteurs sur 300), et la
+      // transition ou le fondu en cours restait gelé. L'image bat le tic dû.
+      if (timer !== -1 && seen - next > period / 2) {
+        host.cancel(timer);
+        tick();
+      }
       if (when === undefined) {
         accept(id, slot, image, at - seen > FUTURE_MS ? seen : at);
         return;
@@ -931,6 +962,8 @@ export function createMixerCore<F extends ICoreImage>(
           return sw.setPreview(g.id);
         case "layers":
           return sw.setLayers(g.layers) === null;
+        case "compose":
+          return sw.compose(g.id, g.layers, now) === null;
         case "transition":
           sw.transition = g.kind;
           return true;
@@ -976,8 +1009,7 @@ export function createMixerCore<F extends ICoreImage>(
     preview(target) {
       if (stopped) return;
       screen = target;
-      shownPreview = sw.preview;
-      target?.show(shownPreview);
+      showPreview();
     },
     fault: (id) => faults.get(id) ?? null,
     renew() {

@@ -4,7 +4,9 @@
  * entière dans l'image de sortie à ses proportions (bandes noires au besoin),
  * mêlées par fondu, passage par le noir ou volet, puis le fondu au noir de
  * l'écran entier. Un seul dessin ; chaque calque en ajoute un (le même
- * programme, dans son seul rectangle) — rien quand il n'y en a pas.
+ * programme, dans son seul rectangle) — rien quand il n'y en a pas. Une
+ * composition se dessine de même, calque par calque ; pendant une transition
+ * seulement, dans une texture à elle, que la transition mêle comme une source.
  *
  * Les shaders sont en GLSL ES 1.00, que WebGL 2 accepte aussi : un GPU qui
  * n'a que WebGL 1 garde le mélangeur. Mêmes formules que `shareIn`
@@ -12,6 +14,7 @@
  */
 import type { ILayer } from "../../switcher/layers";
 import type { TransitionKind } from "../../switcher/switcher";
+import { fitRect, placeLayer } from "./place";
 
 type TGl = WebGL2RenderingContext | WebGLRenderingContext;
 
@@ -26,6 +29,9 @@ export interface IDraw {
   readonly position: number;
   /** Fondu au noir de l'écran, 0 … 1. */
   readonly black: number;
+  /** Les calques de `a` et de `b` quand ce sont des compositions ; vides : des sources. */
+  readonly sceneA: readonly ILayer[];
+  readonly sceneB: readonly ILayer[];
   /** Les calques, par-dessus (sous le fondu au noir), du dessous vers le dessus. */
   readonly layers: readonly ILayer[];
 }
@@ -107,75 +113,6 @@ const BLENDS: readonly (readonly [string, string])[] = [
   ],
 ];
 
-/**
- * Le rectangle d'une image de `w` × `h` (taille AFFICHÉE) posée entière dans
- * une sortie de `W` × `H`, centrée : (x0, y0, x1, y1) en part de la sortie.
- */
-export function fitRect(
-  w: number,
-  h: number,
-  W: number,
-  H: number,
-): readonly [number, number, number, number] {
-  if (!(w > 0 && h > 0 && W > 0 && H > 0)) return [0, 0, 1, 1];
-  const r = w / h / (W / H);
-  if (r >= 1) {
-    const k = 1 / r;
-    return [0, (1 - k) / 2, 1, (1 + k) / 2];
-  }
-  return [(1 - r) / 2, 0, (1 + r) / 2, 1];
-}
-
-const WHOLE = { x: 0, y: 0, w: 1, h: 1 } as const;
-const CENTER = { x: 0.5, y: 0.5 } as const;
-
-/**
- * Où dessiner un calque montrant une image de `w` × `h` dans une sortie de
- * `W` × `H`, écrit sans rien allouer (il se dessine à chaque image) :
- * `px` reçoit sa place (x, y, largeur, hauteur) en pixels, l'origine en BAS à
- * gauche (WebGL) ; `r`, le rectangle de l'image ENTIÈRE en part de cette place
- * — plus grand qu'elle quand l'image est coupée (`crop`, `cover`). Les bords
- * sont arrondis, pas les tailles : deux cases voisines se touchent.
- */
-export function placeLayer(
-  l: ILayer,
-  w: number,
-  h: number,
-  W: number,
-  H: number,
-  px: [number, number, number, number],
-  r: Float32Array,
-): void {
-  const crop = l.crop ?? WHOLE;
-  const align = l.align ?? CENTER;
-  const cw = crop.w * w;
-  const ch = crop.h * h;
-  const bw = l.rect.w * W;
-  const bh = l.rect.h * H;
-  const kx = bw / cw;
-  const ky = bh / ch;
-  const k = l.fit === "cover" ? Math.max(kx, ky) : Math.min(kx, ky);
-  // Ce qu'on voit de l'image, en points de la sortie, puis en part de l'image.
-  const iw = Math.min(bw, cw * k);
-  const ih = Math.min(bh, ch * k);
-  const x = l.rect.x * W + (bw - iw) * align.x;
-  const y = l.rect.y * H + (bh - ih) * align.y;
-  const left = Math.round(x);
-  const bottom = Math.round(y + ih);
-  px[0] = left;
-  px[1] = H - bottom;
-  px[2] = Math.max(1, Math.round(x + iw) - left);
-  px[3] = Math.max(1, bottom - Math.round(y));
-  const u = iw / k / w;
-  const v = ih / k / h;
-  const u0 = crop.x + (crop.w - u) * align.x;
-  const v0 = crop.y + (crop.h - v) * align.y;
-  r[0] = -u0 / u;
-  r[1] = -v0 / v;
-  r[2] = (1 - u0) / u;
-  r[3] = (1 - v0) / v;
-}
-
 interface ITexture {
   readonly tex: WebGLTexture;
   width: number;
@@ -199,6 +136,11 @@ const fitInto = (
   into[3] = r[3];
 };
 const FULL = new Float32Array([0, 0, 1, 1]);
+/** Une texture DESSINÉE a sa première ligne en bas : lue à l'envers. */
+const FLIP = new Float32Array([0, 1, 1, 0]);
+/** Les textures des deux compositions d'une transition, parmi celles des sources. */
+const BAKED_A = "\0a";
+const BAKED_B = "\0b";
 
 /** Le programme d'une transition et les lieux de ses uniformes, refaits à chaque (re)création du contexte. */
 interface IProgram {
@@ -251,6 +193,7 @@ export function createRenderer(
   const programs = new Map<string, IProgram>();
   let black: WebGLTexture | null = null;
   let quad: WebGLBuffer | null = null;
+  let target: WebGLFramebuffer | null = null;
   const textures = new Map<string, ITexture>();
   /** La place d'un calque et le rectangle de son image, réécrits à chaque dessin. */
   const place: [number, number, number, number] = [0, 0, 0, 0];
@@ -273,6 +216,27 @@ export function createRenderer(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+
+  /** Une texture à elle : ces points, ou de la place où dessiner (`null`). */
+  const blank = (
+    width: number,
+    height: number,
+    points: Uint8Array | null,
+  ): WebGLTexture => {
+    const t = newTexture();
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      width,
+      height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      points,
+    );
     return t;
   };
 
@@ -336,18 +300,7 @@ export function createRenderer(
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     // Un calque translucide sur ce qui est déjà dessiné.
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    black = newTexture();
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      1,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      new Uint8Array([0, 0, 0, 255]),
-    );
+    black = blank(1, 1, new Uint8Array([0, 0, 0, 255]));
     gl.viewport(0, 0, canvas.width, canvas.height);
   };
   init();
@@ -356,6 +309,7 @@ export function createRenderer(
     // Annoncer qu'on attend le retour du contexte (WebGL §5.15.2).
     e.preventDefault();
     lost = true;
+    target = null;
     textures.clear();
   };
   const onRestored = (): void => {
@@ -376,6 +330,81 @@ export function createRenderer(
     gl.bindTexture(gl.TEXTURE_2D, t === undefined ? black : t.tex);
     gl.uniform4fv(rect, t === undefined ? FULL : t.rect);
     gl.uniform1f(has, t === undefined ? 0 : 1);
+  };
+
+  const forget = (id: string): void => {
+    const t = textures.get(id);
+    if (t === undefined) return;
+    textures.delete(id);
+    if (!lost) gl.deleteTexture(t.tex);
+  };
+
+  /** Des calques sur ce qui est déjà dessiné : le programme du fondu, une image seule, dans la place de chacun. */
+  const lay = (
+    mix: IProgram,
+    layers: readonly ILayer[],
+    dark: number,
+  ): void => {
+    if (layers.length === 0) return;
+    gl.useProgram(mix.program);
+    // Jamais lue (avancement 0), mais liée, elle pourrait être la texture où l'on dessine.
+    bind(1, null, mix.rb, mix.hb);
+    gl.uniform1f(mix.p, 0);
+    gl.uniform1f(mix.black, dark);
+    for (const l of layers) {
+      const t = l.source === null ? undefined : textures.get(l.source);
+      // Rien reçu de cette source : on voit ce qu'il y a dessous.
+      if (l.opacity === 0 || (l.source !== null && !((t?.width ?? 0) > 0)))
+        continue;
+      placeLayer(
+        l,
+        t?.width ?? canvas.width,
+        t?.height ?? canvas.height,
+        canvas.width,
+        canvas.height,
+        place,
+        whole,
+      );
+      gl.viewport(place[0], place[1], place[2], place[3]);
+      bind(0, l.source, mix.ra, mix.ha);
+      gl.uniform4fv(mix.ra, whole);
+      if (l.opacity < 1) {
+        gl.enable(gl.BLEND);
+        gl.uniform1f(mix.opacity, l.opacity);
+      }
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (l.opacity < 1) {
+        gl.disable(gl.BLEND);
+        gl.uniform1f(mix.opacity, 1);
+      }
+    }
+  };
+
+  /** Dessine une composition dans la texture `key`, faite au premier besoin. */
+  const bake = (
+    mix: IProgram,
+    key: string,
+    layers: readonly ILayer[],
+  ): string => {
+    const { width, height } = canvas;
+    let t = textures.get(key);
+    if (t === undefined) {
+      t = { tex: blank(width, height, null), width, height, rect: FLIP };
+      textures.set(key, t);
+    }
+    target ??= gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      t.tex,
+      0,
+    );
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    lay(mix, layers, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return key;
   };
 
   return {
@@ -437,12 +466,7 @@ export function createRenderer(
       }
     },
     has: (id) => textures.has(id),
-    forget(id) {
-      const t = textures.get(id);
-      if (t === undefined) return;
-      textures.delete(id);
-      if (!lost) gl.deleteTexture(t.tex);
-    },
+    forget,
     define(kind, blend) {
       if (blends.has(kind)) return `nom pris : « ${kind} »`;
       if (!lost)
@@ -457,46 +481,24 @@ export function createRenderer(
     draw(d) {
       const mix = programs.get("mix");
       if (lost || mix === undefined) return;
-      const u = d.b === null ? mix : (programs.get(d.kind) ?? mix);
+      const { b, sceneA, sceneB } = d;
+      if (b === null) {
+        forget(BAKED_A);
+        forget(BAKED_B);
+      }
+      const from =
+        b !== null && sceneA.length > 0 ? bake(mix, BAKED_A, sceneA) : d.a;
+      const to = sceneB.length > 0 ? bake(mix, BAKED_B, sceneB) : b;
+      const u = b === null ? mix : (programs.get(d.kind) ?? mix);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.useProgram(u.program);
-      bind(0, d.a, u.ra, u.ha);
-      bind(1, d.b, u.rb, u.hb);
-      gl.uniform1f(u.p, d.b === null ? 0 : d.position);
+      bind(0, from, u.ra, u.ha);
+      bind(1, to, u.rb, u.hb);
+      gl.uniform1f(u.p, b === null ? 0 : d.position);
       gl.uniform1f(u.black, d.black);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      if (d.layers.length === 0) return;
-      // Le même programme, une image seule, dans la place de chaque calque.
-      gl.useProgram(mix.program);
-      gl.uniform1f(mix.p, 0);
-      gl.uniform1f(mix.black, d.black);
-      for (const l of d.layers) {
-        const t = l.source === null ? undefined : textures.get(l.source);
-        // Rien reçu de cette source : on voit ce qu'il y a dessous.
-        if (l.opacity === 0 || (l.source !== null && !((t?.width ?? 0) > 0)))
-          continue;
-        placeLayer(
-          l,
-          t?.width ?? canvas.width,
-          t?.height ?? canvas.height,
-          canvas.width,
-          canvas.height,
-          place,
-          whole,
-        );
-        gl.viewport(place[0], place[1], place[2], place[3]);
-        bind(0, l.source, mix.ra, mix.ha);
-        gl.uniform4fv(mix.ra, whole);
-        if (l.opacity < 1) {
-          gl.enable(gl.BLEND);
-          gl.uniform1f(mix.opacity, l.opacity);
-        }
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        if (l.opacity < 1) {
-          gl.disable(gl.BLEND);
-          gl.uniform1f(mix.opacity, 1);
-        }
-      }
+      if (b === null) lay(mix, sceneA, d.black);
+      lay(mix, d.layers, d.black);
     },
     destroy() {
       canvas.removeEventListener("webglcontextlost", onLost);
@@ -505,6 +507,7 @@ export function createRenderer(
         for (const t of textures.values()) gl.deleteTexture(t.tex);
         if (black !== null) gl.deleteTexture(black);
         if (quad !== null) gl.deleteBuffer(quad);
+        if (target !== null) gl.deleteFramebuffer(target);
         for (const u of programs.values()) gl.deleteProgram(u.program);
       }
       textures.clear();

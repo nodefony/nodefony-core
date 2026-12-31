@@ -120,6 +120,7 @@ import { MediaGraphError, checkPatch } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
+  IBusTwin,
   IConnection,
   IInlet,
   IOutlet,
@@ -140,7 +141,9 @@ import {
 import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
 import { afvBetween } from "./afv";
 import type { IAfv } from "./afv";
-import { createInsertRack } from "./inserts";
+import type { IAligner } from "./align";
+import { createInsertPoint } from "./insertPoint";
+import type { IInsertDelays } from "./insertPoint";
 import type { IInsertPath, IInsertRack, IInsertRackHost } from "./inserts";
 import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
@@ -739,6 +742,8 @@ export interface IConsole {
    * @throws MediaGraphError `unknown` : ni une tranche, ni un de ces bus
    */
   inserts(id: string): IInsertRack;
+  /** Ce que les inserts retardent, et qui attend qui. */
+  readonly delays: IInsertDelays;
   /** Les sorties (ADR D25), mix-minus compris. */
   readonly outputs: readonly IConsoleOutput[];
   /**
@@ -1091,11 +1096,131 @@ export function createConsole(
   /** Un bus qui change de canaux avec le mode d'écoute : le master, un sous-groupe. */
   const mixBus = (id: string): IBus | undefined =>
     id === MASTER_BUS ? master : groups.get(id);
-  /** Rend les inserts d'un point qui s'en va. */
+  /** Rend les inserts d'un point qui s'en va, et ce qu'on a dit de son retard. */
   const dropInserts = (id: string): void => {
     racks.get(id)?.host.dispose();
     racks.delete(id);
+    rules.live.delete(id);
+    rules.returns.delete(id);
   };
+  /** Qui attend qui (`IInsertDelays`) : lu par le rattrapage, une fois chargé. */
+  const rules = {
+    on: true,
+    live: new Set<string>(),
+    returns: new Map<string, string>(),
+  };
+  const delayWatchers = new Set<() => void>();
+  let align: IAligner | null = null;
+  /** Les câbles posés à la main (le rendu stéréo parallèle), comme ceux du graphe. */
+  const ties = new Map<
+    AudioNode,
+    { owner: string; point: string; to: IInlet; dest: AudioNode }
+  >();
+  const tie = (from: AudioNode, owner: string, bus: string, to: IInlet) => {
+    const dest = align?.landing(owner, bus, to) ?? to.input;
+    from.connect(dest);
+    ties.set(from, { owner, point: bus, to, dest });
+  };
+  const untie = (from: AudioNode): void => {
+    ties.delete(from);
+    from.disconnect();
+  };
+  /** Le code des inserts, et ce qui fait attendre les autres chemins. */
+  const loadRack = async (
+    id: string,
+    check: () => void,
+    spliced: () => void,
+  ): Promise<IInsertRackHost> => {
+    const { createAligner, createInsertRack } = await import("./inserts").catch(
+      (error: unknown) => {
+        throw refused(`inserts non chargés : ${String(error)}`);
+      },
+    );
+    if (align === null) {
+      const a = createAligner({
+        context: ctx,
+        realtime,
+        rules,
+        wires: () => graph.wires,
+        sums: (to) =>
+          to === MASTER_BUS ||
+          to === SOLO_BUS ||
+          groups.has(to) ||
+          auxes.has(to) ||
+          minus.has(to),
+        relay() {
+          graph.follow(a);
+          for (const [from, t] of ties) {
+            const dest = a.landing(t.owner, t.point, t.to);
+            if (dest === t.dest) continue;
+            from.connect(dest);
+            from.disconnect(t.dest);
+            t.dest = dest;
+          }
+        },
+        atTime: (due, act) => {
+          atTime(() => align === a, due, act);
+        },
+        tell: tellDelays,
+      });
+      align = a;
+    }
+    return createInsertRack(ctx, check, spliced, align, id);
+  };
+  const tellDelays = (): void => {
+    for (const run of delayWatchers) run();
+  };
+  /** Un réglage de plus : les chemins se remettent d'accord. */
+  const ruled = (): void => {
+    align?.changed();
+    tellDelays();
+  };
+  const reached = (id: string): number => align?.out(id) ?? 0;
+  const delays: IInsertDelays = {
+    get on() {
+      return rules.on;
+    },
+    enable(on) {
+      rules.on = on;
+      ruled();
+    },
+    get live() {
+      return [...rules.live];
+    },
+    setLive(id, on) {
+      if (!channels.has(id)) throw missing(id);
+      if (on) rules.live.add(id);
+      else rules.live.delete(id);
+      ruled();
+    },
+    returnOf(id, auxId) {
+      if (!channels.has(id)) throw missing(id);
+      if (auxId === null) rules.returns.delete(id);
+      else if (!auxes.has(auxId)) throw missing(auxId);
+      else rules.returns.set(id, auxId);
+      ruled();
+    },
+    at(id) {
+      const output = outputs.get(id)?.output;
+      if (output === undefined) return reached(id);
+      const { source } = output;
+      const from =
+        typeof source !== "string"
+          ? id
+          : source === MONITOR_SOURCE
+            ? MASTER_BUS
+            : source;
+      return reached(from) + output.delayMs / 1000;
+    },
+    onChange(run) {
+      delayWatchers.add(run);
+      return () => {
+        delayWatchers.delete(run);
+      };
+    },
+  };
+  const missing = (id: string): MediaGraphError =>
+    new MediaGraphError("unknown", `« ${id} » inconnu`);
   let monitor: MonitorSource = "master";
   let soloing = false;
   /** L'écoute avant de prendre (`audition`). */
@@ -2158,9 +2283,13 @@ export function createConsole(
    * Un point AFL, vu du graphe : le fader, ou la sortie des inserts — deux
    * points, deux noms : passer de l'un à l'autre est un fondu croisé.
    */
-  const aflAt = (id: string, output: AudioNode, bare: AudioNode): IOutlet => ({
-    id: output === bare ? `${id}:afl` : `${id}:afl:inserts`,
-    output,
+  const aflAt = (
+    owner: string,
+    { id, postFader, input }: IBus | IBusTwin,
+  ): IOutlet => ({
+    id: postFader === input ? `${id}:afl` : `${id}:afl:inserts`,
+    output: postFader,
+    owner,
   });
   /** Retire les câbles AFL de ce bus (ou de ce jumeau). */
   const dropAfl = (id: string): void => {
@@ -2168,16 +2297,14 @@ export function createConsole(
     graph.isolate(`${id}:afl:inserts`);
   };
   /** Le point AFL d'un sous-groupe ou d'un auxiliaire. */
-  const afl = (bus: IBus): IOutlet => aflAt(bus.id, bus.postFader, bus.input);
+  const afl = (bus: IBus): IOutlet => aflAt(bus.id, bus);
   /**
    * L'écoute AFL d'un bus : celle de son jumeau stéréo quand le rendu
    * parallèle est ouvert (un sous-groupe y est stéréo, le bus de solo aussi).
    */
   const aflOf = (bus: IBus): IOutlet => {
     const twin = twinsOn && groups.has(bus.id) ? bus.twin : null;
-    return twin === null
-      ? afl(bus)
-      : aflAt(twin.id, twin.postFader, twin.input);
+    return aflAt(bus.id, twin ?? bus);
   };
   /** La sortie d'un étage branché sur `from`, sous un nom neuf ; sans étage, `bare`. */
   const staged = (
@@ -2188,7 +2315,11 @@ export function createConsole(
   ): IOutlet => {
     if (stage === null) return bare;
     from.connect(stage.input);
-    return { id: `${name}${++serial}`, output: stage.output };
+    return {
+      id: `${name}${++serial}`,
+      output: stage.output,
+      owner: bare.owner ?? bare.id,
+    };
   };
   /**
    * Fondu croisé de `was` à `now`, vers chaque cible (D5). `delayS` : la
@@ -2444,7 +2575,8 @@ export function createConsole(
     if (twinsOn) return;
     twinsOn = true;
     const top = master.openTwin();
-    for (const g of groups.values()) g.openTwin().output.connect(top.input);
+    for (const g of groups.values())
+      tie(g.openTwin().output, g.id, MASTER_BUS, top);
     for (const t of twinners.values()) t.open();
     for (const [id, r] of racks) twinInserts(id, r);
     for (const o of outputs.values()) o.retarget?.();
@@ -2469,7 +2601,10 @@ export function createConsole(
         r.twin = null;
       }
       master.closeTwin();
-      for (const g of groups.values()) g.closeTwin();
+      for (const g of groups.values()) {
+        if (g.twin !== null) untie(g.twin.output);
+        g.closeTwin();
+      }
     };
     // Toujours après le fondu : une écoute AFL (même celle qu'on vient de
     // lever) quitte le jumeau en fondu, il reste le temps qu'elle finisse.
@@ -2539,9 +2674,24 @@ export function createConsole(
         if (to.id === from.id) return;
         // Deux câbles directs, dans le même bloc : aucun fondu, et rien à
         // fondre — les deux portent le même son à cet instant.
-        graph.connect(to, bus, { fixed: true });
-        graph.disconnect(from, bus);
+        // Sauf quand un insert retarde : le jumeau neuf n'a pas encore de son
+        // dans ses attentes. La bascule se fait alors au fond d'un creux.
+        const was = from;
         from = to;
+        const move = (): void => {
+          graph.connect(to, bus, { fixed: true });
+          graph.disconnect(was, bus);
+        };
+        if (!realtime || !twinsOn || reached(source.id) === 0) {
+          move();
+          return;
+        }
+        bus.dip(2 * LISTEN_DIP_S);
+        atTime(
+          () => from === to && outputs.has(id),
+          ctx.currentTime + LISTEN_DIP_S,
+          move,
+        );
       };
       syncTwins();
       entry.retarget();
@@ -2701,8 +2851,13 @@ export function createConsole(
       if (strip !== null && duckGain !== null) strip.output.connect(duckGain);
       const out: IOutlet =
         strip === null
-          ? { id: `${id}:tranche`, output: gate ?? source.output }
-          : { id: `${id}:tranche`, output: duckGain ?? strip.output, kind };
+          ? { id: `${id}:tranche`, output: gate ?? source.output, owner: id }
+          : {
+              id: `${id}:tranche`,
+              output: duckGain ?? strip.output,
+              kind,
+              owner: id,
+            };
       graph.connect(
         source,
         {
@@ -2733,10 +2888,12 @@ export function createConsole(
       const tap: Record<SoloMode, IOutlet> = {
         pfl: {
           id: `${id}:pfl`,
+          owner: id,
           output: fold(strip === null ? source.output : strip.preFader),
         },
         afl: {
           id: `${id}:afl`,
+          owner: id,
           output: fold(
             strip === null ? (level ?? source.output) : strip.postFader,
           ),
@@ -2747,7 +2904,11 @@ export function createConsole(
       const post: IOutlet =
         named === null
           ? out
-          : { id: `${id}:tranche:stéréo`, output: fold(out.output) };
+          : {
+              id: `${id}:tranche:stéréo`,
+              output: fold(out.output),
+              owner: id,
+            };
       posts.set(id, post);
       const state: IChannelState = {
         gainDb: 0,
@@ -2918,7 +3079,7 @@ export function createConsole(
         const c = ctx.createGain();
         c.gain.value = glide ? 0 : 1;
         feed.gain.connect(c);
-        c.connect(twin.input);
+        tie(c, id, busId, twin);
         if (glide) rampTo(ctx, c.gain, 1);
         feed.cables.set(busId, c);
       };
@@ -2940,7 +3101,7 @@ export function createConsole(
         unplug(post.output, f.pan ?? f.gain);
         f.pan?.disconnect();
         f.gain.disconnect();
-        for (const c of f.cables.values()) c.disconnect();
+        for (const c of f.cables.values()) untie(c);
       };
       /** Les entrées remplacées, en fondu (hors ligne, elles restent, à zéro). */
       const fading = new Set<ITwinFeed>();
@@ -2976,7 +3137,9 @@ export function createConsole(
           if (c === undefined) return;
           feed.cables.delete(busId);
           rampTo(ctx, c.gain, 0);
-          afterFade(() => c.disconnect());
+          afterFade(() => {
+            untie(c);
+          });
         },
       };
       twinners.set(id, twinner);
@@ -3353,7 +3516,8 @@ export function createConsole(
       groups.set(id, bus);
       graph.connect(bus, master, { fixed: true });
       const top = master.twin;
-      if (twinsOn && top !== null) bus.openTwin().output.connect(top.input);
+      if (twinsOn && top !== null)
+        tie(bus.openTwin().output, id, MASTER_BUS, top);
       return bus;
     },
 
@@ -3364,7 +3528,8 @@ export function createConsole(
       const bus = mix ?? auxes.get(id);
       if (bus !== undefined) {
         // Un solo AFL en cours passe de la sortie du fader à celle des inserts.
-        const host = createInsertRack(ctx, () => undefined, reAfl);
+        const free = (): void => undefined;
+        const host = createInsertPoint(free, () => loadRack(id, free, reAfl));
         const path = host.path(
           bus.channels,
           mix === undefined ? "speakers" : bed(),
@@ -3386,14 +3551,14 @@ export function createConsole(
           `tranche ou bus « ${id} » inconnu`,
         );
       const strip = strips.get(id);
-      const host = createInsertRack(ctx, () => {
+      const check = (): void => {
         assertAllowed(source.kind, "insert");
         if (strip?.insertAt === undefined)
-          throw new MediaGraphError(
-            "unsupported",
-            "cette fabrique de tranche ne porte pas d'insert",
-          );
-      });
+          throw refused("cette fabrique de tranche ne porte pas d'insert");
+      };
+      const host = createInsertPoint(check, () =>
+        loadRack(id, check, () => undefined),
+      );
       const { output: named } = source.layout;
       host.path(
         kit !== null && (named === "5.1" || named === "7.1")
@@ -3405,6 +3570,8 @@ export function createConsole(
       racks.set(id, { host, main: null, twin: null });
       return host.rack;
     },
+
+    delays,
 
     get outputs() {
       return [...outputs.values()].map((o) => o.output);
@@ -3607,6 +3774,10 @@ export function createConsole(
       // Les rendez-vous d'un changement de mode en cours n'ont plus d'objet.
       modeGeneration++;
       patchGeneration++;
+      align?.close();
+      align = null;
+      graph.follow(null);
+      delayWatchers.clear();
       if (sleepers.size > 0) {
         sleepers.clear();
         ctx.removeEventListener("statechange", wake);

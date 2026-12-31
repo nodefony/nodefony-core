@@ -16,7 +16,7 @@ import { layersRefusal } from "./layers";
 import type { ILayer, LayersRefusal } from "./layers";
 import { TRANSITIONS, validShares } from "./transitions";
 import type { TransitionShares } from "./transitions";
-import { afvGainIn, clamp01, shareIn, tallyIn } from "./view";
+import { afvGainIn, clamp01, fade, shareIn, tallyIn } from "./view";
 
 export {
   AFV_POINTS,
@@ -119,6 +119,8 @@ export interface ISwitcherState {
   readonly preview: string | null;
   /** Les calques posés sur l'antenne, du dessous vers le dessus ; un tableau neuf à chaque changement. */
   readonly layers: readonly ILayer[];
+  /** Les compositions, par nom : des sources faites de calques. Une table neuve à chaque changement. */
+  readonly scenes: ReadonlyMap<string, readonly ILayer[]>;
   /** Avancement de la transition en cours, 0 … 1 (0 : aucune). */
   readonly position: number;
   /** Position du levier dans sa course, 0 (haut) … 1 (bas). */
@@ -157,10 +159,25 @@ export interface ISwitcherState {
   readonly armed: readonly IArmed[];
 }
 
+const refuse = (why: string, what: string | number): never => {
+  throw new RangeError(`transition, ${why} : « ${what} »`);
+};
+
+/** Un abonnement ; rend de quoi s'en défaire. */
+const listen = <T>(to: Set<T>, listener: T): (() => void) => {
+  to.add(listener);
+  return () => to.delete(listener);
+};
+
+const tell = <T>(to: ReadonlySet<(e: T) => void>, e: T): void => {
+  for (const listener of to) listener(e);
+};
+
 export class Switcher {
   #program: string | null = null;
   #preview: string | null = null;
   #layers: readonly ILayer[] = [];
+  #scenes: ReadonlyMap<string, readonly ILayer[]> = new Map();
   #position = 0;
   #direction: 1 | -1 = 1;
   /** AUTO : l'avancement au départ et son instant (NaN : aucun AUTO). */
@@ -189,8 +206,7 @@ export class Switcher {
   }
 
   static #duration(s: number): number {
-    if (!Number.isFinite(s) || s <= 0)
-      throw new RangeError(`durée de transition invalide : ${String(s)}`);
+    if (!(s > 0 && s < Infinity)) refuse("durée invalide", s);
     return s;
   }
 
@@ -216,14 +232,20 @@ export class Switcher {
   remove(id: string, now: number): void {
     if (!this.#sources.delete(id)) return;
     const involved = this.#program === id || this.#preview === id;
-    // Un AUTO parti est une transition dès son instant, même à la position 0.
-    if (involved && (this.#position > 0 || this.#autoOn())) this.#reset();
+    if (involved && this.#busy()) this.#reset();
     if (this.#program === id) {
       this.#program = null;
       this.#since = now;
     }
     if (this.#preview === id) this.#preview = null;
     this.#unlay((l) => l.source === id);
+    // Une composition part, ou perd la case de la source partie.
+    if (this.#scenes.size > 0)
+      this.#scenes = new Map(
+        [...this.#scenes]
+          .filter(([scene]) => scene !== id)
+          .map(([scene, l]) => [scene, l.filter((x) => x.source !== id)]),
+      );
     this.#drop((a) => a.to === id, "void", now);
     this.#emit();
   }
@@ -236,14 +258,7 @@ export class Switcher {
 
   /** Met une source en PRÊT. Refusé pendant une transition, et pour la source à l'antenne. */
   setPreview(id: string): boolean {
-    // Un AUTO parti est une transition dès son instant, même à la position 0.
-    if (
-      !this.#sources.has(id) ||
-      id === this.#program ||
-      this.#position > 0 ||
-      this.#autoOn()
-    )
-      return false;
+    if (!this.#free(id) || this.#busy()) return false;
     if (this.#preview === id) return true;
     this.#preview = id;
     this.#emit();
@@ -258,15 +273,41 @@ export class Switcher {
    * change rien, et sa raison est rendue ; acceptée : `null`.
    */
   setLayers(layers: readonly ILayer[]): LayersRefusal | null {
-    const refusal = layersRefusal(
-      layers,
-      (id) => this.#sources.has(id),
-      this.#program,
-    );
+    const refusal = layersRefusal(layers, this.#isSource, this.#program);
     if (refusal !== null) return refusal;
-    if (layers.length === 0 && this.#layers.length === 0) return null;
-    this.#layers = [...layers];
-    this.#emit();
+    if (layers.length + this.#layers.length > 0) {
+      this.#layers = [...layers];
+      this.#emit();
+    }
+    return null;
+  }
+
+  readonly #isSource = (id: string): boolean =>
+    this.#sources.has(id) && !this.#scenes.has(id);
+
+  /**
+   * Une COMPOSITION : une source faite de calques (`layoutLayers`), sur du
+   * noir. Elle entre comme une source, se met en PRÊT, se coupe, se fond et
+   * s'arme comme elle. Redonnée, sa liste est remplacée — aussitôt, si elle
+   * est à l'antenne : pour passer d'une disposition à une autre par une
+   * transition, composer la seconde sous un autre nom. `null` la retire. Refusée (rien
+   * ne change) : la raison ; `id` aussi pour un nom vide ou celui d'une source.
+   */
+  compose(
+    id: string,
+    layers: readonly ILayer[] | null,
+    now: number,
+  ): LayersRefusal | null {
+    if (id === "" || this.#isSource(id)) return "id";
+    if (layers === null) {
+      this.remove(id, now);
+      return null;
+    }
+    const refusal = layersRefusal(layers, this.#isSource, null);
+    if (refusal !== null) return refusal;
+    this.#scenes = new Map(this.#scenes).set(id, [...layers]);
+    if (this.#sources.has(id)) this.#emit();
+    else this.add(id, now);
     return null;
   }
 
@@ -283,9 +324,9 @@ export class Switcher {
 
   /** CUT direct sur une source : PRÊT, puis CUT. */
   cutTo(id: string, now: number): boolean {
-    if (id === this.#program || !this.#sources.has(id)) return false;
+    if (!this.#free(id)) return false;
     this.#override(now);
-    if (this.#position > 0 || this.#autoOn()) this.cut(now);
+    if (this.#busy()) this.cut(now);
     return this.setPreview(id) && this.cut(now);
   }
 
@@ -331,17 +372,13 @@ export class Switcher {
    */
   define(kind: string, shares: TransitionShares): void {
     if (kind === "" || kind === "cut" || this.#known.has(kind))
-      throw new RangeError(`nom de transition pris : « ${kind} »`);
-    if (!validShares(shares))
-      throw new RangeError(`parts de transition invalides : « ${kind} »`);
+      refuse("nom pris", kind);
+    if (!validShares(shares)) refuse("parts invalides", kind);
     this.#known.set(kind, shares);
   }
 
   #sharesOf(kind: TransitionKind): TransitionShares {
-    const shares = this.#known.get(kind);
-    if (shares === undefined)
-      throw new RangeError(`transition inconnue : « ${kind} »`);
-    return shares;
+    return this.#known.get(kind) ?? refuse("inconnue", kind);
   }
 
   /** La transition d'AUTO et du levier ; `RangeError` si elle est inconnue. */
@@ -364,13 +401,7 @@ export class Switcher {
     this.#durationS = Switcher.#duration(s);
     if (this.#armed.some((a) => !Number.isNaN(a.end)))
       this.#armed = this.#armed.reduce<readonly IArmed[]>(
-        (list, a) =>
-          Switcher.#insert(
-            list,
-            Number.isNaN(a.end)
-              ? a
-              : { ...a, at: this.#startOf(a.gesture, a.end) },
-          ),
+        (list, a) => this.#insert(list, a),
         [],
       );
     this.#emit();
@@ -391,9 +422,7 @@ export class Switcher {
     let changed = this.#tickBlack(now);
     // Les gestes armés échus partent ici : sur l'instant de CETTE image (la
     // coupe tombe entre deux images), un AUTO depuis son propre instant.
-    const first = this.#armed.at(0);
-    if (first !== undefined && first.at <= now + INSTANT_EPS)
-      changed = this.#fire(now) || changed;
+    changed = this.#fire(now) || changed;
     if (this.#autoOn()) {
       const from = this.#autoFrom;
       const end = this.#autoSince + (1 - from) * this.#durationS;
@@ -420,6 +449,10 @@ export class Switcher {
   get layers(): readonly ILayer[] {
     return this.#layers;
   }
+  /** Les compositions, par nom. */
+  get scenes(): ReadonlyMap<string, readonly ILayer[]> {
+    return this.#scenes;
+  }
   /** Avancement de la transition en cours, 0 … 1. */
   get position(): number {
     return this.#position;
@@ -438,11 +471,11 @@ export class Switcher {
    * ne le lui dit plus pendant le mouvement.
    */
   get moving(): boolean {
-    return this.#autoOn() || this.#black !== (this.#toBlack ? 1 : 0);
+    return this.#autoOn() || this.#fading();
   }
   /** Une transition est en cours (levier entre ses bouts, ou AUTO). */
   get transitioning(): boolean {
-    return this.#autoOn() || (this.#position > 0 && this.#position < 1);
+    return this.#busy();
   }
 
   // ── Les gestes datés (ADR D18) ──────────────────────────────
@@ -463,22 +496,15 @@ export class Switcher {
     options: IArmOptions = {},
   ): boolean {
     const to = options.to ?? this.#preview;
-    if (
-      !Number.isFinite(at) ||
-      to === null ||
-      !this.#sources.has(to) ||
-      to === this.#program
-    )
-      return false;
+    if (!Number.isFinite(at) || to === null || !this.#free(to)) return false;
     const others = this.#armed.filter((a) => a.name !== name);
     if (others.length >= ARMED_MAX) return false;
-    const end = options.end === true ? at : Number.NaN;
-    this.#armed = Switcher.#insert(others, {
+    this.#armed = this.#insert(others, {
       name,
       gesture,
       to,
-      at: Number.isNaN(end) ? at : this.#startOf(gesture, end),
-      end,
+      at,
+      end: options.end === true ? at : Number.NaN,
     });
     this.#emit();
     return true;
@@ -486,13 +512,13 @@ export class Switcher {
 
   /** Désarme le geste `name` (`null` : tous) ; faux s'il n'y en avait pas. */
   disarm(name: string | null, now: number): boolean {
-    const n = this.#drop(
+    const some = this.#drop(
       (a) => name === null || a.name === name,
       "disarmed",
       now,
     );
-    if (n > 0) this.#emit();
-    return n > 0;
+    if (some) this.#emit();
+    return some;
   }
 
   /** Les gestes armés, par départ. */
@@ -524,6 +550,7 @@ export class Switcher {
       program: this.#program,
       preview: this.#preview,
       layers: this.#layers,
+      scenes: this.#scenes,
       position: this.#position,
       lever: this.#direction === 1 ? this.#position : 1 - this.#position,
       direction: this.#direction,
@@ -561,20 +588,17 @@ export class Switcher {
 
   /** Chaque changement d'état ; rend de quoi se désabonner. */
   onChange(listener: (s: ISwitcherState) => void): () => void {
-    this.#changes.add(listener);
-    return () => this.#changes.delete(listener);
+    return listen(this.#changes, listener);
   }
 
   /** Chaque prise d'antenne ; rend de quoi se désabonner. */
   onTake(listener: (t: ITake) => void): () => void {
-    this.#takes.add(listener);
-    return () => this.#takes.delete(listener);
+    return listen(this.#takes, listener);
   }
 
   /** La fin de chaque geste armé (parti, désarmé, débordé, sans objet) ; rend de quoi se désabonner. */
   onArmedEnd(listener: (e: IArmedEnd) => void): () => void {
-    this.#ends.add(listener);
-    return () => this.#ends.delete(listener);
+    return listen(this.#ends, listener);
   }
 
   // ── Le dedans ───────────────────────────────────────────────
@@ -591,14 +615,18 @@ export class Switcher {
     this.#reset();
     this.#since = now;
     this.#emit();
-    const take: ITake = { from, to: this.#program, at: now, by };
-    for (const l of this.#takes) l(take);
+    tell(this.#takes, { from, to: this.#program, at: now, by });
   }
 
   /** Retire les calques que `which` désigne. */
   #unlay(which: (l: ILayer) => boolean): void {
     if (this.#layers.some(which))
       this.#layers = this.#layers.filter((l) => !which(l));
+  }
+
+  /** Une source qui peut passer à l'antenne : connue, pas déjà dessus. */
+  #free(id: string): boolean {
+    return id !== this.#program && this.#sources.has(id);
   }
 
   #reset(): void {
@@ -610,30 +638,39 @@ export class Switcher {
     return !Number.isNaN(this.#autoSince);
   }
 
-  /** Le départ d'un geste calé sur sa fin : un AUTO dure ce qu'il dure, une coupe est instantanée. */
-  #startOf(gesture: DatedGesture, end: number): number {
-    return gesture === "auto" ? end - this.#durationS : end;
+  /** Une transition joue. Un AUTO parti en est une dès son instant, même à la position 0. */
+  #busy(): boolean {
+    return this.#position > 0 || this.#autoOn();
   }
 
-  /** La file avec `a` à sa place (par départ ; à départ égal, après les autres). */
-  static #insert(list: readonly IArmed[], a: IArmed): readonly IArmed[] {
-    let i = list.length;
-    while (i > 0 && (list.at(i - 1)?.at ?? -Infinity) > a.at) i--;
-    return [...list.slice(0, i), a, ...list.slice(i)];
+  /**
+   * La file avec `armed` à sa place (par départ ; à départ égal, après les
+   * autres). Calé sur sa fin, son départ s'en déduit : un AUTO dure ce qu'il
+   * dure, une coupe est instantanée.
+   */
+  #insert(list: readonly IArmed[], armed: IArmed): readonly IArmed[] {
+    const { end } = armed;
+    const a = Number.isNaN(end)
+      ? armed
+      : {
+          ...armed,
+          at: armed.gesture === "auto" ? end - this.#durationS : end,
+        };
+    // ES2022 (lib du paquet) : pas de `toSorted`. Le tri est stable.
+    // oxlint-disable-next-line unicorn/no-array-sort -- copie triée, ES2022
+    return [...list, a].sort((x, y) => x.at - y.at);
   }
 
-  /** Retire les gestes armés que `which` désigne ; dit leur fin ; rend leur nombre. */
+  /** Retire les gestes armés que `which` désigne ; dit leur fin ; vrai s'il y en avait. */
   #drop(
     which: (a: IArmed) => boolean,
     outcome: ArmedOutcome,
     now: number,
-  ): number {
-    if (this.#armed.length === 0) return 0;
+  ): boolean {
     const gone = this.#armed.filter(which);
-    if (gone.length === 0) return 0;
-    this.#armed = this.#armed.filter((a) => !which(a));
+    if (gone.length > 0) this.#armed = this.#armed.filter((a) => !which(a));
     for (const a of gone) this.#ended(a, outcome, now);
-    return gone.length;
+    return gone.length > 0;
   }
 
   /** Un geste à la main (coupe, AUTO, levier) : tout geste armé est débordé. */
@@ -642,9 +679,7 @@ export class Switcher {
   }
 
   #ended(armed: IArmed, outcome: ArmedOutcome, at: number): void {
-    if (this.#ends.size === 0) return;
-    const e: IArmedEnd = { armed, outcome, at };
-    for (const l of this.#ends) l(e);
+    tell(this.#ends, { armed, outcome, at });
   }
 
   /**
@@ -656,32 +691,20 @@ export class Switcher {
    */
   #fire(now: number): boolean {
     let changed = false;
-    for (
-      let a = this.#armed.at(0);
-      a !== undefined && a.at <= now + INSTANT_EPS;
-      a = this.#armed.at(0)
-    ) {
+    let a: IArmed | undefined;
+    while ((a = this.#armed.at(0)) !== undefined && a.at <= now + INSTANT_EPS) {
       this.#armed = this.#armed.slice(1);
       changed = true;
-      let fired = false;
-      if (a.gesture === "cut") {
-        if ((this.#position > 0 || this.#autoOn()) && this.#preview !== null)
-          this.#swap(now, "cut");
-        if (a.to !== this.#program && this.#sources.has(a.to)) {
-          this.#preview = a.to;
-          this.#swap(now, "cut");
-          fired = true;
-        }
-      } else if (
-        !this.#autoOn() &&
-        this.#position === 0 &&
-        a.to !== this.#program &&
-        this.#sources.has(a.to)
-      ) {
+      const cut = a.gesture === "cut";
+      if (cut && this.#busy()) this.#swap(now, "cut");
+      const fired = this.#free(a.to) && !this.#busy();
+      if (fired) {
         this.#preview = a.to;
-        this.#autoFrom = 0;
-        this.#autoSince = a.at;
-        fired = true;
+        if (cut) this.#swap(now, "cut");
+        else {
+          this.#autoFrom = 0;
+          this.#autoSince = a.at;
+        }
       }
       this.#ended(a, fired ? "fired" : "void", now);
     }
@@ -689,25 +712,25 @@ export class Switcher {
   }
 
   #settleBlack(now: number): void {
-    const p = clamp01((now - this.#blackSince) / this.#durationS);
-    // Arrivé : le bout exact (`moving`, l'annonce de l'arrivée le comparent).
-    if (p >= 1) this.#black = this.#toBlack ? 1 : 0;
-    else
-      this.#black = this.#toBlack
-        ? this.#blackFrom + (1 - this.#blackFrom) * p
-        : this.#blackFrom * (1 - p);
+    this.#black = fade(
+      this.#toBlack,
+      this.#blackFrom,
+      (now - this.#blackSince) / this.#durationS,
+    );
+  }
+
+  #fading(): boolean {
+    return this.#black !== (this.#toBlack ? 1 : 0);
   }
 
   /** Rend vrai si le noir vient d'ARRIVER à son bout (en route, rien à annoncer). */
   #tickBlack(now: number): boolean {
     const before = this.#black;
     this.#settleBlack(now);
-    return this.#black !== before && this.#black === (this.#toBlack ? 1 : 0);
+    return this.#black !== before && !this.#fading();
   }
 
   #emit(): void {
-    if (this.#changes.size === 0) return;
-    const s = this.state;
-    for (const l of this.#changes) l(s);
+    if (this.#changes.size > 0) tell(this.#changes, this.state);
   }
 }

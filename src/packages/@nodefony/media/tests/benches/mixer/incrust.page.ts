@@ -9,7 +9,15 @@ import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
 import { cornerLayer, gridLayers } from "#media/switcher";
 import type { LayerCorner } from "#media/switcher";
 import { countedWorker, countFrames } from "./count";
-import { playVideos, query, stageCanvas, start, wait } from "./page";
+import {
+  playVideos,
+  query,
+  stageCanvas,
+  start,
+  step,
+  wait,
+  watchHidden,
+} from "./page";
 
 const W = 1920;
 const H = 1080;
@@ -26,10 +34,7 @@ start(async () => {
       }),
   );
   // La page cachée pendant la mesure : le navigateur peut arrêter les vidéos.
-  let hidden = document.visibilityState === "hidden" ? 1 : 0;
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") hidden++;
-  });
+  const hidden = watchHidden();
   // La cadence se mesure sur de vraies vidéos : un canvas repeint par un
   // minuteur de la page ne tient pas 25 images/s, même sans incrustation.
   const [film, petit] = await playVideos("a.mp4", "b.mp4");
@@ -64,6 +69,7 @@ start(async () => {
   if (tv === undefined || track === undefined)
     throw new Error("piste du canvas absente");
 
+  step("mélangeur");
   const mixer = await createMixer({
     canvas: stageCanvas(640, 360),
     worker: query.get("worker") !== "0",
@@ -95,8 +101,10 @@ start(async () => {
     frame.close();
   });
   /** Ce que montrent ces points de la prochaine sortie. */
+  let asked = 0;
   const at = (...p: (readonly [number, number])[]): Promise<string> =>
     new Promise((resolve) => {
+      step(`lecture ${String(++asked)}`);
       points = p;
       const none = setTimeout(() => {
         ask = null;
@@ -147,10 +155,17 @@ start(async () => {
   const repos = mixer.resting("cam");
   // Au noir complet, plus rien ne sort (rien ne change) : la dernière image lue.
   mixer.fadeToBlack();
+  const sinceBlack = performance.now();
+  let endless: unknown;
   for (let more = true; more;) {
     const px = await at(...all);
     more = px !== "aucune sortie";
     if (more) seen.noir = px;
+    // Il doit s'arrêter : des sorties sans fin sont un défaut, dit avec l'état.
+    if (performance.now() - sinceBlack > 10_000) {
+      endless = { px, state: mixer.state, stats: await mixer.stats() };
+      break;
+    }
   }
   mixer.fadeToBlack();
   await wait(1400);
@@ -179,6 +194,7 @@ start(async () => {
   await wait(400);
   seen.retires = await at(...all);
   // La cadence, sur les vidéos.
+  step("cadence sans");
   clearInterval(painting);
   mixer.remove("cam");
   mixer.add("film", fromVideo(film));
@@ -198,8 +214,19 @@ start(async () => {
   });
   const played = performance.now();
   const first = await mixer.stats();
-  fps.sans = await rate(6000);
+  /** La cadence de la sortie, et ce que le navigateur montre de la vidéo d'antenne pendant ce temps. */
+  const cadence = async (): Promise<readonly [number, number]> => {
+    const from = shown[0] ?? 0;
+    const t = performance.now();
+    const out = await rate(6000);
+    const seenFps = (((shown[0] ?? 0) - from) * 1000) / (performance.now() - t);
+    return [out, Math.round(seenFps * 10) / 10];
+  };
+  const onAir = { sans: 0, avec: 0 };
+  [fps.sans, onAir.sans] = await cadence();
+  step("comptes sans");
   const alone = await mixer.stats();
+  step("cadence avec");
   mixer.setLayers([cornerLayer("petit", "br", 0.3)]);
   await wait(1000);
   const before = await mixer.stats();
@@ -210,7 +237,7 @@ start(async () => {
       held.worker = Math.max(held.worker, w);
     });
   }, 200);
-  fps.avec = await rate(6000);
+  [fps.avec, onAir.avec] = await cadence();
   clearInterval(holding);
   const after = await mixer.stats();
   const span = (performance.now() - played) / 1000;
@@ -229,11 +256,11 @@ start(async () => {
     arretee: v.paused,
     a: Math.round(v.currentTime * 10) / 10,
   }));
-  const visible = document.visibilityState;
   const inWorker = mixer.inWorker;
   // Les images ouvertes, dans la page et dans le Worker : pendant (l'antenne
   // et l'incrustée gardées, la sortie en route), puis toutes les sources
   // retirées — aucune (le Worker se ferme avec le mélangeur : compté avant).
+  step("images rendues");
   mixer.remove("film");
   mixer.remove("petit");
   await wait(500);
@@ -264,6 +291,7 @@ start(async () => {
   return {
     ok:
       wrong.length === 0 &&
+      endless === undefined &&
       tombee &&
       !repos &&
       // Ce qu'elle coûte : la cadence avec elle contre la cadence sans.
@@ -273,12 +301,13 @@ start(async () => {
       images.fin.worker === 0 &&
       closed === 0,
     // Cachée, le navigateur arrête les vidéos : le passage ne dit rien du mélangeur.
-    ...(hidden > 0 || visible === "hidden"
-      ? { cachee: `page cachée ${String(hidden)} fois (${visible} à la fin)` }
-      : {}),
+    ...hidden(),
+    ...(endless === undefined ? {} : { noirSansFin: endless }),
     inWorker,
     wrong: wrong.map(([k, v]) => `${k} : ${seen[k] ?? "?"} (attendu ${v})`),
     fps,
+    // La vidéo d'antenne, montrée par le navigateur dans les mêmes fenêtres.
+    montreesAntenne: onAir,
     drawMs: { sans: alone?.drawMs ?? null, avec: after?.drawMs ?? null },
     // L'image de sortie tirée du canvas, et le trajet d'une image de la page au cœur.
     outputMs: { sans: alone?.outputMs ?? null, avec: after?.outputMs ?? null },

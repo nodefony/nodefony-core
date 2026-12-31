@@ -40,6 +40,8 @@ export interface IOutlet {
   readonly output: AudioNode;
   /** Le type de ce qui sort : `broadcast` impose un câble direct. */
   readonly kind?: SourceKind;
+  /** La tranche ou le bus dont cette prise porte le son ; absent : `id`. */
+  readonly owner?: string;
 }
 
 /** Ce qui reçoit du son : un bus, une tranche, les haut-parleurs. */
@@ -208,6 +210,20 @@ export interface ISpeakers extends IInlet {
   readonly role: "speakers";
 }
 
+/** Un câble posé ; `live` faux : il s'éteint, en fondu. */
+export interface IGraphWire {
+  readonly from: IOutlet;
+  readonly to: IInlet;
+  readonly live: boolean;
+}
+/** Ce qui se glisse au bout des câbles (l'attente d'un chemin en avance). */
+export interface IGraphFollower {
+  /** Le nœud où ce câble atterrit : `to.input`, ou une étape qui y mène. */
+  readonly land: (from: IOutlet, to: IInlet) => AudioNode;
+  /** Un câble posé ou défait, un bus qui change de canaux. */
+  readonly changed: () => void;
+}
+
 export interface IConnectOptions {
   /** Niveau de l'envoi, en dB (défaut 0). Refusé sur `broadcast`. */
   gainDb?: Gain;
@@ -254,7 +270,8 @@ export interface IGraphDump {
   edges: IGraphEdge[];
 }
 
-export type GraphReason = "duplicate" | "unknown" | "cycle" | "unsupported";
+export type GraphReason =
+  "duplicate" | "unknown" | "cycle" | "unsupported" | "delay";
 
 export class MediaGraphError extends Error {
   readonly reason: GraphReason;
@@ -349,6 +366,12 @@ export interface IAudioGraph {
   gateSpeakers(open: boolean): void;
   /** Le brassage en service ; `null` : direct. */
   readonly speakerPatch: readonly number[] | null;
+  readonly wires: readonly IGraphWire[];
+  /**
+   * Fait atterrir tous les câbles, ceux d'après compris, là où `follower` le
+   * dit ; rappelé, il les repose. `null` : droit au but.
+   */
+  follow(follower: IGraphFollower | null): void;
   dump(): IGraphDump;
 }
 
@@ -376,6 +399,8 @@ export function checkPatch(
 interface IWire {
   from: IOutlet;
   to: IInlet;
+  /** Où il atterrit : `to.input`, sauf avis de `follow`. */
+  dest: AudioNode;
   /** `null` : câble direct. */
   node: GainNode | null;
   gainDb: Gain;
@@ -445,6 +470,9 @@ export function createAudioGraph(
   const sources = new Map<string, ISourceEntry>();
   const buses = new Map<string, IBus>();
   const wires = new Map<string, IWire>();
+  let follower: IGraphFollower | null = null;
+  const landOf = (from: IOutlet, to: IInlet): AudioNode =>
+    follower === null ? to.input : follower.land(from, to);
   const labels = new Map<string, string>();
   /** Où vont les haut-parleurs : la destination, ou l'entrée du brassage. */
   let speakersIn: AudioNode = ctx.destination;
@@ -465,6 +493,7 @@ export function createAudioGraph(
         const out = w.node ?? w.from.output;
         out.connect(next);
         out.disconnect(was);
+        w.dest = next;
       }
   };
   /** Le tronc, posé au besoin entre les câbles et la destination. */
@@ -524,12 +553,13 @@ export function createAudioGraph(
   const unplug = (w: IWire) => {
     if (w.timer !== null) clearTimeout(w.timer);
     w.timer = null;
-    if (w.node === null) w.from.output.disconnect(w.to.input);
+    if (w.node === null) w.from.output.disconnect(w.dest);
     else {
       w.from.output.disconnect(w.node);
       w.node.disconnect();
     }
     wires.delete(key(w.from.id, w.to.id));
+    follower?.changed();
   };
 
   const rawNode = (spec: SourceSpec): AudioNode => {
@@ -893,6 +923,7 @@ export function createAudioGraph(
           node.channelCount = count;
           node.channelInterpretation = count > 2 ? "discrete" : "speakers";
           channels = count;
+          follower?.changed();
         },
         dip(holdS) {
           // La rampe de D5 (τ = RAMP_TAU_S), ni plus raide ni plus lente :
@@ -940,20 +971,22 @@ export function createAudioGraph(
             `relier « ${from.id} » à « ${to.id} » fermerait une boucle`,
           );
         let node: GainNode | null = null;
-        if (direct) from.output.connect(to.input);
+        const dest = landOf(from, to);
+        if (direct) from.output.connect(dest);
         else {
           node = ctx.createGain();
           node.gain.value = 0;
           from.output.connect(node);
-          node.connect(to.input);
+          node.connect(dest);
         }
-        wire = { from, to, node, gainDb: 0, live: true, timer: null };
+        wire = { from, to, dest, node, gainDb: 0, live: true, timer: null };
         wires.set(k, wire);
       }
       const w = wire;
       if (w.timer !== null) clearTimeout(w.timer);
       w.timer = null;
       w.live = true;
+      follower?.changed();
       w.gainDb = opts.gainDb ?? w.gainDb;
       if (w.node !== null) {
         const level = dbToGain(w.gainDb);
@@ -997,6 +1030,7 @@ export function createAudioGraph(
         return;
       }
       w.live = false;
+      follower?.changed();
       rampTo(ctx, w.node.gain, 0);
       // Hors temps réel, l'horloge du mur ne dit rien du rendu : le câble
       // reste, à zéro. En temps réel, il est retiré une fois le fondu fini.
@@ -1065,6 +1099,22 @@ export function createAudioGraph(
       // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
       for (const w of wires.values())
         if (w.from.id === id || w.to.id === id) unplug(w);
+    },
+
+    get wires() {
+      return [...wires.values()];
+    },
+
+    follow(next) {
+      follower = next;
+      for (const w of wires.values()) {
+        const dest = landOf(w.from, w.to);
+        if (dest === w.dest) continue;
+        const out = w.node ?? w.from.output;
+        out.connect(dest);
+        out.disconnect(w.dest);
+        w.dest = dest;
+      }
     },
 
     dump() {

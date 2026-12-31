@@ -9,6 +9,7 @@ import type { SourceKind } from "../model/types";
 
 export { AFV_POINTS, afvLead } from "../model/units";
 import { layered } from "./layers";
+import type { ILayer } from "./layers";
 import { shareAlong } from "./transitions";
 import type { ISwitcherState, Tally } from "./switcher";
 
@@ -36,11 +37,36 @@ export type ISwitcherView = Pick<
   | "program"
   | "preview"
   | "layers"
+  | "scenes"
   | "position"
   | "shares"
   | "black"
   | "autoSince"
 >;
+
+const NONE: readonly ILayer[] = [];
+type IScenes = Pick<ISwitcherView, "scenes">;
+
+/** Les calques de la composition `at` ; vide (toujours le même tableau) pour une source. Lu à chaque image : rien d'alloué. */
+export const sceneOf = (s: IScenes, at: string | null): readonly ILayer[] =>
+  s.scenes.get(at ?? "") ?? NONE;
+
+/** `at` montre-t-elle `id` : elle-même, ou une composition où elle est vue ? */
+export const shows = (s: IScenes, at: string | null, id: string): boolean =>
+  at === id || layered(sceneOf(s, at), id);
+
+/** `id` est-elle à l'antenne : montrée par la source à l'antenne, un calque, ou l'entrante d'une transition ? */
+export const onAir = (s: ISwitcherView, id: string): boolean =>
+  shows(s, s.program, id) ||
+  layered(s.layers, id) ||
+  ((s.position > 0 || !Number.isNaN(s.autoSince)) && shows(s, s.preview, id));
+
+/** `at` porte-t-elle le son de `id` ? Une composition a celui de sa première source vue. */
+export function sounds(s: IScenes, at: string | null, id: string): boolean {
+  for (const l of sceneOf(s, at))
+    if (l.source !== null && l.opacity > 0) return l.source === id;
+  return at === id;
+}
 
 /**
  * La part d'une source dans l'image de l'antenne, 0 … 1, avant le fondu au
@@ -65,11 +91,13 @@ export function shareAt(
 
 /** La part de `id` à la position `p` de la transition (pour {@link shareIn} et {@link afvGainAt}). */
 function shareOf(s: ISwitcherView, id: string, p: number): number {
-  const out = id === s.program;
-  const inc = id === s.preview && p > 0;
-  if (!out && !inc) return 0;
+  const out = sounds(s, s.program, id);
   if (p === 0) return out ? 1 : 0;
-  return shareAlong(s.shares, !out, p);
+  // Des deux côtés (d'une composition à une autre) : ses deux parts, sans creux dans un fondu.
+  return clamp01(
+    (out ? shareAlong(s.shares, false, p) : 0) +
+      (sounds(s, s.preview, id) ? shareAlong(s.shares, true, p) : 0),
+  );
 }
 
 /**
@@ -79,8 +107,11 @@ function shareOf(s: ISwitcherView, id: string, p: number): number {
  * fondu au noir.
  */
 export function afvGainIn(s: ISwitcherView, id: string): number {
-  return Math.sin((shareIn(s, id) * Math.PI) / 2) * (1 - s.black);
+  return gainOf(shareIn(s, id), s.black);
 }
+
+const gainOf = (share: number, black: number): number =>
+  Math.sin((share * Math.PI) / 2) * (1 - black);
 
 /**
  * Ce qu'il faut lire pour dire la position et le noir à TOUT instant, sans
@@ -113,11 +144,14 @@ export function positionAt(s: ISwitcherMotion, t: number): number {
 
 /** Le fondu au noir à l'instant `t`, 0 … 1 : le calcul même du `Switcher` à chaque image. */
 export function blackAt(s: ISwitcherMotion, t: number): number {
-  const p = clamp01((t - s.blackSince) / s.durationS);
-  return s.toBlack
-    ? s.blackFrom + (1 - s.blackFrom) * p
-    : s.blackFrom * (1 - p);
+  return fade(s.toBlack, s.blackFrom, (t - s.blackSince) / s.durationS);
 }
+
+/** Le fondu au noir parti de `from`, à `p` de sa durée ; arrivé (1 et plus) : le bout EXACT (`moving` le compare). */
+export const fade = (toBlack: boolean, from: number, p: number): number => {
+  const end = toBlack ? 1 : 0;
+  return p >= 1 ? end : from + (end - from) * Math.max(p, 0);
+};
 
 /** {@link afvGainIn} à l'instant `t` : la part de l'image à `positionAt`, le noir à `blackAt`. */
 export function afvGainAt(
@@ -125,10 +159,7 @@ export function afvGainAt(
   id: string,
   t: number,
 ): number {
-  return (
-    Math.sin((shareOf(s, id, positionAt(s, t)) * Math.PI) / 2) *
-    (1 - blackAt(s, t))
-  );
+  return gainOf(shareOf(s, id, positionAt(s, t)), blackAt(s, t));
 }
 
 /**
@@ -136,11 +167,10 @@ export function afvGainAt(
  * sont vues) — un AUTO dès son instant, même à la position 0 : son état de
  * départ est le seul que la page reçoit avant la prise. Une source vue dans un
  * calque est à l'antenne aussi. Son SON qui suit l'image, lui, reste coupé (la
- * part est celle du plein écran) : le son est celui de l'image principale.
+ * part est celle du plein écran) : le son est celui de l'image principale —
+ * d'une composition, sa première source.
  */
 export function tallyIn(s: ISwitcherView, id: string): Tally {
-  if (id === s.program || layered(s.layers, id)) return "program";
-  if (id === s.preview)
-    return s.position > 0 || !Number.isNaN(s.autoSince) ? "program" : "preview";
-  return null;
+  if (onAir(s, id)) return "program";
+  return shows(s, s.preview, id) ? "preview" : null;
 }

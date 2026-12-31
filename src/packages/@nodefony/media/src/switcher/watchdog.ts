@@ -23,7 +23,7 @@ export type Fault = "stalled" | "black" | null;
 
 interface IWatched {
   lastFrame: number;
-  blackSince: number | null;
+  blackSince: number;
 }
 
 export class Watchdog {
@@ -39,7 +39,7 @@ export class Watchdog {
   /** Surveiller une source (une vidéo, une caméra, un participant), à partir de `now`. */
   watch(id: string, now: number): void {
     if (!this.#watched.has(id))
-      this.#watched.set(id, { lastFrame: now, blackSince: null });
+      this.#watched.set(id, { lastFrame: now, blackSince: Infinity });
   }
 
   /** Ne plus la surveiller (un canvas, une source partie). */
@@ -52,8 +52,7 @@ export class Watchdog {
     const w = this.#watched.get(id);
     if (w === undefined) return;
     w.lastFrame = now;
-    if (!black) w.blackSince = null;
-    else w.blackSince ??= now;
+    w.blackSince = black ? Math.min(w.blackSince, now) : Infinity;
   }
 
   /** Le défaut d'une source à `now` ; `null` : en bon état, ou pas surveillée. */
@@ -61,8 +60,6 @@ export class Watchdog {
     const w = this.#watched.get(id);
     if (w === undefined) return null;
     if (now - w.lastFrame >= this.#stallS) return "stalled";
-    if (w.blackSince !== null && now - w.blackSince >= this.#blackS)
-      return "black";
-    return null;
+    return now - w.blackSince >= this.#blackS ? "black" : null;
   }
 }

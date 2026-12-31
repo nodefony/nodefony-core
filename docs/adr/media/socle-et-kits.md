@@ -89,14 +89,63 @@ proposition, et pourquoi :
   il ne coûte plus rien.
 - **S'il tombe**, le son direct revient. Le bloc perdu à l'instant de la panne ne s'évite pas.
 - **Refusé sur `broadcast`** (D3).
-- **Le retard est DIT, pas compensé** (`latencyS`) : retarder toutes les autres tranches décalerait
-  aussi l'image et le retour de l'animateur, pour un réglage que lui seul peut juger.
+- **Le retard est RATTRAPÉ** (ci-dessous). La première décision, « dit, pas compensé », est
+  abandonnée.
 
 Prouvé en temps réel (banc `inserts`, Chrome 159 et Firefox 162) : pose, contournement, déplacement,
 retrait, bascules toutes les 35 ms, aucune marche audible ; autant de fermetures que d'ouvertures. Le
 banc a trouvé un défaut plus ancien des rampes dans Firefox (`LATE_ORDER_S`, `web/engine/Ramp.ts`).
 
-**Limites** : un jumeau stéréo ouvert après coup commence au son direct, puis passe au traité ; une
+#### Le retard des inserts est rattrapé (décidé le 2026-12-31, demande de l'auteur)
+
+**Pourquoi avoir changé.** Un son mélangé à lui-même 5,2 ms plus tard (une tranche qui va au master
+et à un sous-groupe limité) se creuse tous les 193 Hz : un effet de peigne, qu'aucun réglage de
+l'application ne peut ôter. Les deux objections d'hier ont chacune leur réponse : l'image suit
+(`delays.at`), et l'animateur qui s'écoute reste sans retard (`setLive`).
+
+**La règle** (`web/console/align.ts`) : le retard se calcule par chemin, pas en un chiffre global. Un
+point de somme (sous-groupe, auxiliaire, N-1, bus de solo, master) attend le plus en retard de ce
+qui y entre ; chaque câble ne retient que ce qui lui manque. Un câble qui n'a rien à attendre n'a
+aucun nœud ; tant que rien ne retarde, il n'y en a aucun nulle part, et le code n'est pas chargé.
+
+**Un insert contourné ou tombé garde son retard** : son direct passe par une ligne de même durée.
+Comparer avec et sans ne déplace personne, et le fondu entre les deux est aligné.
+
+**Passer d'un retard à l'autre**, de 0 à 249 échantillons, deux chemins sommés (hors ligne, 48 kHz ;
+le clic est la dérivée seconde rapportée à celle du son, seuil 1,44, D5) :
+
+| Façon                                  | Pire creux                           | Clic (le plus fort) |
+| -------------------------------------- | ------------------------------------ | ------------------- |
+| fondu croisé, τ 10 ms                  | −11,4 dB, 20 ms sous −3 dB           | × 25,9              |
+| fondu croisé, τ 30 ms                  | −20,6 dB, 53 ms                      | × 9,3               |
+| fondu court, 20 ms                     | −10,4 dB                             | × 13,4              |
+| couper, changer, rouvrir               | −64 dB, environ 90 ms de trou        | × 13,4              |
+| **glisser ensemble, 3 ms par seconde** | −0,2 dB sous 4 kHz, −3,2 dB à 15 kHz | **× 1,02**          |
+
+**Choix : glisser.** Toutes les lignes partent et arrivent au même instant, en ligne droite. La
+somme de deux droites est une droite : des chemins alignés au départ et à l'arrivée le restent à
+chaque instant, donc aucun peigne. Prix : la hauteur bouge de 0,3 % (5 centièmes de demi-ton) le
+temps du glissement, 1,7 s pour un limiteur ; l'aigu baisse un peu pendant ce temps (l'interpolation
+de la ligne à retard). Que personne ne l'entende n'est pas vérifié à l'oreille.
+
+**Borne : 100 ms** par chemin (`INSERT_DELAY_MAX_S`), moins que les 125 ms où un son en retard se
+remarque (UIT-R BT.1359-1, seuil de détection). Au-delà, la pose est refusée : `MediaGraphError`,
+`delay`.
+
+**Prouvé.** Hors ligne : alignement exact à l'échantillon sur 24 consoles tirées au hasard
+(sous-groupes, auxiliaires, envois pré et post, N-1, retours) ; deux chemins opposés s'annulent à
+−104,9 dB (limiteur sur la tranche ou le groupe) et −180 dB (sur le master), et à −99,5 dB pendant
+qu'on pose, contourne, déplace et retire. En temps réel dans Chrome : −81 dB au pire, clic × 1,009 ;
+vers le 5.1 et le casque et retour, l'annulation tient ; 200 changements, aucune ligne oubliée. Le
+coût de l'attente pour 32 tranches, par seconde de son : −3, +17 et +48 ms sur trois passages, le dernier sur une machine très chargée ; il est donc mal connu. Safari et Firefox ne sont pas
+essayés.
+
+**Limites** (détail dans `skill/references/pieges.md`) : une direct mêlée à un sous-groupe attend
+avec lui ; un câble posé vers un point plus en retard sonne tout de suite, et les autres le rejoignent
+en glissant ; la commande d'une atténuation (ducking) n'est pas alignée ; dans Chrome, un câble
+échangé peut, rarement, sonner double le temps d'un bloc.
+
+**Limites des inserts** : un jumeau stéréo ouvert après coup commence au son direct, puis passe au traité ; une
 fabrique de tranches qui n'a pas `insertAt` refuse (`unsupported`) ; Safari n'est pas essayé.
 
 ### 3.3 Des calques d'image — à la place de l'incrustation
@@ -123,6 +172,10 @@ export interface ILayer {
 
 - `state.inset` (une source, quatre coins) devient `state.layers` (une liste ordonnée). Le bouton
   INCRUSTER, le côte à côte et le 2 × 2 deviennent des **préréglages** qui produisent des calques.
+- **Les dispositions, FAIT le 2026-12-31** (`media/switcher/layouts.ts`) : `layoutLayers` range N
+  sources côte à côte, en 2 × 2, une grande et des petites, ou dans un coin ; `compose` en fait une
+  source du mélangeur (D16 : « la mosaïque est une source »), qui passe donc par les transitions
+  existantes. Marges : UER R 95.
 - Une même source peut être sur deux calques.
 - **Combien de calques vivants** n'est pas une promesse du contrat : c'est une limite mesurée, rendue
   par un refus codé.

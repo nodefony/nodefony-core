@@ -32,7 +32,13 @@
  *   caché : l'état d'arrivée pose la valeur exacte). Le levier tiré à la
  *   main passe par ses états, dans tous les cas.
  */
-import { AFV_POINTS, afvGainAt, afvLead, blackAt } from "../../switcher/view";
+import {
+  AFV_POINTS,
+  afvGainAt,
+  afvLead,
+  blackAt,
+  sounds,
+} from "../../switcher/view";
 import type { ISwitcherMotion, ISwitcherView } from "../../switcher/view";
 import type { ISwitcherState } from "../../switcher/switcher";
 
@@ -118,6 +124,7 @@ export function followImage(
   let gen = 0;
   let sProgram: string | null = null;
   let sPreview: string | null = null;
+  let sScenes: ISwitcherState["scenes"] | null = null;
   let sTransition = "";
   let sDuration = Number.NaN;
   let sAutoFrom = Number.NaN;
@@ -144,6 +151,7 @@ export function followImage(
     preview: null as string | null,
     // Le son n'en dépend pas : il suit l'image principale.
     layers: [],
+    scenes: mixer.state.scenes,
     position: 0,
     shares: mixer.state.shares,
     black: 0,
@@ -165,6 +173,7 @@ export function followImage(
     if (
       s.program === sProgram &&
       s.preview === sPreview &&
+      s.scenes === sScenes &&
       s.transition === sTransition &&
       same(s.durationS, sDuration) &&
       same(s.autoFrom, sAutoFrom) &&
@@ -181,6 +190,7 @@ export function followImage(
       return false;
     sProgram = s.program;
     sPreview = s.preview;
+    sScenes = s.scenes;
     sTransition = s.transition;
     sDuration = s.durationS;
     sAutoFrom = s.autoFrom;
@@ -248,6 +258,7 @@ export function followImage(
       const p = predicted;
       p.program = s.program;
       p.preview = head.to;
+      p.scenes = s.scenes;
       p.position = 0;
       p.shares = s.shares;
       p.black = s.black;
@@ -299,7 +310,7 @@ export function followImage(
     r.gen = gen;
     const nowR = c.context.currentTime + offset;
     if (!Number.isNaN(cutAt)) {
-      const g = (id === cutTo ? 1 : 0) * (1 - blackAt(s, cutAt));
+      const g = (sounds(s, cutTo, id) ? 1 : 0) * (1 - blackAt(s, cutAt));
       hold(r, target, afvGainAt(s, id, nowR));
       if (g !== r.g) {
         r.g = Number.NaN;

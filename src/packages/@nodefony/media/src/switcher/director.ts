@@ -102,14 +102,12 @@ export class Director {
     if (now < this.#pausedUntil)
       return decision("paused", null, this.#pausedUntil - now);
     if (view.transitioning) return decision("busy");
-    let want: string | null = null;
-    if (speakers.length >= 2 && this.#wide !== null) want = this.#wide;
-    else if (speakers.length > 0)
-      // Celle à l'antenne reste si elle parle encore ; sinon la dernière venue.
-      want =
-        view.program !== null && speakers.includes(view.program)
-          ? view.program
-          : (speakers.at(-1) ?? null);
+    // Celle à l'antenne reste si elle parle encore ; sinon la dernière venue.
+    const last =
+      view.program !== null && speakers.includes(view.program)
+        ? view.program
+        : (speakers.at(-1) ?? null);
+    const want = speakers.length >= 2 ? (this.#wide ?? last) : last;
     if (want === null || want === view.program) return decision("hold");
     const held = this.#minShotS - (now - view.programSince);
     return held > 0 ? decision("held", want, held) : decision("take", want);

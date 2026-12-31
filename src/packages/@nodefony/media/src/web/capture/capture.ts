@@ -83,6 +83,12 @@ export interface IMp4CaptureOptions {
   };
   /** L'image : une source qui en montre une au départ. Absente : le son seul. */
   readonly video?: CaptureSource;
+  /**
+   * Le retard du son pris sur l'image, en s, relu à chaque image : les inserts
+   * de la console le font attendre (`() => desk.delays.at("master")`), l'image
+   * et les phrases sont datées d'autant plus tard. Absent : 0.
+   */
+  readonly soundDelayS?: () => number;
   /** bit/s ; défaut : 0,1 bit par pixel à 30 images/s. */
   readonly videoBitrate?: number;
   /**
@@ -273,7 +279,7 @@ const avcCandidates = (width: number, height: number): string[] => {
 const supported = async <T>(
   check: (config: T) => Promise<{ supported?: boolean }>,
   configs: readonly T[],
-): Promise<T | null> => {
+): Promise<T> => {
   for (const c of configs) {
     try {
       if ((await check(c)).supported === true) return c;
@@ -281,7 +287,7 @@ const supported = async <T>(
       // Configuration invalide pour ce navigateur : la suivante.
     }
   }
-  return null;
+  throw new CaptureError("unsupported");
 };
 
 /** `HTMLMediaElement.captureStream()` (W3C Media Capture from DOM Elements §2) : absent de `lib.dom`. */
@@ -290,8 +296,7 @@ interface IStreamElement {
 }
 const streamable = (
   el: HTMLVideoElement,
-): el is HTMLVideoElement & IStreamElement =>
-  "captureStream" in el && typeof el.captureStream === "function";
+): el is HTMLVideoElement & IStreamElement => "captureStream" in el;
 
 /**
  * `MediaStreamTrackProcessor` (W3C mediacapture-transform §3) : une piste en
@@ -315,8 +320,7 @@ const isVideo = (el: CaptureSource): el is HTMLVideoElement =>
   "videoWidth" in el;
 
 /** Un flux d'images toutes faites (le mélangeur), et non un élément. */
-const isFeed = (el: CaptureSource): el is IFrameFeed =>
-  "subscribe" in el && typeof el.subscribe === "function";
+const isFeed = (el: CaptureSource): el is IFrameFeed => "subscribe" in el;
 
 /**
  * La taille de la source, si elle montre une image : une `<video>` au moins à
@@ -590,7 +594,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let bytes = 0;
   /** Origine de la prise, en s de contexte. */
   let origin = 0;
-  let endS: number | null = null;
+  let endS = 0;
   let audioCodec: string | null = null;
   let engine: IEngine | null = null;
   let node: AudioWorkletNode | null = null;
@@ -635,9 +639,13 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     for (const l of listeners.state) l(next);
   };
 
-  /** La trame que le graphe calcule à un instant de `performance` (ms) : `graphTimeAt`. */
-  const graphAt = (perfMs: number): number => graphTimeAt(ctx, perfMs);
-  const now = (): number => graphAt(performance.now()) - origin;
+  /**
+   * Le temps de la prise où SORT le son d'un instant de `performance` (ms) :
+   * `graphTimeAt`, et ce que les inserts retardent.
+   */
+  const heardAt = (perfMs: number): number =>
+    graphTimeAt(ctx, perfMs) - origin + (options.soundDelayS?.() ?? 0);
+  const now = (): number => heardAt(performance.now());
 
   const teardown = (): void => {
     watch(null);
@@ -803,7 +811,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     const el = video;
     if (el === null) return;
     ask(el);
-    encodeFrame(el, graphAt(shownAt(at, meta)) - origin, meta?.mediaTime);
+    encodeFrame(el, heardAt(shownAt(at, meta)), meta?.mediaTime);
   };
   /**
    * Le flux décodé d'une `<video>` : chaque image lue est datée à sa lecture
@@ -921,8 +929,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         // parlent DIRECTEMENT : la page, occupée par l'interface, n'est plus
         // sur le chemin des images. Elle ne donne que le passage de l'époque
         // (ms) au temps de la prise (s), affine : `at / 1000 + k`.
-        const k = (): number =>
-          graphAt(0) - performance.timeOrigin / 1000 - origin;
+        const k = (): number => heardAt(0) - performance.timeOrigin / 1000;
         const channel = new MessageChannel();
         pipe.open(channel.port2, k());
         // Ses répétitions selon `options.repeats` (IFeedOptions).
@@ -946,7 +953,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           frame.close();
           return;
         }
-        encodeFrame(el, graphAt(at) - origin, undefined, frame);
+        encodeFrame(el, heardAt(at), undefined, frame);
       }, options);
       return;
     }
@@ -982,7 +989,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       return state;
     },
     get seconds() {
-      return state === "recording" ? Math.max(0, now()) : (endS ?? 0);
+      return state === "recording" ? Math.max(0, now()) : endS;
     },
     get bytes() {
       return bytes;
@@ -1010,9 +1017,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         (el !== undefined && typeof VideoEncoder === "undefined")
       )
         throw new CaptureError("unsupported");
-      const first = el === undefined ? null : sizeOf(el);
-      if (el !== undefined && first === null) throw new CaptureError("video");
-      if (el !== undefined) clean(el);
+      let first: ReturnType<typeof sizeOf> = null;
+      if (el !== undefined) {
+        first = sizeOf(el);
+        if (first === null) throw new CaptureError("video");
+        clean(el);
+      }
       setState("starting");
       try {
         // AAC-LC d'abord (registre AAC de WebCodecs, `aac` : l'AudioSpecificConfig
@@ -1026,7 +1036,6 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
             bitrate: options.audio.bitrate ?? 128_000,
           })),
         );
-        if (audio === null) throw new CaptureError("unsupported");
         let videoConfig: VideoEncoderConfig | null = null;
         if (first !== null) {
           // La taille CODÉE de la source (ses points), et l'affichée : une
@@ -1072,7 +1081,6 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
               ),
             ),
           );
-          if (videoConfig === null) throw new CaptureError("unsupported");
         }
         hasVideo = videoConfig !== null;
         const plan: IEncoderStart = {
@@ -1131,7 +1139,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         check();
         // Un autre lecteur a pu relever avant le saut : relever (D18).
         resampleClock(ctx);
-        origin = graphAt(performance.now());
+        origin = graphTimeAt(ctx, performance.now());
         engine.origin(Math.round(origin * ctx.sampleRate));
         setState("recording");
         if (el !== undefined) {
@@ -1176,10 +1184,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       if (state !== "recording" || engine === null)
         throw new CaptureError("state");
       setState("stopping");
-      const end = now();
-      endS = end;
+      endS = now();
       watch(null);
-      const done = engine.stop(end, ctx.state === "running");
+      const done = engine.stop(endS, ctx.state === "running");
       let result: IEncoderStats;
       try {
         result = await done;
@@ -1198,7 +1205,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       setState("stopped");
       stats = result;
       return {
-        seconds: end,
+        seconds: endS,
         bytes,
         audioCodec: audioCodec ?? "",
         videoCodec: result.videoCodec,

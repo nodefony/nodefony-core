@@ -11,8 +11,12 @@ import type {
   IMixerCoreHost,
   IMixerCoreOptions,
 } from "../src/web/mixer/core";
-import { fitRect, placeLayer } from "../src/web/mixer/gl";
-import { cornerLayer, gridLayers } from "../src/switcher";
+import { fitRect, placeLayer } from "../src/web/mixer/place";
+import {
+  cornerLayer,
+  gridLayers,
+  layoutLayers,
+} from "../src/switcher";
 import type { ILayer } from "../src/switcher";
 import type { IDraw } from "../src/web/mixer/gl";
 import { createOutlets } from "../src/web/mixer/outlets";
@@ -439,6 +443,36 @@ describe("mélangeur — le cœur", () => {
     expect(b.outputs.length).toBe(n);
   });
 
+  it("les minuteurs ne viennent plus (un fil occupé par ses messages) : le fondu et l'AUTO avancent avec les images", () => {
+    let starved = false;
+    const b = bench({ durationS: 0.4 }, () => (starved ? Infinity : 0));
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(1);
+    starved = true;
+    /** Une image par source toutes les 40 ms, jusqu'à `to`. */
+    const feed = (to: number): void => {
+      while (b.at() + 40 <= to) {
+        b.advance(b.at() + 40);
+        b.core.frame("tv", new FakeImage("t"), b.at());
+        b.core.frame("cam", new FakeImage("c"), b.at());
+      }
+    };
+    feed(200);
+    b.core.gesture({ g: "ftb" });
+    feed(440);
+    expect(b.draws.at(-1)?.black).toBeGreaterThan(0.3);
+    feed(800);
+    expect(b.core.state.black).toBe(1);
+    b.core.gesture({ g: "ftb" });
+    feed(1400);
+    expect(b.core.state.black).toBe(0);
+    b.core.gesture({ g: "auto" });
+    feed(2000);
+    expect(b.core.state.program).toBe("cam");
+    b.core.stop();
+  });
+
   it("retirer une source : son image gardée est fermée, sa texture oubliée, le noir à l'antenne", () => {
     const b = bench();
     b.core.add("tv");
@@ -600,17 +634,18 @@ describe("mélangeur — les calques", () => {
   };
 
   it("dans un coin, à ses proportions, entière — une image debout aussi", () => {
-    // Origine en bas à gauche ; marge de 4 % : 77 et 43 px.
+    // Origine en bas à gauche ; marge de 4 % : 76,8 et 43,2 px, au bord pair.
     expect(placed(cam, 1280, 720)).toEqual({
-      px: [1267, 43, 576, 324],
+      px: [1268, 44, 576, 324],
       r: [-0, -0, 1, 1],
     });
     expect(placed(cornerLayer("cam", "tl", 0.3), 1280, 720).px).toEqual([
-      77, 713, 576, 324,
+      76, 712, 576, 324,
     ]);
     const [x, y, w, h] = placed(cornerLayer("cam", "tr", 0.3), 1080, 1920).px;
-    expect([w, h]).toEqual([182, 324]);
-    expect([x + w + 77, y + h + 43]).toEqual([1920, 1080]);
+    // 182,25 px : chaque bord au point pair le plus proche.
+    expect([w, h]).toEqual([184, 324]);
+    expect([x + w + 76, y + h + 44]).toEqual([1920, 1080]);
     // Plein cadre : jamais hors de la sortie.
     expect(placed(cornerLayer("cam", "br", 1), 16, 9).px).toEqual([
       0, 0, 1920, 1080,
@@ -650,6 +685,42 @@ describe("mélangeur — les calques", () => {
     });
   });
 
+  it("chaque bord tombe sur un point PAIR (4:2:0), à la taille réelle de la sortie, dans toutes les dispositions ; deux cases voisines se touchent sans espace", () => {
+    const px: [number, number, number, number] = [0, 0, 0, 0];
+    const r = new Float32Array(4);
+    const kinds = ["side", "grid", "main", "corner"] as const;
+    for (const [W, H] of [
+      [1920, 1080],
+      [1280, 720],
+      [854, 480],
+      [426, 240],
+    ] as const)
+      for (const kind of kinds)
+        for (const n of [2, 3, 4])
+          for (const margin of [0, 0.035, 0.05])
+            for (const gap of [0, 0.01])
+              for (const l of layoutLayers(
+                kind,
+                ["a", "b", "c", "d"].slice(0, n),
+                { margin, gap, fit: "cover" },
+              )) {
+                placeLayer(l, 641, 359, W, H, px, r);
+                expect(px.every((v) => v % 2 === 0)).toBe(true);
+                expect(px[0] + px[2]).toBeLessThanOrEqual(W);
+                expect(px[1] + px[3]).toBeLessThanOrEqual(H);
+              }
+    const at = (l: ILayer, W: number, H: number) => {
+      placeLayer(l, 1, 1, W, H, px, r);
+      return [...px];
+    };
+    for (const W of [1920, 1278, 854, 426]) {
+      const [, a, b] = layoutLayers("side", ["a", "b"], { fit: "cover" });
+      if (a === undefined || b === undefined) throw new Error("deux cases");
+      const [ax = 0, , aw = 0] = at(a, W, 240);
+      expect(at(b, W, 240)[0]).toBe(ax + aw);
+    }
+  });
+
   it("la même source sur deux calques, une autre invisible : une image envoyée une fois, l'invisible au repos", () => {
     const b = bench({}, () => 0, false);
     for (const id of ["tv", "cam", "film"]) b.core.add(id);
@@ -661,6 +732,128 @@ describe("mélangeur — les calques", () => {
     expect(b.uploads).toEqual(["film:f1"]);
     b.advance(40);
     expect(b.uploads.filter((u) => u === "cam:c1")).toHaveLength(1);
+    b.core.stop();
+  });
+});
+
+describe("mélangeur — les compositions", () => {
+  /** Quatre sources, et une composition des deux premières de `ids`. */
+  const rig = (shown = false) => {
+    const b = bench({ durationS: 0.2 }, () => 0, shown);
+    for (const id of ["tv", "cam", "film", "guest"]) b.core.add(id);
+    const compose = (id: string, ids: readonly string[]) =>
+      b.core.gesture({ g: "compose", id, layers: layoutLayers("side", ids) });
+    const images: FakeImage[] = [];
+    /** Une image de chaque source à `at`. */
+    const feed = (at: number, ids = ["tv", "cam", "film", "guest"]) => {
+      b.advance(at);
+      for (const id of ids) {
+        const f = new FakeImage(`${id}${at}`);
+        images.push(f);
+        b.core.frame(id, f, at);
+      }
+    };
+    return { ...b, compose, feed, images };
+  };
+  const sourcesOf = (layers: readonly ILayer[] | undefined) =>
+    (layers ?? []).flatMap((l) => (l.source === null ? [] : [l.source]));
+
+  it("mise à l'antenne d'une coupe : la première image attend une image FRAÎCHE de chacune de ses sources ; aucune case perdue", () => {
+    const b = rig();
+    b.want(true);
+    for (let t = 40; t <= 200; t += 40) b.feed(t);
+    b.advance(210);
+    expect(b.compose("duo", ["cam", "film"])).toBe(true);
+    b.core.gesture({ g: "cutTo", id: "duo" });
+    const cutAt = b.draws.length;
+    b.feed(240, ["cam"]);
+    b.advance(279);
+    // `film` manque encore : la composition n'est pas dessinée.
+    expect(b.draws.slice(cutAt).some((d) => d.a === "duo")).toBe(false);
+    b.feed(280, ["film", "cam"]);
+    b.advance(320);
+    const last = b.draws.at(-1);
+    expect(last).toMatchObject({ a: "duo", b: null, position: 0 });
+    expect(sourcesOf(last?.sceneA)).toEqual(["cam", "film"]);
+    expect(b.uploads).toContain("cam:cam280");
+    for (let t = 320; t <= 1000; t += 40) b.feed(t);
+    const gaps = b.outputs.slice(1).map((x, i) => x - (b.outputs[i] ?? 0));
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(60);
+    b.core.stop();
+    expect(b.images.every((f) => f.closed)).toBe(true);
+  });
+
+  it("une source en panne dans la composition ne retient pas l'antenne plus de 2,5 cases", () => {
+    const b = rig();
+    b.want(true);
+    b.feed(40);
+    b.compose("duo", ["cam", "film"]);
+    b.core.gesture({ g: "cutTo", id: "duo" });
+    for (let t = 80; t <= 240; t += 40) b.feed(t, ["cam"]);
+    expect(b.draws.at(-1)?.a).toBe("duo");
+    b.core.stop();
+  });
+
+  it("d'une composition à une autre par une transition : les deux listes de calques à chaque dessin, une image par case, puis la seconde seule", () => {
+    const b = rig();
+    b.want(true);
+    b.compose("a", ["tv", "cam"]);
+    b.compose("b", ["film", "guest"]);
+    b.core.gesture({ g: "cutTo", id: "a" });
+    for (let t = 40; t <= 400; t += 40) b.feed(t);
+    b.core.gesture({ g: "preview", id: "b" });
+    b.draws.length = b.outputs.length = 0;
+    b.core.gesture({ g: "auto" });
+    for (let t = 440; t <= 800; t += 40) b.feed(t);
+    const mixed = b.draws.filter((d) => d.b !== null);
+    expect(mixed.length).toBeGreaterThanOrEqual(4);
+    for (const d of mixed) {
+      expect(sourcesOf(d.sceneA)).toEqual(["tv", "cam"]);
+      expect(sourcesOf(d.sceneB)).toEqual(["film", "guest"]);
+      expect(d.black).toBe(0);
+    }
+    expect(b.draws.at(-1)).toMatchObject({ a: "b", b: null });
+    const gaps = b.outputs.slice(1).map((x, i) => x - (b.outputs[i] ?? 0));
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(60);
+    b.core.stop();
+    expect(b.images.every((f) => f.closed)).toBe(true);
+  });
+
+  it("l'écran PRÊT montre la composition : ses calques, redessiné une fois par tic, jamais une fois par source", () => {
+    const b = rig();
+    const shows: { id: string | null; ids: string[] }[] = [];
+    const uploads: string[] = [];
+    b.core.preview({
+      upload: (id) => uploads.push(id),
+      show: (id, scene) => shows.push({ id, ids: sourcesOf(scene) }),
+      forget: () => undefined,
+    });
+    b.compose("quad", ["cam", "film", "guest"]);
+    b.core.gesture({ g: "preview", id: "quad" });
+    expect(shows.at(-1)).toEqual({
+      id: "quad",
+      ids: ["cam", "film", "guest"],
+    });
+    shows.length = uploads.length = 0;
+    for (let t = 40; t <= 1000; t += 40) b.feed(t);
+    expect(uploads.length).toBe(75);
+    expect(shows.length).toBeGreaterThanOrEqual(24);
+    expect(shows.length).toBeLessThanOrEqual(26);
+    b.core.stop();
+    expect(b.images.every((f) => f.closed)).toBe(true);
+  });
+
+  it("refusée : le nom d'une source, une source inconnue ; une source retirée laisse sa case vide", () => {
+    const b = rig();
+    expect(b.compose("tv", ["cam", "film"])).toBe(false);
+    expect(b.compose("duo", ["cam", "nobody"])).toBe(false);
+    expect(b.compose("duo", ["cam", "film"])).toBe(true);
+    b.core.gesture({ g: "cutTo", id: "duo" });
+    b.feed(40);
+    b.core.remove("film");
+    b.feed(80, ["cam"]);
+    b.advance(200);
+    expect(sourcesOf(b.draws.at(-1)?.sceneA)).toEqual(["cam"]);
     b.core.stop();
   });
 });

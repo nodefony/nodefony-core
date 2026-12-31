@@ -4,7 +4,7 @@
  * AudioWorklet — posé sur une tranche, un sous-groupe, un auxiliaire ou le
  * master, par `IConsole.inserts(id)`.
  *
- *   … ─ tête ─┬─ direct ──────────────────┬─ [insert suivant] ─ queue ─ …
+ *   … ─ tête ─┬─ attente ─ direct ────────┬─ [insert suivant] ─ queue ─ …
  *             └─ traitement ─ gain traité ─┘
  *
  *  - rien n'existe tant qu'aucun insert n'est posé : ni nœud, ni coût ;
@@ -14,10 +14,17 @@
  *  - contourné, son traitement est débranché une fois le fondu fini : un nœud
  *    natif ne coûte plus rien, un AudioWorklet reste appelé à vide (voir
  *    `IInsert.close`) ;
+ *  - s'il RETARDE (un limiteur qui voit venir), son direct attend autant : le
+ *    croisement ne s'entend pas, et contourné il ne change rien pour les
+ *    autres. La console fait attendre les autres chemins (`align.ts`) ;
  *  - s'il TOMBE (`onFail`), le son direct revient : jamais une tranche muette.
  */
 import { MediaGraphError } from "../engine/AudioGraph";
 import { CROSSFADE_TAU_S, rampAt } from "../engine/Ramp";
+import { INSERT_DELAY_MAX_S, createAligner } from "./align";
+import type { IAligner, IPad } from "./align";
+
+export { createAligner };
 
 /** Où l'insert est posé. */
 export interface IInsertPlace {
@@ -91,7 +98,7 @@ export interface IInsertSlot {
   readonly state: InsertState;
   /** Pourquoi il est `failed` ; `null` sinon. */
   readonly failure: unknown;
-  /** Le retard qu'il ajoute en ce moment, en secondes ; 0 s'il est contourné. */
+  /** Le retard qu'il ajoute, en secondes ; le même contourné : le son direct attend autant. */
   readonly latencyS: number;
   /**
    * La réduction du son en ce moment, en dB (≤ 0 ; 0 s'il est contourné) ;
@@ -119,10 +126,7 @@ export interface IInsertOptions<Settings extends object> {
 /** Les inserts d'une tranche, d'un bus ou du master, dans l'ordre où le son les traverse. */
 export interface IInsertRack {
   readonly list: readonly IInsertSlot[];
-  /**
-   * Le retard des inserts en service, en secondes. La console le DIT, elle ne
-   * retarde pas les autres tranches d'autant.
-   */
+  /** Le retard de tous ses inserts, en secondes ; ce que les autres chemins attendent : `IConsole.delays`. */
   readonly latencyS: number;
   /**
    * Charge le code du type, puis pose l'insert.
@@ -130,7 +134,8 @@ export interface IInsertRack {
    * @throws MediaPolicyError `insert` : source `broadcast` (D3)
    * @throws MediaGraphError `duplicate` : identifiant pris ; `unknown` : la
    *   tranche ou le bus est parti pendant le chargement ; `unsupported` : une
-   *   fabrique de tranche qui ne sait pas les porter
+   *   fabrique de tranche qui ne sait pas les porter ; `delay` : le retard
+   *   passerait `INSERT_DELAY_MAX_S`
    * Et ce que lève le pilote : rien n'est alors posé.
    */
   readonly add: <Settings extends object>(
@@ -138,7 +143,7 @@ export interface IInsertRack {
     driver: IInsertDriver<Settings>,
     options?: IInsertOptions<Settings>,
   ) => Promise<ITunedInsertSlot<Settings>>;
-  /** Change sa place : il sort en fondu, et rentre à la neuve. */
+  /** Change sa place, en fondu entre l'ordre d'avant et le neuf. */
   readonly move: (id: string, at: number) => void;
   readonly remove: (id: string) => void;
   /** Prévenu quand un insert est posé, retiré, déplacé, réglé, contourné ou tombe. */
@@ -201,38 +206,51 @@ interface IStage {
   fed: boolean;
   /** Une bascule de plus : le débranchement d'avant n'a plus d'objet. */
   turn: number;
-  /** Sorti en fondu, il attend de rentrer à sa place neuve. */
-  moving: boolean;
+  /** L'attente du son direct ; `null` : cet insert ne retarde rien. */
+  pad: IPad | null;
+  /** L'instant où le direct attend autant que le traité : pas de croisement avant. */
+  even: number;
 }
 interface IEntry {
   readonly id: string;
   readonly label: string;
   state: InsertState;
   failure: unknown;
+  latencyS: number;
   readonly open: (place: IInsertPlace) => Omit<IVoice, "wet">;
+}
+/** Une chaîne d'inserts, dans un ordre. */
+interface ILane {
+  /** Dans l'ordre des câbles ; ceux qui sortent en fondu y sont encore. */
+  readonly order: IStage[];
+  readonly stages: Map<IEntry, IStage>;
+  readonly out: GainNode;
 }
 interface IPath {
   channels: number;
   bed: IInsertPlace["bed"];
   readonly head: GainNode;
   readonly tail: GainNode;
-  /** Dans l'ordre des câbles ; ceux qui sortent en fondu y sont encore. */
-  readonly order: IStage[];
-  readonly stages: Map<IEntry, IStage>;
+  /** Celle qu'on entend, ou qui arrive ; les autres s'éteignent. */
+  lane: ILane;
+  readonly fading: Set<ILane>;
   /** Pose la tête et la queue ; `null` : c'est fait. */
   splice: (() => void) | null;
-  /** Le dernier déplacement : c'est lui qui pose tous ceux qui attendent. */
-  moves: number;
+  /** Des inserts en train de sortir : un déplacement les attend. */
+  leaving: number;
 }
 
 /**
  * Les inserts d'un point de la console. `check` lève si ce point n'en porte
- * pas ; `spliced` est appelé quand la tête et la queue viennent d'être posées.
+ * pas ; `spliced` est appelé quand la tête et la queue viennent d'être posées ;
+ * `align` fait attendre les autres chemins autant que `id` retarde.
  */
 export function createInsertRack(
   context: BaseAudioContext,
   check: () => void,
-  spliced: () => void = () => undefined,
+  spliced: () => void,
+  align: IAligner,
+  id: string,
 ): IInsertRackHost {
   const realtime =
     typeof AudioContext !== "undefined" && context instanceof AudioContext;
@@ -247,11 +265,29 @@ export function createInsertRack(
   const tell = (): void => {
     for (const run of watchers) run();
   };
-  /** Après un fondu. Hors ligne, aucun minuteur : ce qui est muet reste branché. */
-  const afterFade = (act: () => void): void => {
-    if (realtime) setTimeout(act, FADED_MS);
+  const unplug = (from: AudioNode, to: AudioNode): void => {
+    try {
+      from.disconnect(to);
+    } catch {
+      // Déjà débranché.
+    }
   };
-  const shape = (path: IPath, node: GainNode): void => {
+  /**
+   * Après un fondu, et `more` secondes. Hors ligne, aucun minuteur : ce qui est
+   * muet reste branché. L'heure se lit sur le contexte : sous charge, le son
+   * prend du retard sur la montre, et le fondu ne serait pas fini.
+   */
+  const afterFade = (act: () => void, more = 0): void => {
+    if (!realtime) return;
+    const due = context.currentTime + FADED_MS / 1000 + more;
+    const end = (): void => {
+      const left = context.state === "running" ? due - context.currentTime : 0;
+      if (left > 0) setTimeout(end, Math.max(left * 1000, 10));
+      else act();
+    };
+    setTimeout(end, FADED_MS + more * 1000);
+  };
+  const shape = (path: Pick<IPath, "channels">, node: GainNode): void => {
     node.channelCount = path.channels;
     node.channelCountMode = "explicit";
     node.channelInterpretation = path.channels > 2 ? "discrete" : "speakers";
@@ -281,9 +317,11 @@ export function createInsertRack(
   /** Le départ commun d'un croisement. Hors ligne, rien ne court : tout de suite. */
   const soon = (): number =>
     context.currentTime + (realtime ? ORDER_LEAD_S : 0);
-  const engage = (stage: IStage, start = soon()): void => {
-    const { voice } = stage;
-    if (voice === null) return;
+  const engage = (stage: IStage, asked = soon()): void => {
+    const { voice, even } = stage;
+    // Le direct n'attend pas encore autant : `even` connu, il s'engagera.
+    if (voice === null || even === Infinity) return;
+    const start = Math.max(asked, even);
     const fresh = stage.turn++ === 0;
     if (stage.fed) {
       rampAt(stage.dry.gain, 0, start, CROSSFADE_TAU_S);
@@ -293,8 +331,8 @@ export function createInsertRack(
     // Le direct tient (ou finit de revenir) le temps que le traité soit
     // amorcé. Le croisement est programmé dans le moteur : aucun minuteur.
     feed(stage, voice);
-    if (!fresh) rampAt(stage.dry.gain, 1, start, CROSSFADE_TAU_S);
-    const at = context.currentTime + voice.latencyS + PRIME_S;
+    if (!fresh) rampAt(stage.dry.gain, 1, asked, CROSSFADE_TAU_S);
+    const at = Math.max(even, context.currentTime + voice.latencyS + PRIME_S);
     stage.dry.gain.setTargetAtTime(0, at, CROSSFADE_TAU_S);
     voice.wet.gain.setTargetAtTime(1, at, CROSSFADE_TAU_S);
   };
@@ -328,32 +366,64 @@ export function createInsertRack(
   // ── Les câbles d'un chemin ──
   /** Pose l'étage devant celui du prochain insert de la liste. */
   const link = (path: IPath, entry: IEntry, stage: IStage): void => {
-    let at = path.order.length;
+    let at = path.lane.order.length;
     for (const next of entries.slice(entries.indexOf(entry) + 1)) {
-      const i = path.order.findIndex((s) => s === path.stages.get(next));
+      const i = path.lane.order.findIndex(
+        (s) => s === path.lane.stages.get(next),
+      );
       if (i < 0) continue;
       at = i;
       break;
     }
-    const prev = at === 0 ? path.head : (path.order[at - 1]?.last ?? path.head);
-    const next = path.order[at]?.first ?? path.tail;
-    path.order.splice(at, 0, stage);
+    const prev =
+      at === 0 ? path.head : (path.lane.order[at - 1]?.last ?? path.head);
+    const next = path.lane.order[at]?.first ?? path.lane.out;
+    path.lane.order.splice(at, 0, stage);
     prev.connect(stage.first);
     stage.last.connect(next);
     prev.disconnect(next);
   };
   /** Le retire ; il est à l'identité : pas un échantillon ne change. */
   const unlink = (path: IPath, stage: IStage): void => {
-    const at = path.order.indexOf(stage);
+    const at = path.lane.order.indexOf(stage);
     if (at < 0) return;
-    const prev = at === 0 ? path.head : (path.order[at - 1]?.last ?? path.head);
-    const next = path.order[at + 1]?.first ?? path.tail;
-    path.order.splice(at, 1);
+    const prev =
+      at === 0 ? path.head : (path.lane.order[at - 1]?.last ?? path.head);
+    const next = path.lane.order[at + 1]?.first ?? path.lane.out;
+    path.lane.order.splice(at, 1);
     prev.connect(next);
     prev.disconnect(stage.first);
     stage.last.disconnect(next);
   };
-  const place = (path: IPath, entry: IEntry, voice: IVoice | null): void => {
+  /** Le même insert sur un autre chemin, ou dans la chaîne d'avant : même retard. */
+  const likeOf = (entry: IEntry, not: IStage): IStage | undefined => {
+    for (const { lane } of paths) {
+      const s = lane.stages.get(entry);
+      if (s !== undefined && s !== not) return s;
+    }
+    return undefined;
+  };
+  /** Le direct de cet étage attend ce que le traité retarde ; il s'engage ensuite. */
+  const even = (
+    entry: IEntry,
+    stage: IStage,
+    latencyS: number,
+    like = likeOf(entry, stage)?.pad ?? undefined,
+  ): void => {
+    const frames = align.frames(latencyS);
+    if (frames === 0 && stage.pad === null) return;
+    if (stage.pad === null) {
+      stage.pad = align.pad(stage.first, stage.dry, like);
+      stage.first.disconnect(stage.dry);
+    }
+    if (stage.pad.aimed !== frames) stage.pad.aim(frames);
+    stage.even = Infinity;
+    stage.pad.reached((at) => {
+      stage.even = at;
+      if (entry.state === "on") engage(stage);
+    });
+  };
+  const stageOf = (path: IPath, voice: IVoice | null): IStage => {
     const stage: IStage = {
       first: gain(path, 1),
       dry: gain(path, 1),
@@ -361,12 +431,25 @@ export function createInsertRack(
       voice,
       fed: false,
       turn: 0,
-      moving: false,
+      pad: null,
+      even: 0,
     };
     stage.first.connect(stage.dry).connect(stage.last);
-    path.stages.set(entry, stage);
+    return stage;
+  };
+  const place = (path: IPath, entry: IEntry, voice: IVoice | null): void => {
+    const stage = stageOf(path, voice);
+    const like = likeOf(entry, stage);
+    path.lane.stages.set(entry, stage);
+    // Sa ligne d'abord : posé sur le chemin, il n'y a plus qu'un câble à changer.
+    even(
+      entry,
+      stage,
+      voice?.latencyS ?? entry.latencyS,
+      like?.pad ?? undefined,
+    );
     link(path, entry, stage);
-    if (entry.state === "on") engage(stage);
+    if (stage.pad === null && entry.state === "on") engage(stage);
   };
 
   /** Tombé : le son direct revient, sur tous les chemins. */
@@ -375,7 +458,7 @@ export function createInsertRack(
     entry.state = "failed";
     entry.failure = cause;
     for (const path of paths) {
-      const stage = path.stages.get(entry);
+      const stage = path.lane.stages.get(entry);
       if (stage === undefined) continue;
       // Le traité est déjà muet : le direct n'attend pas l'avance du croisement.
       const start = context.currentTime;
@@ -386,7 +469,7 @@ export function createInsertRack(
   };
   /** Rouvre le traitement de cet insert sur un chemin ; `false` : refusé. */
   const reopen = (path: IPath, entry: IEntry): boolean => {
-    const stage = path.stages.get(entry);
+    const stage = path.lane.stages.get(entry);
     if (stage === undefined) return true;
     let voice: IVoice;
     try {
@@ -395,11 +478,22 @@ export function createInsertRack(
       fail(entry, e);
       return false;
     }
+    if (align.frames(voice.latencyS) > align.frames(INSERT_DELAY_MAX_S)) {
+      voice.close();
+      fail(entry, tooLate());
+      return false;
+    }
     // L'ancien s'éteint et le direct revient d'un même pas.
     const start = soon();
     drop(stage, start);
     stage.voice = voice;
-    if (entry.state === "on") engage(stage, start);
+    if (voice.latencyS !== entry.latencyS) {
+      entry.latencyS = voice.latencyS;
+      if (entry.state === "on")
+        rampAt(stage.dry.gain, 1, start, CROSSFADE_TAU_S);
+      even(entry, stage, voice.latencyS);
+      align.update();
+    } else if (entry.state === "on") engage(stage, start);
     return true;
   };
   const enable = (entry: IEntry, on: boolean): void => {
@@ -408,7 +502,7 @@ export function createInsertRack(
     entry.state = on ? "on" : "off";
     entry.failure = null;
     for (const path of paths) {
-      const stage = path.stages.get(entry);
+      const stage = path.lane.stages.get(entry);
       if (stage === undefined) continue;
       // Rouvert, il est déjà remis en service, son amorçage compris : une
       // seconde mise en service l'annulerait.
@@ -435,27 +529,33 @@ export function createInsertRack(
     const { splice } = path;
     if (splice === null) return;
     path.splice = null;
-    path.head.connect(path.tail);
+    path.head.connect(path.lane.out);
     splice();
     spliced();
   };
-  const latencyOf = (entry: IEntry): number => {
+  /** Les trames que ce point ajoute à son chemin, ceux qui sortent compris. */
+  align.own(id, () => {
+    let sum = 0;
     const path = paths.values().next().value;
-    return entry.state === "on"
-      ? (path?.stages.get(entry)?.voice?.latencyS ?? 0)
-      : 0;
-  };
+    for (const s of path?.lane.order ?? []) sum += s.pad?.aimed ?? 0;
+    return sum;
+  });
+  const tooLate = (): MediaGraphError =>
+    new MediaGraphError(
+      "delay",
+      `« ${id} » : les inserts retarderaient le son de plus de ${String(INSERT_DELAY_MAX_S * 1000)} ms`,
+    );
   /** La réduction de l'insert, lue sur le premier chemin ; 0 : contourné. */
   const reductionOf = (entry: IEntry): number => {
     const path = paths.values().next().value;
     return entry.state === "on"
-      ? (path?.stages.get(entry)?.voice?.reductionDb?.() ?? 0)
+      ? (path?.lane.stages.get(entry)?.voice?.reductionDb?.() ?? 0)
       : 0;
   };
-  const needed = (id: string): IEntry => {
-    const entry = entries.find((e) => e.id === id);
+  const needed = (name: string): IEntry => {
+    const entry = entries.find((e) => e.id === name);
     if (entry === undefined)
-      throw new MediaGraphError("unknown", `insert « ${id} » inconnu`);
+      throw new MediaGraphError("unknown", `insert « ${name} » inconnu`);
     return entry;
   };
   /** Un rang dans la liste ; hors bornes ou absent : la fin. */
@@ -464,16 +564,92 @@ export function createInsertRack(
       ? entries.length
       : Math.min(Math.floor(at), entries.length);
 
+  const laneOf = (path: Pick<IPath, "channels" | "tail">): ILane => {
+    const out = context.createGain();
+    shape(path, out);
+    out.connect(path.tail);
+    return { order: [], stages: new Map(), out };
+  };
+  /** Rend une chaîne que plus rien ne fait entendre. */
+  const discard = (path: IPath, lane: ILane): void => {
+    path.fading.delete(lane);
+    unplug(path.head, lane.order[0]?.first ?? lane.out);
+    lane.out.disconnect();
+    for (const s of lane.order) {
+      drop(s);
+      s.pad?.close();
+    }
+  };
+  /**
+   * Le chemin suit l'ordre de la liste : une seconde chaîne, neuve, prend la
+   * suite de la première en fondu. Les deux retardent autant : rien ne se
+   * décale, et un limiteur déplacé ne manque à aucun instant.
+   */
+  const reorder = (path: IPath): void => {
+    const old = path.lane;
+    const list = entries.filter((e) => old.stages.has(e));
+    const same = list.every((e, i) => old.order[i] === old.stages.get(e));
+    if (same || !paths.has(path)) return;
+    // Un fondu court encore : le suivant part de sa fin (hors ligne, rien ne finit).
+    if (realtime && (path.fading.size > 0 || path.leaving > 0)) return;
+    const voices = new Map<IEntry, IVoice>();
+    for (const e of list) {
+      if (old.stages.get(e)?.voice === null) continue;
+      try {
+        voices.set(e, voiceOf(path, e));
+      } catch (cause) {
+        fail(e, cause);
+      }
+    }
+    const lane = laneOf(path);
+    lane.out.gain.value = 0;
+    let last: AudioNode = path.head;
+    for (const e of list) {
+      const was = old.stages.get(e);
+      const voice = voices.get(e) ?? null;
+      const stage = stageOf(path, voice);
+      lane.order.push(stage);
+      lane.stages.set(e, stage);
+      last.connect(stage.first);
+      ({ last } = stage);
+      if (voice !== null && e.state === "on" && was?.even !== Infinity) {
+        // Personne ne l'entend encore : il est en service tout de suite.
+        stage.turn = 1;
+        stage.dry.gain.value = 0;
+        voice.wet.gain.value = 1;
+        feed(stage, voice);
+      }
+      if (was?.pad != null) even(e, stage, e.latencyS, was.pad);
+    }
+    last.connect(lane.out);
+    path.lane = lane;
+    path.fading.add(old);
+    const lag = list.reduce((sum, e) => sum + e.latencyS, 0);
+    const t = context.currentTime;
+    const at = t === 0 ? 0 : t + lag + PRIME_S;
+    if (at === 0) {
+      lane.out.gain.value = 1;
+      discard(path, old);
+      return;
+    }
+    for (const l of path.fading) rampAt(l.out.gain, 0, at, CROSSFADE_TAU_S);
+    rampAt(lane.out.gain, 1, at, CROSSFADE_TAU_S);
+    afterFade(() => {
+      discard(path, old);
+      reorder(path);
+    }, lag + PRIME_S);
+  };
+
   const slots = new Map<IEntry, IInsertSlot>();
   const rack: IInsertRack = {
     get list() {
       return entries.flatMap((e) => slots.get(e) ?? []);
     },
     get latencyS() {
-      return entries.reduce((sum, e) => sum + latencyOf(e), 0);
+      return entries.reduce((sum, e) => sum + e.latencyS, 0);
     },
     async add<Settings extends object>(
-      id: string,
+      name: string,
       driver: IInsertDriver<Settings>,
       options: IInsertOptions<Settings> = {},
     ) {
@@ -481,21 +657,22 @@ export function createInsertRack(
       const gone = (): MediaGraphError =>
         new MediaGraphError(
           "unknown",
-          `insert « ${id} » : sa place n'est plus`,
+          `insert « ${name} » : sa place n'est plus`,
         );
       if (isClosed()) throw gone();
-      if (taken.has(id))
-        throw new MediaGraphError("duplicate", `insert « ${id} » déjà posé`);
-      taken.add(id);
+      if (taken.has(name))
+        throw new MediaGraphError("duplicate", `insert « ${name} » déjà posé`);
+      taken.add(name);
       const clamp = driver.clamp ?? ((s: Readonly<Settings>) => s);
       let settings = clamp({ ...driver.defaults, ...options.settings });
       const live = new Set<IInsert<Settings>>();
       let gauge = false;
       const entry: IEntry = {
-        id,
+        id: name,
         label: driver.label,
         state: options.on === false ? "off" : "on",
         failure: null,
+        latencyS: 0,
         open: (at) => {
           const insert = driver.open(at, settings);
           gauge ||= insert.reductionDb !== undefined;
@@ -523,17 +700,27 @@ export function createInsertRack(
         await driver.prepare?.(context);
         if (isClosed()) throw gone();
         const voices = openAll(entry);
+        for (const v of voices.values())
+          entry.latencyS = Math.max(entry.latencyS, v.latencyS);
+        if (
+          entry.latencyS > 0 &&
+          align.probe(id, align.frames(entry.latencyS)) > INSERT_DELAY_MAX_S
+        ) {
+          for (const v of voices.values()) v.close();
+          throw tooLate();
+        }
         entries.splice(rank(options.at), 0, entry);
         for (const path of paths) {
           open(path);
           place(path, entry, voices.get(path) ?? null);
         }
+        if (entry.latencyS > 0) align.update();
       } catch (e) {
-        taken.delete(id);
+        taken.delete(name);
         throw e;
       }
       const slot: ITunedInsertSlot<Settings> = {
-        id,
+        id: name,
         label: driver.label,
         get settings() {
           return settings;
@@ -545,7 +732,7 @@ export function createInsertRack(
           return entry.failure;
         },
         get latencyS() {
-          return latencyOf(entry);
+          return entry.latencyS;
         },
         get reductionDb() {
           return gauge ? reductionOf(entry) : null;
@@ -555,7 +742,7 @@ export function createInsertRack(
         },
         tune: (patch) => {
           settings = clamp({ ...settings, ...patch });
-          for (const path of paths) path.stages.get(entry)?.voice?.tune();
+          for (const path of paths) path.lane.stages.get(entry)?.voice?.tune();
           tell();
         },
       };
@@ -563,56 +750,52 @@ export function createInsertRack(
       tell();
       return slot;
     },
-    move(id, at) {
-      const entry = needed(id);
+    move(name, at) {
+      const entry = needed(name);
       const from = entries.indexOf(entry);
       entries.splice(from, 1);
       const to = rank(at);
       entries.splice(to, 0, entry);
       if (to === from) return;
-      for (const path of paths) {
-        const stage = path.stages.get(entry);
-        if (stage === undefined) continue;
-        stage.moving = true;
-        bypass(stage);
-        const turn = ++path.moves;
-        const settle = (): void => {
-          // Un déplacement de plus a relancé l'attente : il pose tout.
-          if (turn !== path.moves || !paths.has(path)) return;
-          const moved = entries.filter((e) => path.stages.get(e)?.moving);
-          for (const e of moved) {
-            const s = path.stages.get(e);
-            if (s !== undefined) unlink(path, s);
-          }
-          // Du dernier au premier : le suivant de chacun est déjà à sa place.
-          for (const e of moved.reverse()) {
-            const s = path.stages.get(e);
-            if (s === undefined) continue;
-            s.moving = false;
-            link(path, e, s);
-            if (e.state === "on") engage(s);
-          }
-        };
-        if (realtime) afterFade(settle);
-        else settle();
-      }
+      for (const path of paths) reorder(path);
       tell();
     },
-    remove(id) {
-      const entry = needed(id);
+    remove(name) {
+      const entry = needed(name);
       entries.splice(entries.indexOf(entry), 1);
       slots.delete(entry);
-      taken.delete(id);
+      taken.delete(name);
       for (const path of paths) {
-        const stage = path.stages.get(entry);
+        const stage = path.lane.stages.get(entry);
         if (stage === undefined) continue;
-        path.stages.delete(entry);
+        path.lane.stages.delete(entry);
+        path.leaving++;
         const start = soon();
         bypass(stage, start);
         drop(stage, start);
-        afterFade(() => {
+        // Il n'est plus qu'une attente : elle glisse à zéro, puis il s'en va.
+        const gone = (): void => {
           unlink(path, stage);
-        });
+          stage.pad?.close();
+          path.leaving--;
+          reorder(path);
+        };
+        if (stage.pad === null) {
+          afterFade(gone);
+          continue;
+        }
+        const { pad } = stage;
+        const shrink = (): void => {
+          if (!paths.has(path)) return;
+          pad.aim(0);
+          pad.reached((when) => {
+            // Un peu après l'arrivée : partir avant ferait une marche.
+            if (realtime) align.after(when + ORDER_LEAD_S, gone);
+          });
+          align.update(start + CROSSFADE_TAU_S * 10);
+        };
+        if (realtime) afterFade(shrink);
+        else shrink();
       }
       tell();
     },
@@ -626,8 +809,11 @@ export function createInsertRack(
 
   const close = (path: IPath): void => {
     paths.delete(path);
-    for (const stage of path.stages.values()) drop(stage);
-    path.stages.clear();
+    for (const lane of [path.lane, ...path.fading])
+      for (const s of lane.order) {
+        drop(s);
+        s.pad?.close();
+      }
   };
   return {
     rack,
@@ -639,12 +825,12 @@ export function createInsertRack(
         bed,
         head,
         tail,
-        order: [],
-        stages: new Map(),
+        lane: laneOf({ channels, tail }),
+        fading: new Set(),
+        leaving: 0,
         splice: () => {
           splice(head, tail);
         },
-        moves: 0,
       };
       shape(path, head);
       shape(path, tail);
@@ -662,8 +848,11 @@ export function createInsertRack(
           path.bed = field;
           shape(path, head);
           shape(path, tail);
-          for (const s of path.order)
+          shape(path, path.lane.out);
+          for (const s of path.lane.order) {
             for (const g of [s.first, s.dry, s.last]) shape(path, g);
+            s.pad?.reshape();
+          }
           for (const entry of entries) {
             // Refusé à l'ancienne place, il va peut-être à la neuve.
             if (entry.state === "failed") enable(entry, true);
@@ -678,6 +867,8 @@ export function createInsertRack(
     dispose() {
       closed = true;
       for (const path of paths) close(path);
+      align.own(id, null);
+      align.changed();
       entries.length = 0;
       slots.clear();
       watchers.clear();

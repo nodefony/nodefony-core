@@ -318,14 +318,18 @@ export interface IChannelMemory {
 export function channelMemory(desk: IConsole, id: string): IChannelMemory {
   const settings = settingsMemory(desk);
   const ducking = duckingMemory(desk, id);
+  /** En direct (`IConsole.delays`) : la console l'oublie avec la tranche. */
+  let live = false;
   return {
     keep(channel) {
       settings.read(channel, channel.source.layout.input);
       ducking.read();
+      live = desk.delays.live.includes(id);
     },
     restore(channel) {
       settings.write(channel);
       ducking.write();
+      if (live) desk.delays.setLive(id, true);
     },
     forget() {
       ducking.forget();

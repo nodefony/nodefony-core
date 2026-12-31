@@ -273,6 +273,7 @@ export type {
   ITunedInsertSlot,
   InsertState,
 } from "./console/inserts";
+export type { IInsertDelays } from "./console/insertPoint";
 export { loadDelivery } from "./engine/loadDelivery";
 export type {
   DeliveryState,

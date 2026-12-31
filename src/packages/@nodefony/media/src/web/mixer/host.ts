@@ -178,6 +178,8 @@ export function browserCore(
     kind: "mix",
     position: 0,
     black: 0,
+    sceneA: [],
+    sceneB: [],
     layers: [],
   };
   return {
@@ -233,8 +235,9 @@ export function browserCore(
       core.preview({
         upload: (id, image, width, height) =>
           r.upload(id, image, width, height),
-        show(id) {
+        show(id, scene) {
           pvw.a = id;
+          pvw.sceneA = scene;
           r.draw(pvw);
         },
         forget: (id) => r.forget(id),

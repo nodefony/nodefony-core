@@ -32,8 +32,10 @@ export type {
   Tally,
   TransitionKind,
 } from "./switcher";
-export { LAYERS_MAX, cornerLayer, gridLayers, layersRefusal } from "./layers";
+export { LAYERS_MAX, cornerLayer, layersRefusal } from "./layers";
 export type { ILayer, IRect, LayerCorner, LayersRefusal } from "./layers";
+export { SAFE_AREA, gridLayers, layoutCells, layoutLayers } from "./layouts";
+export type { ILayoutOptions, LayoutKind } from "./layouts";
 export { TRANSITIONS } from "./transitions";
 export type { ITransitionSpec, TransitionShares } from "./transitions";
 export { Director } from "./director";

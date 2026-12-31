@@ -10,7 +10,8 @@
  * en reçoit une COPIE DE LA POIGNÉE (`clone()` : mêmes points, aucune copie)
  * quand il en a besoin, et la ferme comme toute image de source :
  * - à sa naissance (texture, écran PRÊT, ou antenne) ;
- * - quand elle devient PRÊTE (l'écran PRÊT la montre) ;
+ * - quand elle devient PRÊTE (l'écran PRÊT la montre), seule ou dans une
+ *   composition ;
  * - quand elle redevient l'antenne SEULE — sans transition ni noir : son
  *   image passe alors telle quelle (passage direct), sans le GPU. Pendant une
  *   transition ou un fondu, elle est dessinée depuis sa texture : le RGB du
@@ -78,13 +79,19 @@ export interface IGeneratedSources {
   state(
     s: Pick<
       ISwitcherState,
-      "program" | "preview" | "position" | "autoSince" | "black" | "toBlack"
+      | "program"
+      | "preview"
+      | "scenes"
+      | "position"
+      | "autoSince"
+      | "black"
+      | "toBlack"
     >,
   ): void;
   /**
    * L'image de `id` maintenant, si elle en a une (l'écran PRÊT vient d'être
    * branché, un lecteur arrive) ; rend vrai si `id` est une source générée
-   * dont l'image est faite.
+   * dont l'image est faite. Une composition : l'image de chacune des siennes.
    */
   refresh(id: string | null): boolean;
   stop(): void;
@@ -128,6 +135,7 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
   let stopped = false;
   let lastClean: string | null = null;
   let lastPreview: string | null = null;
+  let scenes: ISwitcherState["scenes"] = new Map();
   /**
    * Les copies dues, données au cœur HORS du changement d'état qui les
    * demande (il est en plein geste) : une tâche par lot, posée une fois.
@@ -235,6 +243,12 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
     scheduled = true;
     queueMicrotask(flush);
   };
+  /** `id`, et si c'est une composition, chacune de ses sources. */
+  const wantShown = (id: string | null): void => {
+    if (id === null) return;
+    want(id);
+    for (const l of scenes.get(id) ?? []) if (l.source !== null) want(l.source);
+  };
   const drop = (id: string): void => {
     const frame = made.get(id);
     if (frame !== undefined) io.close(frame);
@@ -293,18 +307,22 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
         !s.toBlack
           ? s.program
           : null;
-      if (clean !== lastClean) {
+      const was = scenes;
+      scenes = s.scenes;
+      const moved = (id: string | null): boolean =>
+        id !== null && was.get(id) !== scenes.get(id);
+      if (clean !== lastClean || moved(clean)) {
         lastClean = clean;
-        if (clean !== null) want(clean);
+        wantShown(clean);
       }
-      if (s.preview !== lastPreview) {
+      if (s.preview !== lastPreview || moved(s.preview)) {
         lastPreview = s.preview;
-        if (s.preview !== null) want(s.preview);
+        wantShown(s.preview);
       }
     },
     refresh(id) {
       if (id === null) return false;
-      want(id);
+      wantShown(id);
       return made.has(id);
     },
     stop() {

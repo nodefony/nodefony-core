@@ -6,6 +6,8 @@
  * mélangeur vit dans un Worker, où une fonction ne se transmet pas.
  */
 
+import { unit } from "./layers";
+
 /**
  * Les parts d'une transition, en points à relier : l'avancement (0 … 1), la
  * part de la sortante, celle de l'entrante. Le premier point est `[0, 1, 0]`,
@@ -49,13 +51,10 @@ export const TRANSITIONS: ReadonlyMap<string, TransitionShares> = new Map([
   ["wipe", LINEAR],
 ]);
 
-const unit = (v: number): boolean => v >= 0 && v <= 1;
-
 /** Des parts utilisables : de `[0, 1, 0]` à `[1, 0, 1]`, l'avancement croissant. */
 export function validShares(shares: TransitionShares): boolean {
-  const first = shares.at(0);
-  const last = shares.at(-1);
-  if (first?.join() !== "0,1,0" || last?.join() !== "1,0,1") return false;
+  if (String(shares.at(0)) !== "0,1,0" || String(shares.at(-1)) !== "1,0,1")
+    return false;
   let before = -1;
   return shares.every(([at, out, inc]) => {
     const ok = at > before && unit(out) && unit(inc);

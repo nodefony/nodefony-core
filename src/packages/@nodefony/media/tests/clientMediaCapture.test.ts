@@ -1180,6 +1180,47 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(draws).toEqual([]);
   });
 
+  it("le son retardé par les inserts : l'image est datée d'autant plus tard, à chaque image", async () => {
+    let give = (_frame: VideoFrame, _at: number): void => undefined;
+    let late = 0;
+    const r = rig({
+      video: {
+        width: 1920,
+        height: 1080,
+        subscribe(listener) {
+          give = listener;
+          return () => undefined;
+        },
+      },
+      soundDelayS: () => late,
+    });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME));
+    const at = (ms: number): void => {
+      give(
+        as<VideoFrame>(
+          new FakeVideoFrame(
+            { width: 1920, height: 1080 },
+            { timestamp: ms * 1000 },
+          ),
+        ),
+        ms,
+      );
+    };
+    at(1040);
+    late = 0.005;
+    at(1080);
+    at(1120);
+    advance(0.2);
+    await capture.stop();
+    const stamps = (FakeVideoEncoder.instances[0]?.frames ?? []).map(
+      (f) => f.frame.timestamp,
+    );
+    const first = stamps[0] ?? NaN;
+    expect(stamps.slice(1).map((t) => t - first)).toEqual([45_000, 85_000]);
+  });
+
   it("une prise ne perd rien en silence : une image datée avant la précédente, une image que l'encodeur ne rend jamais — chacune comptée dans `droppedFrames`", async () => {
     const listeners: ((frame: VideoFrame, at: number) => void)[] = [];
     const feed: IFrameFeed = {

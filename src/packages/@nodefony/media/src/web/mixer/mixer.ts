@@ -18,14 +18,14 @@
  * lecture. Ce qui exige le geste de la personne (lancer une `<video>`,
  * `getDisplayMedia`) reste à la page.
  */
-import { layered, layersRefusal } from "../../switcher/layers";
+import { layersRefusal } from "../../switcher/layers";
 import type { ILayer, LayersRefusal } from "../../switcher/layers";
 import { TRANSITIONS } from "../../switcher/transitions";
 import type {
   ITransitionSpec,
   TransitionShares,
 } from "../../switcher/transitions";
-import { afvGainAt, shareAt, tallyIn } from "../../switcher/view";
+import { afvGainAt, onAir, shareAt, shows, tallyIn } from "../../switcher/view";
 import type {
   DatedGesture,
   IArmOptions,
@@ -116,6 +116,14 @@ export interface IMixer {
    * rendue. Acceptée : `null`, l'effet revient par `state`.
    */
   setLayers(layers: readonly ILayer[]): LayersRefusal | null;
+  /**
+   * Une COMPOSITION : une source faite de calques (`layoutLayers`), sur du
+   * noir, qui se met en PRÊT et passe à l'antenne comme une autre. Redonnée,
+   * sa liste est remplacée aussitôt — à l'antenne comprise : pour aller d'une
+   * disposition à une autre par une transition, composer la seconde sous un
+   * autre nom. `null` la retire. Rend la raison d'un refus, ou `null`.
+   */
+  compose(id: string, layers: readonly ILayer[] | null): LayersRefusal | null;
   /** La transition d'AUTO et du levier ; `MixerError` `transition` : inconnue. */
   setTransition(kind: TransitionKind): void;
   /**
@@ -247,6 +255,7 @@ const initialState = (options: IMixerOptions): ISwitcherState => ({
   program: null,
   preview: null,
   layers: [],
+  scenes: new Map(),
   position: 0,
   lever: 0,
   direction: 1,
@@ -488,16 +497,32 @@ export async function createMixer(
    */
   const armedSoon = (id: string): boolean => {
     for (const a of state.armed)
-      if (a.to === id) return a.at - now() < WARM_MS / 1000;
+      if (shows(state, a.to, id)) return a.at - now() < WARM_MS / 1000;
     return false;
   };
   /** Voulue à pleine cadence : à l'antenne, dans un calque, montrée en PRÊT, ou sur le point d'y passer. */
   const wanted = (id: string): boolean =>
-    state.program === id ||
-    layered(state.layers, id) ||
-    (state.preview === id &&
-      (state.position > 0 || state.auto || previewShown)) ||
+    onAir(state, id) ||
+    (previewShown && shows(state, state.preview, id)) ||
     armedSoon(id);
+  /** Les sources voulues ou PRÊTES au dernier état. */
+  let awake = new Set<string>();
+  /**
+   * Une source qui devient voulue, ou PRÊTE, donne son image MAINTENANT (la
+   * cible d'un geste armé tout proche aussi) : une source immobile (un écran
+   * partagé fixe) ne rappelle sinon qu'au prochain changement, et l'écran
+   * restait noir. `all` : toutes celles-là, l'antenne a changé.
+   */
+  const awaken = (all: boolean): void => {
+    const was = awake;
+    awake = new Set();
+    for (const [id, source] of sources)
+      if (wanted(id) || shows(state, state.preview, id)) {
+        awake.add(id);
+        if (all || !was.has(id)) source.refresh?.();
+      }
+  };
+  const known = (id: string): boolean => sources.has(id);
   const wantNow = (joined = false): void => {
     if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0, joined);
   };
@@ -509,20 +534,7 @@ export async function createMixer(
         [lineAt, lineS, lineRate] = nextLine;
         nextLine = null;
       }
-      // Une source qui devient voulue donne son image MAINTENANT : une source
-      // immobile (un écran partagé fixe) ne rappelle sinon qu'au prochain
-      // changement, et l'écran restait noir.
-      if (s.preview !== was.preview && s.preview !== null)
-        sources.get(s.preview)?.refresh?.();
-      if (s.program !== was.program && s.program !== null)
-        sources.get(s.program)?.refresh?.();
-      for (const l of s.layers)
-        if (l.source !== null && !layered(was.layers, l.source))
-          sources.get(l.source)?.refresh?.();
-      // De même la cible d'un geste armé tout proche (un LANCER) : sa case
-      // la montrera sans attendre d'image.
-      for (const a of s.armed)
-        if (a.at - now() < WARM_MS / 1000) sources.get(a.to)?.refresh?.();
+      awaken(s.program !== was.program);
       for (const l of listeners.state) l(s);
     },
     take(t) {
@@ -622,7 +634,7 @@ export async function createMixer(
       return outputs;
     },
     add(id, source) {
-      if (closed) throw new MixerError("state");
+      if (closed || state.scenes.has(id)) throw new MixerError("state");
       // Une image générée est faite à la taille de la sortie, en 4:2:0 :
       // des dimensions paires (`colorBars`, `GenerateError` `size`).
       if (
@@ -717,12 +729,16 @@ export async function createMixer(
     fadeToBlack: () => engine.gesture({ g: "ftb" }),
     setPreview: (id) => engine.gesture({ g: "preview", id }),
     setLayers(layers) {
-      const refusal = layersRefusal(
-        layers,
-        (id) => sources.has(id),
-        state.program,
-      );
+      const refusal = layersRefusal(layers, known, state.program);
       if (refusal === null) engine.gesture({ g: "layers", layers });
+      return refusal;
+    },
+    compose(id, layers) {
+      const refusal =
+        id === "" || known(id)
+          ? "id"
+          : layersRefusal(layers ?? [], known, null);
+      if (refusal === null) engine.gesture({ g: "compose", id, layers });
       return refusal;
     },
     setTransition(kind) {
@@ -771,8 +787,7 @@ export async function createMixer(
       if (closed) throw new MixerError("state");
       const ok = await engine.preview(canvas);
       const shown = ok && canvas !== null;
-      if (shown && !previewShown && state.preview !== null)
-        sources.get(state.preview)?.refresh?.();
+      if (shown && !previewShown) awaken(true);
       previewShown = shown;
       return ok;
     },
