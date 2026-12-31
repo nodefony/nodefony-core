@@ -1269,7 +1269,8 @@ main th { background:var(--card); }
 /* Assombris pour tenir 4,5:1 sur fond clair — les valeurs précédentes
    (#2e9e5b, #b58100) sortaient à 3,41 et 3,9, mesurées par axe-core. */
 .badge.ok { color:#1a7040; border-color:#1a7040; }
-.badge.warn { color:#8a6200; border-color:#8a6200; }
+/* Marge et taille reprises : la classe warn seule est aussi un encadré de la page. */
+.badge.warn { color:#8a6200; border-color:#8a6200; margin:0; font-size:11.5px; }
 .nf-cards { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
   margin:18px 0; }
 .nf-card { display:flex; flex-direction:column; gap:4px; padding:13px 15px; border-radius:9px;
