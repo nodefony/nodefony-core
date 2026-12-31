@@ -11,6 +11,7 @@ import { defautsDesFigures } from "./figures.mjs";
 import { exampleDefects } from "./examples.mjs";
 import { fenceDefects } from "./fences.mjs";
 import { SYMBOL_ANCHOR_RE } from "./anchor-context.mjs";
+import { inspectDocImages } from "../../../../scripts/site/lib/doc-images.mjs";
 import { translationParityDefects } from "./translation-parity.mjs";
 
 // Les compteurs sont des ARTEFACTS régénérables (gen-counters.mjs) → tmp/scratch/doc-work/.
@@ -410,6 +411,15 @@ for (const f of files) {
   }
   if (dead.length)
     errs.push(`lien(s) interne(s) mort(s) : ${[...new Set(dead)].join(", ")}`);
+
+  // 5bis-2) IMAGES — la règle est celle du générateur du site, qui s'arrête dessus : ici on
+  // le dit à l'endroit où l'on écrit.
+  errs.push(
+    ...inspectDocImages(src, (target) => {
+      const file = path.resolve(dir, target);
+      return existsSync(file) ? readFileSync(file) : null;
+    }).defects,
+  );
 
   // 5ter) LIENS DES FENCES DÉCLARATIVES — un catalogue de hub rendu en cards porte ses
   // cibles dans du JSON (`"href": "./x.md"`), pas dans la syntaxe `](…)`. Sans ce contrôle,

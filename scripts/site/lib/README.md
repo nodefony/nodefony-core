@@ -47,6 +47,14 @@ Les dépendances de production d'une application MINIMALE, lues dans le gabarit 
 - **Appelé par** : `site/build-site-plan.mjs` · `site/lib/llms-plan.mjs`
 - **Testé par** : `site/site-plan.test.mjs`
 
+## [`doc-images.mjs`](doc-images.mjs)
+
+Les images d'une page de documentation : ce qu'une page a le droit d'écrire, et le HTML que le site en tire.
+
+- **Usage** : `import { inspectDocImages, docImagesPlugin } from "./lib/doc-images.mjs"`
+- **Appelé par** : `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs` · `site/build-docs-site.mjs`
+- **Testé par** : `site/doc-images.test.mjs`
+
 ## [`html-text.mjs`](html-text.mjs)
 
 Retrait des balises HTML — **une seule implémentation pour tout le dépôt**.

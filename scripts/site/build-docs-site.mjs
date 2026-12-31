@@ -54,6 +54,7 @@ import {
   statSync,
 } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import MarkdownIt from "markdown-it";
 import { readDocScope } from "nodefony";
@@ -110,6 +111,12 @@ import { mapRelativeLinks, resolveRepoTarget } from "../lib/doc-links.mjs";
 import { schema } from "../../.claude/skills/nodefony-html-report/lib/schemas.mjs";
 import { NODEFONY_BRAND } from "../../.claude/skills/nodefony-html-report/lib/brand.mjs";
 import { anchorHeadings } from "./lib/html-text.mjs";
+import {
+  DOC_IMAGE_CSS,
+  docImagesPlugin,
+  inspectDocImages,
+  rewriteImageTargets,
+} from "./lib/doc-images.mjs";
 import { sansCommentaires, stripLeadingTitle } from "./lib/markdown-source.mjs";
 import { prepareOutDir } from "./lib/out-dir.mjs";
 import { chromeOf, languageSwitch } from "./lib/page-chrome.mjs";
@@ -564,6 +571,7 @@ const md = new MarkdownIt({
   typographer: true,
   highlight,
 });
+md.use(docImagesPlugin);
 
 /**
  * Code inline d'une description de card : le JSON d'un bloc n'est pas du
@@ -723,14 +731,17 @@ function decorate(html, t) {
  * @param {string} markdown - corps de la page, frontmatter retiré.
  * @param {string} fromRepoDir - dossier de la page, relatif au dépôt.
  * @param {Set<string>} publishedPaths - chemins des pages qui, elles, auront une URL.
+ * @param {{has: (target: string) => boolean}} images - cibles des images de la page,
+ *   publiées avec elle ({@link publishImages}).
  * @returns {{markdown: string, dead: string[]}} liens restés sans cible.
  */
-function externalizeLinks(markdown, fromRepoDir, publishedPaths) {
+function externalizeLinks(markdown, fromRepoDir, publishedPaths, images) {
   const dead = [];
   // Le parcours (ce qui est un lien, le code inline neutralisé, les `href` de
   // cards) est celui de l'archive npm : `scripts/lib/doc-links.mjs`. Seule la
   // DÉCISION est propre au site.
   const out = mapRelativeLinks(markdown, (target, hash) => {
+    if (images.has(target)) return null; // copiée à côté des pages
     const clean = resolveRepoTarget(fromRepoDir, target);
     if (publishedPaths.has(clean)) return null; // aura son URL de site
     // Le dossier de performance a son propre site, publié à côté.
@@ -1292,6 +1303,7 @@ a.nf-card:hover .card-t { color:var(--accent); }
 .brick-t { font-weight:600; }
 .brick-b { padding:2px 15px 10px; }
 ${ADMONITION_CSS}
+${DOC_IMAGE_CSS}
 .srcref { font-size:.8em; vertical-align:super; line-height:0; }
 .srcref code { background:transparent; border:0; padding:0; color:var(--dim); }
 .d-dark { display:none; }
@@ -1461,6 +1473,59 @@ function breadcrumbOf(d) {
   return items;
 }
 
+/** Images déjà copiées : chemin du dépôt → adresse de site. */
+const publishedImages = new Map();
+
+/**
+ * Copie les images d'une page dans le site et rend leurs adresses.
+ *
+ * L'empreinte du contenu entre dans le nom : deux modules peuvent porter chacun
+ * une `console-1600.webp`, et une image refaite change d'adresse — aucun cache ne
+ * sert l'ancienne.
+ *
+ * @param {object} d - page du corpus.
+ * @param {string} markdown - corps de la page, commentaires retirés.
+ * @returns {{byTarget: Map<string, object>, defects: string[]}} image publiée par
+ *   cible écrite, fichiers remplacés par des adresses relatives à la page.
+ */
+function publishImages(d, markdown) {
+  const repoFile = (target) =>
+    resolveRepoTarget(path.posix.dirname(d.repoRel), target);
+  const { images, defects } = inspectDocImages(markdown, (target) => {
+    const file = repoFile(target);
+    const full = path.join(ROOT, file);
+    if (file.startsWith("..") || !existsSync(full)) return null;
+    return readFileSync(full);
+  });
+  const publish = (target) => {
+    const file = repoFile(target);
+    let url = publishedImages.get(file);
+    if (url === undefined) {
+      const bytes = readFileSync(path.join(ROOT, file));
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      url = `${MOUNT}/figures/${digest.slice(0, 8)}-${path.posix.basename(file)}`;
+      const out = path.join(OUT, url.replace(/^\//, ""));
+      mkdirSync(path.dirname(out), { recursive: true });
+      writeFileSync(out, bytes);
+      publishedImages.set(file, url);
+    }
+    return relFile(d.url, url);
+  };
+  const side = (s) =>
+    s && {
+      large: publish(s.large),
+      small: s.small === null ? null : publish(s.small),
+    };
+  const byTarget = new Map();
+  for (const [target, image] of images)
+    byTarget.set(target, {
+      ...image,
+      light: side(image.light),
+      dark: side(image.dark),
+    });
+  return { byTarget, defects };
+}
+
 function renderPage(d, published, index, publishedPaths) {
   const raw = sourceOf(d);
   const bodyRaw = raw.replace(/^---\n[\s\S]*?\n---\n/, "");
@@ -1469,9 +1534,16 @@ function renderPage(d, published, index, publishedPaths) {
 
   const fromDir = path.posix.dirname(d.repoRel);
   // 1. ce qui n'aura pas d'URL de site part vers GitHub, tant que c'est un chemin
-  const ext = externalizeLinks(sansCommentaires(body), fromDir, publishedPaths);
+  const source = sansCommentaires(body);
+  const images = publishImages(d, source);
+  const ext = externalizeLinks(
+    source,
+    fromDir,
+    publishedPaths,
+    images.byTarget,
+  );
   // 2. ce qui en aura une devient un chemin relatif vers elle
-  const linked = rewriteInternalLinks(ext.markdown, {
+  const relinked = rewriteInternalLinks(ext.markdown, {
     fromDir,
     toSlug: (p) => {
       // Le dossier de performance est publié à côté, par son propre générateur.
@@ -1481,12 +1553,20 @@ function renderPage(d, published, index, publishedPaths) {
     },
     suffix: "",
   });
+  // 3. les images suivent la page, dans le HTML comme dans son markdown
+  const linked = rewriteImageTargets(
+    relinked,
+    (target) => images.byTarget.get(target)?.light.large ?? null,
+  );
+  const docImages = new Map();
+  for (const image of images.byTarget.values())
+    docImages.set(image.light.large, image);
 
   const lang = pageLanguage(d.meta);
   const t = chromeOf(lang);
   const toc = [];
   const html = decorate(
-    anchorHeadings(md.render(linked), { toc, selfLink: true }),
+    anchorHeadings(md.render(linked, { docImages }), { toc, selfLink: true }),
     t,
   );
 
@@ -1610,6 +1690,7 @@ function renderPage(d, published, index, publishedPaths) {
   return {
     bytes: page.length,
     dead: ext.dead,
+    imageDefects: images.defects,
     diagrams: (body.match(/```mermaid/g) ?? []).length,
   };
 }
@@ -1790,11 +1871,20 @@ const searchBytes = writeSearchIndex(published);
 let bytes = 0;
 let diagrams = 0;
 const dead = [];
+const imageDefects = [];
 for (const d of published) {
   const r = renderPage(d, published, index, publishedPaths);
   bytes += r.bytes;
   diagrams += r.diagrams;
   for (const h of r.dead) dead.push(`${d.repoRel} → ${h}`);
+  for (const why of r.imageDefects) imageDefects.push(`${d.repoRel} : ${why}`);
+}
+// Une image cassée ne se voit que de qui lit la page : la construction s'arrête.
+if (imageDefects.length > 0) {
+  console.error(
+    `✗ ${imageDefects.length} image(s) impubliable(s) :\n    ${imageDefects.join("\n    ")}`,
+  );
+  process.exit(1);
 }
 
 // 404 : une URL fautive doit ramener à la porte d'entrée, pas dans le vide.
