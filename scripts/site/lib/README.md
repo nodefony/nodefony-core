@@ -55,6 +55,14 @@ Les images d'une page de documentation : ce qu'une page a le droit d'écrire, et
 - **Appelé par** : `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs` · `site/build-docs-site.mjs`
 - **Testé par** : `site/doc-images.test.mjs`
 
+## [`french-spacing.mjs`](french-spacing.mjs)
+
+Espaces insécables de la typographie française, posées au RENDU : l'auteur écrit des espaces ordinaires, et un deux-points ne se retrouve jamais seul en début de ligne.
+
+- **Usage** : `importé par `build-docs-site.mjs` ; ne se lance pas seul.`
+- **Appelé par** : `site/build-docs-site.mjs`
+- **Testé par** : `site/french-spacing.test.mjs`
+
 ## [`html-text.mjs`](html-text.mjs)
 
 Retrait des balises HTML — **une seule implémentation pour tout le dépôt**.

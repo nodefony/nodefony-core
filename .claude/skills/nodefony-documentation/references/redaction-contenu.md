@@ -141,6 +141,8 @@ n'écrit qu'UNE ligne, seule dans son paragraphe. Le nom du fichier dit le reste
 
 - **La description dit ce que l'image montre**, la légende ce qu'il faut y voir. Vide = refusée.
 - **150 Ko au plus par fichier** ; viser 80 Ko pour la grande, 30 Ko pour la petite.
+- Un guillemet dans la légende s'écrit `\"`. Toute autre écriture d'image (légende entre
+  apostrophes, référence `![x][ref]`) est refusée : elle disparaîtrait de la page sans un mot.
 - La petite fait la moitié de la grande, et les quatre fichiers ont les mêmes proportions.
 - Un SVG ne porte ni script, ni police, ni ressource externe. Les valeurs qui comptent sont aussi
   écrites dans le texte : une image ne se lit ni au clavier ni par un agent.

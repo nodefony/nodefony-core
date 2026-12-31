@@ -159,6 +159,13 @@ describe("inspectDocImages — ce qu'une page a le droit d'écrire", () => {
       {},
       "distante",
     ],
+    [
+      "la légende est entre apostrophes",
+      "![x](a.svg 'non')",
+      {},
+      "non reconnue",
+    ],
+    ["l'image est une référence", "![x][ref]", {}, "non reconnue"],
     ["l'image est dans une phrase", `Voir ${LINE} ici.`, twoThemes, "seule"],
     ["le texte suit sans ligne vide", `${LINE}\nSuite.`, twoThemes, "seule"],
     [
@@ -182,6 +189,15 @@ describe("inspectDocImages — ce qu'une page a le droit d'écrire", () => {
     const { images, defects } = inspect(markdown, files);
     expect(defects.join("\n")).toContain(expected);
     if (!/seule|vide/.test(expected)) expect(images.size).toBe(0);
+  });
+
+  it("une légende peut citer des guillemets échappés", () => {
+    const { images, defects } = inspect(
+      '![Le mot \\] seul](images/mixer-1600.light.webp "Dit \\"solo\\" ici")',
+      twoThemes,
+    );
+    expect(defects).toEqual([]);
+    expect(images.size).toBe(1);
   });
 
   it("une page qui ENSEIGNE la syntaxe n'est pas punie pour ses exemples", () => {

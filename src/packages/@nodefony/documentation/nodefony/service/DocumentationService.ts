@@ -13,6 +13,7 @@ import {
 } from "nodefony";
 import { scanDocsDir, type ScannedDoc } from "../src/docScanner";
 import { parseFrontmatter, metaList, metaString } from "../src/frontmatter";
+import { orderPages, sectionHubs } from "../src/pageOrder";
 import { isSafeSlug } from "../src/slug";
 import { rewriteInternalLinks } from "../src/linkResolver";
 import {
@@ -380,7 +381,13 @@ class DocumentationService extends Service {
     // au dépôt du framework n'est servie que là. Hors de l'index, elle n'a ni
     // slug ni lien résolu — `getPage` ne peut donc pas l'atteindre non plus.
     const repo = this.#inFrameworkRepository();
-    return out.filter((d) => isDocVisible(readDocScope(d.meta.publish), repo));
+    // Une TRADUCTION n'entre pas : le portail n'a pas de choix de langue, et le
+    // menu comme la recherche montreraient chaque page deux fois.
+    return out.filter(
+      (d) =>
+        d.meta.translationOf === undefined &&
+        isDocVisible(readDocScope(d.meta.publish), repo),
+    );
   }
 
   /**
@@ -489,35 +496,15 @@ class DocumentationService extends Service {
   }
 
   /**
-   * Ordonne les pages d'une section : le **hub en premier**, le reste ensuite.
-   *
-   * Un `index.md` trié alphabétiquement atterrit au milieu de ses propres pages
-   * (entre `headers` et `lexique` pour la sécurité) — le point d'entrée devient
-   * alors invisible. Le hub ouvre sa section ; c'est le chemin de lecture normal.
+   * Ordonne les pages d'une section : l'accueil, puis le rang `order:`, puis le
+   * libellé ({@link orderPages}, la règle que le site public applique aussi).
    */
   #orderPages(pages: ScannedDoc[]): IDocPageRef[] {
-    const refs = pages.map((p) => this.#toPageRef(p));
-    // `index.md` d'abord, `README.md` EN REPLI — pas les deux à égalité. Deux
-    // dossiers du corpus (`guides`, `architecture`) portent leur accueil sous le
-    // nom `README.md`, que GitHub rend en ouvrant le répertoire ; sans ce repli
-    // leur page d'accueil tombait au MILIEU de sa propre section, triée à
-    // l'alphabet, sous le libellé « README ». Traiter les deux comme hub aurait
-    // été pire : `docs/` porte les DEUX fichiers, et la section aurait eu deux
-    // points d'entrée concurrents.
-    if (!refs.some((r) => r.isHub)) {
-      const readme = pages.findIndex((p) =>
-        /(^|\/)readme\.md$/i.test(p.relPath),
-      );
-      // `findIndex` rend -1 sans README : la lecture rend alors undefined.
-      const hub = refs[readme];
-      if (hub !== undefined) hub.isHub = true;
-    }
-    return refs.sort((a, b) => {
-      if (a.isHub !== b.isHub) return a.isHub ? -1 : 1;
-      // Trier sur le libellé AFFICHÉ, pas sur le titre complet : le menu montre
-      // `navTitle`, et trier sur autre chose que ce qu'on voit donne un ordre
-      // qui paraît tiré au sort.
-      return a.navTitle.localeCompare(b.navTitle);
+    const hubs = sectionHubs(pages);
+    return orderPages(pages).map((p) => {
+      const ref = this.#toPageRef(p);
+      if (hubs.has(p)) ref.isHub = true;
+      return ref;
     });
   }
 

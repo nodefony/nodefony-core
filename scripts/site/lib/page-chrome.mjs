@@ -86,6 +86,7 @@ export const CHROME = {
       donnees: "Data",
       securite: "Security & identity",
       "temps-reel": "Real-time",
+      media: "Media",
       outils: "Tools",
     },
     admonitions: {
