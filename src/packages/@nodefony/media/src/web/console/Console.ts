@@ -149,6 +149,7 @@ import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
 
+/** L'identifiant du bus master : pour `assign`, `addOutput`, `inserts`… */
 export const MASTER_BUS = "master";
 /**
  * Ce qu'une tranche multicanale refuse (ADR D21, point 3) : balance, mono,
@@ -161,6 +162,7 @@ const MULTICHANNEL_REFUSED: ReadonlySet<Treatment> = new Set<Treatment>([
   "upmix",
   "spatial",
 ]);
+/** L'identifiant du bus de solo, réservé. */
 export const SOLO_BUS = "solo";
 /**
  * La source « écoute de la régie » d'une sortie `binaural` (ADR D25) : le
@@ -178,11 +180,11 @@ export const SEND_MAX_DB = FADER_MAX_DB;
 /** Un envoi d'une tranche vers un auxiliaire. */
 export interface ISendState {
   /** Niveau de l'envoi, en dB (`-Infinity` = fermé). */
-  db: Gain;
+  readonly db: Gain;
   /** Prise avant le fader (`true`) ou après le fader et le mute. */
-  pre: boolean;
+  readonly pre: boolean;
   /** Envoi coupé : le câble est mené à zéro, le niveau du rotatif est gardé. */
-  muted: boolean;
+  readonly muted: boolean;
 }
 
 /**
@@ -206,7 +208,9 @@ export const CLOSED_SEND: Readonly<ISendState> = Object.freeze({
 export interface IChannelState {
   /** Gain d'entrée (« trim »), en dB. */
   gainDb: Gain;
+  /** Coupe-bas en service. */
   lowCut: boolean;
+  /** Côtés sommés, ½(G + D). */
   mono: boolean;
   /** Égaliseur 3 bandes. */
   eq: IEqSettings;
@@ -214,7 +218,9 @@ export interface IChannelState {
   sends: Partial<Record<string, ISendState>>;
   /** Balance, −1 … +1. */
   pan: number;
+  /** Coupée ; le fader garde sa position. */
   muted: boolean;
+  /** En écoute sur le bus de solo. */
   solo: boolean;
   /** Fader, en dB (`-Infinity` = fermé). */
   faderDb: Gain;
@@ -239,10 +245,19 @@ export interface IChannelState {
   lfeDb: Gain;
 }
 
+/**
+ * Une tranche de la console, rendue par `addChannel`. Un réglage que le type de
+ * sa source interdit lève `MediaPolicyError` : demander `allows` avant de
+ * l'offrir.
+ */
 export interface IConsoleChannel {
+  /** Celui donné à `addChannel`. */
   readonly id: string;
+  /** Nom affiché. */
   readonly label: string;
+  /** Le type de sa source : ce qu'on a le droit de lui faire. */
   readonly kind: SourceKind;
+  /** La source branchée dans le graphe. */
   readonly source: ISource;
   /** `null` pour une source `broadcast` : aucun traitement ne lui est inséré. */
   readonly strip: IChannelStrip | null;
@@ -252,11 +267,15 @@ export interface IConsoleChannel {
   readonly meterIn: AudioNode;
   /** Où mesurer la sortie (après le fader). */
   readonly meterOut: AudioNode;
+  /** Les réglages en place ; à relire, il est tenu à jour. */
   readonly state: Readonly<IChannelState>;
   /** Ce réglage est-il permis à ce `kind` ? (ce que l'écran verrouille) */
   allows(treatment: Treatment): boolean;
+  /** Gain d'entrée, en dB, borné à ±{@link TRIM_MAX_DB}, en rampe. */
   gain(db: Gain): void;
+  /** Coupe-bas. */
   lowCut(on: boolean): void;
+  /** Somme les deux côtés, ½(G + D), en fondu. */
   mono(on: boolean): void;
   /** Égaliseur 3 bandes (champs absents : inchangés). Refusé à `broadcast`. */
   eq(patch: Partial<IEqSettings>): void;
@@ -271,6 +290,10 @@ export interface IConsoleChannel {
    * restaure pas ainsi, mais par `state.position`.
    */
   pan(value: number): void;
+  /**
+   * Coupe la tranche, en rampe ; le fader garde sa position. Permis à tout
+   * `kind`.
+   */
   mute(on: boolean): void;
   /**
    * Le son suit l'image (AFV, ADR D16, D18 F7) : gain 0 … 1 donné par la
@@ -299,6 +322,10 @@ export interface IConsoleChannel {
   replaceInput(input: SourceInput): Promise<void>;
   /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
   solo(on: boolean): void;
+  /**
+   * Le niveau dans le mix, en dB, en rampe (`-Infinity` : fermé). Permis à tout
+   * `kind`.
+   */
   fader(db: Gain): void;
   /** Envoie (ou cesse d'envoyer) la tranche vers ce bus. Permis à tout `kind`. */
   assign(busId: string, on: boolean): void;
@@ -394,6 +421,7 @@ export type OutputDestination =
 
 /** Des canaux de la carte, pour un retour ({@link ICardOutputSpec}). */
 export interface ICardDestination {
+  /** La sortie du contexte : la carte. */
   readonly kind: "context";
   /** Un canal de la sortie du contexte par canal de la sortie, comptés depuis 0. */
   readonly channels: readonly number[];
@@ -423,20 +451,24 @@ export type OutputSource = string | IMixMinusSpec;
 
 /** Une sortie en flux à ouvrir. */
 export interface IStreamOutputSpec {
+  /** Ce qui sort : un bus, ou un mix-minus. */
   readonly source: OutputSource;
+  /** Un `MediaStream`, à lire dans {@link IConsoleOutput.stream}. */
   readonly destination: { readonly kind: "stream" };
-  readonly label?: string;
+  /** Nom affiché ; à défaut, l'identifiant. */
+  readonly label?: string | undefined;
   /** `mono` (le défaut : RFC 7587, `stereo` vaut 0 par défaut) ou `stereo`. */
-  readonly format?: StreamFormat;
+  readonly format?: StreamFormat | undefined;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
-  readonly delayMs?: number;
+  readonly delayMs?: number | undefined;
   /**
    * Le fader et le mute de NAISSANCE (défauts : 0 dB, ouvert). Réglés après
    * l'ouverture, ils partent en rampe depuis 0 dB : une sortie voulue muette
    * s'entendrait le temps de la rampe (D5).
    */
-  readonly faderDb?: Gain;
-  readonly muted?: boolean;
+  readonly faderDb?: Gain | undefined;
+  /** Voir `faderDb`. */
+  readonly muted?: boolean | undefined;
 }
 
 /**
@@ -452,25 +484,29 @@ export interface IStreamOutputSpec {
  * sortie `stream`, jouée par un `<audio>` (`createOutputPlayer`), non calée.
  */
 export interface ICardOutputSpec {
+  /** Ce qui sort : un bus, ou un mix-minus. */
   readonly source: OutputSource;
+  /** Les canaux de la carte. */
   readonly destination: ICardDestination;
-  readonly label?: string;
+  /** Nom affiché ; à défaut, l'identifiant. */
+  readonly label?: string | undefined;
   /**
    * `mono` (le défaut), `stereo`, `5.1` ou `7.1` : autant de canaux que
    * `destination.channels`, dans l'ordre de la disposition (L R C LFE SL SR
    * en 5.1, L R C LFE BL BR SL SR en 7.1 : `SPEAKER_LAYOUTS`). L'ordre du
    * tableau EST le brassage de ce retour.
    */
-  readonly format?: CardFormat;
+  readonly format?: CardFormat | undefined;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
-  readonly delayMs?: number;
+  readonly delayMs?: number | undefined;
   /**
    * Le fader et le mute de NAISSANCE (défauts : 0 dB, ouvert). Réglés après
    * l'ouverture, ils partent en rampe depuis 0 dB : une sortie voulue muette
    * s'entendrait le temps de la rampe (D5).
    */
-  readonly faderDb?: Gain;
-  readonly muted?: boolean;
+  readonly faderDb?: Gain | undefined;
+  /** Voir `faderDb`. */
+  readonly muted?: boolean | undefined;
 }
 
 /**
@@ -478,14 +514,20 @@ export interface ICardOutputSpec {
  * Son format est celui du mode d'écoute.
  */
 export interface IContextOutputSpec {
+  /** Le master, et lui seul. */
   readonly source: typeof MASTER_BUS;
+  /**
+   * La sortie du contexte ; des `channels` en feraient un retour ({@link
+   * ICardOutputSpec}).
+   */
   readonly destination: {
     readonly kind: "context";
     readonly channels?: undefined;
   };
-  readonly label?: string;
+  /** Nom affiché ; à défaut, l'identifiant. */
+  readonly label?: string | undefined;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
-  readonly delayMs?: number;
+  readonly delayMs?: number | undefined;
 }
 
 /**
@@ -508,18 +550,20 @@ export interface IBinauralOutputSpec {
    * (le casque de la régie calé à l'échantillon sur la salle).
    */
   readonly destination: { readonly kind: "stream" } | ICardDestination;
+  /** Ce qui la distingue des autres sorties. */
   readonly format: "binaural";
-  readonly label?: string;
+  /** Nom affiché ; à défaut, l'identifiant. */
+  readonly label?: string | undefined;
   /** Retard, de 0 (le défaut) à `OUTPUT_DELAY_MAX_MS`. */
-  readonly delayMs?: number;
+  readonly delayMs?: number | undefined;
   /**
    * Les filtres du décodeur (ceux de la tête KU100 :
    * `media/web/spatial/ku100`). Absents : ceux du mode `binaural` en
    * service ; aucun : refus (`SpatialError` `option`).
    */
-  readonly decoder?: IBinauralFilters;
+  readonly decoder?: IBinauralFilters | undefined;
   /** Le repli du LFE au départ ({@link IBinauralOutput.lfe}) ; coupé (`-Infinity`) par défaut. */
-  readonly lfeDb?: Gain;
+  readonly lfeDb?: Gain | undefined;
 }
 
 /** Une sortie binaurale ouverte ({@link IBinauralOutputSpec}). */
@@ -564,28 +608,29 @@ export type MixMinusOptions = Omit<
   IStreamOutputSpec,
   "source" | "destination"
 > & {
-  readonly destination?: { readonly kind: "stream" } | ICardDestination;
+  readonly destination?:
+    { readonly kind: "stream" } | ICardDestination | undefined;
 };
 
 /** Ce qu'on ouvre de la mesure d'une sortie. */
 export interface IOutputMeterOptions {
   /** La sonie (EBU R 128, ITU-R BS.1770-4) avec le vumètre. Défaut : oui. */
-  readonly loudness?: boolean;
+  readonly loudness?: boolean | undefined;
   /**
    * Le témoin par canal. Défaut : oui pour un retour multicanal, non
    * ailleurs. Demandé sur le programme : huit canaux au moins, pour suivre
    * `listen` ; ceux que le mode n'a pas lisent `-Infinity`.
    */
-  readonly channels?: boolean;
+  readonly channels?: boolean | undefined;
   /**
    * Poids des canaux de la sonie (cf `createLoudnessTap`). Défaut d'un
    * retour multicanal : ceux de sa disposition (ITU-R BS.1770-4, tableau 3).
    */
-  readonly weights?: ArrayLike<number>;
-  /** Fenêtre du vumètre (cf `createLevelTap`). */
-  readonly fftSize?: number;
+  readonly weights?: ArrayLike<number> | undefined;
+  /** Fenêtre du vumètre, en échantillons (cf `createLevelTap`). */
+  readonly fftSize?: number | undefined;
   /** Tampon de lecture du vumètre, à partager (cf `createLevelTap`). */
-  readonly buffer?: Float32Array<ArrayBuffer>;
+  readonly buffer?: Float32Array<ArrayBuffer> | undefined;
 }
 
 /**
@@ -605,9 +650,13 @@ export interface IOutputMeter extends ILevelTap {
  * fader et un mute en fondu (D5), une mesure, une destination.
  */
 export interface IConsoleOutput {
+  /** Celui donné à `addOutput`. */
   readonly id: string;
+  /** Nom affiché. */
   readonly label: string;
+  /** Ce qui sort. */
   readonly source: OutputSource;
+  /** Où il va. */
   readonly destination: OutputDestination;
   /**
    * Le TÉMOIN du calage : vrai pour une sortie `context` (le programme, un
@@ -617,6 +666,7 @@ export interface IConsoleOutput {
    * (« non calé »).
    */
   readonly aligned: boolean;
+  /** Ses canaux et leur sens ; celui de la sortie programme suit `listen`. */
   readonly format: OutputFormat;
   /** Canaux de ce qui sort. */
   readonly channels: number;
@@ -634,8 +684,11 @@ export interface IConsoleOutput {
   delay(ms: number): void;
   /** Le fader de la sortie, en dB (`-Infinity` : fermé). */
   readonly faderDb: Gain;
+  /** Règle le niveau de cette seule sortie, en dB, en rampe. */
   fader(db: Gain): void;
+  /** Coupée par `mute`. */
   readonly muted: boolean;
+  /** Coupe cette seule sortie, en rampe. */
   mute(on: boolean): void;
   /**
    * Le point d'où dériver ce qui sort, APRÈS le retard (spectre,
@@ -672,6 +725,7 @@ export interface IConsoleOutput {
 
 /** Un mix-minus : une sortie nourrie par les envois de N − 1 tranches. */
 export interface IMixMinus extends IConsoleOutput {
+  /** Le bus de départ et les tranches exclues, à jour. */
   readonly spec: IMixMinusSpec;
   /** Les tranches qui y entrent en ce moment. */
   readonly members: readonly string[];
@@ -682,9 +736,17 @@ export interface IMixMinus extends IConsoleOutput {
   exclude(ids: readonly string[]): void;
 }
 
+/**
+ * Une console de mixage : des tranches, des sous-groupes, un master, des
+ * envois, un solo et des sorties. Tout réglage glisse en rampe. Ouverte par
+ * {@link createConsole}.
+ */
 export interface IConsole {
+  /** Le graphe qu'elle câble ; y ajouter ses propres nœuds reste permis. */
   readonly graph: IAudioGraph;
+  /** Le bus où tout arrive. */
   readonly master: IBus;
+  /** Les sous-groupes, dans l'ordre d'ajout. */
   readonly groups: readonly IBus[];
   /** Le bus de solo : ce que la régie écoute tant qu'un solo est actif. */
   readonly soloBus: IBus;
@@ -726,10 +788,13 @@ export interface IConsole {
   addAux(id: string, label?: string): IBus;
   /** Retire un auxiliaire et les envois qui le nourrissent. */
   removeAux(id: string): void;
+  /** Les tranches, dans l'ordre d'ajout. */
   readonly channels: readonly IConsoleChannel[];
+  /** Une tranche par son identifiant ; `null` : aucune. */
   channel(id: string): IConsoleChannel | null;
   /** Une source de plus, sur sa tranche, envoyée au master. */
   addChannel(id: string, spec: SourceSpec): IConsoleChannel;
+  /** Retire la tranche, sa source et ses envois. */
   removeChannel(id: string): void;
   /** Un sous-groupe, relié au master. */
   addGroup(id: string, label?: string): IBus;
@@ -862,8 +927,11 @@ export interface IConsole {
 
 /** Un étage de nœuds du placement (fabriqué par le kit `spatial`). */
 export interface IConsoleStage {
+  /** Où entre le son. */
   readonly input: AudioNode;
+  /** D'où il sort. */
   readonly output: AudioNode;
+  /** Débranche ses nœuds. */
   disconnect(): void;
 }
 
@@ -890,6 +958,10 @@ export interface ISpatialKit {
     mode: ListeningMode,
     spec: IPlacementSpec,
   ): StageShape;
+  /**
+   * Fabrique l'étage que `shape` a nommé ; `null` : aucun nœud. `place` le
+   * déplace en glissant, `lfe` règle son envoi LFE (dB).
+   */
   stage(
     ctx: BaseAudioContext,
     kind: SourceKind,
@@ -940,7 +1012,7 @@ export interface IListenOptions {
    * Au casque, les filtres du décodeur binaural (D22 ; ceux de la tête
    * KU100 : `media/web/spatial/ku100`). Exigés en mode `binaural`.
    */
-  decoder?: IBinauralFilters;
+  readonly decoder?: IBinauralFilters | undefined;
 }
 
 /** Options de {@link createConsole}. */
@@ -950,13 +1022,13 @@ export interface IConsoleOptions {
    * chaque `addChannel` : une fonction qui en délègue à une autre peut
    * changer de fabrique en route (une banque WebAssembly prête plus tard).
    */
-  strips?: StripFactory;
+  readonly strips?: StripFactory | undefined;
   /**
    * Le placement (`consolePlacement` de `media/web/spatial`). Absent : la
    * console reste stéréo, `place`, `diffuse` et `listen` autre que `stereo`
    * lèvent `MediaGraphError` `unsupported`.
    */
-  spatial?: ISpatialKit;
+  readonly spatial?: ISpatialKit | undefined;
 }
 
 /**
@@ -994,6 +1066,20 @@ const CARD_CHANNELS_MAX = 32;
 const streams = (ctx: BaseAudioContext): ctx is AudioContext =>
   "createMediaStreamDestination" in ctx;
 
+/**
+ * Ouvre une console sur un graphe : les bus master et solo naissent, le master
+ * va aux haut-parleurs. Une seule par graphe.
+ * ```ts
+ * const engine = createAudioEngine(bus);
+ * await engine.session.unlock(); // dans un geste
+ * const graph = engine.graph;
+ * if (graph !== null) {
+ *   const mixer = createConsole(graph);
+ *   const voice = mixer.addChannel("host", { kind: "voice", stream });
+ *   voice.fader(-6);
+ * }
+ * ```
+ */
 export function createConsole(
   graph: IAudioGraph,
   options: IConsoleOptions = {},
@@ -1691,11 +1777,11 @@ export function createConsole(
     id: string,
     source: OutputSource,
     asked: {
-      readonly label?: string;
-      readonly format?: OutputFormat;
-      readonly delayMs?: number;
-      readonly faderDb?: Gain;
-      readonly muted?: boolean;
+      readonly label?: string | undefined;
+      readonly format?: OutputFormat | undefined;
+      readonly delayMs?: number | undefined;
+      readonly faderDb?: Gain | undefined;
+      readonly muted?: boolean | undefined;
     },
     ears = false,
     card?: readonly number[],
@@ -1850,7 +1936,9 @@ export function createConsole(
   const openMinus = (
     id: string,
     spec: IMixMinusSpec,
-    asked: Omit<MixMinusOptions, "format"> & { readonly format?: CardFormat },
+    asked: Omit<MixMinusOptions, "format"> & {
+      readonly format?: CardFormat | undefined;
+    },
   ): IMixMinus => {
     busOf(spec.from);
     const { output: o, bus } = openStream(

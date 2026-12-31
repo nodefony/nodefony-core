@@ -26,6 +26,10 @@ export interface IPeakReader extends ITap {
   readPeak(out: Float32Array): void;
 }
 
+/**
+ * Les points de mesure d'une console, tenus par un seul processeur du fil
+ * audio.
+ */
 export interface IPeakBank {
   /** Pose un point de mesure sur `node`. */
   attach(node: AudioNode): IPeakReader;

@@ -97,7 +97,9 @@ export type INodefonyPlayerOptions = Omit<
 
 /** Le plein écran tenu par l'application : bouton, touche et double toucher y mènent. */
 export interface INodefonyFullscreenHost {
+  /** Le cadre est en plein écran. */
   readonly active: boolean;
+  /** Entre en plein écran, ou en sort. Appelé dans le geste. */
   toggle(): void;
 }
 
@@ -107,68 +109,103 @@ export type NodefonyCanvasRenderer = (
   canvas: HTMLCanvasElement,
 ) => { stop(): void } | null;
 
+/**
+ * Les événements de `<nodefony-player>` : ceux d'une `<video>`, et les siens.
+ * Le nom donne la charge.
+ */
 export interface INodefonyPlayerEventMap extends Omit<
   HTMLMediaElementEventMap,
   "error"
 > {
   /** Erreur définitive du lecteur, sans bulle (comme celle d'une `<video>`). */
   error: CustomEvent<PlayerError>;
+  /** L'état du lecteur a changé. */
   statechange: CustomEvent<IPlayerState>;
+  /** Une relance est programmée. */
   retry: CustomEvent<IPlayerEvents["retry"]>;
+  /** La première image d'un chargement. */
   firstframe: CustomEvent<IPlayerEvents["firstframe"]>;
 }
 
+/** L'élément `<nodefony-player>`, une fois `defineNodefonyPlayer()` appelé. */
 export interface INodefonyPlayerElement extends HTMLElement {
   // ── Attributs reflétés ──
+  /** L'adresse lue ; en changer recharge. */
   src: string;
   /** Type MIME de la source, comme `<source type>` ; vide : déduit du chemin (D7). */
   type: string;
+  /** La source est un direct. */
   live: boolean;
+  /** Le serveur répare le segment d'arrivée (`IPlayerSource.entry`). */
   entry: boolean;
+  /** Capacité PAFF déclarée au serveur ; vide : non déclarée. */
   paff: PaffCapability | "";
+  /** Lire dès le chargement. */
   autoplay: boolean;
+  /** Montrer les commandes. */
   controls: boolean;
+  /** Langue son préférée ; vide : aucune. */
   audioLang: string;
   /** Garder la dernière image quand la vidéo se vide (zap, reprise, déplacement) ; D6. */
   keepFrame: boolean;
   // ── Contrat HTMLVideoElement ──
+  /** En secondes ; l'écrire déplace la lecture. */
   currentTime: number;
+  /** En secondes, comme une `<video>`. */
   readonly duration: number;
   readonly paused: boolean;
   readonly ended: boolean;
   muted: boolean;
+  /** 0 … 1. */
   volume: number;
+  /** 1 : vitesse normale. */
   playbackRate: number;
+  /** Les constantes `HAVE_*` de `HTMLMediaElement`. */
   readonly readyState: number;
   readonly buffered: TimeRanges;
   readonly seekable: TimeRanges;
+  /** En pixels ; 0 avant les métadonnées. */
   readonly videoWidth: number;
+  /** En pixels ; 0 avant les métadonnées. */
   readonly videoHeight: number;
+  /** L'erreur de la `<video>` ; celle du lecteur est dans `state.error`. */
   readonly error: MediaError | null;
   /** Les pistes de texte de la `<video>` : les sous-titres d'un fichier y sont posés (D7). */
   readonly textTracks: TextTrackList;
   play(): Promise<void>;
   pause(): void;
+  /** Recharge la source. */
   load(): void;
   canPlayType(type: string): CanPlayTypeResult;
   requestPictureInPicture(): Promise<PictureInPictureWindow>;
   // ── Le lecteur ──
+  /** La `<video>` du Shadow DOM, pour `createPlayerAudio` ou une prise. */
   readonly video: HTMLVideoElement;
+  /** Le canvas où dessine `canvasRenderer`. */
   readonly canvas: HTMLCanvasElement;
+  /** Le lecteur en service ; `null` sans `src` ou hors du document. */
   readonly player: IPlayer | null;
+  /** L'état du lecteur ; `null` sans lecteur. */
   readonly state: IPlayerState | null;
+  /** Réglages du moteur, à poser avant `src`. */
   options: INodefonyPlayerOptions;
+  /** Libellés à changer ; le reste suit la langue de la page. */
   labels: Partial<INodefonyPlayerLabels>;
+  /** Ce qui dessine l'image à la place de la `<video>` ; `null` : elle-même. */
   canvasRenderer: NodefonyCanvasRenderer | null;
+  /** Change de piste son, par `id` ou par langue. */
   setAudioTrack(idOrLang: string): void;
   /** Sous-titres montrés, par `id` ou par langue ; `null` : aucun. */
   setTextTrack(idOrLang: string | null): void;
+  /** Revient au bord du direct. */
   seekToLive(): void;
   /** En direct, pause longue : cesse de charger, la dernière image reste ; `reload()` reprend. */
   suspend(): void;
+  /** Relance, compteur à zéro (« Réessayer »). */
   reload(): void;
   /** L'élément remplit l'écran, par le navigateur ou par lui-même. */
   readonly fullscreen: boolean;
+  /** Entre en plein écran, ou en sort. À appeler dans un geste. */
   toggleFullscreen(): Promise<void>;
   /** Un cadre de l'application passe en plein écran à la place de l'élément ; à reposer quand son état change. */
   fullscreenHost: INodefonyFullscreenHost | null;

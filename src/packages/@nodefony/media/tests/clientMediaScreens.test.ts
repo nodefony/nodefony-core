@@ -1152,7 +1152,7 @@ describe("écrans — une entrée à part, chargée à la demande", () => {
       expect(await bundled("web/index.ts")).not.toContain("nodefony-screen-");
       const kb = gzipSync(screens, { level: 9 }).length / 1024;
       console.info(`media/web/screens : ${kb.toFixed(2)} Ko gzip`);
-      // Le budget se décide dans MIGRATION.md ; ici, un garde-fou large.
+      // Le budget se décide dans .size-budgets.json ; ici, un garde-fou large.
       expect(kb).toBeLessThan(8);
     },
   );

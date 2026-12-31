@@ -198,7 +198,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
     const context = { currentTime: 0, sampleRate: 48_000 };
     return {
       context: context as unknown as BaseAudioContext,
-      offset: 100,
+      offsetS: 100,
       set now(t: number) {
         context.currentTime = t;
       },
@@ -263,7 +263,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
     const context = { currentTime: 2, sampleRate: 48_000 };
     const c = {
       context: context as unknown as BaseAudioContext,
-      offset: Number.NaN,
+      offsetS: Number.NaN,
     };
     m.time = 50;
     const f = followImage(
@@ -305,7 +305,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
     vi.useFakeTimers();
     const { m, t, c } = rigged();
     m.push({
-      armed: [{ name: "a", gesture: "auto", to: "cam", at: 105, end: NaN }],
+      armed: [{ name: "a", gesture: "auto", to: "cam", atS: 105, endS: NaN }],
     });
     expect(t.calls).toEqual([]);
     expect(vi.getTimerCount()).toBe(1);
@@ -317,7 +317,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
   it("une coupe armée dans l'horizon : une marche posée d'avance, à son instant", () => {
     const { m, t } = rigged();
     m.push({
-      armed: [{ name: "c", gesture: "cut", to: "cam", at: 101, end: NaN }],
+      armed: [{ name: "c", gesture: "cut", to: "cam", atS: 101, endS: NaN }],
     });
     expect(t.calls).toEqual(["tv=0.000@1.000", "cam=1.000@1.000"]);
   });
@@ -329,7 +329,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
       toBlack: true,
       blackFrom: 0,
       blackSince: 100.5,
-      armed: [{ name: "c", gesture: "cut", to: "cam", at: 101, end: NaN }],
+      armed: [{ name: "c", gesture: "cut", to: "cam", atS: 101, endS: NaN }],
     });
     expect(t.calls).toEqual(["tv~0.500+1.000"]);
     expect(vi.getTimerCount()).toBe(1);
@@ -338,7 +338,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
   it("sans temps de régie (roue libre : offset NaN) : par messages, comme sans horloge", () => {
     const m = fakeMixer();
     const t = targets();
-    const c = { context: clock().context, offset: Number.NaN };
+    const c = { context: clock().context, offsetS: Number.NaN };
     followImage(m, t.channel, [["tv", true]], c);
     t.calls.length = 0;
     m.push({ position: 0.5 });
@@ -366,7 +366,7 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
     vi.useFakeTimers();
     const { m, t, f } = rigged();
     m.push({
-      armed: [{ name: "a", gesture: "auto", to: "cam", at: 110, end: NaN }],
+      armed: [{ name: "a", gesture: "auto", to: "cam", atS: 110, endS: NaN }],
     });
     f.stop();
     expect(t.calls).toEqual(["cam=1.000"]);

@@ -69,6 +69,7 @@ export interface ILiveSource {
   read(name: string): Promise<Uint8Array | null>;
 }
 
+/** Ce que l'application fournit au relais ; seul `open` est requis. */
 export interface IHlsLiveRelayOptions {
   /**
    * La source d'un direct ; `null` : inconnu (404). Gardée jusqu'à
@@ -86,15 +87,19 @@ export interface IHlsLiveRelayOptions {
    */
   onError?(id: string, error: unknown): void;
   /** Segments vidéo exigés avant la première réponse ; 2 par défaut (hls.js démarre sur 1). */
-  readonly readySegments?: number;
+  readonly readySegments?: number | undefined;
   /** Attente au plus du premier manifeste, en ms ; 20 000 par défaut, puis 504. */
-  readonly readyMs?: number;
+  readonly readyMs?: number | undefined;
   /** Intervalle de relecture pendant l'attente, en ms ; 250 par défaut. */
-  readonly pollMs?: number;
+  readonly pollMs?: number | undefined;
   /** Sources gardées (directs et variantes), les moins demandées oubliées au-delà ; 32 par défaut. */
-  readonly keep?: number;
+  readonly keep?: number | undefined;
 }
 
+/**
+ * Le relais en service : `respond` pour un contrôleur, `handle` aux normes
+ * Fetch.
+ */
 export interface IHlsLiveRelay {
   /**
    * Répond à `{id}/{file}` : `index.m3u8` (le manifeste d'entrée), une autre
@@ -308,10 +313,10 @@ export function liveEntrySegment(
       ? found
       : entryKeys(
           found.map((offset) => ({
-            offset,
+            offsetBytes: offset,
             ms: ptsGap(ptsAt(bytes, offset), origin) / PTS_PER_MS || 0,
           })),
-          { start: 0, end: bytes.length, ms: 0 },
+          { startByte: 0, endByte: bytes.length, ms: 0 },
           atMs,
         );
   const wanted = keys.at(0) ?? first;
@@ -379,6 +384,10 @@ const FIELDS_REJUDGE_MS = 4000;
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Sert un direct HLS écrit par un encodeur, segment d'arrivée réparé au besoin.
+ * Un fichier : {@link createHlsAssistant}. Les droits se contrôlent avant.
+ */
 export function createHlsLiveRelay(
   options: IHlsLiveRelayOptions,
 ): IHlsLiveRelay {

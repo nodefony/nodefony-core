@@ -131,13 +131,15 @@ export type MixerGesture =
       readonly layers: readonly ILayer[] | null;
     }
   | { readonly g: "transition"; readonly kind: TransitionKind }
+  /** Durée d'AUTO et du fondu au noir, en secondes. */
   | { readonly g: "duration"; readonly s: number }
   /** Un geste daté (ADR D18) : `at` en secondes de régie ; refusé sans régie (`clock`). */
   | {
       readonly g: "arm";
       readonly name: string;
       readonly gesture: DatedGesture;
-      readonly at: number;
+      /** L'instant du geste, en secondes de régie. */
+      readonly atS: number;
       readonly options: IArmOptions;
     }
   /** Désarme le geste `name` (`null` : tous). */
@@ -210,6 +212,7 @@ export interface IMixerCoreStats {
   readonly direct: number;
   /** Sorties menées par une source, par l'horloge. */
   readonly led: number;
+  /** Sorties menées par l'horloge du mélangeur. */
   readonly ticked: number;
   /** Tics en retard de plus d'une demi-période. */
   readonly lateTicks: number;
@@ -751,7 +754,7 @@ export function createMixerCore<F extends ICoreImage>(
     // case est à la source qui entre (jamais deux sorties à moins d'une
     // demi-case — celle-ci écarterait la première image de l'autre).
     const cut = sw.armed.at(0);
-    if (cut?.gesture === "cut" && (cut.at - regieAt(at)) * 1000 < period / 2)
+    if (cut?.gesture === "cut" && (cut.atS - regieAt(at)) * 1000 < period / 2)
       return;
     // La source reprend la main (nouvelle source à l'antenne, retour après
     // un silence) : la grille se cale sur elle.
@@ -973,7 +976,8 @@ export function createMixerCore<F extends ICoreImage>(
         case "arm": {
           // En secondes de régie : sans elle, l'instant ne voudrait rien dire.
           const ok =
-            !Number.isNaN(lineAt) && sw.arm(g.name, g.gesture, g.at, g.options);
+            !Number.isNaN(lineAt) &&
+            sw.arm(g.name, g.gesture, g.atS, g.options);
           // Un refus se DIT (sa fin `void`) : la page qui a armé ne voit pas
           // ce retour, et a pu préparer autre chose sur cet instant (un
           // fichier programmé pour partir).
@@ -983,11 +987,11 @@ export function createMixerCore<F extends ICoreImage>(
                 name: g.name,
                 gesture: g.gesture,
                 to: g.options.to ?? sw.preview ?? "",
-                at: g.at,
-                end: g.options.end === true ? g.at : Number.NaN,
+                atS: g.atS,
+                endS: g.options.end === true ? g.atS : Number.NaN,
               },
               outcome: "void",
-              at: now,
+              atS: now,
             });
           return ok;
         }

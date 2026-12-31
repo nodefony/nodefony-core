@@ -19,11 +19,17 @@ import type { IMediaRecordingsConfig } from "./config";
 import type { IMediaRecordings } from "./IMediaRecordings";
 import { claimName, refusal } from "./refusal";
 
+/**
+ * Le service des enregistrements, injectable : voir {@link IMediaRecordings}.
+ * Déclarer ses bibliothèques au démarrage (`register`), puis répondre depuis un
+ * contrôleur (`respond`).
+ */
 @injectable()
 export class MediaRecordingsService
   extends Service
   implements IMediaRecordings
 {
+  /** Le module d'accueil : sa clé `recordings` configure le service. */
   readonly module: Module;
   readonly #libraries = new Map<string, IHlsAssistant>();
   #config: IMediaRecordingsConfig | null = null;

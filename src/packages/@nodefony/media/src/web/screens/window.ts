@@ -36,10 +36,13 @@ export type ScreenTally = "program" | "preview" | null;
 
 /** Les textes de la consigne, affichés DANS la fenêtre. */
 export interface IScreenTexts {
+  /** La fenêtre est sur son écran : il reste à cliquer. */
   readonly click: string;
+  /** Le navigateur n'a pas pu la placer : à glisser d'abord. */
   readonly drag: string;
 }
 
+/** Les consignes françaises. */
 export const SCREEN_TEXTS: IScreenTexts = {
   click: "Cliquez pour passer en plein écran",
   drag: "Glissez cette fenêtre sur l'écran voulu, puis cliquez pour passer en plein écran",
@@ -47,13 +50,17 @@ export const SCREEN_TEXTS: IScreenTexts = {
 
 /** Ce qu'une sortie vers un écran et un multiview ont en commun. */
 export interface IScreenWindow {
+  /** Celui donné à l'ouverture. */
   readonly id: string;
+  /** Le titre de la fenêtre. */
   readonly label: string;
   /** L'écran demandé ; `null` : celui où le navigateur a ouvert la fenêtre. */
   readonly screen: IScreenInfo | null;
   /** La fenêtre a été ouverte SUR son écran (permission accordée, écran donné). */
   readonly placed: boolean;
+  /** Fenêtrée, plein écran ou fermée. */
   readonly state: ScreenState;
+  /** La consigne affichée en ce moment. */
   readonly hint: ScreenHint;
   /** L'écran demandé a disparu (débranché) : une alarme pour la régie. */
   readonly lost: boolean;

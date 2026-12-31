@@ -12,6 +12,7 @@ import type { IByteSink } from "../../format/core/types";
  * WHATWG File System §2.3.2).
  */
 export interface IWritableFileHandle {
+  /** Ouvre le flux d'écriture ; le fichier n'est remplacé qu'à sa fermeture. */
   createWritable(): Promise<FileSystemWritableFileStream>;
 }
 

@@ -4,7 +4,7 @@
  * coût d'un saut, mémoire, taille de la fenêtre de lecture. Pas un test :
  * rien n'y est affirmé d'une machine, les chiffres sont affichés.
  *
- *   MP4_BENCH=1 npx vitest run frontend/src/tests/clientMediaMp4Bench.test.ts
+ *   NF_MP4_BENCH=1 npx vitest run frontend/src/tests/clientMediaMp4Bench.test.ts
  *
  * Le fichier de 2 h est fabriqué par ffmpeg (signaux de synthèse) :
  *
@@ -32,7 +32,7 @@ import {
 import { FFMPEG } from "./fixtures/ffprobe";
 import { mp4Fixture } from "./fixtures/mp4/index";
 
-const ON = process.env["MP4_BENCH"] === "1";
+const ON = process.env["NF_MP4_BENCH"] === "1";
 const TMP = ON ? mkdtempSync(join(tmpdir(), "mp4-bench-")) : "";
 afterAll(() => {
   if (ON) rmSync(TMP, { recursive: true, force: true });
@@ -90,7 +90,7 @@ async function write(
       trackId: 1,
       dts: v,
       pts: v,
-      duration: 1,
+      durationTicks: 1,
       key: v % 50 === 0,
       data: image,
     });
@@ -100,7 +100,7 @@ async function write(
         trackId: 2,
         dts: a * 1024,
         pts: a * 1024,
-        duration: 1024,
+        durationTicks: 1024,
         key: true,
         data: sound,
       });

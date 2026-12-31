@@ -6,8 +6,15 @@
 // Requête : worker=0 (rendu dans la page), rec=1 (enregistre), capworker=0
 // (encodeur dans la page), nodisplay (aucun canvas qui montre l'antenne),
 // nosub (personne ne lit la sortie, hors prise), nosample.
-import { createMp4Capture, memorySink } from "#media/web/capture";
-import { createMixer, fromCanvas, fromVideo } from "#media/web/mixer";
+import {
+  createMp4Capture,
+  memorySink,
+} from "../../../src/web/capture/index";
+import {
+  createMixer,
+  fromCanvas,
+  fromVideo,
+} from "../../../src/web/mixer/index";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 
 interface ISpan {

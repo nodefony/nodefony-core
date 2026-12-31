@@ -231,7 +231,7 @@ describe("lecteur — vumètre et spectre", () => {
     expect(out.left.peak).toBeCloseTo(db, 9);
     expect(out.left.rms).toBeCloseTo(db, 9);
     expect(out.right.peak).toBeCloseTo(db, 9);
-    expect(out.left.at).toBe(2500);
+    expect(out.left.atMs).toBe(2500);
     const layout = tv.bands;
     expect(layout).not.toBeNull();
     const bands = new Float32Array(64).fill(Number.NaN);
@@ -316,7 +316,7 @@ describe("lecteur — mesure d'intensité (LUFS)", () => {
       shortTerm: -17,
       integrated: -17,
       maxPeak: -1,
-      at: 4000,
+      atMs: 4000,
     });
     expect(tv.normalizationDb).toBe(0);
     expect(bus.of("onNormalization")).toEqual([]);

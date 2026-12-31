@@ -11,15 +11,15 @@
 
 export interface IAudioRendition {
   /** `NAME` : le nom à afficher (« Français », « Version originale »). */
-  name: string;
+  readonly name: string;
   /** `LANGUAGE` tel quel (BCP 47 : `fr`, ou un code d'usage local : `qaa`). */
-  lang: string;
+  readonly lang: string;
   /** Adresse de la liste, résolue contre celle du manifeste. */
-  url: string;
+  readonly url: string;
   /** `DEFAULT=YES`. */
-  isDefault: boolean;
+  readonly isDefault: boolean;
   /** `AUTOSELECT=YES` (l'audiodescription ne l'est jamais). */
-  autoselect: boolean;
+  readonly autoselect: boolean;
 }
 
 /** Attributs d'une ligne de manifeste : `CLÉ=valeur` ou `CLÉ="valeur, avec virgules"`. */

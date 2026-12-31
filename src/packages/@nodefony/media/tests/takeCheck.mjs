@@ -9,10 +9,10 @@
 //    mouvement de l'image autour d'elle (écart moyen entre deux images, en
 //    64 × 36 gris) : les mains se rejoignent à la fin du pic de mouvement.
 //
-//   cd app && node frontend/src/tests/takeCheck.mjs console-2026-12-18_14h16m58
 //   node frontend/src/tests/takeCheck.mjs prise.mp4 --claps 47,11
-//   options : --url <origine> (https://localhost:5152), --threshold <0..1>
-//   (seuil des claps, 0.03), --cut <seuil scdet> (20)
+//   node frontend/src/tests/takeCheck.mjs https://…/enregistrements/<prise>/
+//   (l'adresse du dossier d'une prise HLS : index.m3u8, init.mp4 et ses segments)
+//   options : --threshold <0..1> (seuil des claps, 0.03), --cut <seuil scdet> (20)
 // Il faut ffmpeg et ffprobe.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -23,7 +23,6 @@ import { parseArgs } from "node:util";
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    url: { type: "string", default: "https://localhost:5152" },
     claps: { type: "string" },
     threshold: { type: "string", default: "0.03" },
     cut: { type: "string", default: "20" },
@@ -32,7 +31,7 @@ const { values: opt, positionals } = parseArgs({
 const what = positionals[0];
 if (what === undefined) {
   console.error(
-    "usage : takeCheck.mjs <nom de prise | fichier.mp4> [--claps de,durée]",
+    "usage : takeCheck.mjs <fichier.mp4 | adresse du dossier de la prise> [--claps de,durée]",
   );
   process.exit(2);
 }
@@ -45,8 +44,10 @@ const run = (cmd, args) =>
 // La prise : un fichier, ou rapatriée du serveur (index.m3u8 + segments).
 let mp4 = what;
 if (!existsSync(what)) {
+  if (!/^https?:/u.test(what)) throw new Error(`introuvable : ${what}`);
+  // Un certificat de développement, fait maison.
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-  const base = `${opt.url}/api/box-disk/recordings/${what}/`;
+  const base = what.endsWith("/") ? what : `${what}/`;
   // Un segment à la fois, trois essais : le serveur relaie le disque, une
   // rafale de demandes lui fait rendre des 502.
   const get = async (f) => {

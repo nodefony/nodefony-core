@@ -177,7 +177,7 @@ export class LiveMp4Demuxer implements IDemuxer {
     const tracks = this.#info?.tracks ?? [];
     const scale =
       tracks.find((x) => x.id === last.sample.trackId)?.timescale ?? 1;
-    return [first.t, last.t + last.sample.duration / scale];
+    return [first.t, last.t + last.sample.durationTicks / scale];
   }
 
   /** Rang du premier gardé qui vient après `(t, id)` (dichotomie : la liste est triée). */
@@ -295,7 +295,7 @@ export class LiveMp4Demuxer implements IDemuxer {
     for (const k of fresh) {
       const scale =
         tracks.find((x) => x.id === k.sample.trackId)?.timescale ?? 1;
-      const end = k.t + k.sample.duration / scale;
+      const end = k.t + k.sample.durationTicks / scale;
       const r = ranges.get(k.sample.trackId);
       ranges.set(
         k.sample.trackId,
@@ -411,7 +411,7 @@ export class LiveMp4Demuxer implements IDemuxer {
     for (const { t, sample } of this.#kept) {
       if (t > seconds) break;
       if (sample.key || t - reach > HOLE_S) from = t;
-      const end = t + sample.duration / (scales.get(sample.trackId) ?? 1);
+      const end = t + sample.durationTicks / (scales.get(sample.trackId) ?? 1);
       reach = Math.max(reach, end);
     }
     this.#from = seconds - reach > HOLE_S ? seconds : from;

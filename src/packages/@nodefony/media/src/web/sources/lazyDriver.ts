@@ -4,19 +4,24 @@ import type { IConsoleSource, ISourceDriver, ISourceHost } from "./types";
 
 type Open<Ask, Live> = (ask: Ask, host: ISourceHost) => Promise<Live>;
 
+/**
+ * Ce qu'il faut à {@link lazyDriver} pour faire un pilote dont le code se
+ * charge à la demande.
+ */
 export interface ILazyDriver<Ask, Live extends IConsoleSource> extends Pick<
   ISourceDriver<Ask, Live>,
   "label"
 > {
   /** Absent : toujours une source neuve. */
-  readonly keyOf?: ISourceDriver<Ask, Live>["keyOf"];
+  readonly keyOf?: ISourceDriver<Ask, Live>["keyOf"] | undefined;
   /** Absent : sans limite connue. */
-  readonly room?: ISourceDriver<Ask, Live>["room"];
-  readonly offers?: ISourceDriver<Ask, Live>["offers"];
+  readonly room?: ISourceDriver<Ask, Live>["room"] | undefined;
+  /** Absent : rien à proposer. */
+  readonly offers?: ISourceDriver<Ask, Live>["offers"] | undefined;
   /** Absent : la liste d'`offers` ne change pas d'elle-même. */
   readonly onOffers?: ((run: () => void) => () => void) | undefined;
   /** Charge le code du type (`import()`) et rend de quoi ouvrir. */
-  readonly load: () => Promise<Open<Ask, Live>>;
+  readonly load: () => Promise<ISourceDriver<Ask, Live>["open"]>;
 }
 
 /**

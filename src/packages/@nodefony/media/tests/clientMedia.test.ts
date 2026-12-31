@@ -165,17 +165,17 @@ describe("vumètre — crête et valeur efficace en dBFS", () => {
     expect(levelOf(new Float32Array(480))).toEqual({
       peak: -Infinity,
       rms: -Infinity,
-      at: 0,
+      atMs: 0,
     });
-    expect(levelOf([])).toEqual({ peak: -Infinity, rms: -Infinity, at: 0 });
+    expect(levelOf([])).toEqual({ peak: -Infinity, rms: -Infinity, atMs: 0 });
   });
 
   it("mesure dans l'objet fourni, sans en créer", () => {
-    const out = { peak: 0, rms: 0, at: 0 };
+    const out = { peak: 0, rms: 0, atMs: 0 };
     expect(measureInto([0.5, -0.5], 12, out)).toBe(out);
     expect(out.peak).toBeCloseTo(-6.0206, 4);
     expect(out.rms).toBeCloseTo(-6.0206, 4);
-    expect(out.at).toBe(12);
+    expect(out.atMs).toBe(12);
   });
 
   it("crête seule : la même que measureInto, sans la valeur efficace", () => {
@@ -185,7 +185,7 @@ describe("vumètre — crête et valeur efficace en dBFS", () => {
       (_, i) => Math.sin(i * 0.37) * 0.6 * Math.cos(i * 0.011),
     );
     block[777] = -0.93;
-    const out = { peak: 0, rms: 0, at: 0 };
+    const out = { peak: 0, rms: 0, atMs: 0 };
     measureInto(block, 0, out);
     expect(peakOf(block)).toBeCloseTo(0.93, 6);
     expect(20 * Math.log10(peakOf(block))).toBeCloseTo(out.peak, 6);
@@ -902,7 +902,7 @@ describe("normalisation d'intensité entre chaînes", () => {
     shortTerm: integrated,
     integrated,
     maxPeak,
-    at: 0,
+    atMs: 0,
   });
 
   it("attend 3 s de mesure avant de corriger", () => {
@@ -1479,12 +1479,12 @@ describe("langues d'une chaîne lues ensemble : rendus, décalage, recalage (nod
   });
 
   it("recalage : un saut pour un grand écart, une vitesse douce pour un petit, rien sous 8 ms", () => {
-    expect(driftStep(1.2)).toEqual({ seek: -1.2, rate: 1 });
-    expect(driftStep(-0.4)).toEqual({ seek: 0.4, rate: 1 });
-    expect(driftStep(0.005)).toEqual({ seek: 0, rate: 1 });
+    expect(driftStep(1.2)).toEqual({ seek: -1.2, playbackRate: 1 });
+    expect(driftStep(-0.4)).toEqual({ seek: 0.4, playbackRate: 1 });
+    expect(driftStep(0.005)).toEqual({ seek: 0, playbackRate: 1 });
     // En avance de 40 ms : joué 2 % plus lentement, rattrapé en 2 s.
-    expect(driftStep(0.04)).toEqual({ seek: 0, rate: 0.98 });
-    expect(driftStep(-0.02).rate).toBeCloseTo(1.01, 10);
-    expect(driftStep(Number.NaN)).toEqual({ seek: 0, rate: 1 });
+    expect(driftStep(0.04)).toEqual({ seek: 0, playbackRate: 0.98 });
+    expect(driftStep(-0.02).playbackRate).toBeCloseTo(1.01, 10);
+    expect(driftStep(Number.NaN)).toEqual({ seek: 0, playbackRate: 1 });
   });
 });

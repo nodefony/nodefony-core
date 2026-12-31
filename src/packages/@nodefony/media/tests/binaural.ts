@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { runInThisContext } from "node:vm";
 import { fft } from "../src/generate/fft";
 
-export const SADIE_DIR_ENV = "NODEFONY_SADIE_DIR";
+export const SADIE_DIR_ENV = "NF_SADIE_DIR";
 const RAD = Math.PI / 180;
 
 /** Le dossier de SADIE II v2-2 (Zenodo 12092466, `D1.zip` décompressé), ou `null`. */

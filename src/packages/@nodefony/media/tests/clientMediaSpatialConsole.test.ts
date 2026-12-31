@@ -2894,7 +2894,7 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
   it("changer de décodeur au casque : le nouveau sonne comme une console qui l'avait dès le départ", async () => {
     const order1: IBinauralFilters = {
       order: 1,
-      rate: KU100.rate,
+      sampleRate: KU100.sampleRate,
       left: KU100.left.slice(0, 4),
       right: KU100.right.slice(0, 4),
     };

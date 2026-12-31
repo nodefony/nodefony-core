@@ -12,6 +12,7 @@ import type { ITap } from "./Tap";
 
 export { loudnessWeights } from "../../../model/spatial";
 
+/** Le niveau de chaque canal d'une sortie, multicanale comprise. */
 export interface IChannelLevels extends ITap {
   /** Canaux mesurés, dans l'ordre de la sortie. */
   readonly count: number;
@@ -22,7 +23,14 @@ export interface IChannelLevels extends ITap {
   read(peak: Float32Array, rms: Float32Array): void;
 }
 
-/** @param buffer - tampon de lecture à partager (cf `createLevelTap`), de longueur `fftSize` */
+/**
+ * Pose une mesure canal par canal sur `from`. En stéréo, {@link createLevelTap}
+ * suffit.
+ * @param count - canaux à mesurer (1 à 32)
+ *
+ * @param buffer - tampon de lecture à partager (cf `createLevelTap`), de
+ * longueur `fftSize`
+ */
 export function createChannelLevels(
   ctx: BaseAudioContext,
   from: AudioNode,

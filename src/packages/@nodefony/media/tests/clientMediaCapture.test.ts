@@ -773,13 +773,14 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(v?.config).toMatchObject({ codec: "avc1.640028", codedWidth: 640 });
     const s = f.of("video");
     for (let i = 1; i < s.length; i++)
-      expect((s[i - 1]?.dts ?? 0) + (s[i - 1]?.duration ?? 0)).toBe(s[i]?.dts);
+      expect((s[i - 1]?.dts ?? 0) + (s[i - 1]?.durationTicks ?? 0)).toBe(
+        s[i]?.dts,
+      );
     // La dernière image tient jusqu'à l'arrêt (1,3 s).
     const last = s.at(-1);
-    expect(((last?.dts ?? 0) + (last?.duration ?? 0)) / 90_000).toBeCloseTo(
-      1.3,
-      3,
-    );
+    expect(
+      ((last?.dts ?? 0) + (last?.durationTicks ?? 0)) / 90_000,
+    ).toBeCloseTo(1.3, 3);
     expect(s.filter((x) => x.key).map((x) => (x.dts ?? 0) / 90_000)).toEqual([
       0, 1,
     ]);
@@ -906,10 +907,10 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       // L'image tenue a duré jusqu'à la suivante : aucun trou dans la piste,
       // et chaque image a une durée (aucune au même instant qu'une autre).
       const v = f.of("video");
-      expect(v.filter((x) => (x.duration ?? 0) <= 0)).toEqual([]);
+      expect(v.filter((x) => (x.durationTicks ?? 0) <= 0)).toEqual([]);
       for (let i = 1; i < v.length; i++)
         expect(v[i]?.dts).toBe(
-          (v[i - 1]?.dts ?? 0) + (v[i - 1]?.duration ?? 0),
+          (v[i - 1]?.dts ?? 0) + (v[i - 1]?.durationTicks ?? 0),
         );
     });
 
@@ -957,7 +958,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     advance(2.5);
     await capture.stop();
     const s = (await reread(r.sink)).of("video");
-    expect(s.map((x) => [x.dts, x.duration])).toEqual([
+    expect(s.map((x) => [x.dts, x.durationTicks])).toEqual([
       [0, 180_000],
       [180_000, 45_000],
     ]);
@@ -989,10 +990,12 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     const s = f.of("video");
     // Aucun trou, et aucune image tenue plus de 0,5 s (+ un battement).
     for (let i = 1; i < s.length; i++)
-      expect((s[i - 1]?.dts ?? 0) + (s[i - 1]?.duration ?? 0)).toBe(s[i]?.dts);
-    expect(Math.max(...s.map((x) => x.duration)) / 90_000).toBeLessThanOrEqual(
-      0.6,
-    );
+      expect((s[i - 1]?.dts ?? 0) + (s[i - 1]?.durationTicks ?? 0)).toBe(
+        s[i]?.dts,
+      );
+    expect(
+      Math.max(...s.map((x) => x.durationTicks)) / 90_000,
+    ).toBeLessThanOrEqual(0.6);
     // Les répétitions sont des images de la piste comme les autres, et la source revenue est reprise.
     expect(result.frames).toBe(11 + result.repeatedFrames + 5);
   });
@@ -1017,13 +1020,13 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     const result = await capture.stop();
     expect(result.seconds).toBeCloseTo(2.5, 6);
     const f = await reread(r.sink);
-    expect(f.of("video").map((x) => [x.dts, x.duration])).toEqual([
+    expect(f.of("video").map((x) => [x.dts, x.durationTicks])).toEqual([
       [0, 135_000],
       [135_000, 90_000],
     ]);
     expect(result.repeatedFrames).toBe(0);
     const a = f.of("audio");
-    expect((a.at(-1)?.dts ?? 0) + (a.at(-1)?.duration ?? 0)).toBe(96_000);
+    expect((a.at(-1)?.dts ?? 0) + (a.at(-1)?.durationTicks ?? 0)).toBe(96_000);
   });
 
   it("débranchée pendant que le son bat (tranche TV tombée) : l'image est répétée jusqu'à l'arrêt", async () => {
@@ -1043,7 +1046,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     const res2 = await c2.stop();
     expect(res2.repeatedFrames).toBeGreaterThanOrEqual(3);
     const s2 = (await reread(r2.sink)).of("video");
-    const end2 = (s2.at(-1)?.dts ?? 0) + (s2.at(-1)?.duration ?? 0);
+    const end2 = (s2.at(-1)?.dts ?? 0) + (s2.at(-1)?.durationTicks ?? 0);
     expect(end2 / 90_000).toBeCloseTo(res2.seconds, 2);
   });
 
@@ -1350,11 +1353,11 @@ describe("prise MP4 — les phrases", () => {
     // le vide entre, sans trou.
     const text = of("text");
     for (let i = 1; i < text.length; i++)
-      expect((text[i - 1]?.dts ?? 0) + (text[i - 1]?.duration ?? 0)).toBe(
+      expect((text[i - 1]?.dts ?? 0) + (text[i - 1]?.durationTicks ?? 0)).toBe(
         text[i]?.dts,
       );
     const said = text.filter((x) => (x.data.length ?? 0) > 2);
-    expect(said.map((x) => [x.dts, x.duration])).toEqual([
+    expect(said.map((x) => [x.dts, x.durationTicks])).toEqual([
       [1000, 4000],
       [9000, 4000],
     ]);
@@ -1384,7 +1387,7 @@ describe("prise MP4 — les phrases", () => {
       role: { scheme: "urn:mpeg:dash:role:2011", value: "subtitle" },
     });
     const samples = f.of("text");
-    expect(samples.map((s) => [s.dts, s.duration])).toEqual([
+    expect(samples.map((s) => [s.dts, s.durationTicks])).toEqual([
       [0, 1000],
       [1000, 1000],
       [2000, 4000],
@@ -1448,7 +1451,7 @@ describe("prise MP4 — les phrases", () => {
     const f = await reread(r.sink);
     const text = f.info.tracks.find((t): t is ITextTrack => t.kind === "text");
     expect(text?.role?.value).toBe("caption");
-    expect(f.of("text").map((s) => [s.dts, s.duration])).toEqual([
+    expect(f.of("text").map((s) => [s.dts, s.durationTicks])).toEqual([
       [0, 2000],
       [2000, 1000],
       [3000, 1000],

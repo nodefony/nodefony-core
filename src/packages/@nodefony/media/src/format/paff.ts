@@ -18,21 +18,23 @@ import { NalBitReader, readSps } from "./h264";
 /** Ce qu'il faut savoir du flux vidéo pour lire ses en-têtes de tranche (lu dans `init.mp4`, cf {@link readPaffTrack}). */
 export interface IPaffTrack {
   /** Identifiant de la piste vidéo (`tkhd`). */
-  trackId: number;
+  readonly trackId: number;
   /** Taille du préfixe de longueur des NAL (`avcC` : 1, 2 ou 4 octets). */
-  nalLengthSize: number;
+  readonly nalLengthSize: number;
   /** `log2_max_frame_num_minus4 + 4` : largeur de `frame_num`. */
-  frameNumBits: number;
+  readonly frameNumBits: number;
   /** `separate_colour_plane_flag` : 2 bits de plus dans l'en-tête de tranche. */
-  separateColourPlane: boolean;
+  readonly separateColourPlane: boolean;
   /** `pic_order_cnt_type` ; 0 : `pic_order_cnt_lsb` est lisible dans la tranche. */
-  pocType: number;
+  readonly pocType: number;
   /** `log2_max_pic_order_cnt_lsb_minus4 + 4` (si `pocType === 0`). */
-  pocBits: number;
-  /** Valeurs par défaut de `trex` (durée, taille, drapeaux d'un échantillon). */
-  defaultDuration: number;
-  defaultSize: number;
-  defaultFlags: number;
+  readonly pocBits: number;
+  /** Durée par défaut d'un échantillon (`trex`), en ticks de la piste. */
+  readonly defaultDurationTicks: number;
+  /** Taille par défaut d'un échantillon, en octets. */
+  readonly defaultSize: number;
+  /** Drapeaux par défaut d'un échantillon (ISO/IEC 14496-12 §8.8.3). */
+  readonly defaultFlags: number;
 }
 
 /**
@@ -40,13 +42,14 @@ export interface IPaffTrack {
  * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export interface ISliceInfo {
-  frameNum: number;
+  /** `frame_num` : les deux trames d'une même image ont le même. */
+  readonly frameNum: number;
   /** `field_pic_flag` : l'échantillon ne porte qu'une trame. */
-  field: boolean;
+  readonly field: boolean;
   /** `bottom_field_flag`. */
-  bottom: boolean;
+  readonly bottom: boolean;
   /** `pic_order_cnt_lsb`, ou `null` s'il n'est pas dans la tranche. */
-  poc: number | null;
+  readonly poc: number | null;
 }
 
 interface IBox {
@@ -159,7 +162,7 @@ export function readPaffTrack(init: Uint8Array): IPaffTrack | null {
         separateColourPlane: sps.separateColourPlane,
         pocType: sps.pocType,
         pocBits: sps.pocBits,
-        defaultDuration,
+        defaultDurationTicks: defaultDuration,
         defaultSize,
         defaultFlags,
       };
@@ -338,7 +341,7 @@ const TRUN_CTO = 0x800;
 export function mergePaffSegment(
   track: IPaffTrack,
   segment: Uint8Array,
-): Uint8Array | null {
+): Uint8Array<ArrayBuffer> | null {
   try {
     const top = isoBoxes(segment, 0, segment.length);
     const moofs = top.filter((x) => x.type === "moof");
@@ -372,7 +375,7 @@ export function mergePaffSegment(
         return v;
       };
       defaults = {
-        duration: read(TFHD_DURATION, track.defaultDuration),
+        duration: read(TFHD_DURATION, track.defaultDurationTicks),
         size: read(TFHD_SIZE, track.defaultSize),
         flags: read(TFHD_FLAGS, track.defaultFlags),
         offset: 0,
@@ -545,7 +548,7 @@ export function mergePaffSegment(
 export function paffMerge(
   init: Uint8Array,
   segment: Uint8Array,
-): Uint8Array | null {
+): Uint8Array<ArrayBuffer> | null {
   const track = readPaffTrack(init);
   return track === null ? null : mergePaffSegment(track, segment);
 }

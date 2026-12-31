@@ -30,7 +30,7 @@ export interface IMp4MuxerOptions extends IChunkOptions {
    * proposé en sous-titres par QuickTime Player), `text` pour la norme 3GPP
    * stricte (TS 26.245 §5.13).
    */
-  readonly textHandler?: "sbtl" | "text";
+  readonly textHandler?: "sbtl" | "text" | undefined;
 }
 
 /** Ce que l'écrivain tient d'une piste : son entrée d'échantillon, son index. */
@@ -278,7 +278,7 @@ export class Mp4Muxer extends ChunkedMuxer {
         const duration = (i: number): number => {
           const next = list.at(i + 1);
           return next === undefined
-            ? (list[i]?.duration ?? 0)
+            ? (list[i]?.durationTicks ?? 0)
             : next.dts - (list[i]?.dts ?? 0);
         };
         // Durée ou drapeaux identiques dans tout le fragment : dits une fois.
@@ -288,7 +288,7 @@ export class Mp4Muxer extends ChunkedMuxer {
         const written = this.#written.get(t.track);
         // L'index (`mfra`) d'un fichier seulement : en segments, il croîtrait sans fin.
         if (first.key && !this.segmented)
-          written?.index.push(first.dts, this.position, rank + 1);
+          written?.index.push(first.dts, this.positionBytes, rank + 1);
         const roll = written?.roll ?? 0;
         w.box("traf", () => {
           w.full(
@@ -393,7 +393,8 @@ export class Mp4Muxer extends ChunkedMuxer {
     if (this.sink.writeAt !== undefined) {
       const duration = new Writer().u64(
         Math.round(
-          1000 * Math.max(...this.tracks.map((t) => t.end / t.track.timescale)),
+          1000 *
+            Math.max(...this.tracks.map((t) => t.endTicks / t.track.timescale)),
         ),
       );
       await this.sink.writeAt(this.#durationAt, duration.done());

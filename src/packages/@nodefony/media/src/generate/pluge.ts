@@ -35,11 +35,14 @@ const L = {
   i: 797,
 } as const;
 
+/** Réglages du PLUGE. */
 export interface IPlugeOptions {
+  /** En pixels, paire. */
   readonly width: number;
+  /** En pixels, paire. */
   readonly height: number;
   /** Profondeur : 8 (défaut), 10 ou 12 bits (Table 2). */
-  readonly bits?: 8 | 10 | 12;
+  readonly bits?: 8 | 10 | 12 | undefined;
 }
 
 /** Le PLUGE de BT.814-4 en I420. Lève {@link GenerateError} `size` ou `option`. */

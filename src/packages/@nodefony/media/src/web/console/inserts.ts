@@ -28,6 +28,7 @@ export { createAligner };
 
 /** Où l'insert est posé. */
 export interface IInsertPlace {
+  /** Le contexte où fabriquer ses nœuds. */
   readonly context: BaseAudioContext;
   /** Les canaux qu'il reçoit, et qu'il doit rendre. */
   readonly channels: number;
@@ -42,7 +43,9 @@ export interface IInsertPlace {
 
 /** Un traitement ouvert. */
 export interface IInsert<Settings extends object> {
+  /** Où entre le son. */
   readonly input: AudioNode;
+  /** D'où sort le son traité, avec autant de canaux. */
   readonly output: AudioNode;
   /** Le retard qu'il ajoute, en secondes (0 : aucun). */
   readonly latencyS: number;
@@ -68,7 +71,9 @@ export interface IInsert<Settings extends object> {
 
 /** Un type d'insert. */
 export interface IInsertDriver<Settings extends object> {
+  /** Nom à afficher. */
   readonly label: string;
+  /** Les réglages de départ, complets. */
   readonly defaults: Readonly<Settings>;
   /** Charge son code (un AudioWorklet), une fois par contexte ; appelé par `add`. Absent : rien à charger. */
   readonly prepare?: ((context: BaseAudioContext) => Promise<void>) | undefined;
@@ -92,9 +97,16 @@ export type InsertState = "on" | "off" | "failed";
 
 /** Un insert posé. */
 export interface IInsertSlot {
+  /** Celui donné à `add`. */
   readonly id: string;
+  /** Le nom du pilote. */
   readonly label: string;
+  /**
+   * Les réglages en place, complets ; leur type est chez {@link
+   * ITunedInsertSlot}, que `add` rend.
+   */
   readonly settings: object;
+  /** En service, contourné ou tombé. */
   readonly state: InsertState;
   /** Pourquoi il est `failed` ; `null` sinon. */
   readonly failure: unknown;
@@ -110,21 +122,25 @@ export interface IInsertSlot {
 }
 /** Le même, tel que `add` le rend : ses réglages sont typés. */
 export interface ITunedInsertSlot<Settings extends object> extends IInsertSlot {
+  /** Les réglages en place, complets et bornés. */
   readonly settings: Readonly<Settings>;
+  /** Change des réglages (champs absents : inchangés), sans clic. */
   readonly tune: (patch: Partial<Settings>) => void;
 }
 
+/** Comment poser un insert. */
 export interface IInsertOptions<Settings extends object> {
   /** Ce qui manque : les `defaults` du pilote. */
-  readonly settings?: Partial<Settings>;
+  readonly settings?: Partial<Settings> | undefined;
   /** Sa place dans l'ordre (0 : le premier traversé) ; absent : le dernier. */
-  readonly at?: number;
+  readonly at?: number | undefined;
   /** Posé contourné ; vrai par défaut : en service. */
-  readonly on?: boolean;
+  readonly on?: boolean | undefined;
 }
 
 /** Les inserts d'une tranche, d'un bus ou du master, dans l'ordre où le son les traverse. */
 export interface IInsertRack {
+  /** Les inserts posés, dans l'ordre du son. */
   readonly list: readonly IInsertSlot[];
   /** Le retard de tous ses inserts, en secondes ; ce que les autres chemins attendent : `IConsole.delays`. */
   readonly latencyS: number;
@@ -145,6 +161,7 @@ export interface IInsertRack {
   ) => Promise<ITunedInsertSlot<Settings>>;
   /** Change sa place, en fondu entre l'ordre d'avant et le neuf. */
   readonly move: (id: string, at: number) => void;
+  /** Retire un insert, en fondu, puis le ferme. */
   readonly remove: (id: string) => void;
   /** Prévenu quand un insert est posé, retiré, déplacé, réglé, contourné ou tombe. */
   readonly onChange: (run: () => void) => () => void;

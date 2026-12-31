@@ -23,6 +23,10 @@ export const tellAll = <A extends readonly unknown[]>(
     }
 };
 
+/**
+ * Le cycle de vie d'une source, à étaler dans l'objet qu'un pilote rend :
+ * `state`, `onChange` et `close` y sont faits.
+ */
 export interface ISourceLife extends Pick<
   IConsoleSource,
   "state" | "onChange" | "close"

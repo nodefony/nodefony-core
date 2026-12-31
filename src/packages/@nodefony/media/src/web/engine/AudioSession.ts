@@ -26,16 +26,23 @@ export function deriveSessionState(native: string | null): SessionState {
   return "suspended";
 }
 
-/** Latences du contexte, en ms au dixième (absentes sur certains navigateurs). */
-export function latencyOf(ctx: {
-  baseLatency?: number;
-  outputLatency?: number;
-}): ILatencyReport {
-  const ms = (s: number | undefined) =>
+/**
+ * Latences du contexte, en ms au dixième ; `null` là où le navigateur ne les
+ * dit pas (un contexte hors ligne n'en a pas).
+ */
+export function latencyOf(
+  ctx:
+    | BaseAudioContext
+    | { readonly baseLatency?: number; readonly outputLatency?: number },
+): ILatencyReport {
+  const ms = (s: unknown): number | null =>
     typeof s === "number" && Number.isFinite(s)
       ? Math.round(s * 10000) / 10
       : null;
-  return { base: ms(ctx.baseLatency), output: ms(ctx.outputLatency) };
+  return {
+    base: ms(Reflect.get(ctx, "baseLatency")),
+    output: ms(Reflect.get(ctx, "outputLatency")),
+  };
 }
 
 /**
@@ -61,22 +68,36 @@ export function startCarrier(ctx: BaseAudioContext): ConstantSourceNode {
   return node;
 }
 
+/** Réglages de la session ; aucun n'est nécessaire dans une page. */
 export interface IAudioSessionOptions {
   /** Fabrique du contexte (injection : tests, `latencyHint` différent). */
-  createContext?: () => AudioContext;
+  readonly createContext?: (() => AudioContext) | undefined;
   /**
    * La porteuse inaudible ({@link startCarrier}) : l'horloge de la régie reste
    * lisse même quand le programme est muet. Par défaut, oui pour le contexte
    * que la session crée ; un contexte fourni par `createContext` ne l'a que
    * si on la demande.
    */
-  carrier?: boolean;
+  readonly carrier?: boolean | undefined;
   /** Délai au-delà duquel un `resume()` sans réponse compte comme un échec. */
-  resumeTimeoutMs?: number;
+  readonly resumeTimeoutMs?: number | undefined;
 }
 
+/**
+ * La session audio de la page : elle possède LE contexte, le démarre sur un
+ * geste et relaie son état. Ouverte par {@link createAudioSession}, ou prête
+ * dans `IAudioEngine.session`.
+ */
 export interface IAudioSession {
+  /**
+   * L'état du contexte ; `suspended` tant qu'il n'existe pas. Ses changements
+   * partent sur le bus (`onSessionState`).
+   */
   readonly state: SessionState;
+  /**
+   * Les latences du contexte, relues à chaque accès ; tout à `null` avant le
+   * premier `unlock()`.
+   */
   readonly latency: ILatencyReport;
   /**
    * Le contexte doit-il tourner ? Vrai dès qu'il a tourné, faux après
@@ -97,12 +118,19 @@ export interface IAudioSession {
   close(): Promise<void>;
 }
 
+/**
+ * Ce navigateur a-t-il Web Audio ? Faux aussi côté serveur : à demander avant
+ * de proposer du son traité.
+ */
 export const hasAudioContext = (): boolean =>
   typeof globalThis.AudioContext === "function";
 
 /**
+ * Ouvre la session audio, sans rien créer encore : le contexte naît au premier
+ * `unlock()`. Une seule par page ; `createAudioEngine` en ouvre une.
+ *
  * @param bus - où publier `onSessionState` (le centre de notification du
- *   service média) : la session n'a pas d'abonnés à elle.
+ * service média) : la session n'a pas d'abonnés à elle.
  */
 export function createAudioSession(
   bus: IMediaBus,

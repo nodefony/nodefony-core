@@ -115,5 +115,6 @@ export {
 export type {
   IAudioStage,
   IChannelMeters,
+  IPeakSlot,
   IPlacementStage,
 } from "./ConsolePlacement";

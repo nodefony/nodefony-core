@@ -30,32 +30,37 @@ export const ST2095_RMS_DBFS = -21.5;
  */
 export const ALIGNMENT_RMS_DBFS = -18;
 
+/** Réglages d'un bruit ; seule `sampleRate` est requise. */
 export interface INoiseOptions {
   /** Fréquence d'échantillonnage du contexte audio, Hz (ST 2095-1 : 48 ou 96 kHz ; les autres, au mieux [A]). */
   readonly sampleRate: number;
   /** `pink` (défaut) ou `white`. */
-  readonly color?: "pink" | "white";
+  readonly color?: "pink" | "white" | undefined;
   /** Valeur efficace, dBFS RMS (pleine échelle = crête 1) ; défaut {@link ST2095_RMS_DBFS}. */
-  readonly rmsDbfs?: number;
+  readonly rmsDbfs?: number | undefined;
   /** Voies DÉCORRÉLÉES (un tirage chacune) ; 1 par défaut. */
-  readonly channels?: number;
+  readonly channels?: number | undefined;
   /** Bord bas de la bande (−3 dB, Butterworth d'ordre 4), Hz ; 10 par défaut. */
-  readonly lowHz?: number;
+  readonly lowHz?: number | undefined;
   /**
    * Bord haut (−3 dB, Butterworth d'ordre 4 par transformée bilinéaire, comme
    * l'exemple de ST 2095-1) ; 22 400 par défaut. Au-delà de la moitié de la
    * fréquence d'échantillonnage (44,1 kHz), aucun : Nyquist borne [A].
    */
-  readonly highHz?: number;
+  readonly highHz?: number | undefined;
   /** Graine du tirage des phases ; 1 par défaut. */
-  readonly seed?: number;
+  readonly seed?: number | undefined;
 }
 
+/** Un bruit à lire en boucle. */
 export interface INoise {
+  /** En Hz, celle demandée. */
   readonly sampleRate: number;
   /** Durée d'un tour, s : la période, au moins 10 s (ST 2095-1, Table 1). */
   readonly seconds: number;
-  readonly channels: readonly Float32Array[];
+  /** À copier dans un `AudioBuffer` (`copyToChannel`). */
+  readonly channels: readonly Float32Array<ArrayBuffer>[];
+  /** La valeur efficace demandée, dBFS. */
   readonly rmsDbfs: number;
 }
 
@@ -113,7 +118,7 @@ export function calibrationNoise(options: INoiseOptions): INoise {
   }
   const re = new Float64Array(n);
   const im = new Float64Array(n);
-  const channels: Float32Array[] = [];
+  const channels: Float32Array<ArrayBuffer>[] = [];
   for (let c = 0; c < count; c++) {
     const next = random((options.seed ?? 1) + 7919 * c);
     re.fill(0);

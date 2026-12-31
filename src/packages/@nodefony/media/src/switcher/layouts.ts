@@ -20,22 +20,24 @@ export type LayoutKind = "side" | "grid" | "main" | "corner";
  */
 export const SAFE_AREA = { action: 0.035, graphics: 0.05 } as const;
 
+/** Réglages d'une disposition ; tous facultatifs. */
 export interface ILayoutOptions {
   /** La largeur de la sortie sur sa hauteur, pour un espace égal dans les deux sens ; 16/9 par défaut. */
-  readonly aspect?: number;
+  readonly aspect?: number | undefined;
   /**
    * Le bord laissé libre, en part de la largeur et de la hauteur
    * ({@link SAFE_AREA}) ; 0 par défaut, l'action sûre pour `corner` (dont la
    * grande image, elle, reste plein cadre).
    */
-  readonly margin?: number;
+  readonly margin?: number | undefined;
   /** L'espace entre deux images, en part de la largeur (le même en hauteur) ; 0 par défaut. */
-  readonly gap?: number;
+  readonly gap?: number | undefined;
   /** `contain` (par défaut) : chaque image entière ; `cover` : sa case remplie. Ses proportions sont gardées dans les deux cas. */
-  readonly fit?: "contain" | "cover";
+  readonly fit?: "contain" | "cover" | undefined;
   /** `corner` : le coin (`br` par défaut) et la taille de la petite, en part de la sortie (0,3). */
-  readonly corner?: LayerCorner;
-  readonly size?: number;
+  readonly corner?: LayerCorner | undefined;
+  /** Voir `corner`. */
+  readonly size?: number | undefined;
 }
 
 /**

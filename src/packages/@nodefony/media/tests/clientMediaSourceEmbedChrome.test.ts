@@ -98,7 +98,7 @@ describe.runIf(runnable)("lecteur embarqué dans Chrome", () => {
   let server: Server;
   let other: Server;
   let setup = "";
-  const audible = process.env.NODEFONY_CHROME_AUDIO;
+  const audible = process.env.NF_CHROME_AUDIO;
 
   beforeAll(async () => {
     const files = new Map([
@@ -134,7 +134,7 @@ describe.runIf(runnable)("lecteur embarqué dans Chrome", () => {
     if (lookup.path === null) throw new Error(lookup.reason);
     // Un Chrome muet rend un onglet capturé muet (mesuré) : le son du faux
     // lecteur (−40 dBFS au plus) sort donc, le temps de l'essai.
-    process.env.NODEFONY_CHROME_AUDIO = "1";
+    process.env.NF_CHROME_AUDIO = "1";
     chrome = await launchChrome(lookup.path, [
       "--auto-accept-this-tab-capture",
       // Un geste n'ouvre qu'une fenêtre ; ici plusieurs ouvertures se suivent sans geste neuf.
@@ -144,8 +144,8 @@ describe.runIf(runnable)("lecteur embarqué dans Chrome", () => {
     await openBenchPage(chrome, `http://127.0.0.1:${String(port)}`);
   }, 120_000);
   afterAll(async () => {
-    if (audible === undefined) delete process.env.NODEFONY_CHROME_AUDIO;
-    else process.env.NODEFONY_CHROME_AUDIO = audible;
+    if (audible === undefined) delete process.env.NF_CHROME_AUDIO;
+    else process.env.NF_CHROME_AUDIO = audible;
     await chrome.close();
     await new Promise((done) => server.close(done));
     await new Promise((done) => other.close(done));

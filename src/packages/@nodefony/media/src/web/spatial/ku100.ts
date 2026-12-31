@@ -3,7 +3,7 @@
  * KU100 (ADR `0034-media-contrat.md`, D22) : 16 filtres par oreille, un par
  * canal ambisonique d'ordre 3 (AmbiX : ACN, SN3D), à donner au mode casque :
  *
- *   const { KU100 } = await import("#media/web/spatial/ku100");
+ *   const { KU100 } = await import("@nodefony/media/web/spatial/ku100");
  *   console.listen({ mode: "binaural" }, { decoder: KU100 });
  *
  * Une entrée à part : chargée au premier passage au casque, elle ne pèse
@@ -26,7 +26,7 @@
  * d'octave). Attribution : le fichier NOTICE à la racine de la lib.
  *
  * FICHIER GÉNÉRÉ — ne pas modifier à la main :
- *   BINAURAL_BENCH=1 BINAURAL_WRITE=1 npx vitest run frontend/src/tests/clientMediaBinauralBench.test.ts
+ *   NF_BINAURAL_BENCH=1 NF_BINAURAL_WRITE=1 npx vitest run clientMediaBinauralBench
  */
 import type { IBinauralFilters } from "../../model/spatial";
 
@@ -292,7 +292,7 @@ function unpack(): IBinauralFilters {
   });
   return Object.freeze({
     order: 3,
-    rate: 48000,
+    sampleRate: 48000,
     left: Object.freeze(filters.slice(0, 16)),
     right: Object.freeze(filters.slice(16)),
   });

@@ -37,23 +37,27 @@
 
 export interface IVoiceActivityOptions {
   /** Énergie minimale dans la bande de la voix (dB, plein échelle). Défaut −50. */
-  readonly thresholdDb?: number;
+  readonly thresholdDb?: number | undefined;
   /**
    * Périodicité minimale (autocorrélation normalisée, 0 à 1). Défaut 0,6 :
    * mesuré, un bruit rose n'atteint jamais 0,5 sur 60 s (maximum 0,48), la
    * voix de référence est à 0,72 en médiane.
    */
-  readonly voicing?: number;
+  readonly voicing?: number | undefined;
   /** Trames voisées de suite pour passer à « parle » (une trame = 20 ms). Défaut 2. */
-  readonly onFrames?: number;
+  readonly onFrames?: number | undefined;
   /** Tenue de « parle » après la dernière trame voisée (ms). Défaut 400. */
-  readonly holdMs?: number;
+  readonly holdMs?: number | undefined;
   /** Enveloppe de présence : montée de 0 à 1 quand la voix parle (ms). Défaut 150. */
-  readonly attackMs?: number;
+  readonly attackMs?: number | undefined;
   /** Enveloppe de présence : descente de 1 à 0 quand elle se tait (ms). Défaut 800. */
-  readonly releaseMs?: number;
+  readonly releaseMs?: number | undefined;
 }
 
+/**
+ * Un détecteur de parole : on lui donne les échantillons, il dit si une voix
+ * parle. Ouvert par {@link IVoiceActivityKernel.createDetector}.
+ */
 export interface IVoiceActivityDetector {
   /**
    * Avale `frames` échantillons de chaque canal (mélangés en mono ;
@@ -84,6 +88,7 @@ export interface IVoiceActivityDetector {
    * gardé, rien ne repart de zéro.
    */
   configure(options: IVoiceActivityOptions): void;
+  /** Repart de zéro : silence, présence à 0, compteurs remis à 0. */
   reset(): void;
 }
 
@@ -93,13 +98,23 @@ export type VoiceEnvelope = Pick<
   "attackMs" | "releaseMs" | "holdMs"
 >;
 
+/**
+ * La détection de parole, sans rien d'extérieur : ce que rend {@link
+ * voiceActivityKernel}.
+ */
 export interface IVoiceActivityKernel {
+  /** Ouvre un détecteur pour un signal à `sampleRate` Hz. */
   createDetector(
     sampleRate: number,
     options?: IVoiceActivityOptions,
   ): IVoiceActivityDetector;
 }
 
+/**
+ * Fabrique la détection de parole. Fonction CLOSE : son texte voyage vers le
+ * fil audio. Pour détecter une voix dans un graphe, `createVoiceActivityTap` ;
+ * ceci sert un calcul sans Web Audio.
+ */
 export function voiceActivityKernel(): IVoiceActivityKernel {
   /** Fréquence d'analyse visée après décimation (Hz). */
   const ANALYSIS_HZ = 4000;

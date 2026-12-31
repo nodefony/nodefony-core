@@ -7,12 +7,20 @@
  * fenêtres de 5 ms) est le retard de l'appareil MOINS celui des
  * haut-parleurs (quelques dizaines de ms, lu dans outputLatency).
  *
- *   NODEFONY_CHROME_AUDIO=1 npx tsx frontend/src/tests/airplayLatency.ts [--target <début du nom>] [--bips 6]
+ *   NF_CHROME_AUDIO=1 npx tsx <ce fichier> --target <début du nom de l'appareil>
+ *     [--reference <début du nom>, « Haut-parleurs »] [--mic <nom avfoundation>, « Micro MacBook Pro »]
+ *     [--page <adresse>, http://localhost:<port libre>] [--bips 6]
+ *
+ * Sans `--target`, il liste les sorties vues par Chrome. macOS (avfoundation).
  *
  * Mesure du 2026-12-22 (veille-airplay-2026-12-22.md, chemin A).
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { findChrome, launchChrome } from "./headlessChrome";
 
 const args = process.argv.slice(2);
@@ -21,18 +29,31 @@ const opt = (name: string, dflt: string): string => {
   const v = i >= 0 ? args.at(i + 1) : undefined;
   return v ?? dflt;
 };
-const TARGET = opt("--target", "[LG]");
+const TARGET = opt("--target", "");
+const REFERENCE = opt("--reference", "Haut-parleurs");
+const MIC = opt("--mic", "Micro MacBook Pro");
 const BIPS = Number(opt("--bips", "6"));
 const GAP_S = 3;
-const REC = "/tmp/nf-airplay-rec.wav";
+const REC = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), "output-latency-")),
+  "rec.wav",
+);
 const RATE = 48000;
 
-if (process.env.NODEFONY_CHROME_AUDIO !== "1")
-  throw new Error(
-    "lancez avec NODEFONY_CHROME_AUDIO=1 : sinon Chrome est muet",
-  );
+if (process.env.NF_CHROME_AUDIO !== "1")
+  throw new Error("lancez avec NF_CHROME_AUDIO=1 : sinon Chrome est muet");
 const found = findChrome();
 if (found.path === null) throw new Error(found.reason);
+// Une page vide servie en localhost : les périphériques exigent un contexte sûr.
+const server = createServer((_, res) => {
+  res.setHeader("content-type", "text/html");
+  res.end("<!doctype html><title>retard d'une sortie</title>");
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+const PAGE = opt(
+  "--page",
+  `http://localhost:${(server.address() as AddressInfo).port}/`,
+);
 const chrome = await launchChrome(found.path, [
   "--ignore-certificate-errors",
   "--use-fake-ui-for-media-stream",
@@ -40,7 +61,7 @@ const chrome = await launchChrome(found.path, [
 ]);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 try {
-  await chrome.cdp("Page.navigate", { url: "https://127.0.0.1:5152/" });
+  await chrome.cdp("Page.navigate", { url: PAGE });
   await sleep(2500);
   const devs = await chrome.evaluate<string>(
     "navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return navigator.mediaDevices.enumerateDevices()}).then(l=>JSON.stringify(l.filter(d=>d.kind==='audiooutput').map(d=>({id:d.deviceId,label:d.label}))))",
@@ -50,10 +71,13 @@ try {
     "sorties vues par Chrome :",
     outs.map((o) => o.label).join(" | "),
   );
-  const tv = outs.find((o) => o.label.startsWith(TARGET));
-  const local = outs.find((o) => o.label.startsWith("Haut-parleurs"));
+  const tv =
+    TARGET === "" ? undefined : outs.find((o) => o.label.startsWith(TARGET));
+  const local = outs.find((o) => o.label.startsWith(REFERENCE));
   if (tv === undefined || local === undefined)
-    throw new Error("appareil introuvable (cible ou haut-parleurs)");
+    throw new Error(
+      "appareil introuvable : --target ou --reference, parmi les sorties ci-dessus",
+    );
 
   // Le micro du MacBook, enregistré pendant toute la série.
   const recS = 4 + BIPS * GAP_S + 4;
@@ -65,7 +89,7 @@ try {
     "-f",
     "avfoundation",
     "-i",
-    ":Micro MacBook Pro",
+    `:${MIC}`,
     "-t",
     String(recS),
     "-ac",
@@ -88,6 +112,7 @@ try {
   await new Promise<void>((r) => rec.on("close", () => r()));
 } finally {
   await chrome.close();
+  server.close();
 }
 
 // ── Analyse : arrivées des bips 1 kHz (référence) et 3 kHz (cible) ──

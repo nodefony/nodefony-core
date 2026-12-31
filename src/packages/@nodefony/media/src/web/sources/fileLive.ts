@@ -139,11 +139,11 @@ export async function openFile(
     get state() {
       return src.state;
     },
-    get position() {
-      return src.position;
+    get positionS() {
+      return src.positionS;
     },
-    duration: src.duration,
-    end: src.end,
+    durationS: src.durationS,
+    endS: src.endS,
     get buffered() {
       return src.buffered;
     },

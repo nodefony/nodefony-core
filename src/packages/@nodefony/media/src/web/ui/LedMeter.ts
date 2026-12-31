@@ -14,14 +14,19 @@ import {
 } from "../../model/units";
 import type { ILevelFrame } from "./LevelFeed";
 
+/** Les couleurs CSS d'un vumètre à LED. */
 export interface ILedTheme {
-  ok: string;
-  warn: string;
-  bad: string;
+  /** Segments jusqu'à −18 dBFS. */
+  readonly ok: string;
+  /** Segments de −18 à −9 dBFS. */
+  readonly warn: string;
+  /** Segments au-delà de −9 dBFS, et le voyant d'écrêtage. */
+  readonly bad: string;
   /** Segment éteint. */
-  off: string;
+  readonly off: string;
 }
 
+/** Les couleurs par défaut : vert, ambre, rouge sur fond sombre. */
 export const LED_THEME: Readonly<ILedTheme> = Object.freeze({
   ok: "#3ddc84",
   warn: "#ffc247",
@@ -29,6 +34,7 @@ export const LED_THEME: Readonly<ILedTheme> = Object.freeze({
   off: "#20242b",
 });
 
+/** La zone d'un segment : sous l'alignement, sous la crête permise, au-delà. */
 export type LedZone = "ok" | "warn" | "bad";
 
 /** Le niveau, en dBFS, à partir duquel le segment `index` (0 = en bas) s'allume. */

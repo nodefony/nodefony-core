@@ -10,7 +10,7 @@ export function sine(
   dbfs: number,
   seconds: number,
   sampleRate: number,
-): Float32Array {
+): Float32Array<ArrayBuffer> {
   const n = Math.round(seconds * sampleRate);
   const out = new Float32Array(n);
   const a = dbToGain(dbfs);
@@ -28,7 +28,7 @@ export function noise(
   seconds: number,
   sampleRate: number,
   seed = 1,
-): Float32Array {
+): Float32Array<ArrayBuffer> {
   const n = Math.round(seconds * sampleRate);
   const out = new Float32Array(n);
   let s = seed;
@@ -40,7 +40,7 @@ export function noise(
 }
 
 /** Met bout à bout plusieurs signaux. */
-export function concat(...parts: Float32Array[]): Float32Array {
+export function concat(...parts: Float32Array[]): Float32Array<ArrayBuffer> {
   const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {

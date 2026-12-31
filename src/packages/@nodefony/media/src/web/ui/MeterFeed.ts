@@ -15,9 +15,10 @@ import type { IMeterOptions, IPlayerAudio } from "../console/PlayerAudio";
 import { SPECTRUM_FLOOR_DB } from "./MeterPainter";
 import type { IMeterFrame } from "./MeterPainter";
 
+/** La finesse et la cadence des mesures d'un lecteur. */
 export interface IMeterProfile extends IMeterOptions {
   /** Intervalle minimal entre deux mesures, en ms (0 : chaque image de l'écran). */
-  everyMs: number;
+  readonly everyMs: number;
 }
 
 /** Ordinateur : tiers d'octave, FFT fine, au rythme de l'écran. */
@@ -56,23 +57,36 @@ export interface IMeterStats {
   lastMs: number;
   /** Moyenne glissante, en ms. */
   meanMs: number;
+  /** La plus longue image, en ms. */
   maxMs: number;
+  /** Images mesurées depuis l'ouverture. */
   frames: number;
   /** Images mesurées par seconde (moyenne glissante). */
   fps: number;
 }
 
+/**
+ * Reçoit chaque image de mesure, et si le son écrête. L'objet est RÉUTILISÉ :
+ * le lire, ne pas le garder.
+ */
 export type MeterListener = (frame: IMeterFrame, clipping: boolean) => void;
 
+/** La boucle de mesure d'un lecteur. Sans abonné, plus rien ne mesure. */
 export interface IMeterFeed {
+  /** La finesse et la cadence choisies à l'ouverture. */
   readonly profile: Readonly<IMeterProfile>;
   /** Bandes mesurées, ou `null` tant que rien n'est ouvert. */
   readonly layout: IBandLayout | null;
+  /** Ce que coûte la mesure ; le même objet, tenu à jour. */
   readonly stats: Readonly<IMeterStats>;
   /** S'abonne aux images ; rend de quoi se désabonner. */
   subscribe(listener: MeterListener): () => void;
 }
 
+/**
+ * Ouvre la boucle de mesure d'un lecteur ; elle ne tourne qu'avec un abonné et
+ * l'onglet visible. Pour une console, `createLevelFeed`.
+ */
 export function createMeterFeed(
   audio: IPlayerAudio,
   profile: Readonly<IMeterProfile>,

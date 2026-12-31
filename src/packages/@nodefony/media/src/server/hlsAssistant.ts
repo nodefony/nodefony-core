@@ -35,6 +35,7 @@ import type { HlsQuery, IHlsReply, PaffCapability } from "./reply";
 import { openTsVod, readTsVodSegment, tsVodSegment } from "./tsVod";
 import type { ITsVod, ITsVodOptions, ITsVodSource } from "./tsVod";
 
+/** Ce que l'application fournit à l'assistant ; seul `open` est requis. */
 export interface IHlsAssistantOptions extends ITsVodOptions {
   /**
    * La source d'un identifiant ; `null` : inconnu (404). Appelée une fois par
@@ -52,11 +53,15 @@ export interface IHlsAssistantOptions extends ITsVodOptions {
    */
   onError?(id: string, error: unknown): void;
   /** Relectures gardées ouvertes ; 4 par défaut. */
-  readonly keep?: number;
+  readonly keep?: number | undefined;
   /** Lire d'avance le segment suivant ; `true` par défaut. */
-  readonly prefetch?: boolean;
+  readonly prefetch?: boolean | undefined;
 }
 
+/**
+ * L'assistant en service : `respond` pour un contrôleur, `handle` aux normes
+ * Fetch.
+ */
 export interface IHlsAssistant {
   /**
    * Répond à `{id}/{file}` : `index.m3u8` ou `{n}.ts`.
@@ -95,6 +100,10 @@ interface IOpened {
   last?: { n: number; body: Uint8Array<ArrayBuffer> };
 }
 
+/**
+ * Sert des fichiers MPEG-TS en VOD HLS, sans ré-encoder. Un direct : {@link
+ * createHlsLiveRelay}. Les droits se contrôlent avant.
+ */
 export function createHlsAssistant(
   options: IHlsAssistantOptions,
 ): IHlsAssistant {

@@ -16,11 +16,15 @@ import type { ScreenImage } from "../screens/types";
 
 /** Une piste son. Son nœud est STABLE tant que sa disposition ne change pas. */
 export interface ISourceTrack {
+  /** Unique dans la source ; `IChannelInput.track` le reprend. */
   readonly id: string;
+  /** Le nom affiché. */
   readonly label: string;
   /** RFC 5646 (« fr ») ; un conteneur dit de l'ISO 639-2 (« fra ») : au pilote de convertir. `null` : inconnue. */
   readonly lang: string | null;
+  /** Ses canaux, à donner à la tranche. */
   readonly layout: ChannelLayout;
+  /** À brancher, jamais à débrancher de la source. */
   readonly node: AudioNode;
 }
 /** Au moins une piste : une source sans son a `sound: null`, jamais une liste vide. */
@@ -28,8 +32,11 @@ export type SourceTracks = readonly [ISourceTrack, ...ISourceTrack[]];
 
 /** L'image, sous les trois formes que la console emploie : une seule décodée. */
 export interface ISourceImage {
+  /** En pixels ; 0 tant qu'elle est inconnue. */
   readonly width: number;
+  /** En pixels ; 0 tant qu'elle est inconnue. */
   readonly height: number;
+  /** Images par seconde ; `null` : inconnue. */
   readonly frameRate: number | null;
   /** Pour le master image et le PRÊT (D16). */
   readonly mixer: IImageSource;
@@ -49,9 +56,9 @@ export type SourceTransport = Pick<
   | "pause"
   | "seek"
   | "state"
-  | "position"
-  | "duration"
-  | "end"
+  | "positionS"
+  | "durationS"
+  | "endS"
   | "buffered"
   | "timeAt"
   | "contextTimeAt"
@@ -77,6 +84,10 @@ export type SourceRefusal =
   | "aborted"
   | "failed";
 
+/**
+ * Une source refusée. Lire `reason`, jamais le message ; entre deux copies de
+ * la lib, {@link isSourceError} plutôt que `instanceof`.
+ */
 export class SourceError extends Error {
   override readonly name = "SourceError";
   /** Le code seul est du contrat. */
@@ -98,6 +109,10 @@ export const isSourceError = (e: unknown): e is SourceError =>
 
 /** Pourquoi une source OUVERTE s'est perdue. `origin` : l'autre site n'autorise pas la lecture (CORS). */
 export type SourceLoss = "gone" | "network" | "format" | "origin";
+/**
+ * La phase d'une source : prête, en attente de données, perdue (`loss` dit
+ * pourquoi ; elle peut revenir), ou fermée pour de bon.
+ */
 export type SourceState =
   | { readonly phase: "ready" }
   | { readonly phase: "waiting" }
@@ -121,15 +136,23 @@ export type SourceFact =
 
 /** Ce que la console lit d'une source, quel que soit son type : rien à régler. */
 export interface IConsoleSource {
+  /** Unique dans le registre, donné par lui. */
   readonly id: string;
+  /** Le nom sous lequel son pilote est rangé. */
   readonly type: string;
+  /** Le nom affiché ; il peut changer (fait `label`). */
   readonly label: string;
   /** FIXE pour la vie de la source : la politique (D3) ne change pas sous la tranche. */
   readonly kind: SourceKind;
+  /** `null` : sans son. Change au fait `sound`. */
   readonly sound: SourceTracks | null;
+  /** `null` : sans image. Change au fait `image`. */
   readonly image: ISourceImage | null;
+  /** `null` : rien à déplacer (un direct, un signal). */
   readonly transport: SourceTransport | null;
+  /** Sa phase, relue à chaque lecture. */
   readonly state: SourceState;
+  /** Prévenu de ce qui a changé, à relire ; rend de quoi se désabonner. */
   readonly onChange: (run: (fact: SourceFact) => void) => () => void;
   /**
    * Rend tout ; la promesse est tenue quand la PLACE est rendue. Idempotent.
@@ -145,7 +168,12 @@ export interface IConsoleSource {
  * (`sound`, `image`, `label`) le précèdent.
  */
 export interface ITunable<Settings extends object> {
+  /** Les réglages en place. */
   readonly settings: Readonly<Settings>;
+  /**
+   * Change des réglages ; `superseded` : une demande plus récente a pris le
+   * pas. Rejetée : `SourceError`.
+   */
   readonly tune: (
     patch: Partial<Settings>,
   ) => Promise<"applied" | "superseded">;
@@ -156,13 +184,23 @@ export interface ITunable<Settings extends object> {
  * charger, et conclut quand il sait.
  */
 export interface IReloadable<Ask> {
+  /**
+   * Change de matière ; `superseded` : une demande plus récente a pris le pas.
+   * Rejetée : `SourceError`.
+   */
   readonly load: (ask: Ask) => Promise<"applied" | "superseded">;
 }
 
+/**
+ * Ce qu'un pilote reçoit pour ouvrir UNE source : son identité, le contexte, et
+ * de quoi faire ses nœuds.
+ */
 export interface ISourceHost {
+  /** L'identifiant à reprendre dans `IConsoleSource.id`. */
   readonly id: string;
   /** Le nom du type, à reprendre tel quel dans `IConsoleSource.type`. */
   readonly type: string;
+  /** Le contexte de la console. */
   readonly context: BaseAudioContext;
   /** Levé si l'OUVERTURE est annulée, jamais après : c'est alors `close()` qui rend tout. */
   readonly signal: AbortSignal;
@@ -186,8 +224,11 @@ export interface ISourceHost {
 }
 /** Une source proposée au choix : la montrer n'ouvre rien. */
 export interface ISourceOffer<Ask> {
+  /** Le nom affiché. */
   readonly label: string;
+  /** Une précision à montrer dessous ; vide s'il n'y en a pas. */
   readonly detail: string;
+  /** À donner tel quel à `open`. */
   readonly ask: Ask;
 }
 /**
@@ -195,11 +236,16 @@ export interface ISourceOffer<Ask> {
  * interface : c'est le nom sous lequel le pilote est rangé qui le précise.
  */
 export interface ISourceDriver<Ask, Live extends IConsoleSource> {
+  /** Le nom du type, à l'écran. */
   readonly label: string;
   /** L'identité d'une demande ; `null` : toujours une neuve. */
   readonly keyOf: (ask: Ask) => string | null;
   /** Places libres, à titre d'INDICATION (un serveur peut refuser quand même) ; `null` : sans limite connue. */
   readonly room: () => number | null;
+  /**
+   * Ce que ce type propose maintenant ; `null` : rien à lister, la personne
+   * donne sa demande.
+   */
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<Ask>[]>) | null;
   /**
@@ -227,25 +273,38 @@ export interface ISourceDriver<Ask, Live extends IConsoleSource> {
 }
 /** Un pilote quelconque : `never` là où la demande ENTRE, `unknown` là où elle SORT. */
 export interface IAnySourceDriver {
+  /** Voir {@link ISourceDriver}. */
   readonly label: string;
+  /** Voir {@link ISourceDriver}. */
   readonly keyOf: (ask: never) => string | null;
+  /** Voir {@link ISourceDriver}. */
   readonly room: () => number | null;
+  /** Voir {@link ISourceDriver}. */
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<unknown>[]>) | null;
+  /** Voir {@link ISourceDriver}. */
   readonly onOffers?: ((run: () => void) => () => void) | undefined;
+  /** Voir {@link ISourceDriver}. */
   readonly prepare: () => Promise<void>;
+  /** Voir {@link ISourceDriver}. */
   readonly open: (ask: never, host: ISourceHost) => Promise<IConsoleSource>;
 }
+/**
+ * Les pilotes d'une application, chacun sous le nom de son type : ce nom
+ * devient `IConsoleSource.type`.
+ */
 export type SourceDrivers = Readonly<Record<string, IAnySourceDriver>>;
 /** Ce que le registre reçoit de la console, une fois. */
 export type SourcesHost = Pick<ISourceHost, "context" | "element" | "input">;
 
-type AskOf<D> = D extends {
+/** La demande qu'un pilote `D` attend : celle de `sources.open(type, ask)`. */
+export type DriverAsk<D> = D extends {
   readonly open: (ask: infer A, host: ISourceHost) => Promise<IConsoleSource>;
 }
   ? A
   : never;
-type LiveOf<D> = D extends {
+/** La source que rend un pilote `D` : ses gestes propres (`tune`, `reload`…) compris. */
+export type DriverSource<D> = D extends {
   readonly open: (
     ask: never,
     host: ISourceHost,
@@ -256,8 +315,11 @@ type LiveOf<D> = D extends {
 
 /** Ce qu'on fait d'UN type de source. */
 export interface ISourceShelf<Ask, Live extends IConsoleSource> {
+  /** Le nom du type, à l'écran. */
   readonly label: string;
+  /** Places libres, à titre d'indication ; `null` : sans limite connue. */
   readonly room: () => number | null;
+  /** Ce que ce type propose maintenant ; `null` : rien à lister. */
   readonly offers:
     ((signal: AbortSignal) => Promise<readonly ISourceOffer<Ask>[]>) | null;
   /**
@@ -266,22 +328,34 @@ export interface ISourceShelf<Ask, Live extends IConsoleSource> {
    * redemande. Un type dont la liste ne bouge pas ne prévient jamais.
    */
   readonly onOffers: (run: () => void) => () => void;
+  /**
+   * Charge le code du type, à l'ouverture du choix : n'offrir `open` qu'une
+   * fois tenue.
+   */
   readonly prepare: () => Promise<void>;
   /** La source déjà ouverte pour cette demande : `open` la refuserait (`busy`). */
   readonly holder: (ask: Ask) => Live | null;
+  /**
+   * Ouvre une source, DANS le geste ; rejetée par une `SourceError`. `signal`
+   * annule l'ouverture.
+   */
   readonly open: (ask: Ask, signal?: AbortSignal) => Promise<Live>;
 }
+/**
+ * Le registre des sources d'une console ({@link createSources}) : ouvrir,
+ * lister, compter qui s'en sert, fermer. Les types suivent les pilotes donnés.
+ */
 export interface ISources<D extends SourceDrivers> {
   /** Une étagère par type : `sources.types.tv.open(…)`. */
   readonly types: {
     readonly [K in keyof D]: ISourceShelf<
-      AskOf<D[K]>,
-      LiveOf<D[K]> & { readonly type: K }
+      DriverAsk<D[K]>,
+      DriverSource<D[K]> & { readonly type: K }
     >;
   };
   /** Les sources ouvertes ; `type` dit laquelle, et le compilateur suit. */
   readonly list: readonly {
-    [K in keyof D]: LiveOf<D[K]> & { readonly type: K };
+    [K in keyof D]: DriverSource<D[K]> & { readonly type: K };
   }[keyof D][];
   /** Les ouvertures en cours : à montrer, et à annuler. */
   readonly opening: readonly {
@@ -300,18 +374,23 @@ export interface ISources<D extends SourceDrivers> {
   readonly holders: (source: IConsoleSource) => readonly string[];
   /** Prévenu quand une source s'ouvre, arrive, échoue, se ferme, est prise ou lâchée. */
   readonly onChange: (run: () => void) => () => void;
+  /** Annule les ouvertures et ferme toutes les sources. */
   readonly close: () => Promise<void>;
 }
 /** L'entrée d'une tranche : une source, et laquelle de ses pistes (la première par défaut). */
 export interface IChannelInput {
+  /** La source ouverte. */
   readonly source: IConsoleSource;
-  readonly track?: string;
+  /** L'`id` d'une de ses pistes. */
+  readonly track?: string | undefined;
 }
 /** Une tranche VIDE dit ce qu'elle attend : ses réglages existent avant sa source. */
 export interface IEmptyChannelSpec {
+  /** Le type et les canaux de la source attendue. */
   readonly expects: {
     readonly kind: SourceKind;
     readonly layout: ChannelLayout;
   };
-  readonly label?: string;
+  /** Le nom affiché tant qu'elle est vide. */
+  readonly label?: string | undefined;
 }

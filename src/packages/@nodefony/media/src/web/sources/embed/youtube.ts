@@ -55,7 +55,7 @@ export function parseYoutube(text: string): IEmbedMedia | null {
   const hash = new URLSearchParams(url.hash.slice(1));
   return {
     id,
-    start:
+    startS:
       seconds(url.searchParams.get("t")) ??
       seconds(url.searchParams.get("start")) ??
       seconds(hash.get("t")),
@@ -159,8 +159,8 @@ export const youtube: IEmbedProvider = {
       playsinline: "1",
       origin: location.origin,
     });
-    if (media.start !== null)
-      query.set("start", String(Math.floor(media.start)));
+    if (media.startS !== null)
+      query.set("start", String(Math.floor(media.startS)));
     frame.src = `${ORIGIN}/embed/${encodeURIComponent(media.id)}?${query.toString()}`;
     // YouTube exige l'adresse de la page (erreur 153 sans elle) et recommande cette politique.
     frame.referrerPolicy = "strict-origin-when-cross-origin";
@@ -214,8 +214,8 @@ export const youtube: IEmbedProvider = {
     return {
       status: () => ({
         state: STATES[player.getPlayerState()] ?? "idle",
-        position: player.getCurrentTime(),
-        duration: duration(),
+        positionS: player.getCurrentTime(),
+        durationS: duration(),
         // L'API ne dit pas si c'est un direct.
         live: null,
         title: null,
@@ -233,7 +233,7 @@ export const youtube: IEmbedProvider = {
       load: (next) => {
         player.loadVideoById({
           videoId: next.id,
-          ...(next.start === null ? {} : { startSeconds: next.start }),
+          ...(next.startS === null ? {} : { startSeconds: next.startS }),
         });
       },
       destroy: () => {

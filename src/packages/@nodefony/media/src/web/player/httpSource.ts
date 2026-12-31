@@ -59,7 +59,7 @@ async function range(
 export async function httpByteSource(
   url: string,
   options: IHttpSourceOptions = {},
-): Promise<IByteSource> {
+): Promise<IByteSource & { readonly size: number }> {
   const get = options.fetch ?? fetch;
   const first = await range(
     get,

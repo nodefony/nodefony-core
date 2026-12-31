@@ -36,17 +36,23 @@ export type MediaTransport = "mse" | "native" | "cors";
 
 /** Ce qui sort du son : une source, un bus, une tranche. */
 export interface IOutlet {
+  /**
+   * Son nom dans le graphe : celui de sa source, de sa tranche ou de son bus.
+   */
   readonly id: string;
+  /** Le nœud d'où sort le son. */
   readonly output: AudioNode;
   /** Le type de ce qui sort : `broadcast` impose un câble direct. */
-  readonly kind?: SourceKind;
+  readonly kind?: SourceKind | undefined;
   /** La tranche ou le bus dont cette prise porte le son ; absent : `id`. */
-  readonly owner?: string;
+  readonly owner?: string | undefined;
 }
 
 /** Ce qui reçoit du son : un bus, une tranche, les haut-parleurs. */
 export interface IInlet {
+  /** Son nom dans le graphe. */
   readonly id: string;
+  /** Le nœud où brancher. */
   readonly input: AudioNode;
 }
 
@@ -54,39 +60,61 @@ interface ISourceBase {
   /** OBLIGATOIRE, sans défaut : voix, musique, ou apport à ne pas toucher. */
   kind: SourceKind;
   /** Nom affiché ; à défaut, l'identifiant. */
-  label?: string;
+  label?: string | undefined;
   /**
    * Canaux de ce qui entre, si l'appelant le sait (sinon : lu sur la piste,
    * ou stéréo). DÉCLARÉ `"mono"`, il l'est vraiment : ce qui arrive sur deux
    * canaux est sommé en ½(G + D) dès l'entrée — un micro que le navigateur
    * ouvre en stéréo (Chrome, traitements coupés) reste une voix mono.
    */
-  layout?: ChannelLayout;
+  layout?: ChannelLayout | undefined;
 }
 
 /** Un `<audio>` / `<video>` (une fois par élément, pour toujours : cf `AudioEngine`). */
 export interface IElementSource extends ISourceBase {
-  element: HTMLMediaElement;
-  transport: MediaTransport;
+  /**
+   * L'élément : il reste lié au contexte pour toujours, même retiré du graphe.
+   */
+  readonly element: HTMLMediaElement;
+  /**
+   * Comment il est nourri ; `native` est refusé (Web Audio n'en aurait que du
+   * silence).
+   */
+  readonly transport: MediaTransport;
 }
 /** Un flux (micro, WebRTC, `captureStream()`). */
 export interface IStreamSource extends ISourceBase {
-  stream: MediaStream;
+  /**
+   * Le flux ; seul son son est pris. L'arrêter (`track.stop()`) reste à
+   * l'appelant.
+   */
+  readonly stream: MediaStream;
 }
 /** Une piste audio seule (consumer WebRTC). */
 export interface ITrackSource extends ISourceBase {
-  track: MediaStreamTrack;
+  /** La piste, de son. L'arrêter reste à l'appelant. */
+  readonly track: MediaStreamTrack;
 }
 /** Un nœud du même contexte : oscillateur, tampon lu en boucle, sortie d'un worklet. */
 export interface INodeSource extends ISourceBase {
-  node: AudioNode;
+  /** Le nœud, du MÊME contexte que le graphe. */
+  readonly node: AudioNode;
 }
+
+/** D'où vient une source : le champ de {@link SourceSpec} qui l'a décrite. */
+export type SourceOrigin = "element" | "stream" | "track" | "node";
+
+/** `T` d'origine `K`, et d'aucune autre : le compilateur refuse d'en donner deux. */
+export type OneOrigin<T, K extends SourceOrigin> = T & {
+  readonly [Other in Exclude<SourceOrigin, K>]?: undefined;
+};
 
 /** Ce qu'on branche : exactement UNE origine, et toujours un `kind`. */
 export type SourceSpec =
-  IElementSource | IStreamSource | ITrackSource | INodeSource;
-
-export type SourceOrigin = "element" | "stream" | "track" | "node";
+  | OneOrigin<IElementSource, "element">
+  | OneOrigin<IStreamSource, "stream">
+  | OneOrigin<ITrackSource, "track">
+  | OneOrigin<INodeSource, "node">;
 
 /**
  * Une nouvelle entrée pour une source déjà branchée (`replaceInput`) : un
@@ -95,9 +123,9 @@ export type SourceOrigin = "element" | "stream" | "track" | "node";
  * la source.
  */
 export type SourceInput =
-  | Pick<IStreamSource, "stream">
-  | Pick<ITrackSource, "track">
-  | Pick<INodeSource, "node">;
+  | OneOrigin<Pick<IStreamSource, "stream">, "stream">
+  | OneOrigin<Pick<ITrackSource, "track">, "track">
+  | OneOrigin<Pick<INodeSource, "node">, "node">;
 
 /**
  * Durée du fondu d'un changement d'entrée (30 ms, à puissance constante) :
@@ -122,6 +150,7 @@ for (let i = 0; i < SWAP_POINTS; i++) {
   SWAP_UP[i] = Math.sin(x);
 }
 
+/** Les canaux d'une source : ce qui entre, ce qui sort. */
 export interface ISourceLayout {
   /** Ce qui entre (observé ou déclaré). */
   readonly input: ChannelLayout;
@@ -132,28 +161,43 @@ export interface ISourceLayout {
    * tranche. Interdit sur `broadcast`. Une source à disposition NOMMÉE
    * (`"5.1"`, `"7.1"`, D21) sort à ses N canaux, et la garde (lecture seule).
    */
-  output: ChannelLayout;
+  // oxlint-disable-next-line typescript/related-getter-setter-pairs -- une source multicanale rend "5.1", que personne ne peut demander
+  get output(): ChannelLayout;
+  set output(next: "mono" | "stereo");
 }
 
+/** Une source branchée, rendue par `attachSource`. */
 export interface ISource extends IOutlet {
+  /** Ce qu'elle est dans le graphe ({@link GraphRole}). */
   readonly role: "source";
   readonly kind: SourceKind;
+  /** Nom affiché ; à défaut de nom donné, l'identifiant. */
   readonly label: string;
+  /** Élément, flux, piste ou nœud. */
   readonly origin: SourceOrigin;
+  /** Ses canaux ; `layout.output` se règle à chaud. */
   readonly layout: ISourceLayout;
 }
 
 /** Le fader et le mute d'un bus à sa naissance (0 dB, ouvert). */
 export interface IBusBirth {
-  readonly faderDb?: Gain;
-  readonly muted?: boolean;
+  /** En dB. */
+  readonly faderDb?: Gain | undefined;
+  readonly muted?: boolean | undefined;
 }
 
+/**
+ * Un bus : un point où des sons s'additionnent, avec son fader et son mute.
+ * Rendu par `createBus`.
+ */
 export interface IBus extends IInlet, IOutlet {
+  /** Ce qu'il est dans le graphe ({@link GraphRole}). */
   readonly role: "bus";
+  /** Nom affiché. */
   readonly label: string;
   /** Fader du bus, en dB (`-Infinity` = fermé). */
   readonly faderDb: Gain;
+  /** Coupé par `mute` ; le fader garde sa valeur. */
   readonly muted: boolean;
   /**
    * Point d'écoute « après le fader, avant le mute » : ce qu'un solo AFL
@@ -167,7 +211,9 @@ export interface IBus extends IInlet, IOutlet {
    * vraiment, fader compris. Une fois par bus.
    */
   readonly insertAt: (first: AudioNode, last: AudioNode) => void;
+  /** Règle le niveau, en dB, en rampe ; `-Infinity` ferme. */
   fader(db: Gain): void;
+  /** Coupe ou rouvre, en rampe, sans toucher au fader. */
   mute(on: boolean): void;
   /** Canaux de la somme : 2 au départ (mixage « speakers »). */
   readonly channels: number;
@@ -206,7 +252,9 @@ export interface IBusTwin extends IInlet, IOutlet {
   readonly insertAt: (first: AudioNode, last: AudioNode) => void;
 }
 
+/** La sortie physique du contexte : le bout du graphe. */
 export interface ISpeakers extends IInlet {
+  /** Ce qu'elle est dans le graphe ({@link GraphRole}). */
   readonly role: "speakers";
 }
 
@@ -224,23 +272,28 @@ export interface IGraphFollower {
   readonly changed: () => void;
 }
 
+/** Réglages d'un câble (`connect`). */
 export interface IConnectOptions {
   /** Niveau de l'envoi, en dB (défaut 0). Refusé sur `broadcast`. */
-  gainDb?: Gain;
+  readonly gainDb?: Gain | undefined;
   /** Câble fixe : branché d'un coup, sans `GainNode` (une source vers SA tranche). */
-  fixed?: boolean;
+  readonly fixed?: boolean | undefined;
   /**
    * Le câble va à zéro (ou y reste), puis monte après `delayS` secondes du
    * moteur (programmé dans le moteur : rien ne dépend d'un minuteur). La moitié montante d'un fondu
    * croisé qui attend le fond d'un creux : ce que porte encore la sortie
    * avant ce fond n'y passe pas. Sans effet sur un câble fixe.
    */
-  delayS?: number;
+  readonly delayS?: number | undefined;
 }
 
+/** Un câble posé, rendu par `connect`. */
 export interface IConnection {
+  /** L'identifiant de ce qui sort. */
   readonly from: string;
+  /** L'identifiant de ce qui reçoit. */
   readonly to: string;
+  /** Le niveau de l'envoi, en dB ; toujours 0 sur un câble direct. */
   readonly gainDb: Gain;
   /** Câble direct (aucun nœud) : `fixed`, ou source `broadcast`. */
   readonly direct: boolean;
@@ -248,32 +301,58 @@ export interface IConnection {
   gain(db: Gain): void;
 }
 
+/**
+ * Ce qu'est un point du graphe. `insert` : un traitement posé sur une tranche
+ * ou un bus.
+ */
 export type GraphRole = "source" | "bus" | "speakers" | "insert";
 
+/** Un point du graphe, dans la photo de {@link IGraphDump}. */
 export interface IGraphNode {
+  /** Son identifiant : celui des câbles. */
   id: string;
+  /** Ce qu'il est. */
   role: GraphRole;
+  /** Nom à afficher. */
   label: string;
+  /** Le type d'une source ; absent ailleurs. */
   kind?: SourceKind;
 }
 
+/** Un câble, dans la photo de {@link IGraphDump}. */
 export interface IGraphEdge {
-  from: string;
-  to: string;
-  gainDb: Gain;
-  direct: boolean;
+  /** Identifiant du point de départ. */
+  readonly from: string;
+  /** Identifiant du point d'arrivée. */
+  readonly to: string;
+  /** Niveau de l'envoi, en dB. */
+  readonly gainDb: Gain;
+  /** Sans `GainNode` : câble fixe, ou source `broadcast`. */
+  readonly direct: boolean;
 }
 
 /** L'état du graphe, pour le dessiner (schéma du signal, debugbar). */
 export interface IGraphDump {
-  nodes: IGraphNode[];
-  edges: IGraphEdge[];
+  /** Les points. */
+  readonly nodes: IGraphNode[];
+  /** Les câbles. */
+  readonly edges: IGraphEdge[];
 }
 
+/**
+ * Pourquoi le graphe refuse : `duplicate` identifiant déjà pris, `unknown`
+ * identifiant absent, `cycle` le câble ferait une boucle, `unsupported`
+ * impossible ici, `delay` un insert qui retarderait trop (`INSERT_DELAY_MAX_S`).
+ */
 export type GraphReason =
   "duplicate" | "unknown" | "cycle" | "unsupported" | "delay";
 
+/**
+ * Un refus du graphe, de la console ou de leurs inserts. Lire `reason`, jamais
+ * le message.
+ */
 export class MediaGraphError extends Error {
+  /** Le code stable du refus. */
   readonly reason: GraphReason;
   constructor(reason: GraphReason, message: string) {
     super(message);
@@ -290,16 +369,34 @@ export interface IElementPort {
   release(element: HTMLMediaElement): void;
 }
 
+/** Réglages du graphe. */
 export interface IAudioGraphOptions {
-  elements?: IElementPort;
+  /**
+   * Qui donne le nœud d'un élément média ; absent : brancher un élément est
+   * refusé (`unsupported`). Le moteur le fournit.
+   */
+  readonly elements?: IElementPort | undefined;
 }
 
+/**
+ * Le graphe du son : des sources, des bus, des câbles. Dans une page, le
+ * prendre dans `IAudioEngine.graph` ; seul, il sert un rendu hors temps réel.
+ */
 export interface IAudioGraph {
+  /** Le contexte reçu. */
   readonly context: BaseAudioContext;
   /** La sortie physique (`destination`). */
   readonly speakers: ISpeakers;
+  /** Les sources branchées, dans l'ordre. */
   readonly sources: readonly ISource[];
+  /** Les bus ouverts, dans l'ordre. */
   readonly buses: readonly IBus[];
+  /**
+   * Fait entrer une source ; elle ne s'entend qu'une fois reliée (`connect`).
+   * @throws MediaGraphError `duplicate` (identifiant pris), `unsupported`
+   *   (impossible dans ce contexte)
+   * @throws MediaRouteError un élément média refusé
+   */
   attachSource(id: string, spec: SourceSpec): ISource;
   /**
    * Change l'ENTRÉE d'une source branchée, sans rien d'autre : un micro pour
@@ -335,11 +432,15 @@ export interface IAudioGraph {
   detachSource(id: string): void;
   /** `born` : le bus naît à ce fader et à ce mute, sans rampe — rien ne passe avant. */
   createBus(id: string, label?: string, born?: IBusBirth): IBus;
+  /** Retire le bus et tous ses câbles. Sans effet s'il est inconnu. */
   removeBus(id: string): void;
   /** Relie `from` à `to` (idempotent : rappelé, il ne fait que régler le niveau). */
   connect(from: IOutlet, to: IInlet, options?: IConnectOptions): IConnection;
   /** Défait le câble, en fondu s'il porte un gain. */
   disconnect(from: IOutlet, to: IInlet): void;
+  /**
+   * Un câble les relie-t-il directement ? Un câble qui s'éteint ne compte plus.
+   */
   connected(from: IOutlet, to: IInlet): boolean;
   /** Retire tout ce qui touche à ce point (tranche qui s'en va). */
   isolate(id: string): void;
@@ -366,12 +467,14 @@ export interface IAudioGraph {
   gateSpeakers(open: boolean): void;
   /** Le brassage en service ; `null` : direct. */
   readonly speakerPatch: readonly number[] | null;
+  /** Les câbles posés, ceux qui s'éteignent compris. */
   readonly wires: readonly IGraphWire[];
   /**
    * Fait atterrir tous les câbles, ceux d'après compris, là où `follower` le
    * dit ; rappelé, il les repose. `null` : droit au but.
    */
   follow(follower: IGraphFollower | null): void;
+  /** Une photo du graphe, neuve à chaque appel. */
   dump(): IGraphDump;
 }
 
@@ -457,12 +560,25 @@ function followRamp(start: number): {
 const isRealtime = (ctx: BaseAudioContext): ctx is AudioContext =>
   "createMediaStreamSource" in ctx;
 
+const originOf = (spec: SourceSpec | SourceInput): SourceOrigin =>
+  spec.node !== undefined
+    ? "node"
+    : spec.element !== undefined
+      ? "element"
+      : spec.stream !== undefined
+        ? "stream"
+        : "track";
+
 const layoutOf = (count: number): ChannelLayout =>
   count === 1 ? "mono" : count === 2 ? "stereo" : count;
 
 /** Temps laissé à un fondu vers zéro avant de retirer le câble : 8 τ ≈ −70 dB. */
 const FADE_OUT_MS = RAMP_TAU_S * 8 * 1000;
 
+/**
+ * Ouvre un graphe sur un contexte donné, temps réel ou `OfflineAudioContext`.
+ * Une page passe plutôt par `createAudioEngine`, qui tient aussi le contexte.
+ */
 export function createAudioGraph(
   ctx: BaseAudioContext,
   options: IAudioGraphOptions = {},
@@ -563,8 +679,8 @@ export function createAudioGraph(
   };
 
   const rawNode = (spec: SourceSpec): AudioNode => {
-    if ("node" in spec) return spec.node;
-    if ("element" in spec) {
+    if (spec.node !== undefined) return spec.node;
+    if (spec.element !== undefined) {
       if (options.elements === undefined)
         throw new MediaGraphError(
           "unsupported",
@@ -578,18 +694,13 @@ export function createAudioGraph(
         "un flux ne se lit que dans un contexte temps réel",
       );
     return ctx.createMediaStreamSource(
-      "stream" in spec ? spec.stream : new MediaStream([spec.track]),
+      spec.stream ?? new MediaStream([spec.track]),
     );
   };
 
   const inputLayout = (spec: SourceSpec): ChannelLayout => {
     if (spec.layout !== undefined) return spec.layout;
-    const track =
-      "track" in spec
-        ? spec.track
-        : "stream" in spec
-          ? spec.stream.getAudioTracks()[0]
-          : undefined;
+    const track = spec.track ?? spec.stream?.getAudioTracks()[0];
     const count = track?.getSettings().channelCount;
     return count === undefined ? "stereo" : layoutOf(count);
   };
@@ -611,14 +722,7 @@ export function createAudioGraph(
       /** Le nœud où la source est branchée (elle-même si rien n'est inséré). */
       let inlet: AudioNode = raw;
       let input = inputLayout(spec);
-      let origin: SourceOrigin =
-        "node" in spec
-          ? "node"
-          : "element" in spec
-            ? "element"
-            : "stream" in spec
-              ? "stream"
-              : "track";
+      let origin = originOf(spec);
       const label = spec.label ?? id;
       let source: ISource;
       if (kind === "broadcast") {
@@ -700,7 +804,7 @@ export function createAudioGraph(
         source,
         raw,
         inlet,
-        element: "element" in spec ? spec.element : null,
+        element: spec.element ?? null,
         declared: spec.layout ?? null,
         fades: [],
         queue: Promise.resolve(),
@@ -732,8 +836,7 @@ export function createAudioGraph(
         );
       // Levé tout de suite (flux hors temps réel), avant d'attendre quoi que ce soit.
       const next = rawNode({ ...input, kind: entry.source.kind });
-      const origin: SourceOrigin =
-        "node" in input ? "node" : "stream" in input ? "stream" : "track";
+      const origin = originOf(input);
       const layout =
         entry.declared ?? inputLayout({ ...input, kind: entry.source.kind });
       const swap = (): Promise<void> => {

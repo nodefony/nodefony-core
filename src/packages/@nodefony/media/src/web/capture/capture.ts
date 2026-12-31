@@ -29,7 +29,13 @@ import { loadWorklet } from "../engine/worklets/loadWorklet";
 import { graphTimeAt, resampleClock } from "../engine/clock";
 import type { IFrameFeed } from "../engine/frames";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
-import { CaptureError, createEncoderCore, readError, tagged } from "./encoder";
+import {
+  CaptureError,
+  createEncoderCore,
+  readError,
+  sendError,
+  tagged,
+} from "./encoder";
 import type {
   FromEncoder,
   ICaptureText,
@@ -59,9 +65,14 @@ export type { CaptureReason } from "./encoder";
 export type CaptureSource =
   HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas | IFrameFeed;
 
+/**
+ * `idle` → `starting` → `recording` → `stopping` → `stopped` ; `error` :
+ * définitif. Une prise ne resert pas.
+ */
 export type CaptureState =
   "idle" | "starting" | "recording" | "stopping" | "stopped" | "error";
 
+/** Ce qu'une prise enregistre, et où ({@link createMp4Capture}). */
 export interface IMp4CaptureOptions {
   /**
    * Où écrire : un fichier (`IByteSink` : `fileSystemSink(handle)`,
@@ -71,7 +82,8 @@ export interface IMp4CaptureOptions {
    */
   readonly sink: IByteSink | ISegmentSink;
   /** Durée d'un segment, en s, quand `sink` reçoit des segments ; 6 par défaut. */
-  readonly segmentSeconds?: number;
+  readonly segmentSeconds?: number | undefined;
+  /** Le son, toujours requis : son horloge mène la prise. */
   readonly audio: {
     /** Le nœud pris par dérivation (le master stéréo après fader) : son signal n'est pas touché. */
     readonly node: AudioNode;
@@ -82,15 +94,15 @@ export interface IMp4CaptureOptions {
     readonly bitrate?: number;
   };
   /** L'image : une source qui en montre une au départ. Absente : le son seul. */
-  readonly video?: CaptureSource;
+  readonly video?: CaptureSource | undefined;
   /**
    * Le retard du son pris sur l'image, en s, relu à chaque image : les inserts
    * de la console le font attendre (`() => desk.delays.at("master")`), l'image
    * et les phrases sont datées d'autant plus tard. Absent : 0.
    */
-  readonly soundDelayS?: () => number;
+  readonly soundDelayS?: (() => number) | undefined;
   /** bit/s ; défaut : 0,1 bit par pixel à 30 images/s. */
-  readonly videoBitrate?: number;
+  readonly videoBitrate?: number | undefined;
   /**
    * Les réglages de l'encodeur vidéo, passés tels quels à WebCodecs (W3C
    * WebCodecs §7.7, `VideoEncoderConfig`) : `latencyMode` (`"realtime"` par
@@ -98,16 +110,18 @@ export interface IMp4CaptureOptions {
    * réglage que le navigateur refuse fait passer au candidat suivant, puis
    * `unsupported`.
    */
-  readonly videoEncoder?: Pick<
-    VideoEncoderConfig,
-    "latencyMode" | "bitrateMode" | "hardwareAcceleration"
-  >;
+  readonly videoEncoder?:
+    | Pick<
+        VideoEncoderConfig,
+        "latencyMode" | "bitrateMode" | "hardwareAcceleration"
+      >
+    | undefined;
   /** Une piste de sous-titres (`tx3g`) : sa langue (ISO 639-2/T), son nom, son rôle DASH. */
-  readonly text?: ICaptureText;
+  readonly text?: ICaptureText | undefined;
   /** Durée visée d'un fragment, en s ; 1 par défaut. */
-  readonly chunkSeconds?: number;
+  readonly chunkSeconds?: number | undefined;
   /** `hdlr` des sous-titres : `sbtl` par défaut (`Mp4Muxer`). */
-  readonly textHandler?: "sbtl" | "text";
+  readonly textHandler?: "sbtl" | "text" | undefined;
   /**
    * Encoder et écrire dans un Worker (`encode.worker.ts`) : le fil de la
    * page ne fait plus que prendre les images et tenir la cible ; le son va
@@ -115,7 +129,7 @@ export interface IMp4CaptureOptions {
    * `Worker` existe ; un Worker qui ne démarre pas (script refusé, encodeur
    * absent de son fil) : la prise reprend sur place, sans le dire.
    */
-  readonly worker?: boolean;
+  readonly worker?: boolean | undefined;
   /**
    * Comment une `<video>` donne ses images :
    * - `"display"` : chaque image AFFICHÉE (`requestVideoFrameCallback`) —
@@ -133,7 +147,7 @@ export interface IMp4CaptureOptions {
    *   (`visibilitychange`) — l'image exacte, et jamais figée.
    * Ailleurs, et pour un canvas (lu à chaque image d'affichage) : `"display"`.
    */
-  readonly videoFrames?: "auto" | "stream" | "display";
+  readonly videoFrames?: "auto" | "stream" | "display" | undefined;
   /**
    * Un flux d'images (`IFrameFeed` : la sortie du mélangeur) : recevoir aussi
    * ses images RÉPÉTÉES (une case comblée, ADR D18). Faux par défaut : la
@@ -141,7 +155,7 @@ export interface IMp4CaptureOptions {
    * ISO/IEC 14496-12), rien n'est encodé ni envoyé ; vrai : un fichier à
    * cadence fixe, chaque répétition encodée.
    */
-  readonly repeats?: boolean;
+  readonly repeats?: boolean | undefined;
 }
 
 /** Les images sautées d'une prise, par cause. */
@@ -156,6 +170,7 @@ export interface IDroppedFrames {
   readonly transport: number;
 }
 
+/** Ce qu'une prise a écrit, rendu par `stop`. */
 export interface IMp4CaptureResult {
   /** Durée de la prise, en s. */
   readonly seconds: number;
@@ -167,6 +182,7 @@ export interface IMp4CaptureResult {
   readonly videoCodec: string | null;
   /** Images écrites, et images que l'encodeur, trop chargé, n'a pas reçues. */
   readonly frames: number;
+  /** Leur détail : `droppedBy`. */
   readonly droppedFrames: number;
   /** Les images sautées par cause ; leur somme : `droppedFrames`. */
   readonly droppedBy: IDroppedFrames;
@@ -180,7 +196,9 @@ export interface IMp4CaptureResult {
   readonly encoding: "worker" | "page";
 }
 
+/** Une prise MP4 : `start`, puis `stop`. */
 export interface IMp4Capture {
+  /** Où elle en est ; ses changements : `on("state", …)`. */
   readonly state: CaptureState;
   /**
    * Images répétées depuis le départ : la source ne donne plus d'image
@@ -241,8 +259,11 @@ export interface IMp4Capture {
 
 /** Les événements d'une prise. */
 export interface ICaptureEvents {
+  /** Le nouvel état. */
   readonly state: CaptureState;
+  /** L'échec : une `CaptureError`, une `FormatError`, ou celle de la cible. */
   readonly error: Error;
+  /** Le nombre de relances jusqu'ici. */
   readonly restart: number;
 }
 
@@ -446,20 +467,7 @@ const workerEngine = async (
         tell({
           t: "ack",
           id,
-          error: {
-            name: e instanceof Error ? e.name : "Error",
-            message: e instanceof Error ? e.message : String(e),
-            ...(e instanceof Object &&
-            "reason" in e &&
-            typeof e.reason === "string"
-              ? { reason: e.reason }
-              : {}),
-            ...(e instanceof Object &&
-            "format" in e &&
-            typeof e.format === "string"
-              ? { format: e.format }
-              : {}),
-          },
+          error: sendError(e),
         }),
     );
   };
@@ -1165,7 +1173,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       if (cueStart !== null ? at < cueStart : at < textFloor)
         throw new CaptureError("state");
       // `textSamples` refuse ce qu'un `tx3g` ne porte pas (`limit`, 2 048 octets).
-      textSamples(0, [{ start: 0, end: 1, text }]);
+      textSamples(0, [{ startTicks: 0, endTicks: 1, text }]);
       textFloor = at;
       cueStart = text === "" ? null : at;
       engine?.cue(text, at, cueOptions.maxS ?? 4);

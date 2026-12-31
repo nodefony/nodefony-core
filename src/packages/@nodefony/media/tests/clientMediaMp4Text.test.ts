@@ -94,7 +94,7 @@ describe("mp4 — sous-titres : des phrases aux échantillons (`textSamples`)", 
   it("trous comblés par des échantillons de longueur 0, bout à bout depuis 0 (TS 26.245 §5.17 ; 14496-12 `stts`/`trun`)", () => {
     const samples = textSamples(7, asMs(CUES));
     expect(
-      samples.map((s) => [s.trackId, s.dts, s.pts, s.duration, s.key]),
+      samples.map((s) => [s.trackId, s.dts, s.pts, s.durationTicks, s.key]),
     ).toEqual([
       [7, 0, 0, 100, true],
       [7, 100, 100, 300, true],
@@ -105,7 +105,7 @@ describe("mp4 — sous-titres : des phrases aux échantillons (`textSamples`)", 
     // Chaque échantillon commence où finit le précédent.
     samples.slice(1).forEach((s, k) => {
       const before = samples[k];
-      expect(s.dts).toBe((before?.dts ?? 0) + (before?.duration ?? 0));
+      expect(s.dts).toBe((before?.dts ?? 0) + (before?.durationTicks ?? 0));
     });
     expect([...(samples[0]?.data ?? [])]).toEqual([0, 0]);
   });
@@ -122,10 +122,10 @@ describe("mp4 — sous-titres : des phrases aux échantillons (`textSamples`)", 
   it("`from` : un lot qui suit le précédent comble depuis sa fin", () => {
     const samples = textSamples(
       1,
-      [{ start: 1500, end: 1600, text: "x" }],
+      [{ startTicks: 1500, endTicks: 1600, text: "x" }],
       1000,
     );
-    expect(samples.map((s) => [s.dts, s.duration])).toEqual([
+    expect(samples.map((s) => [s.dts, s.durationTicks])).toEqual([
       [1000, 500],
       [1500, 100],
     ]);
@@ -135,24 +135,30 @@ describe("mp4 — sous-titres : des phrases aux échantillons (`textSamples`)", 
     expect(
       faultOf(() =>
         textSamples(1, [
-          { start: 0, end: 500, text: "a" },
-          { start: 499, end: 900, text: "b" },
+          { startTicks: 0, endTicks: 500, text: "a" },
+          { startTicks: 499, endTicks: 900, text: "b" },
         ]),
       ),
     ).toBe("order");
     expect(
-      faultOf(() => textSamples(1, [{ start: 5, end: 5, text: "a" }])),
+      faultOf(() =>
+        textSamples(1, [{ startTicks: 5, endTicks: 5, text: "a" }]),
+      ),
     ).toBe("order");
     expect(
-      faultOf(() => textSamples(1, [{ start: 0, end: 10, text: "a" }], 20)),
+      faultOf(() =>
+        textSamples(1, [{ startTicks: 0, endTicks: 10, text: "a" }], 20),
+      ),
     ).toBe("order");
     // 2 048 octets passent ; 2 049 non — en octets UTF-8, pas en caractères.
     expect(
-      textSamples(1, [{ start: 0, end: 1, text: "é".repeat(1024) }]),
+      textSamples(1, [{ startTicks: 0, endTicks: 1, text: "é".repeat(1024) }]),
     ).toHaveLength(1);
     expect(
       faultOf(() =>
-        textSamples(1, [{ start: 0, end: 1, text: `${"é".repeat(1024)}a` }]),
+        textSamples(1, [
+          { startTicks: 0, endTicks: 1, text: `${"é".repeat(1024)}a` },
+        ]),
       ),
     ).toBe("limit");
   });
@@ -163,7 +169,7 @@ describe("mp4 — sous-titres : des échantillons aux phrases (`readTextSample`)
     trackId: 1,
     dts,
     pts: dts,
-    duration,
+    durationTicks: duration,
     key: true,
     data,
   });
@@ -180,7 +186,7 @@ describe("mp4 — sous-titres : des échantillons aux phrases (`readTextSample`)
   it("UTF-8 ; temps = pts et pts + durée de l'échantillon", () => {
     const text = new TextEncoder().encode("Bonjour\nà tous");
     expect(readTextSample(TRACK, sample(tx3g(len(text.length), text)))).toEqual(
-      [{ start: 40, end: 100, text: "Bonjour\nà tous" }],
+      [{ startTicks: 40, endTicks: 100, text: "Bonjour\nà tous" }],
     );
   });
 
@@ -201,7 +207,7 @@ describe("mp4 — sous-titres : des échantillons aux phrases (`readTextSample`)
     const odd = box("zzzz", Uint8Array.of(1, 2, 3));
     expect(
       readTextSample(TRACK, sample(tx3g(len(4), text, styl, hlit, odd))),
-    ).toEqual([{ start: 40, end: 100, text: "gras" }]);
+    ).toEqual([{ startTicks: 40, endTicks: 100, text: "gras" }]);
   });
 
   it("moment sans texte : longueur 0, ou échantillon vide → aucune phrase", () => {
@@ -228,8 +234,8 @@ describe("mp4 — sous-titres : des échantillons aux phrases (`readTextSample`)
       box("vttc", box("payl", utf8("Deux"))),
     ]);
     expect(readTextSample(vtt, sample(two))).toEqual([
-      { start: 40, end: 100, text: "Un", settings: "line:0" },
-      { start: 40, end: 100, text: "Deux" },
+      { startTicks: 40, endTicks: 100, text: "Un", settings: "line:0" },
+      { startTicks: 40, endTicks: 100, text: "Deux" },
     ]);
     expect(readTextSample(vtt, sample(box("vtte", new Uint8Array(0))))).toEqual(
       [],
@@ -416,7 +422,7 @@ describe.skipIf(!FFMPEG)("mp4 — sous-titres relus par ffmpeg", () => {
       const packets = ffprobePackets(out).filter((p) => p.stream === textIndex);
       const samples = textSamples(3, asMs(CUES));
       expect(packets.map((p) => [p.dts, p.duration, p.size])).toEqual(
-        samples.map((s) => [s.dts, s.duration, s.data.length]),
+        samples.map((s) => [s.dts, s.durationTicks, s.data.length]),
       );
     },
   );

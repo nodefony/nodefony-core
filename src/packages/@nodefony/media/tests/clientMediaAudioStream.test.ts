@@ -93,7 +93,7 @@ describe.skipIf(!FFMPEG)("flux de son, contre ffprobe", () => {
         packets.map((p) => p.size),
       );
       // Bout à bout, dans l'horloge du son.
-      const step = samples[0]?.duration ?? 0;
+      const step = samples[0]?.durationTicks ?? 0;
       expect(samples.map((s) => s.pts)).toEqual(
         samples.map((_, n) => n * step),
       );

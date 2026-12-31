@@ -6,7 +6,12 @@
  * décodé. Les lectures hors de l'enregistrement lèvent `RangeError` : à
  * appeler sous `bounded`.
  */
-import type { IVideoColorSpace } from "./types";
+import type {
+  IVideoColorSpace,
+  VideoMatrix,
+  VideoPrimaries,
+  VideoTransfer,
+} from "./types";
 
 const hex = (n: number): string => n.toString(16).padStart(2, "0");
 const two = (n: number): string => String(n).padStart(2, "0");
@@ -70,6 +75,7 @@ const AAC_RATES = [
  */
 export function aacConfig(asc: DataView): {
   readonly objectType: number;
+  /** En Hz. */
   readonly sampleRate: number | null;
   readonly channels: number | null;
 } {
@@ -94,6 +100,7 @@ export const opusHead = (
   head: DataView,
 ): {
   readonly channels: number;
+  /** Trames à jeter au début, à 48 kHz. */
   readonly preSkip: number;
   readonly family: number;
 } => ({
@@ -110,6 +117,7 @@ export const flacStreamInfo = (
   v: DataView,
   at: number,
 ): {
+  /** En Hz. */
   readonly sampleRate: number;
   readonly channels: number;
   readonly bits: number;
@@ -138,14 +146,14 @@ export const inWebCodecs = (codec: string): boolean =>
   );
 
 /** `Colour primaries`, `transfer`, `matrix` (ITU-T H.273) → noms de WebCodecs. */
-const PRIMARIES: Readonly<Record<number, string>> = {
+const PRIMARIES: Readonly<Record<number, VideoPrimaries>> = {
   1: "bt709",
   5: "bt470bg",
   6: "smpte170m",
   9: "bt2020",
   12: "smpte432",
 };
-const TRANSFER: Readonly<Record<number, string>> = {
+const TRANSFER: Readonly<Record<number, VideoTransfer>> = {
   1: "bt709",
   6: "smpte170m",
   8: "linear",
@@ -153,7 +161,7 @@ const TRANSFER: Readonly<Record<number, string>> = {
   16: "pq",
   18: "hlg",
 };
-const MATRIX: Readonly<Record<number, string>> = {
+const MATRIX: Readonly<Record<number, VideoMatrix>> = {
   0: "rgb",
   1: "bt709",
   5: "bt470bg",

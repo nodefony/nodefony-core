@@ -2,8 +2,11 @@
 // contexte temps réel : un AudioWorklet posé, contourné, déplacé, retiré,
 // puis qui tombe. Une source CONTINUE (0,4) rend le moindre clic visible :
 // la plus grande marche entre deux échantillons, relevée à la sortie.
-import { createAudioGraph, createConsole } from "#media/web";
-import type { IInsertDriver } from "#media/web";
+import {
+  createAudioGraph,
+  createConsole,
+} from "../../../src/web/index";
+import type { IInsertDriver } from "../../../src/web/index";
 import { start, wait } from "./page";
 
 const CODE = `

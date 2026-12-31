@@ -14,7 +14,9 @@ import type { HlsAttach } from "./engines/hlsjs";
 
 /** Ce qui reçoit les ajouts. */
 export interface IAudioAppendTarget {
+  /** Des octets ajoutés, et le `timestampOffset` appliqué, en s. */
   append(bytes: Uint8Array, offsetS?: number): void;
+  /** Un passage retiré, en s. */
   flush(fromS: number, toS: number): void;
 }
 
@@ -52,9 +54,14 @@ const KEPT = 40;
 
 /** Une cible, et sa fin. */
 export interface IAudioRelayTarget extends IAudioAppendTarget {
+  /** Rend la cible ; ce que ça rend est ignoré. */
   close(): unknown;
 }
 
+/**
+ * Recopie le son d'un lecteur hls.js vers des cibles, branchées et débranchées
+ * à volonté.
+ */
 export interface IHlsAudioRelay {
   /** Le branchement : `createPlayer(el, { hlsAttach: relay.attach })`. */
   readonly attach: HlsAttach;

@@ -51,6 +51,10 @@ export interface IOutputDevice {
 /** Le sens d'un appareil audio. */
 export type AudioDeviceKind = "audioinput" | "audiooutput";
 
+/**
+ * Une liste d'appareils ({@link listAudioDevices}), et si le navigateur en
+ * cache.
+ */
 export interface IDeviceList {
   /** Les appareils réels, sans les pseudo-appareils du navigateur. */
   readonly devices: readonly IOutputDevice[];
@@ -62,14 +66,19 @@ export interface IDeviceList {
 
 /** Ce que ce module lit d'un appareil (`MediaDeviceInfo` y suffit). */
 export interface IDeviceInfo {
+  /** Identifiant, propre au site ; vide tant que l'accès n'est pas accordé. */
   readonly deviceId: string;
-  readonly kind: string;
+  /** `audioinput`, `audiooutput` ou `videoinput` (`MediaDeviceKind`). */
+  readonly kind: MediaDeviceKind;
+  /** Nom de l'appareil ; vide tant que l'accès n'est pas accordé. */
   readonly label: string;
+  /** Commun aux entrées et sorties d'un même appareil physique. */
   readonly groupId?: string;
 }
 
 /** Une piste ouverte le temps de l'accès au micro. */
 export interface IProbeTrack {
+  /** Rend l'appareil. */
   stop(): void;
 }
 
@@ -78,7 +87,9 @@ export interface IProbeTrack {
  * qu'un faux s'écrive sans transtypage.
  */
 export interface IDeviceDirectory {
+  /** Tous les appareils, entrées et sorties. */
   enumerateDevices(): Promise<readonly IDeviceInfo[]>;
+  /** Demande le micro, le temps de lever le secret sur les noms. */
   getUserMedia(constraints: {
     audio: true;
   }): Promise<{ getTracks(): readonly IProbeTrack[] }>;
@@ -86,14 +97,19 @@ export interface IDeviceDirectory {
 
 /** Ce que ce module demande à un élément `<audio>` (un faux, en test). */
 export interface ISinkElement {
+  /** Le flux joué ; `null` : rien. */
   srcObject: MediaProvider | null;
+  /** Choisit l'appareil ; `""` : celui du système. */
   setSinkId(sinkId: string): Promise<void>;
+  /** Lance la lecture ; rejetée si le navigateur exige un geste. */
   play(): Promise<void>;
+  /** Arrête la lecture. */
   pause(): void;
 }
 
 /** Ce que ce module demande au contexte pour une sortie en flux. */
 export interface IStreamContext {
+  /** Le nœud dont le flux nourrit l'élément. */
   createMediaStreamDestination(): MediaStreamAudioDestinationNode;
 }
 
@@ -284,40 +300,53 @@ export interface IOutputFault {
   readonly id: string;
   /** L'appareil qu'elle vise ({@link DEFAULT_DEVICE} : celui du système). */
   readonly deviceId: string;
+  /** Ce qui ne va pas. */
   readonly reason: OutputFaultReason;
 }
 
 /** Ce que la surveillance lit du contexte (un `AudioContext` y suffit). */
 export interface IWatchedContext {
-  readonly state: string;
+  /** L'état du contexte, tel que le navigateur le dit. */
+  readonly state: AudioContextState;
+  /** Les canaux demandés à l'appareil, et ceux qu'il sait rendre. */
   readonly destination: {
     readonly channelCount: number;
     readonly maxChannelCount: number;
   };
+  /**
+   * Relance le contexte après une coupure ; absent : la surveillance ne fait
+   * que dire.
+   */
   resume?(): Promise<void>;
+  /** Écoute `statechange`. */
   addEventListener(type: string, listener: () => void): void;
+  /** Cesse d'écouter. */
   removeEventListener(type: string, listener: () => void): void;
 }
 
+/** Réglages de {@link watchOutputs}. */
 export interface IOutputWatchOptions {
   /** Les sorties en flux en service (`IDeviceOutput`), relues à chaque contrôle. */
-  readonly outputs?: () => Iterable<{
-    readonly id: string;
-    readonly deviceId: string;
-  }>;
+  readonly outputs?:
+    | (() => Iterable<{
+        readonly id: string;
+        readonly deviceId: string;
+      }>)
+    | undefined;
   /**
    * Le contexte DOIT-il tourner ? Une veille demandée n'est pas une panne :
    * passer `() => session.wanted`. Défaut : oui.
    */
-  readonly wanted?: () => boolean;
+  readonly wanted?: (() => boolean) | undefined;
   /** Les défauts ont changé ; liste vide : tout est revenu. */
-  readonly onChange?: (faults: readonly IOutputFault[]) => void;
+  readonly onChange?: ((faults: readonly IOutputFault[]) => void) | undefined;
   /** Un écart plus court est ignoré (ms). Défaut : {@link OUTPUT_HOLD_MS}. */
-  readonly holdMs?: number;
+  readonly holdMs?: number | undefined;
   /** Défaut : `navigator.mediaDevices` ; `null` : le contexte seul est surveillé. */
-  readonly media?: (IDeviceLister & IDeviceEvents) | null;
+  readonly media?: (IDeviceLister & IDeviceEvents) | null | undefined;
 }
 
+/** La surveillance des sorties, rendue par {@link watchOutputs}. */
 export interface IOutputWatch {
   /** L'état lisible : les sorties en défaut, vide quand tout va. */
   readonly faults: readonly IOutputFault[];

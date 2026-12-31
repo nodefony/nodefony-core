@@ -32,6 +32,9 @@ export type {
   IVideoConfig,
   IVideoTrack,
   Speaker,
+  VideoMatrix,
+  VideoPrimaries,
+  VideoTransfer,
 } from "./types";
 export { DEFAULT_LIMITS, FormatError } from "./error";
 export { ByteWindow, WINDOW_BYTES, bytesSource } from "./window";

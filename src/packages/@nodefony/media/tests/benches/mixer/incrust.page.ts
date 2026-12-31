@@ -5,9 +5,13 @@
 // coupée) — et la cadence, sans et avec elle.
 //
 // Requête : worker=0 (rendu dans la page).
-import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
-import { cornerLayer, gridLayers } from "#media/switcher";
-import type { LayerCorner } from "#media/switcher";
+import {
+  createMixer,
+  fromTrack,
+  fromVideo,
+} from "../../../src/web/mixer/index";
+import { cornerLayer, gridLayers } from "../../../src/switcher/index";
+import type { LayerCorner } from "../../../src/switcher/index";
 import { countedWorker, countFrames } from "./count";
 import {
   playVideos,

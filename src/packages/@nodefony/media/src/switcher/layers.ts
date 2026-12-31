@@ -22,15 +22,15 @@ export interface ILayer {
   /** Sa place, en part de l'image de sortie. */
   readonly rect: IRect;
   /** Ce qu'on garde de la source, en part de son image ; absent : tout. */
-  readonly crop?: IRect;
+  readonly crop?: IRect | undefined;
   /** `contain` (par défaut) : l'image entière dans sa place, sans bandes ; `cover` : la place remplie, l'image coupée. */
-  readonly fit?: "contain" | "cover";
+  readonly fit?: "contain" | "cover" | undefined;
   /** Où l'image se tient dans sa place quand elle n'a pas ses proportions : 0 (gauche, haut) … 1 (droite, bas) ; centrée par défaut. */
-  readonly align?: { readonly x: number; readonly y: number };
+  readonly align?: { readonly x: number; readonly y: number } | undefined;
   /** 0 (invisible) … 1. */
   readonly opacity: number;
   /** Se retire quand sa source passe elle-même à l'antenne (une incrustation) ; faux par défaut. */
-  readonly yields?: boolean;
+  readonly yields?: boolean | undefined;
 }
 
 /** Calques au plus dans une liste : une grille de 4 × 4 et son fond. Une borne contre l'emballement, pas une promesse de cadence. */

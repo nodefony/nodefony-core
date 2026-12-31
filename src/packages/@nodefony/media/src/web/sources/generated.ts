@@ -19,47 +19,68 @@ import type {
  */
 export type BarsSound = "r49" | "blits" | "ebu51" | "ebu71";
 
+/** Les réglages d'une mire et de son son. */
 export interface IBarsSettings {
   /** L'allure de la mire (SMPTE RP 219-1, UIT-R BT.471-1). */
   readonly look: IColorBarsLook;
+  /** La séquence sonore ; elle décide des canaux. */
   readonly sound: BarsSound;
-  /** Le niveau d'alignement, en CRÊTE : 1/8 (UER R 68) ou 1/10 (SMPTE RP 155). */
+  /** Le niveau d'alignement, en CRÊTE, fraction de la pleine échelle : 1/8 (UER R 68) ou 1/10 (SMPTE RP 155). */
   readonly crest: number;
 }
+/** Ce qu'on demande pour ouvrir une mire. */
 export interface IBarsAsk {
-  readonly label?: string;
+  /** Nom affiché ; absent : celui du pilote. */
+  readonly label?: string | undefined;
   /** Ce qui manque : RP 219-1, son stéréo R 49, crête R 68. */
-  readonly settings?: Partial<IBarsSettings>;
+  readonly settings?: Partial<IBarsSettings> | undefined;
 }
+/** Une mire de barres et son son d'alignement, réglables à chaud (`tune`). */
 export interface IBarsSource extends IConsoleSource, ITunable<IBarsSettings> {
+  /** Le son d'alignement, en boucle. */
   readonly sound: SourceTracks;
+  /** La mire. */
   readonly image: ISourceImage;
+  /** Un signal sans fin ne se déplace pas. */
   readonly transport: null;
 }
 
+/** Ce qu'on demande pour ouvrir un PLUGE. */
 export interface IPlugeAsk {
-  readonly label?: string;
+  /** Nom affiché ; absent : celui du pilote. */
+  readonly label?: string | undefined;
 }
 /** Le PLUGE (UIT-R BT.814-4) : une image, aucun son. */
 export interface IPlugeSource extends IConsoleSource {
+  /** Un PLUGE n'a pas de son. */
   readonly sound: null;
+  /** Le signal de réglage d'écran. */
   readonly image: ISourceImage;
+  /** Une image fixe ne se déplace pas. */
   readonly transport: null;
 }
 
+/** Les réglages d'un bruit. */
 export interface INoiseSettings {
+  /** `pink` : même énergie par octave ; `white` : par hertz. */
   readonly color: "pink" | "white";
   /** Valeur efficace, dBFS : −18 (UER Tech 3276) ou −21,5 (SMPTE ST 2095-1). */
   readonly rmsDbfs: number;
 }
+/** Ce qu'on demande pour ouvrir un bruit. */
 export interface INoiseAsk {
-  readonly label?: string;
+  /** Nom affiché ; absent : celui du pilote. */
+  readonly label?: string | undefined;
   /** Ce qui manque : bruit rose à −18 dBFS. */
-  readonly settings?: Partial<INoiseSettings>;
+  readonly settings?: Partial<INoiseSettings> | undefined;
 }
+/** Un bruit de réglage, sans image, réglable à chaud (`tune`). */
 export interface INoiseSource extends IConsoleSource, ITunable<INoiseSettings> {
+  /** Le bruit, en boucle. */
   readonly sound: SourceTracks;
+  /** Un bruit n'a pas d'image. */
   readonly image: null;
+  /** Un signal sans fin ne se déplace pas. */
   readonly transport: null;
 }
 

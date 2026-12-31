@@ -64,18 +64,18 @@ describe("HLS — segments et manifestes", () => {
   it("segments sur les images clés, ~6 s, le premier au début du fichier", () => {
     const idx = Array.from({ length: 20 }, (_, i) => ({
       ms: 500 + i * 1000,
-      offset: 192 * 1000 * (i + 1),
+      offsetBytes: 192 * 1000 * (i + 1),
     }));
     const size = 192 * 1000 * 22;
     const segs = planSegments(idx, size, 6000);
-    expect(segs.map((s) => s.start)).toEqual([
+    expect(segs.map((s) => s.startByte)).toEqual([
       0,
       192 * 7000,
       192 * 13000,
       192 * 19000,
     ]);
     expect(segs.at(0)?.ms).toBe(6500);
-    expect(segs.at(-1)?.end).toBe(size);
+    expect(segs.at(-1)?.endByte).toBe(size);
     // Le dernier : 1 s jusqu'à la dernière image clé, puis le reste du fichier
     // (2 × 192 000 octets) au débit moyen (3 840 000 octets en 19,5 s).
     expect(segs.at(-1)?.ms).toBeCloseTo(
@@ -87,8 +87,8 @@ describe("HLS — segments et manifestes", () => {
   it("manifeste VOD : durée cible arrondie au-dessus, fin de liste", () => {
     const m3u8 = vodPlaylist(
       [
-        { start: 0, end: 10, ms: 6063 },
-        { start: 10, end: 20, ms: 6958 },
+        { startByte: 0, endByte: 10, ms: 6063 },
+        { startByte: 10, endByte: 20, ms: 6958 },
       ],
       (n) => `${n}.ts`,
     );
@@ -269,17 +269,17 @@ describe("MPEG-TS — segment d'arrivée", () => {
 describe("HLS — où entrer dans un segment", () => {
   const idx = [500, 1500, 2500, 3500, 4500, 5500, 6500, 7500].map((ms, i) => ({
     ms,
-    offset: 192 * 1000 * (i + 1),
+    offsetBytes: 192 * 1000 * (i + 1),
   }));
   it("la dernière image clé avant l'instant visé, puis les suivantes, puis les précédentes", () => {
     // Segment des images clés 2 à 5 : son début (ms 2500) est l'origine.
-    const seg = { start: 192 * 3000, end: 192 * 7000, ms: 4000 };
-    const at = (ms: number) => idx.find((e) => e.ms === ms)?.offset;
+    const seg = { startByte: 192 * 3000, endByte: 192 * 7000, ms: 4000 };
+    const at = (ms: number) => idx.find((e) => e.ms === ms)?.offsetBytes;
     expect(entryKeys(idx, seg, 1200)).toEqual([3500, 4500, 5500, 2500].map(at));
     expect(entryKeys(idx, seg, 0)).toEqual([2500, 3500, 4500, 5500].map(at));
   });
   it("segment 0 : l'origine est le début du fichier", () => {
-    const seg = { start: 0, end: 192 * 3000, ms: 2500 };
+    const seg = { startByte: 0, endByte: 192 * 3000, ms: 2500 };
     expect(entryKeys(idx, seg, 1600).at(0)).toBe(192 * 2000);
   });
 });
@@ -303,7 +303,7 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
   };
 
   it("SPS lu : MBAFF, 4 images de référence, frame_num sur 4 bits", () => {
-    const sps = nalsOf("propre").find((n) => n.type === 7);
+    const sps = nalsOf("clean").find((n) => n.type === 7);
     expect(sps === undefined ? null : readSps(sps.data)).toMatchObject({
       frameMbsOnly: false,
       maxRefFrames: 4,
@@ -313,7 +313,7 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
   });
 
   it("MMCO qui visent les images comblées par le décodeur : entrée propre", () => {
-    expect(isCleanEntry(nalsOf("propre"))).toBe(true);
+    expect(isCleanEntry(nalsOf("clean"))).toBe(true);
   });
 
   it("MMCO qui visent une image d'avant l'entrée : refusée (Chrome ne décoderait pas)", () => {
@@ -348,9 +348,9 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
   );
 
   it("groupe coupé avant l'image clé suivante : indécis tant qu'une image d'avant peut être visée", () => {
-    expect(isCleanEntry(nalsOf("propre").slice(0, 3))).toBeNull();
+    expect(isCleanEntry(nalsOf("clean").slice(0, 3))).toBeNull();
     // SPS, PPS, I, P, B, P : l'encodeur n'a plus rien d'avant l'entrée.
-    expect(isCleanEntry(nalsOf("propre").slice(0, 6))).toBe(true);
+    expect(isCleanEntry(nalsOf("clean").slice(0, 6))).toBe(true);
   });
 
   it("ue(v) : codes de Golomb exponentiels", () => {
@@ -380,7 +380,7 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
   });
 
   it("entrée déjà propre : rien à réécrire", () => {
-    expect(planEntry(nalsOf("propre"))).toMatchObject({
+    expect(planEntry(nalsOf("clean"))).toMatchObject({
       verdict: true,
       patches: [],
       drops: [],

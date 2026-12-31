@@ -18,31 +18,45 @@ export interface IRecordingDevice {
   readonly input: AudioNode;
   /** Le format réellement produit (`audio/webm;codecs=opus`…). */
   readonly mimeType: string;
+  /**
+   * Démarre ; `onData` à chaque morceau (toutes les `timesliceMs` ms), `onStop`
+   * une fois, à la fin, demandée ou non.
+   */
   start(
     timesliceMs: number,
     onData: (chunk: Blob) => void,
     onStop: () => void,
   ): void;
+  /** Demande la fin ; `onStop` la confirme. */
   stop(): void;
   /** Libère le nœud d'entrée. */
   close(): void;
 }
 
+/** Réglages d'une prise. */
 export interface IRecorderOptions {
   /** Format demandé ; défaut : le premier que le navigateur sait produire ({@link recordingType}). */
-  readonly mimeType?: string;
+  readonly mimeType?: string | undefined;
   /** Canaux enregistrés. Défaut 2. */
-  readonly channels?: 1 | 2;
+  readonly channels?: 1 | 2 | undefined;
   /** Fabrique l'enregistreur ; défaut : `MediaRecorder` sur un `MediaStreamAudioDestinationNode`. */
-  readonly open?: (
-    ctx: BaseAudioContext,
-    channels: number,
-    mimeType: string,
-  ) => IRecordingDevice;
+  readonly open?:
+    | ((
+        ctx: BaseAudioContext,
+        channels: number,
+        mimeType: string,
+      ) => IRecordingDevice)
+    | undefined;
 }
 
+/**
+ * Une prise de son par `MediaRecorder`, posée sur un nœud. Pour un MP4 avec
+ * l'image, ou un format garanti, `createMp4Capture`.
+ */
 export interface IRecorderTap extends ITap {
+  /** Une prise est en cours. */
   readonly recording: boolean;
+  /** Le format réellement produit. */
   readonly mimeType: string;
   /**
    * Démarre une prise. `timesliceMs` : un morceau toutes les n ms (défaut

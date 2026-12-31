@@ -18,6 +18,7 @@ export type {
   IMp4CaptureOptions,
   IMp4CaptureResult,
 } from "./capture";
+export type { ICaptureText } from "./encoder";
 export { fileSystemSink, memorySink } from "./sinks";
 export type { IMemorySink, IWritableFileHandle } from "./sinks";
 export {

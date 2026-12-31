@@ -17,7 +17,7 @@ export interface IEngineLoad {
   /** Manifeste, capacité PAFF déjà posée (`manifestUrl`). */
   readonly url: string;
   /** Instant de départ en secondes ; `-1` : celui du moteur (bord du direct, début de VOD). */
-  readonly startAt: number;
+  readonly startS: number;
   /** Demander au serveur le segment d'arrivée réparé (`entryUrl`). */
   readonly entry: boolean;
   /** Langue son préférée, prise dès le départ ; ensuite, `selectAudio` la change à chaud. */
@@ -35,9 +35,11 @@ export interface IEngineLoad {
 
 /** Ce que le moteur rapporte au lecteur. */
 export interface IEngineHost {
+  /** Les pistes son de la source, et celle qui joue. */
   tracks(list: readonly IPlayerAudioTrack[], selected: string | null): void;
   /** Les sous-titres de la source, et ceux qui sont montrés. */
   texts(list: readonly IPlayerTextTrack[], selected: string | null): void;
+  /** Les qualités du manifeste. */
   levels(list: readonly IPlayerLevel[]): void;
   /** Un échec que le moteur ne rattrape plus lui-même : le lecteur décide (relance ou abandon). */
   fatal(error: PlayerError): void;
@@ -45,7 +47,12 @@ export interface IEngineHost {
   stage(stage: PlayerStage): void;
 }
 
+/**
+ * Un moteur de lecture. À écrire pour en ajouter un ; une application passe par
+ * `createPlayer`.
+ */
 export interface IStreamEngine {
+  /** Lequel. */
   readonly kind: PlayerEngineKind;
   /** Arrête le chargement en cours, puis charge `request` d'un tampon vide. */
   load(request: IEngineLoad): void;
@@ -82,5 +89,6 @@ export interface IStreamEngine {
   selectText(id: string | null): void;
   /** Début du premier segment après `t` : où reprendre après une arrivée refusée. */
   nextSegment(t: number): number | null;
+  /** Arrête tout et retire ses écouteurs. Définitif. */
   destroy(): void;
 }

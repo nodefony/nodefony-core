@@ -39,16 +39,18 @@ import { MediaGraphError } from "./AudioGraph";
 /** Loi d'un fondu : `power` entre programmes indépendants, `amplitude` entre programmes qui partagent leur matière. */
 export type CrossfadeLaw = "power" | "amplitude";
 
+/** Réglages du sélecteur. */
 export interface IProgramSelectorOptions {
   /** Durée du fondu croisé (ms). Défaut 40. */
-  fadeMs?: number;
+  readonly fadeMs?: number | undefined;
   /**
    * `auto` (défaut) : `amplitude` entre deux programmes du même groupe,
    * `power` sinon. Ou l'une des deux, imposée.
    */
-  law?: CrossfadeLaw | "auto";
+  readonly law?: CrossfadeLaw | "auto" | undefined;
 }
 
+/** Plusieurs programmes entrent, un seul sort ; on bascule en fondu croisé. */
 export interface IProgramSelector {
   /** La sortie : le programme choisi (la somme des gains en cours). */
   readonly output: AudioNode;
@@ -103,6 +105,10 @@ const CURVE_POINTS = 64;
 const isRealtime = (ctx: BaseAudioContext): ctx is AudioContext =>
   "createMediaStreamSource" in ctx;
 
+/**
+ * Ouvre un sélecteur de programme. `output` est à brancher par l'appelant. Pour
+ * voir aussi le niveau de chacun, `createMonitor`.
+ */
 export function createProgramSelector(
   ctx: BaseAudioContext,
   options: IProgramSelectorOptions = {},

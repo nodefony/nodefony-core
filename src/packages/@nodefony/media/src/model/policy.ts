@@ -40,6 +40,10 @@
  */
 import type { SourceKind } from "./types";
 
+/**
+ * Ce qu'on peut vouloir faire à une source ; {@link POLICY} dit à quel type de
+ * source c'est permis.
+ */
 export type Treatment =
   | "gain"
   | "fader"
@@ -61,6 +65,10 @@ export type Treatment =
 
 const MEASURES: readonly Treatment[] = ["level", "loudness"];
 
+/**
+ * Les traitements permis à chaque type de source. Pour une question simple,
+ * {@link allows}.
+ */
 export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
   Object.freeze({
     voice: [
@@ -96,12 +104,23 @@ export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
     broadcast: [...MEASURES, "fader", "mute"],
   });
 
+/**
+ * Ce traitement est-il permis à ce type de source ? À demander AVANT d'offrir
+ * un réglage : la console lève {@link MediaPolicyError} sur ce qui ne l'est
+ * pas.
+ */
 export function allows(kind: SourceKind, treatment: Treatment): boolean {
   return POLICY[kind].includes(treatment);
 }
 
+/**
+ * Un traitement que le type de la source interdit ({@link POLICY}), ou que ses
+ * canaux ne permettent pas.
+ */
 export class MediaPolicyError extends Error {
+  /** Le type de la source refusée. */
   readonly kind: SourceKind;
+  /** Le traitement refusé. */
   readonly treatment: Treatment;
   /** `channels` : refusé parce que la source a N canaux, pas pour son `kind` (ADR D21, point 3). */
   constructor(kind: SourceKind, treatment: Treatment, channels?: number) {

@@ -13,7 +13,11 @@
 // flux dans Chrome), cas=video (`fromVideo` d'une `<video>` qui montre la
 // piste), cas=canvas (`fromVideo` d'une `<video>` qui montre le canvas même :
 // un flux SANS dates) ; worker=0 (rendu dans la page).
-import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
+import {
+  createMixer,
+  fromTrack,
+  fromVideo,
+} from "../../../src/web/mixer/index";
 import { playVideos, query, stageCanvas, start, wait } from "./page";
 
 interface IPhase {

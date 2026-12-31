@@ -30,7 +30,7 @@ export interface IPlayerSource {
    * (`video/mp4`, `audio/mp4`) → fichier. Absent : un chemin en `.m3u8`
    * ou `.m3u` (RFC 8216 §4) est du HLS, tout autre un fichier.
    */
-  readonly type?: string;
+  readonly type?: string | undefined;
   /** Direct (`true`) ou VOD. */
   readonly live: boolean;
   /**
@@ -41,7 +41,7 @@ export interface IPlayerSource {
    * lecture commence au début du tampon : une diffusion en GOP ouvert commence par une image I non IDR, que le décodeur matériel du
    * Mac refuse (`PIPELINE_ERROR_DECODE`).
    */
-  readonly entry?: boolean;
+  readonly entry?: boolean | undefined;
 }
 
 /**
@@ -54,22 +54,26 @@ export type PlayerPhase =
 
 /** Une piste son proposée par le flux. */
 export interface IPlayerAudioTrack {
+  /** À donner à `setAudioTrack`. */
   readonly id: string;
   /** Code de langue du manifeste (`fr`, `qaa`, `qad`…), `""` s'il n'en donne pas. */
   readonly lang: string;
+  /** Le nom affiché. */
   readonly label: string;
   /**
    * Attributs client (`X-…`) du rendu `EXT-X-MEDIA`, tels que le serveur les
    * écrit (ex. `X-DEGRADED: "YES"`) ; absent s'il n'y en a pas.
    */
-  readonly attributes?: Readonly<Record<string, string>>;
+  readonly attributes?: Readonly<Record<string, string>> | undefined;
 }
 
 /** Une piste de sous-titres proposée par la source (D7). */
 export interface IPlayerTextTrack {
+  /** À donner à `setTextTrack`. */
   readonly id: string;
   /** Langue telle que la source la dit (`fra` d'un MP4), `""` sinon. */
   readonly lang: string;
+  /** Le nom affiché. */
   readonly label: string;
   /**
    * Rôle (boîte `kind` d'un MP4, valeur brute) : `subtitle` ou `caption`
@@ -80,26 +84,39 @@ export interface IPlayerTextTrack {
 
 /** Une qualité proposée par le manifeste. */
 export interface IPlayerLevel {
+  /** En pixels ; 0 si le manifeste ne la dit pas. */
   readonly height: number;
+  /** En bits par seconde. */
   readonly bitrate: number;
 }
 
 /** L'état observable du lecteur (`subscribe`). */
 export interface IPlayerState {
+  /** Où en est la lecture. */
   readonly phase: PlayerPhase;
   /** `null` tant que le moteur n'est pas choisi. */
   readonly engine: PlayerEngineKind | null;
+  /** La source est un direct. */
   readonly live: boolean;
-  /** Position affichable : pendant un déplacement, l'instant visé. */
+  /** Position affichable, en secondes : pendant un déplacement, l'instant visé. */
   readonly currentTime: number;
+  /**
+   * En secondes ; `Infinity` pour un direct, 0 tant qu'elle est inconnue.
+   */
   readonly duration: number;
+  /** En pause. */
   readonly paused: boolean;
+  /** Vide en HLS natif, qui n'en expose pas. */
   readonly audioTracks: readonly IPlayerAudioTrack[];
+  /** L'`id` de la piste jouée ; `null` : inconnue. */
   readonly audioTrack: string | null;
   /** Les sous-titres de la source ; vide tant qu'ils ne sont pas lus. */
   readonly textTracks: readonly IPlayerTextTrack[];
   /** Les sous-titres montrés ; `null` : aucun. */
   readonly textTrack: string | null;
+  /**
+   * Vide si le moteur n'en expose pas. Le rang d'une qualité sert à `setLevel`.
+   */
   readonly levels: readonly IPlayerLevel[];
   /** Retard sur le bord du direct, en secondes ; `null` hors direct. */
   readonly latency: number | null;
@@ -114,6 +131,7 @@ export interface IPlayerState {
   readonly firstFrameMs: number | null;
   /** La chronologie du dernier chargement (zap, relance, déplacement). */
   readonly timeline: IPlayerTimeline;
+  /** L'erreur définitive ; `null` : aucune. */
   readonly error: PlayerError | null;
 }
 
@@ -131,9 +149,13 @@ export type PlayerStage = "manifest" | "segment" | "buffered";
  * segments). De quoi mesurer un zap au lieu de le deviner.
  */
 export interface IPlayerTimeline {
+  /** Le manifeste est lu. */
   readonly manifestMs: number | null;
+  /** Le premier segment est reçu. */
   readonly segmentMs: number | null;
+  /** De quoi lire est au tampon. */
   readonly bufferedMs: number | null;
+  /** La première image est montrée. */
   readonly firstFrameMs: number | null;
 }
 
@@ -153,6 +175,7 @@ export type PlayerErrorCode =
 
 /** Une erreur du lecteur : `reason` est stable (comme `MediaRouteError.reason`), le message ne l'est pas. */
 export class PlayerError extends Error {
+  /** Pourquoi ; le code seul est du contrat. */
   readonly reason: PlayerErrorCode;
   /** Le détail du moteur (`details` de hls.js, `MediaError.code`…), pour le diagnostic. */
   readonly detail: string;
@@ -169,7 +192,6 @@ export class PlayerError extends Error {
   }
 }
 
-/** Les événements du lecteur (`on`). */
 /** Pourquoi la vidéo va être vidée (`emptying`). */
 export type PlayerEmptyingReason =
   /** Un nouveau chargement : relance demandée, déplacement réparé, `reload()`. */
@@ -181,6 +203,7 @@ export type PlayerEmptyingReason =
   /** `destroy()` : la source change ou part. */
   | "destroy";
 
+/** Les événements du lecteur (`on`) : le nom donne la charge. */
 export interface IPlayerEvents {
   /** Erreur définitive : plus de relance. */
   readonly error: PlayerError;
@@ -198,6 +221,7 @@ export interface IPlayerEvents {
   readonly emptying: { readonly reason: PlayerEmptyingReason };
   /** Première image d'un chargement (démarrage, relance, déplacement), et sa chronologie. */
   readonly firstframe: {
+    /** Du chargement à l'image, en ms. */
     readonly ms: number;
     readonly timeline: IPlayerTimeline;
   };

@@ -48,11 +48,17 @@ export interface IPlacementGeometryOptions {
 
 /** Bornes de distance par défaut d'un geste, en m. */
 export const PLACEMENT_MIN_DISTANCE = 0.5;
+/**
+ * La plus longue distance d'un geste par défaut, en m : au casque, le bord de
+ * la fenêtre.
+ */
 export const PLACEMENT_MAX_DISTANCE = 2.5;
 
 /** Les bornes de distance d'un geste ou d'un pas du clavier, en m. */
 export interface IPlacementLimits {
+  /** La plus courte, en m (au moins 0,01). */
   readonly minDistance: number;
+  /** La plus longue, en m (jamais moins que `minDistance`). */
   readonly maxDistance: number;
 }
 
@@ -83,27 +89,31 @@ export function placementLimits(
  * deçà du cercle.
  */
 export interface IPlacementGeometry extends IPlacementLimits {
+  /** Le mode d'écoute dessiné. */
   readonly backdrop: PlacementBackdrop;
+  /** Largeur de la fenêtre, en px CSS. */
   readonly width: number;
+  /** Hauteur de la fenêtre, en px CSS. */
   readonly height: number;
-  /** Centre de la tête. */
+  /** Centre de la tête, en px CSS depuis la gauche. */
   readonly cx: number;
+  /** Centre de la tête, en px CSS depuis le haut. */
   readonly cy: number;
-  /** Côté du carré utile (le plus petit côté). */
+  /** Côté du carré utile (le plus petit côté), en px CSS. */
   readonly side: number;
   /** Corps des textes, px. */
   readonly font: number;
-  /** Rayon d'un palet. */
+  /** Rayon d'un palet, en px CSS. */
   readonly puck: number;
-  /** Rayon du crâne. */
+  /** Rayon du crâne, en px CSS. */
   readonly head: number;
-  /** Rayon du cercle des enceintes (0 au casque). */
+  /** Rayon du cercle des enceintes, en px CSS (0 au casque). */
   readonly speakers: number;
-  /** Rayon d'une source à la distance de référence (1 m). */
+  /** Rayon, en px CSS, d'une source à la distance de référence (1 m). */
   readonly ring: number;
   /** px par mètre. */
   readonly metre: number;
-  /** Rayon le plus grand où se pose le centre d'un palet. */
+  /** Rayon le plus grand où se pose le centre d'un palet, en px CSS. */
   readonly edge: number;
 }
 
@@ -177,7 +187,9 @@ export function radiusOf(geo: IPlacementGeometry, distance: number): number {
 
 /** Un point de l'écran, réutilisable (aucune allocation sur le chemin chaud). */
 export interface IPlacementPoint {
+  /** px CSS, vers la droite. */
   x: number;
+  /** px CSS, vers le bas. */
   y: number;
 }
 
@@ -319,8 +331,11 @@ export function groupPoints(
  * Préparé une fois par disposition ; {@link ringPair} n'alloue rien.
  */
 export interface ISpeakerRing {
+  /** Nombre d'enceintes du cercle ; les tableaux ont cette longueur. */
   readonly size: number;
+  /** Rang de chaque enceinte dans la disposition donnée. */
   readonly index: Int32Array;
+  /** Azimut de chaque enceinte, en degrés, croissant. */
   readonly azimuth: Float64Array;
   /** Ouverture de l'arc i → i + 1, vers la droite, en degrés (360 pour une enceinte seule). */
   readonly span: Float64Array;
@@ -473,6 +488,10 @@ const STEP_NAMES = [
   "largeElevation",
 ] as const;
 
+/**
+ * Les pas du clavier par défaut, en degrés et en mètres ({@link
+ * placementSteps}).
+ */
 export const DEFAULT_PLACEMENT_STEPS: IPlacementSteps = Object.freeze({
   azimuth: 5,
   fineAzimuth: 1,
@@ -502,13 +521,17 @@ export function placementSteps(
 
 /** Une demande de déplacement, partielle, comme celle de `channel.place`. */
 export interface IPlacementPatch {
-  readonly azimuth?: number;
-  readonly elevation?: number;
-  readonly distance?: number;
+  /** Degrés, 0 devant, positif à droite ; absent : inchangé. */
+  readonly azimuth?: number | undefined;
+  /** Degrés, −90 … +90 ; absente : inchangée. */
+  readonly elevation?: number | undefined;
+  /** Mètres ; absente : inchangée. */
+  readonly distance?: number | undefined;
 }
 
 /** Bornes de la hauteur réglable : toute la sphère (le décodeur binaural de D22 la rend entière). */
 export const PLACEMENT_MIN_ELEVATION = -90;
+/** La hauteur la plus grande qu'on règle, en degrés : au zénith. */
 export const PLACEMENT_MAX_ELEVATION = 90;
 
 /**
@@ -777,6 +800,7 @@ export interface IPlacementGrip {
   readonly snapDegrees: number;
 }
 
+/** Le glisser d'une souris ou d'un doigt : ni prise élargie, ni aimant. */
 export const DEFAULT_PLACEMENT_GRIP: IPlacementGrip = Object.freeze({
   grabRadius: 0,
   snapDegrees: 0,
@@ -806,12 +830,19 @@ export function snapAzimuth(azimuth: number, snap: number): number {
 
 /** Les libellés de la fenêtre, remplaçables (une autre langue, un autre usage). */
 export interface IPlacementLabels {
+  /** La source est devant. */
   readonly front: string;
+  /** La source est derrière. */
   readonly behind: string;
+  /** Suit l'angle : « 30° à gauche ». */
   readonly left: string;
+  /** Suit l'angle : « 30° à droite ». */
   readonly right: string;
+  /** Suit la hauteur, au-dessus de l'oreille. */
   readonly above: string;
+  /** Suit la hauteur, en dessous de l'oreille. */
   readonly below: string;
+  /** Hauteur nulle. */
   readonly earLevel: string;
   /** Unité de distance. */
   readonly metre: string;
@@ -819,12 +850,15 @@ export interface IPlacementLabels {
   readonly decimal: string;
   /** « entre A et B » : la paire d'enceintes qui porte la source. */
   readonly between: string;
+  /** Le « et » de « entre A et B ». */
   readonly and: string;
   /** Repère peint au-dessus du nez. */
   readonly frontMark: string;
   /** Noms accessibles des trois curseurs (posés si l'élément n'en a aucun). */
   readonly azimuthName: string;
+  /** Nom accessible du curseur de distance. */
   readonly distanceName: string;
+  /** Nom accessible du curseur de hauteur. */
   readonly elevationName: string;
   /**
    * Noms des enceintes dans une phrase (`aria-valuetext`), par code (`label`
@@ -843,9 +877,13 @@ export interface IPlacementLabels {
    * défaut, rien n'est dit.
    */
   readonly crowd?: string | undefined;
+  /** Pour une seule autre tranche (`{name}`). */
   readonly crowdOne?: string | undefined;
 }
 
+/**
+ * Les libellés français. Pour une autre langue, donner un objet de même forme.
+ */
 export const PLACEMENT_LABELS_FR: IPlacementLabels = Object.freeze({
   front: "devant",
   behind: "derrière",

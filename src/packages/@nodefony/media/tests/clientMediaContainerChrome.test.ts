@@ -19,7 +19,7 @@
  * - la mémoire bornée sur 2 h (source virtuelle, deux pistes PCM) ;
  * - les refus : codec que Chrome ne décode pas, source qui ne se relit pas ;
  * - le coût du processeur dans Chrome, la latence de démarrage, et une prise
- *   réelle de la console (REC MP4) si elle est là (`NODEFONY_REC_MP4`).
+ *   réelle de la console (REC MP4) si elle est là (`NF_REC_MP4`).
  *
  * Sans Chrome ou sans ffmpeg : sauté, en le disant.
  */
@@ -69,7 +69,7 @@ const SCREENS = fileURLToPath(
 );
 /** Une prise réelle de la console, relue si elle existe (lecture seule). */
 const REC =
-  process.env["NODEFONY_REC_MP4"] ??
+  process.env["NF_REC_MP4"] ??
   join(homedir(), "Downloads", "console-2026-12-11_23h16m42.mp4");
 
 /** Un serveur de fichiers statiques : les fixtures du banc. */
@@ -733,7 +733,7 @@ describe.skipIf(!runnable)(
           const ctx = offline(playS + 0.3);
           const t0 = performance.now();
           const src = await Container.openContainerSource(source, { context: ctx });
-          if (seekS === 0) { opened = performance.now() - t0; duration = src.duration; }
+          if (seekS === 0) { opened = performance.now() - t0; duration = src.durationS; }
           const n0 = Math.round((await src.seek(seekS)) * RATE);
           wire(ctx, src);
           src.play();
@@ -741,7 +741,7 @@ describe.skipIf(!runnable)(
             buffered.push(src.buffered);
             if (seekS === 0 && i % 10 === 9) during.push(heap());
             // Ce qui est lu d'avance dans le fichier, au-delà de la lecture.
-            const playing = Math.floor(src.position * RATE);
+            const playing = Math.floor(src.positionS * RATE);
             const byteOfPlay = head.length + Math.floor(playing / RATE) * 2 * CHUNK;
             maxAhead = Math.max(maxAhead, maxAt - byteOfPlay);
           }])));
@@ -804,7 +804,7 @@ describe.skipIf(!runnable)(
           await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([Container.containerWorkletSource()], { type: "text/javascript" })));
           const node = new AudioWorkletNode(ctx, Container.CONTAINER_PROCESSOR, {
             numberOfInputs: 0, numberOfOutputs: 4, outputChannelCount: [2, 2, 2, 2],
-            processorOptions: { tracks: Array.from({ length: 4 }, () => ({ channels: 2, rate, capacity: rate * 22 })), tau: 0.01 },
+            processorOptions: { tracks: Array.from({ length: 4 }, () => ({ channels: 2, sampleRate: rate, capacity: rate * 22 })), tau: 0.01 },
           });
           const sum = ctx.createGain();
           for (let k = 0; k < 4; k++) {
@@ -903,7 +903,7 @@ describe.skipIf(!runnable)(
           // En lecture, l'instant du contexte est celui du son, à l'échantillon.
           if (!Number.isNaN(contextS))
             exact = Math.max(exact, Math.abs(contextS - src.contextTimeAt(s)));
-          got.push([s, src.position + (Number.isNaN(contextS) ? 0 : lead), at]);
+          got.push([s, src.positionS + (Number.isNaN(contextS) ? 0 : lead), at]);
           f.close();
         });
         const thumb = new OffscreenCanvas(92, 52);
@@ -979,7 +979,7 @@ describe.skipIf(!runnable)(
         // Un second abonné, témoin : l'instant que le son joue quand l'image arrive.
         const lags = [];
         const seen = [];
-        const off = v.feed.subscribe((f) => { seen.push(Math.round(f.timestamp / 40000)); if (src.state === "playing") lags.push(src.position - f.timestamp / 1e6); f.close(); });
+        const off = v.feed.subscribe((f) => { seen.push(Math.round(f.timestamp / 40000)); if (src.state === "playing") lags.push(src.positionS - f.timestamp / 1e6); f.close(); });
         src.play();
         await sleep(1500);
         src.pause();
@@ -1047,7 +1047,7 @@ describe.skipIf(!runnable)(
         await src.seek(1);
         const seeking = Number.isNaN(src.contextTimeAt(1));
         const state = src.state;
-        const out = { end: src.end, short: short.end, paused, back, seeking, state };
+        const out = { end: src.endS, short: short.endS, paused, back, seeking, state };
         await src.close();
         await short.close();
         await ctx.close();
@@ -1097,7 +1097,7 @@ describe.skipIf(!runnable)(
           s.play();
           await sleep(1500);
           rec = "prise réelle : " + s.info.tracks.map((t) => t.kind + (t.kind === "audio" ? " " + t.config.codec + " " + t.config.numberOfChannels + " can." : "")).join(", ")
-            + " ; jouées : " + s.tracks.length + " ; ouverte en " + opened.toFixed(0) + " ms ; après 1,5 s : " + s.state + " à " + s.position.toFixed(2) + " s sur " + (s.duration ?? 0).toFixed(1) + " s";
+            + " ; jouées : " + s.tracks.length + " ; ouverte en " + opened.toFixed(0) + " ms ; après 1,5 s : " + s.state + " à " + s.positionS.toFixed(2) + " s sur " + (s.durationS ?? 0).toFixed(1) + " s";
           await s.close();
         }
         const base = ctx.baseLatency, output = ctx.outputLatency;

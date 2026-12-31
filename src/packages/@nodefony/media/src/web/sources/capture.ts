@@ -27,21 +27,32 @@ export interface IMicSettings {
   readonly device: string;
   /** Les traitements du navigateur : tous coupés par défaut, la tranche a les siens. */
   readonly echoCancellation: boolean;
+  /** Réduction de bruit du navigateur. */
   readonly noiseSuppression: boolean;
+  /** Gain automatique du navigateur. */
   readonly autoGainControl: boolean;
 }
+/** Ce qu'on demande pour ouvrir un micro (`sources.types.mic.open`). */
 export interface IMicAsk {
   /** Absent : le nom de l'appareil. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** `voice` par défaut ; `music` pour un instrument. */
-  readonly kind?: SourceKind;
+  readonly kind?: SourceKind | undefined;
   /** `mono` par défaut : un micro stéréo y est sommé ½(G + D). */
-  readonly layout?: "mono" | "stereo";
-  readonly settings?: Partial<IMicSettings>;
+  readonly layout?: "mono" | "stereo" | undefined;
+  /** Ce qui manque : l'appareil du système, aucun traitement. */
+  readonly settings?: Partial<IMicSettings> | undefined;
 }
+/**
+ * Un micro ouvert, dont l'appareil et les traitements se changent à chaud
+ * (`tune`).
+ */
 export interface IMicSource extends IConsoleSource, ITunable<IMicSettings> {
+  /** Une seule piste. */
   readonly sound: SourceTracks;
+  /** Un micro n'a pas d'image. */
   readonly image: null;
+  /** Un direct ne se déplace pas. */
   readonly transport: null;
   /** La piste ouverte : `inputQuality` en dit la fréquence et les canaux. */
   readonly track: MediaStreamTrack;
@@ -49,24 +60,37 @@ export interface IMicSource extends IConsoleSource, ITunable<IMicSettings> {
 
 /** Le son d'une caméra : le micro du même appareil (sinon celui du système), un autre, ou aucun. */
 export type CameraSound = "own" | "none" | { readonly device: string };
+/** Les réglages d'une caméra. */
 export interface ICameraSettings {
   /** L'identifiant de l'appareil ; vide : celui du système. */
   readonly device: string;
+  /** Son micro. */
   readonly sound: CameraSound;
-  /** Au plus ; l'offre la plus proche si l'appareil n'a rien dessous. */
+  /** En pixels, au plus ; l'offre la plus proche si l'appareil n'a rien dessous. */
   readonly width: number;
+  /** Au plus, comme `width`, en pixels. */
   readonly height: number;
+  /** Images par seconde, au plus. */
   readonly frameRate: number;
 }
+/** Ce qu'on demande pour ouvrir une caméra. */
 export interface ICameraAsk {
-  readonly label?: string;
-  readonly kind?: SourceKind;
+  /** Absent : le nom de l'appareil. */
+  readonly label?: string | undefined;
+  /** `voice` par défaut. */
+  readonly kind?: SourceKind | undefined;
   /** Ce qui manque : caméra du système, son micro, 1280 × 720 à 25 images/s. */
-  readonly settings?: Partial<ICameraSettings>;
+  readonly settings?: Partial<ICameraSettings> | undefined;
 }
+/**
+ * Une caméra ouverte, avec ou sans son micro ; appareil, taille et son se
+ * changent à chaud (`tune`).
+ */
 export interface ICameraSource
   extends IConsoleSource, ITunable<ICameraSettings> {
+  /** Toujours là : c'est le micro qui peut manquer. */
   readonly image: ISourceImage;
+  /** Un direct ne se déplace pas. */
   readonly transport: null;
   /**
    * Pourquoi le micro voulu manque (`missing` : il reviendra seul une fois
@@ -81,15 +105,23 @@ export interface ICameraSource
   readonly micTrack: MediaStreamTrack | null;
 }
 
+/**
+ * Ce qu'on demande pour partager un écran, une fenêtre ou un onglet ; la
+ * personne choisit lequel.
+ */
 export interface IShareAsk {
-  readonly label?: string;
-  readonly kind?: SourceKind;
+  /** Absent : le nom que donne le navigateur. */
+  readonly label?: string | undefined;
+  /** `music` par défaut. */
+  readonly kind?: SourceKind | undefined;
   /** Demander aussi le son, là où le navigateur sait le prendre ; vrai par défaut. */
-  readonly sound?: boolean;
+  readonly sound?: boolean | undefined;
 }
 /** Un partage arrêté par la personne ou le navigateur est FERMÉ : lui seul peut en rouvrir un. */
 export interface IShareSource extends IConsoleSource {
+  /** L'image partagée. */
   readonly image: ISourceImage;
+  /** Un direct ne se déplace pas. */
   readonly transport: null;
   /** Ce qui est partagé (Screen Capture, `DisplayCaptureSurfaceType`) ; `null` : le navigateur ne le dit pas. */
   readonly surface: "monitor" | "window" | "browser" | null;
@@ -119,6 +151,7 @@ export const micDriver = (
     load: async () => (await code()).openMic,
   });
 
+/** Le pilote des caméras, à donner à `createSources`. Ouvrir dans un geste. */
 export const cameraDriver = (
   label = "Caméra",
 ): ISourceDriver<ICameraAsk, ICameraSource> =>

@@ -21,7 +21,7 @@
  *   posée d'avance (`afv(g, at)`) ; si elle tombe pendant un mouvement, elle
  *   n'est pas posée (une marche ne tient pas dans une courbe) : l'état de
  *   son départ la fait, sans la précision à l'échantillon.
- *   En ROUE LIBRE (la régie ne sait plus où est le contexte : `offset`
+ *   En ROUE LIBRE (la régie ne sait plus où est le contexte : `offsetS`
  *   NaN), la même courbe, sur un décalage pris à l'instant (`mixer.now()`
  *   − `currentTime`), gardé jusqu'au prochain recalage.
  * - **par messages** (sans horloge du son, ou une tranche sans
@@ -52,21 +52,24 @@ export interface IFollowTarget {
 
 /** Ce qu'il faut du mélangeur : son état, son horloge et son événement `state` (`IMixer` l'est). */
 export interface IFollowSource {
+  /** Le dernier état reçu. */
   readonly state: ISwitcherState;
   /** Maintenant sur l'horloge des gestes, celle des instants de l'état (s). */
   now(): number;
+  /** Écoute les changements d'état ; rend de quoi se désabonner. */
   on(type: "state", listener: (s: ISwitcherState) => void): () => void;
 }
 
 /**
  * L'horloge du son : `IRegie` (`media/web/clock`) l'est. Les instants de
- * l'état du mélangeur sont en temps de régie ; `régie − offset` est le temps
+ * l'état du mélangeur sont en temps de régie ; `régie − offsetS` est le temps
  * du contexte où se posent les courbes.
  */
 export interface IFollowClock {
+  /** Le contexte des tranches menées. */
   readonly context: BaseAudioContext;
   /** régie − contexte (s) ; NaN (roue libre) : par messages. */
-  readonly offset: number;
+  readonly offsetS: number;
 }
 
 const leadOf = (ctx: BaseAudioContext): number =>
@@ -78,9 +81,11 @@ export const AFV_HORIZON_S = 2;
 /** Par messages, pendant un mouvement : le gain relu tous les tant de ms (une image à 25 i/s). */
 export const AFV_MESSAGE_MS = 40;
 
+/** Le suivi du son par l'image, en service. */
 export interface IFollowImage {
   /** La tranche `id` suit l'image `id`, ou plus (son son revient). */
   set(id: string, on: boolean): void;
+  /** La tranche `id` suit son image. */
   follows(id: string): boolean;
   /** Oublie `id` (image ou tranche retirée) : son son revient s'il suivait. */
   forget(id: string): void;
@@ -102,6 +107,11 @@ interface IRecord {
 const same = (a: number, b: number): boolean =>
   a === b || (Number.isNaN(a) && Number.isNaN(b));
 
+/**
+ * Fait suivre le son des tranches à l'image du mélangeur. `channel` rend la
+ * tranche d'une image, `initial` celles qui suivent déjà, `clock` le temps de
+ * la régie : sans lui, le son suit par messages, moins finement.
+ */
 export function followImage(
   mixer: IFollowSource,
   channel: (id: string) => IFollowTarget | null,
@@ -167,7 +177,7 @@ export function followImage(
   const changed = (s: ISwitcherState, offset: number): boolean => {
     const head = s.armed.at(0);
     const lever = Number.isNaN(s.autoSince) ? s.position : Number.NaN;
-    const headAt = head === undefined ? Number.NaN : head.at;
+    const headAt = head === undefined ? Number.NaN : head.atS;
     const headTo = head === undefined ? null : head.to;
     const headCut = head?.gesture === "cut";
     if (
@@ -247,12 +257,12 @@ export function followImage(
     }
     const head = s.armed.at(0);
     if (head === undefined || head.to === s.program) return;
-    if (head.at > nowR + AFV_HORIZON_S) {
-      wake(head.at - AFV_HORIZON_S - nowR);
+    if (head.atS > nowR + AFV_HORIZON_S) {
+      wake(head.atS - AFV_HORIZON_S - nowR);
       return;
     }
     // Trop tard pour le poser : l'état de son départ le fera.
-    if (head.at < nowR + lead) return;
+    if (head.atS < nowR + lead) return;
     if (head.gesture === "auto") {
       if (!Number.isNaN(s.autoSince) || s.position !== 0) return;
       const p = predicted;
@@ -264,18 +274,18 @@ export function followImage(
       p.black = s.black;
       p.durationS = dur;
       p.autoFrom = 0;
-      p.autoSince = head.at;
+      p.autoSince = head.atS;
       p.toBlack = s.toBlack;
       p.blackFrom = s.blackFrom;
       p.blackSince = s.blackSince;
       view = p;
-      start = Math.min(start, head.at);
-      end = Math.max(end, head.at + dur);
+      start = Math.min(start, head.atS);
+      end = Math.max(end, head.atS + dur);
     } else if (end > nowR) {
       // Une coupe pendant un mouvement : reprise à sa fin.
       wake(end - nowR);
     } else {
-      cutAt = head.at;
+      cutAt = head.atS;
       cutTo = head.to;
     }
   };
@@ -288,7 +298,7 @@ export function followImage(
 
   /** régie − contexte : celui de la régie ; en roue libre, celui pris à l'instant, gardé jusqu'au recalage. */
   const offsetOf = (c: IFollowClock): number => {
-    if (!Number.isNaN(c.offset)) return c.offset;
+    if (!Number.isNaN(c.offsetS)) return c.offsetS;
     if (Number.isNaN(freeOffset))
       freeOffset = mixer.now() - c.context.currentTime;
     return freeOffset;

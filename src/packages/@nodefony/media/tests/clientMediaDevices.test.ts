@@ -14,7 +14,7 @@ import {
   watchDevices,
 } from "../src/web/engine/Devices";
 
-const info = (kind: string, deviceId: string, label = "") => ({
+const info = (kind: MediaDeviceKind, deviceId: string, label = "") => ({
   kind,
   deviceId,
   label,

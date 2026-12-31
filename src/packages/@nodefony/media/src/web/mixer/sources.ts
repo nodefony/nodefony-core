@@ -24,6 +24,7 @@ export type MixerReason =
   /** Une transition refusée (son nom, ses parts, ou son GLSL : voir `cause`), ou inconnue. */
   | "transition";
 
+/** Un refus du mélangeur. Lire `reason` ; la cause est dans `cause`. */
 export class MixerError extends Error {
   override readonly name = "MixerError";
   /** Le code seul est du contrat ; l'erreur d'origine en `cause`. */
@@ -76,6 +77,7 @@ export interface IImageSource {
     push: (frame: VideoFrame, at: number, contextS?: number) => void,
     wants?: () => boolean,
   ): void;
+  /** Cesse de donner des images et rend ce qu'elle tient. */
   stop(): void;
   /**
    * Une image maintenant, même sans nouvelle : le mélangeur l'appelle quand
@@ -297,21 +299,22 @@ export function colorBarsSource(look: IColorBarsLook = {}): IImageSource {
   };
 }
 
+/** Réglages d'une amorce de compte à rebours. */
 export interface ICountdownOptions {
   /** L'instant du 0, en secondes de régie (`IMixer.now`) ; absent : à l'arrêt. */
-  readonly zero?: number;
+  readonly zeroS?: number | undefined;
   /** L'identification montrée sous l'horloge ; vide par défaut. */
-  readonly ident?: string;
+  readonly ident?: string | undefined;
 }
 
 /**
  * L'AMORCE (D19, étape 5) : une horloge de décompte faite par le mélangeur.
- * À l'arrêt, « 10 » et l'identification. Lancée (`zero`) : un chiffre par
- * seconde de 9 à 3, chacun sur SA case de régie ; à `zero − 2`, UNE image de
+ * À l'arrêt, « 10 » et l'identification. Lancée (`zeroS`) : un chiffre par
+ * seconde de 9 à 3, chacun sur SA case de régie ; à `zeroS − 2`, UNE image de
  * blanc 100 % (le flash, UER R 37 — le blip du son, `blip` de
  * `@nodefony/media/generate`, se pose sur le début de cette case) ; puis le
  * noir jusqu'au 0 et après (UER R 49, Table 2). Elle ne coupe rien : entrer
- * à `zero − 10` et sortir à `zero` sont deux gestes armés (`IMixer.arm`).
+ * à `zeroS − 10` et sortir à `zeroS` sont deux gestes armés (`IMixer.arm`).
  *
  * Lancer, recaler, arrêter : `mixer.add(id, countdownSource({ … }))` de
  * nouveau — une entrée déjà là change de source sans quitter sa place.
@@ -321,10 +324,10 @@ export function countdownSource(options: ICountdownOptions = {}): IImageSource {
     kind: "generated",
     generated: {
       type: "countdown",
-      zero: options.zero ?? Number.NaN,
+      zeroS: options.zeroS ?? Number.NaN,
       // Complétés par le mélangeur à l'envoi : il a l'horloge et la cadence.
-      zeroAt: Number.NaN,
-      rate: 0,
+      zeroAtMs: Number.NaN,
+      fps: 0,
       ident: options.ident ?? "",
     },
     start: () => undefined,

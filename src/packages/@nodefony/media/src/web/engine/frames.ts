@@ -435,7 +435,9 @@ export function watchTrack(
  * image datée sur l'horloge de la page (ms), que l'abonné FERME.
  */
 export interface IFrameFeed {
+  /** Largeur des images, en pixels. */
   readonly width: number;
+  /** Hauteur des images, en pixels. */
   readonly height: number;
   /** S'abonne aux images ; rend de quoi se désabonner. */
   subscribe(
@@ -463,7 +465,7 @@ export interface IFeedOptions {
    * sans rien encoder ni envoyer. Vrai : une sortie à cadence fixe (un bus
    * vidéo, un fichier à cadence constante).
    */
-  readonly repeats?: boolean;
+  readonly repeats?: boolean | undefined;
 }
 
 /**

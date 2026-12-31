@@ -489,7 +489,7 @@ describe.skipIf(!runnable)(
         const now = () => performance.now() / 1000;
         // Lancée en retard : le 0 dans 3,5 s — « 10 » d'abord, « 3 » à 0,5 s, le flash à 1,5 s, le noir une image après.
         const zero = now() + 3.5;
-        const feed = Generated.generatedFeed({ type: "countdown", zero, zeroAt: NaN, rate: 25, ident: "BANC" }, { width: 640, height: 360, rate: 25, now });
+        const feed = Generated.generatedFeed({ type: "countdown", zeroS: zero, zeroAtMs: NaN, fps: 25, ident: "BANC" }, { width: 640, height: 360, fps: 25, now });
         const out = screens.output({ id: "amorce", image: { kind: "feed", feed } });
         const w = bench.windowOf("amorce");
         // Un témoin : l'instant d'arrivée de chaque image, contre sa date ; et le centre de l'image (blanc au flash).

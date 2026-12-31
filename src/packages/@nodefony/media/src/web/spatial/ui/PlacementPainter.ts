@@ -52,11 +52,15 @@ export interface IPlacementTheme {
   readonly line: string;
   /** Cercles lointains, arc arrière, cercle des enceintes. */
   readonly faint: string;
+  /** Remplissage du crâne. */
   readonly head: string;
+  /** Trait du crâne, du nez et des oreilles. */
   readonly headLine: string;
   /** Pavé d'une enceinte, son trait, son code. */
   readonly speaker: string;
+  /** Trait du pavé. */
   readonly speakerLine: string;
+  /** Code écrit sur le pavé. */
   readonly speakerInk: string;
   /** Paire active, anneau du palet choisi. */
   readonly active: string;
@@ -66,6 +70,7 @@ export interface IPlacementTheme {
   readonly focus: string;
   /** Liseré qui détache un nom du fond. */
   readonly halo: string;
+  /** Famille de police CSS, sans taille. */
   readonly font: string;
 }
 
@@ -106,6 +111,7 @@ export function readPlacementTheme(el: Element): IPlacementTheme {
 
 /** Ce que le peintre montre d'une tranche (sa place vient de l'image). */
 export interface IPlacementSprite {
+  /** Nom écrit sous la pastille. */
   readonly name: string;
   /** Couleur CSS de la pastille. */
   readonly color: string;
@@ -118,7 +124,9 @@ export interface IPlacementSprite {
  * azimut et distance de chaque tranche, dans l'ordre de `setSources`.
  */
 export interface IPlacementFrame {
+  /** Degrés, 0 devant, positif à droite. */
   readonly azimuth: Float64Array;
+  /** Mètres. */
   readonly distance: Float64Array;
   /** Tranches à dessiner (≤ la longueur des tableaux et des vignettes). */
   count: number;
@@ -130,7 +138,9 @@ export interface IPlacementFrame {
   hovered: number;
   /** La place d'avant le geste (rond pointillé). */
   ghost: boolean;
+  /** Azimut d'avant le geste, en degrés ; lu si `ghost`. */
   ghostAzimuth: number;
+  /** Distance d'avant le geste, en m ; lue si `ghost`. */
   ghostDistance: number;
   /**
    * Sources actives (non nul : elle « parle ») : deux anneaux à sa couleur,
@@ -139,9 +149,13 @@ export interface IPlacementFrame {
   active?: Uint8Array | undefined;
 }
 
+/** Réglages du dessin ; tous facultatifs. */
 export interface IPlacementPainterOptions {
+  /** Couleurs et police ; défaut : `PLACEMENT_THEME`. */
   readonly theme?: IPlacementTheme | undefined;
+  /** Textes ; défaut : `PLACEMENT_LABELS_FR`. */
   readonly labels?: IPlacementLabels | undefined;
+  /** Tailles et bornes de distance. */
   readonly geometry?: IPlacementGeometryOptions | undefined;
   /**
    * Ce qu'on lit sur les pavés des enceintes : leur code (« SR », défaut) ou
@@ -157,6 +171,10 @@ export interface IPlacementPainterOptions {
   readonly maxPixelRatio?: number | undefined;
 }
 
+/**
+ * Le dessin de la fenêtre de placement. Il ne tourne jamais seul : appeler
+ * `paint` quand quelque chose change.
+ */
 export interface IPlacementPainter {
   /**
    * À rappeler quand la taille CSS du canvas ou `devicePixelRatio` change.
@@ -171,6 +189,7 @@ export interface IPlacementPainter {
    * repeint (une place se passe par l'image, jamais par ici).
    */
   setSources(sources: readonly IPlacementSprite[]): void;
+  /** Change couleurs et police ; tout est repeint à la prochaine image. */
   setTheme(theme: IPlacementTheme): void;
   /** La géométrie en service (`null` tant que le canvas n'a pas de surface). */
   readonly geometry: IPlacementGeometry | null;
@@ -208,6 +227,11 @@ const NAME_EMS = 9;
 const silent = (s: ISpeaker): boolean =>
   s.lfe === true || Math.abs(s.elevation ?? 0) >= HEIGHT_ELEVATION;
 
+/**
+ * Prépare le dessin sur `canvas` ; `null` : pas de canvas 2D ici. Pour une
+ * fenêtre qu'on manipule, `createPlacementController` le fait et tient les
+ * gestes.
+ */
 export function createPlacementPainter(
   canvas: HTMLCanvasElement,
   options: IPlacementPainterOptions = {},
@@ -237,7 +261,7 @@ export function createPlacementPainter(
   let cssW = 0;
   let cssH = 0;
   let dpr = 1;
-  let decorDirty = true;
+  let backdropDirty = true;
   let spritesDirty = true;
 
   // Positions des pavés d'enceinte (x, y, largeur, hauteur : centre et taille, px CSS).
@@ -403,7 +427,7 @@ export function createPlacementPainter(
       );
   };
 
-  const paintDecor = (geom: IPlacementGeometry) => {
+  const paintBackdrop = (geom: IPlacementGeometry) => {
     size(back, backG);
     // Le calque allumé ne sert que sur enceintes : ailleurs, un pixel.
     const speakersMode = backdrop === "speakers";
@@ -832,7 +856,7 @@ export function createPlacementPainter(
       dpr = ratio;
       geo = placementGeometry(cssW, cssH, backdrop, options.geometry);
       size(canvas, g);
-      decorDirty = true;
+      backdropDirty = true;
       spritesDirty = true;
       groupDirty = true;
       return true;
@@ -856,7 +880,7 @@ export function createPlacementPainter(
       if (geo !== null)
         geo = placementGeometry(cssW, cssH, backdrop, options.geometry);
       // Les vignettes ne dépendent pas du mode : seul le décor est repeint.
-      decorDirty = true;
+      backdropDirty = true;
       groupDirty = true;
     },
     setSources(list) {
@@ -887,15 +911,15 @@ export function createPlacementPainter(
     },
     setTheme(next) {
       theme = next;
-      decorDirty = true;
+      backdropDirty = true;
       spritesDirty = true;
     },
     paint(frame) {
       const geom = geo;
       if (geom === null) return;
-      if (decorDirty) {
-        paintDecor(geom);
-        decorDirty = false;
+      if (backdropDirty) {
+        paintBackdrop(geom);
+        backdropDirty = false;
       }
       if (spritesDirty) {
         paintSprites(geom);

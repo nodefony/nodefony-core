@@ -1,14 +1,14 @@
 /**
  * Page du banc `afvChrome.mts` : le gain AFV (`createAfv`, ADR D18 F7) rendu
  * par le MOTEUR AUDIO DE CHROME (OfflineAudioContext, à l'échantillon), là où
- * les tests unitaires ont `node-web-audio-api`. Bundlée par esbuild ;
+ * les tests unitaires ont `node-web-audio-api`. Bundlée par rolldown ;
  * `window.__afvBench()` rend les mesures.
  */
-import { afvLead } from "#media";
-import { TRANSITIONS, afvGainAt } from "#media/switcher";
-import type { ISwitcherState } from "#media/switcher";
-import { AFV_POINTS, afvBetween } from "#media/web";
-import type { IAfv } from "#media/web";
+import { afvLead } from "../src/index";
+import { TRANSITIONS, afvGainAt } from "../src/switcher/index";
+import type { ISwitcherState } from "../src/switcher/index";
+import { AFV_POINTS, afvBetween } from "../src/web/index";
+import type { IAfv } from "../src/web/index";
 
 const SR = 48_000;
 const q = (n: number): number => (128 * n) / SR;

@@ -282,7 +282,7 @@ export class AudioStreamDemuxer implements IDemuxer {
         trackId: TRACK,
         dts: pts,
         pts,
-        duration: f.samples,
+        durationTicks: f.samples,
         key: true,
         data: this.#bytes.subarray(at + f.head, at + f.size),
       };

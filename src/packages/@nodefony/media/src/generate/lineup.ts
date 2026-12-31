@@ -25,24 +25,27 @@ export const EBU_R68_CREST = 1 / 8;
 /** Niveau de référence de la SMPTE, en crête : 0CCD sur 16 bits (RP 155 §2.1). */
 export const SMPTE_RP155_CREST = 0.1;
 
+/** Réglages du son d'alignement. */
 export interface ILineupOptions {
   /** Fréquence d'échantillonnage du contexte audio, Hz. */
   readonly sampleRate: number;
   /** Les voies : `stereo` par défaut. */
-  readonly channels?: "mono" | "stereo" | SpeakerLayoutName;
+  readonly channels?: "mono" | "stereo" | SpeakerLayoutName | undefined;
   /** En 5.1 : `blits` (défaut, Tech 3304 §4.1 : « recommandé ») ou `ebu` (§4.2). Le 7.1 n'a que `ebu`. */
-  readonly sequence?: "blits" | "ebu";
+  readonly sequence?: "blits" | "ebu" | undefined;
   /** Crête, en fraction de la pleine échelle : {@link EBU_R68_CREST} par défaut. */
-  readonly crest?: number;
+  readonly crest?: number | undefined;
 }
 
 /** Un tampon à lire en boucle : une voie par canal, dans l'ordre de la lib (D14). */
 export interface ILineup {
+  /** En Hz, celle demandée. */
   readonly sampleRate: number;
   /** Durée d'un tour, s. */
   readonly seconds: number;
-  readonly channels: readonly Float32Array[];
-  /** Le niveau d'alignement, en crête : à DÉCLARER avec le signal (UIT-R BS.1726, recommande 1). */
+  /** À copier dans un `AudioBuffer` (`copyToChannel`). */
+  readonly channels: readonly Float32Array<ArrayBuffer>[];
+  /** Le niveau d'alignement, en crête (fraction de la pleine échelle) : à DÉCLARER avec le signal (UIT-R BS.1726, recommande 1). */
   readonly crest: number;
 }
 
@@ -64,7 +67,7 @@ const tone = (
 /** Une voie d'une disposition et ses échantillons. */
 interface IVoice {
   readonly speaker: ISpeaker;
-  readonly data: Float32Array;
+  readonly data: Float32Array<ArrayBuffer>;
 }
 
 /**
@@ -84,7 +87,7 @@ export function lineup(options: ILineupOptions): ILineup {
       "option",
       "alignement : réglage hors de ses bornes",
     );
-  const samples = (seconds: number): Float32Array =>
+  const samples = (seconds: number): Float32Array<ArrayBuffer> =>
     new Float32Array(Math.round(seconds * rate));
 
   if (layout === "mono") {
@@ -185,13 +188,14 @@ export const LEADER_FLASH_S = 2;
 /** Le dernier chiffre montré par l'amorce ; le flash prend la place du « 2 ». */
 export const LEADER_LAST_DIGIT = 3;
 
+/** Réglages du blip d'une amorce. */
 export interface IBlipOptions {
   /** Fréquence d'échantillonnage du contexte audio, Hz. */
   readonly sampleRate: number;
   /** Cadence de l'image, i/s : le blip dure UNE image. 25 par défaut. */
-  readonly rate?: number;
+  readonly fps?: number | undefined;
   /** Crête, en fraction de la pleine échelle : {@link EBU_R68_CREST} par défaut. */
-  readonly crest?: number;
+  readonly crest?: number | undefined;
 }
 
 /**
@@ -200,9 +204,9 @@ export interface IBlipOptions {
  * À 25 et 50 i/s il fait un nombre entier de périodes et finit sur un zéro ;
  * à une autre cadence il est coupé net [A]. Lève {@link GenerateError} `option`.
  */
-export function blip(options: IBlipOptions): Float32Array {
+export function blip(options: IBlipOptions): Float32Array<ArrayBuffer> {
   const rate = options.sampleRate;
-  const fps = options.rate ?? 25;
+  const fps = options.fps ?? 25;
   const a = options.crest ?? EBU_R68_CREST;
   if (
     !(Number.isInteger(rate) && rate >= 8000) ||

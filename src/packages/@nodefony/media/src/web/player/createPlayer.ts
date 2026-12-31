@@ -62,6 +62,7 @@ import { PlayerError } from "./types";
  * @internal
  */
 export interface IPlayerClock {
+  /** Maintenant, en ms. */
   now(): number;
   /** Programme `run` dans `ms` ; rend de quoi l'annuler. */
   schedule(run: () => void, ms: number): () => void;
@@ -73,33 +74,37 @@ export type PlayerAttach = (
   engine: PlayerEngineKind,
 ) => { stop(): void } | null;
 
+/** Ce qu'il faut à {@link createPlayer} ; seule `source` est requise. */
 export interface IPlayerOptions {
+  /**
+   * Quoi lire. Fixe : pour en changer, détruire le lecteur et en refaire un.
+   */
   readonly source: IPlayerSource;
   /** Capacité PAFF déclarée au serveur ; absente : le serveur choisit seul. */
-  readonly paff?: PaffCapability;
+  readonly paff?: PaffCapability | undefined;
   /**
    * Forcer un moteur ; `auto` par défaut : pour un HLS (`isHlsSource`),
    * hls.js si MSE ou MMS est là, le HLS natif sinon ; pour un fichier,
    * `file`. `native` pour une source que seul le natif sait lire.
    */
-  readonly engine?: "auto" | PlayerEngineKind;
+  readonly engine?: "auto" | PlayerEngineKind | undefined;
   /** Langue son préférée (`fr`, `qaa`…), prise dès le départ. */
-  readonly audioLang?: string;
+  readonly audioLang?: string | undefined;
   /**
    * Sous-titres montrés d'office (id ou langue, `fra`…). Sans ce choix (ni
    * `setTextTrack`) : ceux que la source marque par défaut — la piste activée
    * (`tkhd`, ISO/IEC 14496-12 §8.3.2) d'un fichier ; aucun sinon.
    */
-  readonly textLang?: string;
+  readonly textLang?: string | undefined;
   /** Lire les sous-titres d'un fichier (moteur `file`) ; `true` par défaut. */
-  readonly texts?: boolean;
+  readonly texts?: boolean | undefined;
   /**
    * Charger autrement le module des sous-titres d'un fichier.
    * @internal
    */
-  readonly loadFileTexts?: () => Promise<IFileTextModule>;
+  readonly loadFileTexts?: (() => Promise<IFileTextModule>) | undefined;
   /** Lancer la lecture dès le chargement ; `true` par défaut. */
-  readonly autoplay?: boolean;
+  readonly autoplay?: boolean | undefined;
   /**
    * Différé du direct, en secondes ; 0 par défaut. Pendant une pause, le
    * moteur continue de charger la suite jusqu'à cette durée, et la reprise
@@ -107,36 +112,45 @@ export interface IPlayerOptions {
    * le débit × la durée (HD : ~1 Mo/s). Moteur hls.js seulement — le HLS
    * natif (Safari) garde sa propre politique.
    */
-  readonly timeshift?: number;
+  readonly timeshift?: number | undefined;
   /** Relances avant l'erreur définitive ; 5 par défaut, `Infinity` pour un kiosque. */
-  readonly retries?: number;
+  readonly retries?: number | undefined;
   /** Délai de la première image, en ms ; 10 000 par défaut. */
-  readonly firstFrameMs?: number;
+  readonly firstFrameMs?: number | undefined;
   /** Lecture demandée qui n'avance plus, en ms ; 15 000 par défaut. */
-  readonly stallMs?: number;
+  readonly stallMs?: number | undefined;
   /** Charger hls.js autrement (autre version, autre découpage) ; `import("hls.js")` par défaut. */
-  readonly loadHls?: () => Promise<HlsClass>;
+  readonly loadHls?: (() => Promise<HlsClass>) | undefined;
   /** Réglages hls.js de l'application (latence du direct, tampons, politiques de chargement). */
-  readonly hlsConfig?: HlsSettings;
+  readonly hlsConfig?: HlsSettings | undefined;
   /**
    * Images montrées par l'application quand l'image ne vient pas de la
    * `<video>` (décodeur logiciel : la `<video>` ne reçoit que le son). Ce
    * compteur, qui ne fait que croître, remplace celui de la vidéo pour la
    * première image et pour le chien de garde (D4) ; `null` : inconnu.
    */
-  readonly frames?: () => number | null;
+  readonly frames?: (() => number | null) | undefined;
   /** Branchement sur chaque instance hls.js (moteur hls.js seulement), débranché à sa destruction. */
-  readonly hlsAttach?: HlsAttach;
+  readonly hlsAttach?: HlsAttach | undefined;
   /** Branchements sur la `<video>`, arrêtés par `destroy`. */
-  readonly attach?: readonly PlayerAttach[];
+  readonly attach?: readonly PlayerAttach[] | undefined;
   /** @internal */
-  readonly clock?: IPlayerClock;
+  readonly clock?: IPlayerClock | undefined;
 }
 
+/**
+ * Un lecteur en service : ses commandes, son état observable et ses événements.
+ */
 export interface IPlayer {
+  /** L'élément reçu. */
   readonly video: HTMLVideoElement;
+  /** L'état courant ; pour suivre ses changements, `subscribe`. */
   readonly state: IPlayerState;
+  /**
+   * Lit. Rejetée si le navigateur refuse (lecture avec son hors d'un geste).
+   */
   play(): Promise<void>;
+  /** Met en pause ; un direct garde la suite selon `timeshift`. */
   pause(): void;
   /** Se déplacer à `t` secondes. */
   seek(t: number): void;
@@ -165,10 +179,12 @@ export interface IPlayer {
   reload(): void;
   /** Observe l'état ; appelé tout de suite avec l'état courant. */
   subscribe(listener: (state: IPlayerState) => void): () => void;
+  /** Écoute un événement ; rend de quoi se désabonner. */
   on<K extends keyof IPlayerEvents>(
     type: K,
     listener: (event: IPlayerEvents[K]) => void,
   ): () => void;
+  /** Arrête tout, débranche `attach` et vide la `<video>`. Définitif. */
   destroy(): void;
 }
 
@@ -232,6 +248,15 @@ function hidden(): boolean {
   return "document" in globalThis && document.visibilityState === "hidden";
 }
 
+/**
+ * Lit une source HLS ou un fichier dans `video`, avec choix du moteur, reprises
+ * et chien de garde.
+ * ```ts
+ * const player = createPlayer(video, { source: { url: "/live/index.m3u8", live: true } });
+ * player.on("error", ({ reason }) => show(reason));
+ * player.destroy();
+ * ```
+ */
 export function createPlayer(
   video: HTMLVideoElement,
   options: IPlayerOptions,
@@ -417,7 +442,7 @@ export function createPlayer(
         engine.kind === "file"
           ? source.url
           : manifestUrl(source.url, options.paff),
-      startAt: at,
+      startS: at,
       entry: source.entry === true && engine.kind === "hlsjs",
       audioLang,
       level,

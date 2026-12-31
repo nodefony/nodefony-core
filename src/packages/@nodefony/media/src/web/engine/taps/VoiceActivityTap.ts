@@ -16,6 +16,7 @@ import type { IVoiceActivityMessage } from "../worklets/voiceActivity.worklet";
 import { loadWorklet } from "../worklets/loadWorklet";
 import type { ITap } from "./Tap";
 
+/** Une détection de parole posée sur un nœud. */
 export interface IVoiceActivityTap extends ITap {
   /** La voix parle (dernier état reçu du fil audio). */
   readonly speaking: boolean;
@@ -34,7 +35,7 @@ export function loadVoiceActivityWorklet(ctx: BaseAudioContext): Promise<void> {
 }
 
 const isMessage = (data: unknown): data is IVoiceActivityMessage =>
-  typeof data === "object" && data !== null && "s" in data && "t" in data;
+  typeof data === "object" && data !== null && "s" in data && "atS" in data;
 
 /**
  * Crée le processeur, sans le brancher. `outputs` : 0 pour une mesure, 1 pour
@@ -58,8 +59,12 @@ export function createVoiceActivityNode(
 }
 
 /**
+ * Pose une détection de parole sur `from`, le temps de charger son
+ * `AudioWorklet`. Pour baisser une musique quand on parle, `IDuckingSpec` (la
+ * console).
+ *
  * @throws si `AudioWorklet` manque ou si le module est refusé : l'appelant
- *   continue sans détection (rien d'autre n'en dépend).
+ * continue sans détection (rien d'autre n'en dépend).
  */
 export async function createVoiceActivityTap(
   ctx: BaseAudioContext,
@@ -94,7 +99,7 @@ export async function createVoiceActivityTap(
     const d = e.data;
     if (!isMessage(d)) return;
     speaking = d.s;
-    tap.onChange?.(d.s, d.t);
+    tap.onChange?.(d.s, d.atS);
   }
   node.port.addEventListener("message", onMessage);
   node.port.start();

@@ -12,10 +12,17 @@
 // Requête : worker=0 (mélangeur dans la page) ; debut=fondu : la prise
 // commence PENDANT un fondu (des images dessinées d'abord), puis le PLUGE
 // seul, un fondu retour, la mire seule.
-import { colorBars, lineup, pluge } from "#media/generate";
-import type { IYuvImage } from "#media/generate";
-import { createMp4Capture, memorySink } from "#media/web/capture";
-import { colorBarsSource, createMixer, plugeSource } from "#media/web/mixer";
+import { colorBars, lineup, pluge } from "../../../src/generate/index";
+import type { IYuvImage } from "../../../src/generate/index";
+import {
+  createMp4Capture,
+  memorySink,
+} from "../../../src/web/capture/index";
+import {
+  colorBarsSource,
+  createMixer,
+  plugeSource,
+} from "../../../src/web/mixer/index";
 import { query, stageCanvas, start, wait } from "./page";
 
 const W = 1920;

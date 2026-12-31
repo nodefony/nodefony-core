@@ -18,6 +18,7 @@
  * Comme `loudness.worklet.ts`, tout tient dans deux fonctions closes : seul
  * leur TEXTE voyage. N'y référencer aucun symbole du module.
  */
+import type { IWorkletProcessor } from "./scope";
 
 export const COMPRESSOR_PROCESSOR = "nodefony-compressor";
 export const LIMITER_PROCESSOR = "nodefony-limiter";
@@ -415,9 +416,6 @@ export function dynamicsKernel(): IDynamicsKernel {
   return { reduction, limiterDelay, createCompressor, createLimiter };
 }
 
-interface IWorkletProcessor {
-  readonly port: MessagePort;
-}
 interface IParamDescriptor {
   readonly name: string;
   readonly defaultValue: number;

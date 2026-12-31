@@ -93,7 +93,7 @@ const sample = (data: Uint8Array, dts: number, duration: number): ISample => ({
   trackId: 1,
   dts,
   pts: dts,
-  duration,
+  durationTicks: duration,
   key: true,
   data,
 });

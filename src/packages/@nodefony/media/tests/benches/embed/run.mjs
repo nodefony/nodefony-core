@@ -298,7 +298,7 @@ if (c.samesite) {
 
 const chrome = value(
   "chrome",
-  process.env.NODEFONY_CHROME ??
+  process.env.NF_CHROME ??
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 );
 const profile = mkdtempSync(join(tmpdir(), "embed-bench-"));

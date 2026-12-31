@@ -26,7 +26,11 @@ export type {
 // L'onde des pistes (têtes de tranche) est une entrée à part,
 // `media/web/container/waveform` : une page qui ne la demande pas ne la paie pas.
 // L'image d'un fichier (`video: true`) : chargée à la demande par la source.
-export type { IContainerVideo, IVideoDecoderLike } from "./video";
+export type {
+  IContainerVideo,
+  IVideoDecoderConfig,
+  IVideoDecoderLike,
+} from "./video";
 // Le son d'un direct MSE (`openLiveAudio`) est une entrée à part,
 // `media/web/container/live` : une page qui joue un fichier ne la paie pas.
 export {

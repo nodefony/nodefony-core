@@ -108,20 +108,29 @@ import type {
 
 /** Une tranche dans la fenêtre. */
 export interface IPlacementSource extends IPlacementSprite {
+  /** Celui de sa tranche, rendu à `onPlace` et `onSelect`. */
   readonly id: string;
+  /** Sa place. */
   readonly position: ISourcePosition;
 }
 
 /** Les éléments de l'application. Sans `azimuth`, le canvas est lui-même le curseur de direction. */
 export interface IPlacementElements {
+  /** Où dessiner et saisir. */
   readonly canvas: HTMLCanvasElement;
+  /** Curseur ARIA de direction. */
   readonly azimuth?: HTMLElement | undefined;
+  /** Curseur ARIA de distance. */
   readonly distance?: HTMLElement | undefined;
+  /** Curseur ARIA de hauteur. */
   readonly elevation?: HTMLElement | undefined;
 }
 
+/** Ce que montre la fenêtre, et où partent ses intentions. */
 export interface IPlacementControllerOptions {
+  /** Le mode d'écoute au départ : celui de `IConsole.listening`. */
   readonly mode: ListeningMode;
+  /** Les tranches au départ. */
   readonly sources: readonly IPlacementSource[];
   /** La tranche choisie (son `id`). */
   readonly selected: string;
@@ -129,12 +138,15 @@ export interface IPlacementControllerOptions {
   readonly onPlace: (id: string, patch: IPlacementPatch) => void;
   /** Passer à la tranche `id` (point pâle, ou `previous`/`next` du clavier). */
   readonly onSelect?: ((id: string) => void) | undefined;
+  /** Couleurs et police ; défaut : `PLACEMENT_THEME`. */
   readonly theme?: IPlacementTheme | undefined;
+  /** Textes et noms accessibles ; défaut : `PLACEMENT_LABELS_FR`. */
   readonly labels?: IPlacementLabels | undefined;
   /** Table touche → intention du PALET ; défaut : {@link DEFAULT_PLACEMENT_KEYMAP} (D14). */
   readonly keymap?: IPlacementKeymap | undefined;
   /** Pas du clavier ; un pas nul, négatif ou non fini : `SpatialError` `option`. */
   readonly steps?: Partial<IPlacementSteps> | undefined;
+  /** Tailles et bornes de distance. */
   readonly geometry?: IPlacementGeometryOptions | undefined;
   /** Densité de pixels la plus haute employée (défaut 2). */
   readonly maxPixelRatio?: number | undefined;
@@ -166,9 +178,14 @@ export interface IPlacementControllerOptions {
   readonly speakerLabels?: "code" | "name" | undefined;
   /** Défaut : `requestAnimationFrame` et `cancelAnimationFrame` de la page. */
   readonly requestFrame?: ((draw: () => void) => number) | undefined;
+  /** Annule ce que `requestFrame` a demandé ; à donner avec lui. */
   readonly cancelFrame?: ((id: number) => void) | undefined;
 }
 
+/**
+ * La fenêtre de placement en service : elle émet des intentions, l'application
+ * les applique.
+ */
 export interface IPlacementController {
   /** Le mode d'écoute a changé. Disposition invalide : `SpatialError` (D11), rien ne change. */
   setMode(mode: ListeningMode): void;
@@ -206,8 +223,11 @@ export interface IPlacementController {
    * — la navigation de l'application l'a sur lui. Défaut : `false`.
    */
   showFocus(on: boolean): void;
+  /** `undo()` ferait quelque chose : pour griser le bouton. */
   readonly canUndo: boolean;
+  /** L'`id` de la tranche choisie. */
   readonly selected: string;
+  /** Son peintre : géométrie, enceintes dessinées. */
   readonly painter: IPlacementPainter;
   /** Retire tous les écouteurs et l'image en attente. Les attributs posés restent. */
   dispose(): void;

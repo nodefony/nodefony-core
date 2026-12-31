@@ -1,5 +1,5 @@
 /**
- * Le service des enregistrements (`media/nodefony`, MIGRATION § 2 bis) :
+ * Le service des enregistrements (`media/nodefony`, ADR média, D29) :
  * bibliothèques nommées, plages, oubli, journal, arrêt.
  */
 import { createTestModule } from "nodefony/testing";
@@ -12,10 +12,10 @@ import { TsSource, PROGRAM, pat } from "./fixtures/tsSource";
 function recording(): ITsVodSource {
   const source = new TsSource();
   const packets: Uint8Array[] = [pat, PROGRAM];
-  const keyframes: { ms: number; offset: number }[] = [];
+  const keyframes: { ms: number; offsetBytes: number }[] = [];
   for (let ms = 0; ms < 12_000; ms += 500) {
     const key = ms % 1000 === 0;
-    if (key) keyframes.push({ ms, offset: packets.length * 188 });
+    if (key) keyframes.push({ ms, offsetBytes: packets.length * 188 });
     packets.push(...source.picture(ms, key));
   }
   const file = new Uint8Array(packets.length * 188);

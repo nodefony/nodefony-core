@@ -13,6 +13,10 @@ const MEDIA_ERR_DECODE = 3;
 /** Marge sous le bord du direct, en secondes. */
 const LIVE_SLACK_S = 3;
 
+/**
+ * Le moteur HLS natif sur `video`, sans pistes son ni qualités. `createPlayer`
+ * le choisit là où ni MSE ni MMS n'existent.
+ */
 export function createNativeEngine(
   video: HTMLVideoElement,
   host: IEngineHost,
@@ -48,10 +52,10 @@ export function createNativeEngine(
     load(request) {
       unload();
       host.tracks([], null);
-      if (request.startAt > 0) {
+      if (request.startS > 0) {
         const seek = (): void => {
           pendingSeek = null;
-          video.currentTime = request.startAt;
+          video.currentTime = request.startS;
         };
         pendingSeek = seek;
         video.addEventListener("loadedmetadata", seek, { once: true });

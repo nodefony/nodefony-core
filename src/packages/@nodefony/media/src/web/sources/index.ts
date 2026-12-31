@@ -66,6 +66,7 @@ export type {
   IHlsDriverOptions,
   IHlsHandle,
   IHlsOptions,
+  IHlsParts,
   IHlsSettings,
   IHlsSource,
   IHlsVariant,
@@ -92,6 +93,7 @@ export type {
 } from "./strips";
 export { SourceError, isSourceError } from "./types";
 export type {
+  DriverAsk,
   IAnySourceDriver,
   IChannelInput,
   IConsoleSource,
@@ -105,6 +107,7 @@ export type {
   ISourceTrack,
   ISources,
   ITunable,
+  DriverSource,
   SourceDrivers,
   SourceFact,
   SourceLoss,

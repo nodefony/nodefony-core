@@ -17,21 +17,28 @@ import type {
   SourceTransport,
 } from "./types";
 
+/** Ce qu'on demande pour lire un fichier. */
 export interface IFileAsk {
   /** Un fichier de la personne (`File`), ou des octets lus par plages (un serveur). */
   readonly media: Blob | IByteSource;
   /** Absent : le nom du fichier, sans son extension. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** `music` par défaut. */
-  readonly kind?: SourceKind;
+  readonly kind?: SourceKind | undefined;
 }
 /** Ce que le conteneur dit du fichier : codecs, pistes écartées, ordre des canaux, image lisible et son décodeur. */
 export type FileContent = Pick<
   IContainerSource,
   "info" | "tracks" | "skipped" | "video"
 >;
+/**
+ * Un fichier ouvert : une piste de la source par piste son, l'image s'il en a
+ * une, et son transport.
+ */
 export interface IFileSource extends IConsoleSource {
+  /** Toutes sur la même horloge. */
   readonly sound: SourceTracks;
+  /** Lire, mettre en pause, se déplacer. */
   readonly transport: SourceTransport;
   /** `content.tracks[i]` est la piste `sound[i]`. */
   readonly content: FileContent;

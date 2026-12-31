@@ -1,7 +1,7 @@
 // Diagnostic (ADR D19) : un encodeur H.264 de WebCodecs garde-t-il le
 // « sous le noir » (Y 12, le −2 % du PLUGE) ? Le PLUGE de la lib encodé tel
 // quel, matériel puis logiciel, déposé au lanceur, relu par ffmpeg.
-import { pluge } from "#media/generate";
+import { pluge } from "../../../src/generate/index";
 import { start } from "./page";
 
 const W = 1920;

@@ -28,9 +28,9 @@ const container = () => {
     info: { tracks: [] },
     skipped: [],
     video: null,
-    duration: 10,
-    end: 10,
-    position: 0,
+    durationS: 10,
+    endS: 10,
+    positionS: 0,
     buffered: 2,
     timeAt: () => 0,
     contextTimeAt: () => 0,
@@ -104,7 +104,7 @@ describe("un fichier comme source", () => {
     expect(f.label).toBe("essai.son");
     expect(f.sound.map((t) => t.lang)).toEqual(["fr", "de", null, null, null]);
     expect(f.sound[1]?.label).toBe("Piste 2");
-    expect([f.kind, f.image, f.transport.duration]).toEqual([
+    expect([f.kind, f.image, f.transport.durationS]).toEqual([
       "music",
       null,
       10,

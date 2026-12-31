@@ -70,6 +70,7 @@ export type StripFact = "input" | "channel";
  * entrée par là.
  */
 export interface ISourceStrip {
+  /** Celui de sa tranche dans la console. */
   readonly id: string;
   /** Le nom de sa source ; vide, celui donné à l'ouverture. */
   readonly label: string;
@@ -79,6 +80,7 @@ export interface ISourceStrip {
   readonly input: IChannelInput | null;
   /** La piste entendue ; `null` : vide, source sans son, ou piste disparue. */
   readonly track: ISourceTrack | null;
+  /** Prévenu de chaque changement ; rend de quoi se désabonner. */
   readonly onChange: (run: (fact: StripFact) => void) => () => void;
   /**
    * Change de source, ou débranche (`null`). La dernière demande gagne. Une
@@ -96,18 +98,21 @@ export interface ISourceStrip {
   readonly close: () => Promise<void>;
 }
 
+/** Comment ouvrir une tranche à source. */
 export interface IStripOptions {
   /** Le registre, pour compter qui tient la source (`ISources.hold`). */
-  readonly sources?: {
-    readonly hold: (source: IConsoleSource, who: string) => () => void;
-  };
+  readonly sources?:
+    | {
+        readonly hold: (source: IConsoleSource, who: string) => () => void;
+      }
+    | undefined;
   /** La première source entre fermée, comme par `setInput` : un micro. */
-  readonly closed?: boolean;
+  readonly closed?: boolean | undefined;
   /**
    * Attend `seconds` ; par défaut un minuteur, et rien hors temps réel : un
    * rendu qui change de source en route donne ici son horloge.
    */
-  readonly after?: (seconds: number) => Promise<void>;
+  readonly after?: ((seconds: number) => Promise<void>) | undefined;
 }
 
 /** Ce qui oblige à refaire la tranche de la console. */

@@ -25,8 +25,11 @@ export const readsFields = (paff: PaffCapability | null): boolean =>
 
 /** Une réponse, sans framework : statut, en-têtes, corps. */
 export interface IHlsReply {
+  /** Le statut HTTP. */
   readonly status: number;
+  /** Les en-têtes à recopier tels quels. */
   readonly headers: Readonly<Record<string, string>>;
+  /** Une chaîne pour une liste ou un refus, des octets pour un segment. */
   readonly body: Uint8Array<ArrayBuffer> | string;
 }
 

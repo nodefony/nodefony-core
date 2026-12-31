@@ -63,15 +63,18 @@ export function readRequest(search: string): IStageRequest | null {
   }
   if (!isRecord(v) || !isRecord(v.media)) return null;
   const { token, provider, media } = v;
-  const { id, start } = media;
+  const { id, startS } = media;
   if (
     typeof token !== "string" ||
     typeof provider !== "string" ||
     typeof id !== "string" ||
-    !(start === null || (typeof start === "number" && Number.isFinite(start)))
+    !(
+      startS === null ||
+      (typeof startS === "number" && Number.isFinite(startS))
+    )
   )
     return null;
-  return { token, provider, media: { id, start } };
+  return { token, provider, media: { id, startS } };
 }
 
 /** L'adresse de la scène pour cette demande ; ce que `stageUrl` porte déjà reste. */

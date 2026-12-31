@@ -1587,7 +1587,7 @@ describe("mélangeur — les images données d'avance (un fichier, D18)", () => 
         g: "arm",
         name: "lancer",
         gesture: "cut",
-        at: regie(200),
+        atS: regie(200),
         options: { to: "f" },
       }),
     ).toBe(true);
@@ -1611,7 +1611,7 @@ describe("mélangeur — les images données d'avance (un fichier, D18)", () => 
     expect(b.outputs.map((o) => Math.round(o * 1e6) / 1e6)).toEqual([
       200, 240, 280,
     ]);
-    expect(b.ends).toMatchObject([{ outcome: "fired", at: regie(200) }]);
+    expect(b.ends).toMatchObject([{ outcome: "fired", atS: regie(200) }]);
   });
 });
 
@@ -1634,14 +1634,14 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
         g: "arm",
         name: "x",
         gesture: "auto",
-        at: 5,
+        atS: 5,
         options: {},
       }),
     ).toBe(false);
     expect(b.core.state.armed).toEqual([]);
     // Le refus est DIT : la page qui a armé ne voit pas le retour du Worker.
     expect(b.ends).toMatchObject([
-      { outcome: "void", armed: { name: "x", gesture: "auto", at: 5 } },
+      { outcome: "void", armed: { name: "x", gesture: "auto", atS: 5 } },
     ]);
   });
 
@@ -1652,12 +1652,12 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
         g: "arm",
         name: "y",
         gesture: "cut",
-        at: 4,
+        atS: 4,
         options: { to: "a", end: true },
       }),
     ).toBe(false);
     expect(b.ends).toMatchObject([
-      { outcome: "void", armed: { name: "y", to: "a", at: 4, end: 4 } },
+      { outcome: "void", armed: { name: "y", to: "a", atS: 4, endS: 4 } },
     ]);
   });
 
@@ -1665,7 +1665,7 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
     const b = rig(3.017);
     b.advance(500);
     b.core.gesture({ g: "cut" });
-    expect(b.takes[0]?.at).toBeCloseTo(3.517, 6);
+    expect(b.takes[0]?.atS).toBeCloseTo(3.517, 6);
     expect(b.core.state.programSince).toBeCloseTo(3.517, 6);
   });
 
@@ -1676,21 +1676,21 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
         g: "arm",
         name: "x",
         gesture: "auto",
-        at: 4,
+        atS: 4,
         options: {},
       }),
     ).toBe(true);
     expect(b.core.state.armed).toMatchObject([
-      { name: "x", gesture: "auto", to: "b", at: 4 },
+      { name: "x", gesture: "auto", to: "b", atS: 4 },
     ]);
     b.advance(2500);
     const mixes = b.draws.filter((d) => d.b !== null).map((d) => d.position);
     expect(mixes).toHaveLength(24);
     mixes.forEach((p, i) => expect(p).toBeCloseTo((i + 1) * 0.04, 9));
     expect(b.ends).toMatchObject([{ outcome: "fired", armed: { name: "x" } }]);
-    expect(b.ends[0]?.at).toBeCloseTo(4, 9);
+    expect(b.ends[0]?.atS).toBeCloseTo(4, 9);
     expect(b.takes).toMatchObject([{ from: "a", to: "b", by: "mix" }]);
-    expect(b.takes[0]?.at).toBeCloseTo(5, 9);
+    expect(b.takes[0]?.atS).toBeCloseTo(5, 9);
     expect(b.core.state.armed).toEqual([]);
   });
 
@@ -1700,12 +1700,12 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
       g: "arm",
       name: "c",
       gesture: "cut",
-      at: 1.003,
+      atS: 1.003,
       options: {},
     });
     b.advance(1500);
     expect(b.takes).toMatchObject([{ to: "b", by: "cut" }]);
-    expect(b.takes[0]?.at).toBeCloseTo(1.04, 9);
+    expect(b.takes[0]?.atS).toBeCloseTo(1.04, 9);
   });
 
   it("la droite change (le glissement d'une seconde à l'autre) : le geste part toujours sur sa case de régie", () => {
@@ -1714,13 +1714,13 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
       g: "arm",
       name: "c",
       gesture: "cut",
-      at: 12,
+      atS: 12,
       options: {},
     });
     b.advance(1000);
     b.core.clock(1000, 11.0004, 1.00002);
     b.advance(3000);
-    expect(b.takes[0]?.at).toBeCloseTo(12, 9);
+    expect(b.takes[0]?.atS).toBeCloseTo(12, 9);
   });
 
   it("l'horloge du cœur, puis la régie : un fondu au noir en cours continue là où il en était", () => {
@@ -1742,7 +1742,7 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
       g: "arm",
       name: "x",
       gesture: "auto",
-      at: 9,
+      atS: 9,
       options: {},
     });
     b.core.stop();

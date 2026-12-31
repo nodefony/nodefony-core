@@ -49,9 +49,12 @@ export interface IEmbedMedia {
    */
   readonly id: string;
   /** Où commencer, en secondes ; `null` : au début (ou au direct). */
-  readonly start: number | null;
+  readonly startS: number | null;
 }
 
+/**
+ * L'état d'un lecteur embarqué, ramené à cinq mots communs à tous les sites.
+ */
 export type EmbedPlayerState =
   "idle" | "playing" | "paused" | "buffering" | "ended";
 /**
@@ -59,12 +62,15 @@ export type EmbedPlayerState =
  * rien ne joue — ou le lecteur ne dit rien de sa lecture.
  */
 export interface IEmbedStatus {
+  /** Ce que fait le lecteur. */
   readonly state: EmbedPlayerState;
   /** En secondes. */
-  readonly position: number | null;
+  readonly positionS: number | null;
   /** En secondes ; `null` aussi pour un direct. */
-  readonly duration: number | null;
+  readonly durationS: number | null;
+  /** Le média est un direct. */
   readonly live: boolean | null;
+  /** Le titre du média. */
   readonly title: string | null;
   /** Une publicité passe (elle est dans l'image et le son, comme le reste). */
   readonly ad: boolean | null;
@@ -75,6 +81,7 @@ export interface IEmbedFault {
   readonly code: string;
   /** Ce que la console en retient (`origin` : le site refuse l'embarquement ici). */
   readonly loss: SourceLoss;
+  /** Pour la personne ; pas du contrat. */
   readonly message: string;
 }
 
@@ -89,8 +96,11 @@ export interface IEmbedPlayer {
    * événement garde ici le dernier état qu'il a annoncé.
    */
   readonly status: () => IEmbedStatus;
+  /** Lit, ou reprend. */
   readonly play: (() => void) | null;
+  /** Met en pause. */
   readonly pause: (() => void) | null;
+  /** Va à `seconds`. */
   readonly seek: ((seconds: number) => void) | null;
   /** Un autre média dans le même lecteur, sans le remonter. */
   readonly load: ((media: IEmbedMedia) => void) | null;
@@ -135,18 +145,22 @@ export interface IEmbedProvider {
 export interface IEmbedProviderEntry {
   /** En minuscules, stable : il passe dans l'adresse de la scène. */
   readonly name: string;
+  /** Le nom du site, à montrer. */
   readonly label: string;
+  /** Ce que ses conditions interdisent : lu avant de charger son code. */
   readonly restrictions: ISourceRestrictions;
+  /** Charge son code (`import()`). */
   readonly load: () => Promise<IEmbedProvider>;
 }
 
+/** Ce qu'on demande pour embarquer un média. */
 export interface IEmbedAsk {
   /** L'adresse publique collée, ou celle d'un embarquement. */
   readonly url: string;
   /** Absent : le titre que le lecteur donne, sinon le nom du fournisseur. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** `broadcast` par défaut ; ignoré si le fournisseur interdit de transformer. */
-  readonly kind?: SourceKind;
+  readonly kind?: SourceKind | undefined;
 }
 
 /**
@@ -180,13 +194,20 @@ export type EmbedControls = Pick<IEmbedPlayer, "play" | "pause" | "seek">;
  * nouvelle demande au navigateur.
  */
 export interface IEmbedSource extends IConsoleSource, IReloadable<IEmbedAsk> {
+  /** L'image de l'onglet de la scène. */
   readonly image: ISourceImage;
   /** `null` : le partage a été accordé sans le son de l'onglet. */
   readonly sound: SourceTracks | null;
   /** Les dates d'un lecteur embarqué ne sont pas celles de la console : pas de transport calé. */
   readonly transport: null;
+  /** Le `name` de son fournisseur. */
   readonly provider: string;
+  /** Le média en cours ; `load` en change. */
   readonly media: IEmbedMedia;
+  /**
+   * Ce que les conditions du site interdisent : à respecter avant de traiter ou
+   * d'enregistrer.
+   */
   readonly restrictions: ISourceRestrictions;
   /** L'état du lecteur, relu à chaque lecture ; il change au fait `transport`. */
   readonly status: IEmbedStatus;
@@ -196,15 +217,19 @@ export interface IEmbedSource extends IConsoleSource, IReloadable<IEmbedAsk> {
   readonly fault: IEmbedFault | null;
 }
 
+/** Réglages de `embedDriver`. */
 export interface IEmbedDriverOptions {
   /**
    * L'adresse de la page de scène de l'application, de la MÊME origine que la
    * console ; cette page appelle `mountEmbedStage` avec les mêmes fournisseurs.
    */
   readonly stageUrl: string;
+  /**
+   * Les sites acceptés ; la première fiche qui reconnaît l'adresse la prend.
+   */
   readonly providers: readonly IEmbedProviderEntry[];
   /** Le nom du type, à l'écran. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** Combien de temps attendre la page de la scène, en ms (20 000 par défaut). */
-  readonly stageTimeoutMs?: number;
+  readonly stageTimeoutMs?: number | undefined;
 }

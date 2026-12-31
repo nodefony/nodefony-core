@@ -483,8 +483,8 @@ describe.skipIf(!runnable)(
       await witness?.close();
       await chrome?.close();
       await home?.close();
-      // `KEEP_BENCH=1` : les prises restent, pour les relire à la main.
-      if (dir !== "" && process.env.KEEP_BENCH !== "1")
+      // `NF_KEEP_BENCH=1` : les prises restent, pour les relire à la main.
+      if (dir !== "" && process.env.NF_KEEP_BENCH !== "1")
         rmSync(dir, { recursive: true, force: true });
       if (measures.length > 0)
         console.log(
@@ -715,18 +715,20 @@ describe.skipIf(!runnable)(
       // Les phrases, relues par ffmpeg puis par la lib.
       const cues = ffmpegCues(file);
       measures.push(
-        `phrases (ffmpeg) : ${cues.map((c) => `${c.start}–${c.end} ms « ${c.text} »`).join(" ; ")}`,
+        `phrases (ffmpeg) : ${cues.map((c) => `${c.startTicks}–${c.endTicks} ms « ${c.text} »`).join(" ; ")}`,
       );
       expect(cues.map((c) => c.text)).toEqual([
         "Première phrase",
         "Deux & deux\né ï ö Ä €",
       ]);
-      expect((cues[0]?.end ?? 0) - (cues[0]?.start ?? 0)).toBeGreaterThan(1300);
-      expect(cues[0]?.end).toBe(cues[1]?.start);
+      expect(
+        (cues[0]?.endTicks ?? 0) - (cues[0]?.startTicks ?? 0),
+      ).toBeGreaterThan(1300);
+      expect(cues[0]?.endTicks).toBe(cues[1]?.startTicks);
       // La seconde : 4 s au plus, coupée par l'arrêt.
-      expect((cues[1]?.end ?? 0) - (cues[1]?.start ?? 0)).toBeLessThanOrEqual(
-        4000,
-      );
+      expect(
+        (cues[1]?.endTicks ?? 0) - (cues[1]?.startTicks ?? 0),
+      ).toBeLessThanOrEqual(4000);
       const { info, samples } = await drain(new Mp4Demuxer(bytesSource(bytes)));
       expect(info.tracks.map((t) => t.kind)).toEqual([
         "audio",
@@ -1275,7 +1277,7 @@ describe.skipIf(!runnable)(
       const vt = back.info.tracks.find((t) => t.kind === "video");
       const frames = back.samples.filter((x) => x.trackId === vt?.id);
       const longest =
-        Math.max(...frames.map((x) => x.duration)) / (vt?.timescale ?? 1);
+        Math.max(...frames.map((x) => x.durationTicks)) / (vt?.timescale ?? 1);
       expect(longest).toBeLessThanOrEqual(0.6);
       writeFileSync(
         join(dir, "stall.m3u8"),

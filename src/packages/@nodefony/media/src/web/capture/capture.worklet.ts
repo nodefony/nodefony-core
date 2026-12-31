@@ -13,17 +13,18 @@
  * à bout, `Float32Array` transféré) ; il reçoit `"end"`, poste le paquet
  * entamé puis `"end"`, et s'arrête.
  */
+import type { IWorkletProcessor } from "../engine/worklets/scope";
 
+/** Le nom du processeur de prise de son auprès de l'`AudioWorklet`. */
 export const CAPTURE_PROCESSOR = "nodefony-capture";
-
-interface IWorkletProcessor {
-  readonly port: MessagePort;
-}
 
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope`. */
 export interface ICaptureScope {
+  /** La trame du contexte où commence le bloc. */
   readonly currentFrame: number;
-  AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** La classe de base du navigateur. */
+  readonly AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** Range un processeur sous un nom. */
   registerProcessor(
     name: string,
     processor: new (options: {
@@ -32,6 +33,10 @@ export interface ICaptureScope {
   ): void;
 }
 
+/**
+ * Le corps du processeur de prise. Sa source est chargée en texte : il ne lit
+ * rien hors de lui.
+ */
 export function captureWorkletMain(scope: ICaptureScope, name: string): void {
   const read = (o: unknown, key: string, fallback: number): number => {
     if (typeof o !== "object" || o === null) return fallback;

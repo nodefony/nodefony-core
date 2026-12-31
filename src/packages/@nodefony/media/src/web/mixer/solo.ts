@@ -111,22 +111,26 @@ export function soloGenerated<F>(
   };
 }
 
+/** Réglages d'une image générée montrée hors du mélangeur. */
 export interface IGeneratedFeedOptions {
-  /** La taille de l'image, paire (4:2:0) ; 1920 × 1080 par défaut. */
-  readonly width?: number;
-  readonly height?: number;
+  /** La taille de l'image, en pixels, paire (4:2:0) ; 1920 × 1080 par défaut. */
+  readonly width?: number | undefined;
+  /** Voir `width`. */
+  readonly height?: number | undefined;
   /** Cadence (i/s) : le flash d'une amorce dure une image ; 25 par défaut. */
-  readonly rate?: number;
+  readonly fps?: number | undefined;
   /**
    * Le temps de régie, maintenant (s ; `IMixer.now`, ou `IRegie.now`) : il
    * situe le 0 d'une amorce LANCÉE. Lu une fois, à la création.
    */
-  readonly now?: () => number;
+  readonly now?: (() => number) | undefined;
 }
 
 /** Une image générée en flux d'images (`{ kind: "feed", feed }` de `media/web/screens`), à fermer. */
 export interface IGeneratedFeed extends IFrameFeed {
+  /** L'image n'a pas pu être faite : le flux reste vide. */
   readonly failed: boolean;
+  /** Arrête le flux et ferme son image. */
   close(): void;
 }
 
@@ -134,7 +138,7 @@ export interface IGeneratedFeed extends IFrameFeed {
  * {@link soloGenerated} dans la page : des `VideoFrame`, `performance`,
  * `setTimeout`.
  *
- * @throws RangeError une amorce lancée (`zero`) sans `now`
+ * @throws RangeError une amorce lancée (`zeroS`) sans `now`
  */
 export function generatedFeed(
   image: IGeneratedImage,
@@ -143,13 +147,13 @@ export function generatedFeed(
   const width = options.width ?? 1920;
   const height = options.height ?? 1080;
   let described = image;
-  if (image.type === "countdown" && !Number.isNaN(image.zero)) {
+  if (image.type === "countdown" && !Number.isNaN(image.zeroS)) {
     if (options.now === undefined)
       throw new RangeError("amorce lancée : le temps de régie (now) manque");
     described = {
       ...image,
-      rate: options.rate ?? 25,
-      zeroAt: performance.now() + (image.zero - options.now()) * 1000,
+      fps: options.fps ?? 25,
+      zeroAtMs: performance.now() + (image.zeroS - options.now()) * 1000,
     };
   }
   const solo = soloGenerated<VideoFrame>(described, {

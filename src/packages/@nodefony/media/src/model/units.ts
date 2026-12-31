@@ -15,6 +15,10 @@ export const CLIP_DBFS = -0.3;
  * crête-mètre quasi-crête (même recommandation).
  */
 export const ALIGNMENT_DBFS = -18;
+/**
+ * Crête maximale permise d'un programme, en dBFS, au crête-mètre quasi-crête
+ * (EBU R 68) : l'ambre du vumètre s'arrête là.
+ */
 export const PERMITTED_MAX_DBFS = -9;
 
 /** dB → gain linéaire ; `-Infinity` (et tout non-nombre) → 0. */
@@ -60,7 +64,7 @@ export function measureInto(
   }
   out.peak = gainToDb(peak);
   out.rms = powerToDb(n === 0 ? 0 : sum / n);
-  out.at = at;
+  out.atMs = at;
   return out;
 }
 
@@ -85,7 +89,11 @@ export function peakOf(samples: Float32Array): number {
 
 /** Crête et valeur efficace d'un bloc, dans un nouvel objet. */
 export function levelOf(samples: ArrayLike<number>, at = 0): ILevel {
-  return measureInto(samples, at, { peak: -Infinity, rms: -Infinity, at });
+  return measureInto(samples, at, {
+    peak: -Infinity,
+    rms: -Infinity,
+    atMs: at,
+  });
 }
 
 /** Position d'un niveau sur une échelle : 0 (plancher) … 1 (sommet). */

@@ -34,6 +34,7 @@ export type {
   IAudioGraph,
   IAudioGraphOptions,
   IBus,
+  IBusBirth,
   IBusTwin,
   IConnectOptions,
   IConnection,
@@ -41,7 +42,9 @@ export type {
   IElementSource,
   IGraphDump,
   IGraphEdge,
+  IGraphFollower,
   IGraphNode,
+  IGraphWire,
   IInlet,
   INodeSource,
   IOutlet,
@@ -51,6 +54,7 @@ export type {
   IStreamSource,
   ITrackSource,
   MediaTransport,
+  OneOrigin,
   SourceInput,
   SourceOrigin,
   SourceSpec,
@@ -152,6 +156,7 @@ export type {
   IRecorderTap,
   IRecordingDevice,
 } from "./engine/taps/RecorderTap";
+export type { IWorkletProcessor } from "./engine/worklets/scope";
 export {
   LOUDNESS_PROCESSOR,
   loudnessWorkletMain,

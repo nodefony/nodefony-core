@@ -31,10 +31,11 @@ export type {
   IFollowSource,
   IFollowTarget,
 } from "./follow";
+export type { IGeneratedImage } from "./generated";
 export { fitRect } from "./place";
 export type { IDraw } from "./gl";
 export type { ITransitionSpec } from "../../switcher/transitions";
-export type { IFrameFeed } from "../engine/frames";
+export type { IFeedOptions, IFrameFeed } from "../engine/frames";
 export type { IGeneratedFeed, IGeneratedFeedOptions } from "./solo";
 export type { IMixerCoreStats, IMixerSourceStats, MixerGesture } from "./core";
 export type { IMixerStats } from "./protocol";

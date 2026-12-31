@@ -19,9 +19,11 @@ import type {
   IEmbedStatus,
 } from "./types";
 
+/** Les textes de la scène, montrés à la personne. */
 export interface IEmbedStageTexts {
   /** La barre, avant l'accord. */
   readonly steps: string;
+  /** Le bouton qui demande le partage de l'onglet. */
   readonly start: string;
   /** Pendant la demande du navigateur. */
   readonly asking: string;
@@ -39,13 +41,16 @@ const TEXTS: IEmbedStageTexts = {
   failed: "Le lecteur ne s'est pas chargé",
 };
 
+/** Réglages de `mountEmbedStage`, dans la page de la scène. */
 export interface IEmbedStageOptions {
   /** Les mêmes que ceux du pilote. */
   readonly providers: readonly IEmbedProviderEntry[];
   /** Où monter, qu'elle remplit ; absent : la page entière (`document.body`). */
-  readonly root?: HTMLElement;
-  readonly texts?: Partial<IEmbedStageTexts>;
+  readonly root?: HTMLElement | undefined;
+  /** À changer ou à traduire ; le reste vient des textes français. */
+  readonly texts?: Partial<IEmbedStageTexts> | undefined;
 }
+/** La scène montée. */
 export interface IEmbedStage {
   /** Rend tout : le lecteur, la capture, ce qui a été posé dans `root`. */
   readonly close: () => void;
@@ -99,8 +104,8 @@ const isWindow = (v: unknown): v is Window =>
 
 const IDLE: IEmbedStatus = {
   state: "idle",
-  position: null,
-  duration: null,
+  positionS: null,
+  durationS: null,
   live: null,
   title: null,
   ad: null,

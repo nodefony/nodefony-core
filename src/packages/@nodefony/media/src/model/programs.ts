@@ -20,8 +20,9 @@ import type { IProgram, ITrackDescriptor, TrackRole } from "./types";
 /** Une source et les programmes qu'elle apporte, dans un ordre stable. */
 export interface IProgramSource {
   /** `deviceId`, sinon `programId`, sinon l'identifiant de la piste. */
-  id: string;
-  programs: IProgram[];
+  readonly id: string;
+  /** Ses programmes, un par piste, dans un ordre stable. */
+  readonly programs: IProgram[];
 }
 
 /** Ordre de présentation : le programme principal d'abord. */

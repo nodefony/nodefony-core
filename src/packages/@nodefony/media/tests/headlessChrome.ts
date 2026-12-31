@@ -25,13 +25,13 @@ import type { INodeLoad } from "./machineClock";
 import { LAUNCH_MS, RUN_MS } from "./patience";
 
 /** Chemin de l'exécutable Chrome ou Chromium à utiliser (prioritaire sur la recherche). */
-export const CHROME_PATH_ENV = "NODEFONY_CHROME";
+export const CHROME_PATH_ENV = "NF_CHROME";
 /** Drapeaux supplémentaires, séparés par des espaces (`--no-sandbox`, `--use-angle=swiftshader`…). */
-export const CHROME_ARGS_ENV = "NODEFONY_CHROME_ARGS";
+export const CHROME_ARGS_ENV = "NF_CHROME_ARGS";
 /** `1` : une fenêtre visible au lieu d'un Chrome sans écran (mesures de composition, à la main). */
-export const CHROME_HEADFUL_ENV = "NODEFONY_CHROME_HEADFUL";
+export const CHROME_HEADFUL_ENV = "NF_CHROME_HEADFUL";
 /** `1` : Chrome introuvable = ÉCHEC et non test sauté (intégration continue). */
-export const CHROME_REQUIRED_ENV = "NODEFONY_CHROME_REQUIRED";
+export const CHROME_REQUIRED_ENV = "NF_CHROME_REQUIRED";
 
 const KNOWN_PATHS: readonly string[] = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -158,7 +158,7 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 
 /** Les drapeaux de lancement : un Chrome muet, sans réseau de fond, au profil jetable. */
 const flags = (profile: string, extra: readonly string[]): string[] => [
-  // `NODEFONY_CHROME_HEADFUL=1` : une VRAIE fenêtre, composée par l'écran et la
+  // `NF_CHROME_HEADFUL=1` : une VRAIE fenêtre, composée par l'écran et la
   // carte graphique de la machine — ce qu'un Chrome sans écran ne charge pas
   // (une prise qui perd des images seulement page visible : mesuré le 12/12).
   ...(process.env[CHROME_HEADFUL_ENV] === "1" ? [] : ["--headless=new"]),
@@ -171,8 +171,8 @@ const flags = (profile: string, extra: readonly string[]): string[] => [
   "--disable-component-update",
   "--disable-sync",
   "--disable-default-apps",
-  // `NODEFONY_CHROME_AUDIO=1` : le son sort vraiment (banc de retard d'une sortie : airplayLatency.ts).
-  ...(process.env.NODEFONY_CHROME_AUDIO === "1" ? [] : ["--mute-audio"]),
+  // `NF_CHROME_AUDIO=1` : le son sort vraiment (banc de retard d'une sortie : airplayLatency.ts).
+  ...(process.env.NF_CHROME_AUDIO === "1" ? [] : ["--mute-audio"]),
   // Sans carte graphique (exécuteur d'intégration continue), WebGL retombe sur
   // le rendu logiciel SwiftShader — que Chrome n'accorde plus sans ce drapeau.
   "--enable-unsafe-swiftshader",

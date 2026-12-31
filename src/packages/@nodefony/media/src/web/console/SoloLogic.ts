@@ -18,8 +18,10 @@
  * soloée était coupée. Retiré.
  */
 export interface ISoloPoint {
-  id: string;
-  solo: boolean;
+  /** La tranche ou le bus. */
+  readonly id: string;
+  /** En écoute. */
+  readonly solo: boolean;
 }
 
 /**

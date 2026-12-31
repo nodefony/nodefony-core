@@ -1,7 +1,7 @@
 /**
  * Page du banc `earsChrome.mts` (ADR D25, étape 2) : le coût d'une sortie
  * binaurale par enceintes virtuelles, dans le MOTEUR AUDIO DE CHROME.
- * Bundlée par esbuild ; `window.__earsBench()` rend les mesures.
+ * Bundlée par rolldown ; `window.__earsBench()` rend les mesures.
  *
  * La mesure : le temps que met un `OfflineAudioContext` à rendre
  * {@link SECONDS} secondes de son — le même code de rendu que le temps réel,
@@ -9,7 +9,7 @@
  * que le graphe occupe en temps réel. Chaque cas est rendu {@link PASSES}
  * fois, la médiane est gardée ({@link costs}).
  */
-import { createAudioGraph, createConsole } from "#media/web";
+import { createAudioGraph, createConsole } from "../src/web/index";
 import {
   HEADPHONE_BUS_CHANNELS,
   HEADPHONE_DIRECT,
@@ -18,9 +18,9 @@ import {
   createBinauralDecoder,
   createVirtualSpeakers,
   sphericalHarmonics,
-} from "#media/web/spatial";
-import type { SpeakerLayoutName } from "#media/web/spatial";
-import { KU100 } from "#media/web/spatial/ku100";
+} from "../src/web/spatial/index";
+import type { SpeakerLayoutName } from "../src/web/spatial/index";
+import { KU100 } from "../src/web/spatial/ku100";
 
 const SR = 48_000;
 const SECONDS = 20;

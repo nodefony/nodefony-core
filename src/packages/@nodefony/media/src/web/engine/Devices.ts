@@ -35,6 +35,7 @@ export { exclusiveCapture } from "./deviceEntry";
 
 /** Ce que `listVideoDevices` lit de `navigator.mediaDevices`. */
 export interface IDeviceLister {
+  /** Tous les appareils. */
   enumerateDevices(): Promise<readonly IDeviceInfo[]>;
 }
 
@@ -75,7 +76,9 @@ export function deviceOf(
 
 /** Ce que `watchDevices` écoute (`navigator.mediaDevices` l'est). */
 export interface IDeviceEvents {
+  /** Un appareil a été branché ou débranché. */
   addEventListener(type: "devicechange", listener: () => void): void;
+  /** Cesse d'écouter. */
   removeEventListener(type: "devicechange", listener: () => void): void;
 }
 
@@ -117,6 +120,11 @@ export interface IInputQuality {
 /** Au-dessus, ce n'est plus le profil téléphone (8 ou 16 kHz). */
 const TELEPHONE_HZ = 16_000;
 
+/**
+ * Ce qu'un micro ouvert donne vraiment, lu sur sa piste : à montrer quand un
+ * casque Bluetooth est passé en mode téléphone (16 kHz ou moins). `null` : le
+ * navigateur ne le dit pas.
+ */
 export function inputQuality(track: {
   readonly label: string;
   getSettings(): MediaTrackSettings;
@@ -133,12 +141,12 @@ export function inputQuality(track: {
 
 /** La taille et la cadence d'une caméra. */
 export interface ICameraSize {
-  /** Défaut 1280. */
-  readonly width?: number;
-  /** Défaut 720. */
-  readonly height?: number;
-  /** Défaut 25 (la cadence de l'antenne). */
-  readonly frameRate?: number;
+  /** En pixels ; 1280 par défaut. */
+  readonly width?: number | undefined;
+  /** En pixels ; 720 par défaut. */
+  readonly height?: number | undefined;
+  /** Images par seconde ; 25 par défaut (la cadence de l'antenne). */
+  readonly frameRate?: number | undefined;
 }
 
 /**
@@ -170,6 +178,7 @@ export function cameraConstraints(
 
 /** Ce que `openCamera` demande à `navigator.mediaDevices`. */
 export interface ICameraOpener {
+  /** Demande la caméra. */
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
 }
 

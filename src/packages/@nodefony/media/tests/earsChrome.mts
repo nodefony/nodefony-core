@@ -1,6 +1,6 @@
 // Le coût d'une sortie binaurale par enceintes virtuelles (ADR D25, étape 2)
 // dans le moteur audio de CHROME : la page `earsChromePage.ts`, bundlée par
-// esbuild, rend hors ligne (le code de rendu du temps réel, sans la carte
+// rolldown, rend hors ligne (le code de rendu du temps réel, sans la carte
 // son) les enceintes virtuelles, la chaîne écrite en entier (matrice N → 16
 // puis décodeur de D22) et une console avec et sans la sortie.
 //
@@ -11,24 +11,19 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { rolldown } from "rolldown";
 import { findChrome, launchChrome } from "./headlessChrome.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(path.join(os.tmpdir(), "ears-chrome-"));
 const bundle = path.join(dir, "page.js");
-execFileSync(
-  path.join(here, "../../../node_modules/.bin/esbuild"),
-  [
-    path.join(here, "earsChromePage.ts"),
-    "--bundle",
-    "--format=iife",
-    `--outfile=${bundle}`,
-    "--log-level=warning",
-  ],
-  { stdio: "inherit" },
-);
+const pack = await rolldown({
+  input: path.join(here, "earsChromePage.ts"),
+  logLevel: "silent",
+});
+await pack.write({ file: bundle, format: "iife" });
+await pack.close();
 writeFileSync(
   path.join(dir, "index.html"),
   '<!doctype html><meta charset="utf-8"><script src="page.js"></script>',

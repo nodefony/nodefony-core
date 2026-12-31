@@ -66,7 +66,7 @@ describe("media/switcher — Switcher : PRÊT, ANTENNE, levier", () => {
     expect(s.cut(5)).toBe(true);
     expect([s.program, s.preview]).toEqual(["cam", "tv"]);
     expect(s.state).toMatchObject({ direction: 1, lever: 0, programSince: 5 });
-    expect(takes).toEqual([{ from: "tv", to: "cam", at: 5, by: "cut" }]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", atS: 5, by: "cut" }]);
   });
 
   it("le levier : à mi-course les deux sources sont à l'antenne ; au bout, elles s'échangent et le levier RESTE au bout, la suivante se tire dans l'autre sens", () => {
@@ -101,7 +101,7 @@ describe("media/switcher — Switcher : PRÊT, ANTENNE, levier", () => {
     // La prise est datée de la FIN de la transition (10 + 0,6), pas de l'image qui l'a vue (ADR D18).
     expect([s.program, s.preview]).toEqual(["cam", "tv"]);
     expect(s.state).toMatchObject({ auto: false, lever: 1, direction: -1 });
-    expect(takes).toEqual([{ from: "tv", to: "cam", at: 10.6, by: "mix" }]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", atS: 10.6, by: "mix" }]);
   });
 
   it("les parts de l'image : fondu et volet linéaires, passage par le noir en deux moitiés", () => {
@@ -615,7 +615,7 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
   const ends = (s: Switcher) => {
     const out: string[] = [];
     s.onArmedEnd((e) =>
-      out.push(`${e.armed.name}:${e.outcome}@${e.at.toFixed(2)}`),
+      out.push(`${e.armed.name}:${e.outcome}@${e.atS.toFixed(2)}`),
     );
     return out;
   };
@@ -629,7 +629,7 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     s.tick(18.96);
     expect(s.state).toMatchObject({ auto: false, position: 0 });
     expect(s.state.armed).toMatchObject([
-      { name: "sortie", gesture: "auto", to: "cam", at: 19 },
+      { name: "sortie", gesture: "auto", to: "cam", atS: 19 },
     ]);
     s.tick(19);
     expect(s.state).toMatchObject({
@@ -643,7 +643,7 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     expect(s.position).toBeCloseTo(0.5, 12);
     s.tick(20);
     expect([s.program, s.preview]).toEqual(["cam", "tv"]);
-    expect(takes).toEqual([{ from: "tv", to: "cam", at: 20, by: "mix" }]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", atS: 20, by: "mix" }]);
   });
 
   it("à l'instant près (INSTANT_EPS, un demi-échantillon à 5 kHz… bien sous une case) : une case qui tombe un échantillon AVANT l'instant le sert — départ d'un geste, fin d'un AUTO ; une case franchement avant, non", () => {
@@ -666,7 +666,7 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     s.tick(20);
     expect([s.program, s.preview]).toEqual(["cam", "tv"]);
     // La prise est datée de la FIN de l'AUTO, pas de la case qui l'a vue.
-    expect(takes).toEqual([{ from: "tv", to: "cam", at: at + 1, by: "mix" }]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", atS: at + 1, by: "mix" }]);
   });
 
   it("parti en retard (une image vue tard) : la position est déjà celle de l'instant, le retard se lit dans la fin", () => {
@@ -692,12 +692,12 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     const takes: ITake[] = [];
     s.onTake((t) => takes.push(t));
     s.arm("sortie", "auto", 20, { end: true });
-    expect(s.armed[0]).toMatchObject({ at: 19, end: 20 });
+    expect(s.armed[0]).toMatchObject({ atS: 19, endS: 20 });
     s.durationS = 2;
-    expect(s.armed[0]).toMatchObject({ at: 18, end: 20 });
+    expect(s.armed[0]).toMatchObject({ atS: 18, endS: 20 });
     s.tick(18);
     s.tick(20);
-    expect(takes).toEqual([{ from: "tv", to: "cam", at: 20, by: "mix" }]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", atS: 20, by: "mix" }]);
   });
 
   it("une coupe, un AUTO, le levier à la main avant l'échéance désarment tout (« débordé ») ; le fondu au noir, non", () => {
@@ -731,7 +731,7 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     expect(s.arm("encore", "cut", 30)).toBe(false);
     expect(s.arm("g3", "cut", 1)).toBe(true);
     expect(s.armed).toHaveLength(ARMED_MAX);
-    expect(s.armed[0]).toMatchObject({ name: "g3", at: 1 });
+    expect(s.armed[0]).toMatchObject({ name: "g3", atS: 1 });
     const empty = new Switcher();
     empty.add("tv", 0);
     expect(empty.arm("x", "auto", 5)).toBe(false);
@@ -806,7 +806,7 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     s.arm("a", "auto", 10);
     s.fadeToBlack(1);
     s.rebase(100);
-    expect(s.armed[0]?.at).toBe(110);
+    expect(s.armed[0]?.atS).toBe(110);
     s.tick(101.5);
     expect(s.black).toBeCloseTo(0.5, 12);
   });

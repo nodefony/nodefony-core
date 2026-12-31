@@ -46,6 +46,13 @@ import type { IAudioSession, IAudioSessionOptions } from "./AudioSession";
 
 export type { MediaTransport } from "./AudioGraph";
 
+/**
+ * Pourquoi le son d'un élément ne peut pas entrer : `native-hls` lecture HLS du
+ * navigateur, `no-web-audio` absent d'ici, `not-ready` pas encore d'adresse,
+ * `not-mse` adresse qui n'est pas un `blob:`, `not-cors` élément sans
+ * `crossOrigin`, `not-running` contexte arrêté (un geste est requis),
+ * `element-bound` élément déjà pris par un autre contexte.
+ */
 export type RefusalCode =
   | "native-hls"
   | "no-web-audio"
@@ -55,7 +62,12 @@ export type RefusalCode =
   | "not-running"
   | "element-bound";
 
+/**
+ * Le son d'un élément média refusé par le moteur, avant le silence que Web
+ * Audio aurait rendu. `cause` : l'erreur du navigateur, s'il y en a une.
+ */
 export class MediaRouteError extends Error {
+  /** Le code stable du refus. */
   readonly reason: RefusalCode;
   constructor(reason: RefusalCode, message: string, options?: ErrorOptions) {
     super(message, options);
@@ -64,13 +76,16 @@ export class MediaRouteError extends Error {
   }
 }
 
+/** Ce que `routeRefusal` regarde d'un élément média. */
 export interface IRouteProbe {
-  transport: MediaTransport;
+  /** Comment il est nourri. */
+  readonly transport: MediaTransport;
   /** `video.currentSrc` (ou `video.src`). */
-  src: string;
-  hasAudioContext: boolean;
+  readonly src: string;
+  /** Web Audio existe ici. */
+  readonly hasAudioContext: boolean;
   /** `element.crossOrigin` : exigé pour `transport: "cors"`. */
-  crossOrigin?: string | null;
+  readonly crossOrigin?: string | null;
 }
 
 /**
@@ -111,11 +126,18 @@ export function routeRefusal(p: IRouteProbe): MediaRouteError | null {
  * OBLIGATOIRE, sans défaut (epic §5). Pour le graphe : {@link SourceSpec}.
  */
 export interface ISourceOptions {
-  kind: SourceKind;
-  transport: MediaTransport;
+  /** Ce qu'on aura le droit de lui faire. */
+  readonly kind: SourceKind;
+  /** Comment l'élément est nourri. */
+  readonly transport: MediaTransport;
 }
 
+/**
+ * Le moteur du son d'une page : sa session, son graphe, et le branchement d'un
+ * élément média.
+ */
 export interface IAudioEngine {
+  /** La session : `unlock()` dans un geste, avant toute chose. */
   readonly session: IAudioSession;
   /** L'élément dont le son traverse le graphe en ce moment. */
   readonly attached: HTMLMediaElement | null;
@@ -157,13 +179,24 @@ export interface IAudioEngine {
    * `kind` est obligatoire — le compilateur refuse de l'omettre.
    */
   attachSource(id: string, spec: SourceSpec): ISource;
+  /** Retire la source et ses câbles. Lève `not-running` sans contexte. */
   detachSource(id: string): void;
   /** Un point de sommation, avec son fader. */
   createBus(id: string, label?: string): IBus;
+  /**
+   * Relie deux points du graphe. Lève `not-running` sans contexte ; sinon comme
+   * `IAudioGraph.connect`.
+   */
   connect(from: IOutlet, to: IInlet, options?: IConnectOptions): IConnection;
+  /** Défait un câble, en fondu. Lève `not-running` sans contexte. */
   disconnect(from: IOutlet, to: IInlet): void;
 }
 
+/**
+ * Ouvre le moteur du son : un seul par page. Rien ne s'allume avant
+ * `session.unlock()`, à appeler dans un geste ; le graphe n'existe qu'ensuite.
+ * @param bus - où partent les événements (`onSessionState`, `onSource`…)
+ */
 export function createAudioEngine(
   bus: IMediaBus,
   options: IAudioSessionOptions = {},

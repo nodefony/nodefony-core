@@ -2,7 +2,7 @@
  * Un fichier comme source de la console (ADR `0034-media-contrat.md`, D15,
  * « Symbiose console ↔ conteneur ») : chaque piste audio d'un conteneur
  * devient un `AudioNode`, que l'application branche comme toute origine
- * « nœud » (`addStrip(id, { node, kind, label, layout })`). Le moteur de la
+ * « nœud » (`addChannel(id, { node, kind, label, layout })`). Le moteur de la
  * console n'en sait rien.
  *
  * - Démultiplexé par un `IDemuxer` (`Mp4Demuxer` par défaut), décodé par
@@ -36,12 +36,13 @@ import { RAMP_TAU_S } from "../../model/units";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import { blobByteSource } from "./bytes";
 import { graphTimeAt } from "../engine/clock";
-import type { IContainerVideo, IVideoLane } from "./video";
+import type { IContainerVideo, IVideoDecoderConfig, IVideoLane } from "./video";
 import {
   CONTAINER_PROCESSOR,
   containerWorkletSource,
   halfTaps,
 } from "./container.worklet";
+import type { IContainerTrackOptions } from "./container.worklet";
 
 /**
  * Les refus d'une source — seul le code fait partie du contrat (D11) :
@@ -57,6 +58,10 @@ import {
 export type ContainerSourceReason =
   "unsupported" | "decoder" | "state" | "limit";
 
+/**
+ * Une source de conteneur refusée ou tombée. Lire `reason` ; la cause est dans
+ * `cause`.
+ */
 export class ContainerSourceError extends Error {
   override readonly name = "ContainerSourceError";
   /** Le message n'est pas du contrat : le code seul ; l'erreur d'origine en `cause`. */
@@ -75,11 +80,14 @@ export class ContainerSourceError extends Error {
 export type ContainerSourceState =
   "paused" | "waiting" | "playing" | "ended" | "error" | "closed";
 
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  typeof v === "object" && v !== null;
+
 /** Une piste jouée : de quoi renseigner une tranche. */
 export interface IContainerTrack {
   /** Identifiant de la piste dans le fichier. */
   readonly id: number;
-  /** Le son de la piste, à brancher (`addStrip(id, { node, … })`). */
+  /** Le son de la piste, à brancher (`addChannel(id, { node, … })`). */
   readonly node: AudioNode;
   /** Le nom donné par le fichier, s'il en donne un. */
   readonly label?: string;
@@ -91,9 +99,11 @@ export interface IContainerTrack {
    * d'un ordre inconnu (replié).
    */
   readonly layout: ChannelLayout;
+  /** Canaux décodés. */
   readonly channels: number;
   /** Fréquence décodée, en Hz (avant rééchantillonnage vers le contexte). */
   readonly sampleRate: number;
+  /** La chaîne RFC 6381 du fichier (`mp4a.40.2`, `opus`). */
   readonly codec: string;
   /**
    * `chromium` : les canaux du nœud sont dans l'ordre de Chromium (5.1 :
@@ -105,39 +115,48 @@ export interface IContainerTrack {
   readonly track: IAudioTrack;
 }
 
+/** Ce qu'il faut à {@link openContainerSource} ; seul `context` est requis. */
 export interface IContainerSourceOptions {
   /** Le contexte de la console. */
   readonly context: BaseAudioContext;
   /** Fenêtre d'avance par piste, en s ; 2 par défaut. */
-  readonly aheadS?: number;
+  readonly aheadS?: number | undefined;
   /**
    * L'avance à avoir pour partir, et pour repartir après un manque, en s ;
    * 0,125 par défaut, moins que `aheadS`. Un direct en demande plus : ce
    * qu'il n'a pas refait là, il ne le refera jamais.
    */
-  readonly resumeS?: number;
+  readonly resumeS?: number | undefined;
   /** Les pistes à jouer (identifiants du fichier) ; toutes les pistes audio par défaut. */
-  readonly tracks?: readonly number[];
-  readonly signal?: AbortSignal;
+  readonly tracks?: readonly number[] | undefined;
+  /** Annule l'ouverture. */
+  readonly signal?: AbortSignal | undefined;
   /** Le lecteur du conteneur ; `Mp4Demuxer` par défaut. */
-  readonly demuxer?: (source: IByteSource) => IDemuxer;
+  readonly demuxer?: ((source: IByteSource) => IDemuxer) | undefined;
   /**
    * Lire aussi l'image (la première piste vidéo que WebCodecs décode) : elle
    * sort en `video`, sur l'horloge du son. `false` par défaut : une source
    * son seul ne lit pas un octet d'image.
    */
-  readonly video?: boolean;
+  readonly video?: boolean | undefined;
   /** Images décodées d'avance au plus (`video`) ; 4 par défaut. */
-  readonly videoFrames?: number;
+  readonly videoFrames?: number | undefined;
 }
 
 /** Les événements d'une source. */
 export interface IContainerSourceEvents {
+  /** Le nouvel état. */
   readonly state: ContainerSourceState;
+  /** L'échec qui a fermé la lecture. */
   readonly error: Error;
 }
 
+/**
+ * Un fichier ouvert : ses pistes son, son image, et de quoi lire, mettre en
+ * pause et se déplacer à l'échantillon près.
+ */
 export interface IContainerSource {
+  /** Ce que dit le conteneur : pistes, durée, étiquettes. */
   readonly info: IMediaInfo;
   /** Les pistes jouées, dans l'ordre du fichier. */
   readonly tracks: readonly IContainerTrack[];
@@ -146,18 +165,19 @@ export interface IContainerSource {
   /** L'image du fichier (`video: true`), sur l'horloge du son ; `null` sinon. */
   readonly video: IContainerVideo | null;
   /** Durée, en s ; `null` si le fichier ne la dit pas. */
-  readonly duration: number | null;
+  readonly durationS: number | null;
   /**
    * La fin de la présentation (s, temps du fichier ; ADR D18, point 6) : la
    * dernière image montrée plus sa durée (`IVideoTrack.endS`), bornée par la
    * fin de l'horloge — le son le plus long, qui mène : après lui, plus rien
    * n'avance. Sans image : la fin du son. `null` : inconnue. Ce sur quoi une
-   * sortie calée finit, plutôt que `duration` (celle du film).
+   * sortie calée finit, plutôt que `durationS` (celle du film).
    */
-  readonly end: number | null;
+  readonly endS: number | null;
+  /** Où en est la lecture. */
   readonly state: ContainerSourceState;
   /** L'instant de lecture, en s : `timeAt(context.currentTime)`. */
-  readonly position: number;
+  readonly positionS: number;
   /** Secondes décodées d'avance (la piste la moins servie). */
   readonly buffered: number;
   /**
@@ -348,7 +368,7 @@ export async function openContainerSource(
 
   // L'image, si on la demande et que WebCodecs la décode ; sinon la piste est sautée.
   let videoTrack: IVideoTrack | null = null;
-  let videoCfg: VideoDecoderConfig | null = null;
+  let videoCfg: IVideoDecoderConfig | null = null;
   // Chargé seulement si l'on demande l'image : une source son seul ne paie
   // pas un octet de ce code (budget de l'entrée, D13).
   const lane =
@@ -360,11 +380,7 @@ export async function openContainerSource(
       if (t.kind !== "video" || options.tracks?.includes(t.id) === false)
         continue;
       const cfg = lane.videoDecoderConfig(t);
-      const ok =
-        t.webCodecs &&
-        (await VideoDecoder.isConfigSupported(cfg).catch(() => null))
-          ?.supported === true;
-      if (ok) {
+      if (t.webCodecs && (await lane.decodesVideo(cfg))) {
         videoTrack = t;
         videoCfg = cfg;
         break;
@@ -383,7 +399,11 @@ export async function openContainerSource(
   let request: [number, (n: number) => void, (e: unknown) => void][] = [];
   let wake: (() => void) | null = null;
   let failure: Error | null = null;
-  const listeners = new Map<string, Set<(value: never) => void>>();
+  const listeners: {
+    [K in keyof IContainerSourceEvents]: Set<
+      (value: IContainerSourceEvents[K]) => void
+    >;
+  } = { state: new Set(), error: new Set() };
   const ids = states.map((s) => s.t.id);
   const videoId = videoTrack?.id ?? -1;
   if (videoTrack !== null) ids.push(videoTrack.id);
@@ -409,8 +429,7 @@ export async function openContainerSource(
     type: K,
     value: IContainerSourceEvents[K],
   ): void => {
-    for (const f of listeners.get(type) ?? [])
-      (f as (v: IContainerSourceEvents[K]) => void)(value);
+    for (const f of listeners[type]) f(value);
   };
   const setState = (next: ContainerSourceState): void => {
     if (next === state || state === "closed" || state === "error") return;
@@ -537,13 +556,16 @@ export async function openContainerSource(
     const s = byId.get(sample.trackId);
     if (s?.dec == null) return;
     const pts = sample.pts ?? sample.dts ?? 0;
-    s.first ??= [pts, sample.duration];
-    s.queued = Math.max(s.queued, frames(s, pts + sample.duration) - s.prim);
+    s.first ??= [pts, sample.durationTicks];
+    s.queued = Math.max(
+      s.queued,
+      frames(s, pts + sample.durationTicks) - s.prim,
+    );
     s.dec.decode(
       new EncodedAudioChunk({
         type: sample.key ? "key" : "delta",
         timestamp: Math.round((pts * 1e6) / s.t.timescale),
-        duration: Math.round((sample.duration * 1e6) / s.t.timescale),
+        duration: Math.round((sample.durationTicks * 1e6) / s.t.timescale),
         data: sample.data,
       }),
     );
@@ -653,9 +675,9 @@ export async function openContainerSource(
     processorOptions: {
       tracks: states.map((s) => ({
         channels: s.channels,
-        rate: s.rate,
+        sampleRate: s.rate,
         capacity: s.cap,
-      })),
+      })) satisfies readonly IContainerTrackOptions[],
       tau: RAMP_TAU_S,
       again: (options.resumeS ?? 0.125) * R,
     },
@@ -664,10 +686,8 @@ export async function openContainerSource(
   worklet.onprocessorerror = () => fail(new ContainerSourceError("decoder"));
   // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
   worklet.port.onmessage = (e: MessageEvent<unknown>) => {
-    const m = e.data;
-    if (typeof m !== "object" || m === null) return;
-    const v = m as Record<string, unknown>;
-    if (v.e !== epoch) return;
+    const v = e.data;
+    if (!isRecord(v) || v.e !== epoch) return;
     if (v.t === "ended") {
       want = false;
       setState("ended");
@@ -733,10 +753,10 @@ export async function openContainerSource(
     tracks,
     skipped,
     video,
-    duration:
+    durationS:
       info.durationS ??
       (lasts.every(Number.isFinite) ? Math.max(...lasts) : null),
-    end:
+    endS:
       video === null
         ? Number.isFinite(clockEnd)
           ? clockEnd
@@ -747,7 +767,7 @@ export async function openContainerSource(
     get state() {
       return state;
     },
-    get position() {
+    get positionS() {
       return handle.timeAt(ctx.currentTime);
     },
     get buffered() {
@@ -804,17 +824,13 @@ export async function openContainerSource(
       poke();
       await demuxer.close();
       emit("state", "closed");
-      listeners.clear();
+      listeners.state.clear();
+      listeners.error.clear();
     },
     on(type, listener) {
-      let set = listeners.get(type);
-      if (set === undefined) {
-        set = new Set();
-        listeners.set(type, set);
-      }
-      const f = listener as (value: never) => void;
-      set.add(f);
-      return () => set.delete(f);
+      const set = listeners[type];
+      set.add(listener);
+      return () => set.delete(listener);
     },
   };
   return handle;

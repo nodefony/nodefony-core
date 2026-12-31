@@ -25,11 +25,11 @@ export interface ISpeaker {
    * hauteur d'oreille placerait la source au plafond. En deçà, elle compte
    * dans le cercle (des surrounds posés à +10° sont la pose courante).
    */
-  readonly elevation?: number;
+  readonly elevation?: number | undefined;
   /** Canal des graves (LFE) : exclu du placement, toujours nul. */
-  readonly lfe?: boolean;
+  readonly lfe?: boolean | undefined;
   /** Nom court affichable (« L », « SR »…). */
-  readonly label?: string;
+  readonly label?: string | undefined;
 }
 
 /**
@@ -59,9 +59,9 @@ export interface ISourcePosition {
    * Rendues sur une disposition d'enceintes qui fait le tour de l'auditeur ;
    * ni en stéréo ni au casque (D23, limites).
    */
-  readonly width?: number;
+  readonly width?: number | undefined;
   /** Voir {@link ISourcePosition.width}. */
-  readonly height?: number;
+  readonly height?: number | undefined;
   /**
    * La part DIFFUSE de la source (ADR D23 bis ; ITU-R BS.2127 §7.4, le
    * paramètre `diffuse` de l'ADM, BS.2076), 0 … 1 : décorrélée, enceinte par
@@ -69,7 +69,7 @@ export interface ISourcePosition {
    * Rendue sur une disposition d'enceintes qui fait le tour, par une tranche
    * qui l'a déclarée dès sa place (la console construit alors ses filtres).
    */
-  readonly diffuse?: number;
+  readonly diffuse?: number | undefined;
 }
 
 /** Étendue la plus grande, en degrés (BS.2076 : `width` et `height` dans 0 … 360). */
@@ -98,7 +98,7 @@ export interface IBinauralFilters {
    */
   readonly order: 1 | 2 | 3;
   /** Fréquence des filtres, en Hz ; un contexte à une autre fréquence les rééchantillonne. */
-  readonly rate: number;
+  readonly sampleRate: number;
   /** Oreille gauche, un filtre par canal ACN (tous de même longueur). */
   readonly left: readonly Float32Array[];
   /** Oreille droite, idem. */
@@ -175,6 +175,7 @@ export type SpatialReason =
 
 /** Une disposition ou une sortie inutilisable. Code stable : {@link SpatialError.reason} (D11). */
 export class SpatialError extends Error {
+  /** Le code stable du refus. */
   readonly reason: SpatialReason;
   constructor(reason: SpatialReason, message: string) {
     super(message);
@@ -635,6 +636,10 @@ export function vbapGains(
  * est un surround ; au-delà de ±112,5°, un ARRIÈRE (en deçà, un latéral).
  */
 export const FRONT_SECTOR = 60;
+/**
+ * La limite entre un latéral et un arrière, en degrés de part et d'autre de
+ * l'avant (cf {@link FRONT_SECTOR}).
+ */
 export const SIDE_SECTOR = 112.5;
 
 /**
@@ -670,13 +675,17 @@ export function frontPair(
 /** Les dispositions prédéfinies de la fenêtre de placement. */
 export type LayoutPreset = "line" | "arc" | "circle";
 
+/**
+ * Réglages des dispositions prédéfinies ({@link layoutPreset}) ; chacune ne lit
+ * que les siens.
+ */
 export interface ILayoutPresetOptions {
   /** Distance des sources (arc, cercle) ou de la ligne, en m. Défaut : 1,5 m. */
-  distance?: number;
+  readonly distance?: number | undefined;
   /** Ouverture de l'arc, en degrés. Défaut : 120° (de −60° à +60°). */
-  spread?: number;
+  readonly spread?: number | undefined;
   /** Largeur de la ligne, en m. Défaut : deux fois la distance (±45°). */
-  width?: number;
+  readonly width?: number | undefined;
 }
 
 /**
@@ -720,13 +729,13 @@ export type Diffusion = "front" | "matrix" | "all";
 /** Réglages de la diffusion `matrix` (bornés, sinon refus `option`). */
 export interface IMatrixOptions {
   /** Niveau de l'ambiance dans chaque surround, en dB, −60 … 0. Défaut : −6 dB. */
-  levelDb?: number;
+  readonly levelDb?: number | undefined;
   /** Retard vers les latéraux, en ms, 0 … 100. Défaut : 12 ms. */
-  sideDelayMs?: number;
+  readonly sideDelayMs?: number | undefined;
   /** Retard vers les arrières, en ms, 0 … 100. Défaut : 18 ms. */
-  backDelayMs?: number;
+  readonly backDelayMs?: number | undefined;
   /** Coupure du passe-bas de l'ambiance, en Hz, 20 … Nyquist. Défaut : 7 kHz. */
-  lowpassHz?: number;
+  readonly lowpassHz?: number | undefined;
 }
 
 /**
@@ -776,6 +785,7 @@ export interface IPlacementSpec {
   readonly headphones?: HeadphonesRender | undefined;
   /** Sa diffusion (`null` : aucune ; prime sur la place). */
   readonly diffusion: Diffusion | null;
+  /** Les réglages de la diffusion `matrix` ; sans effet pour les autres. */
   readonly matrix?: IMatrixOptions | undefined;
   /**
    * L'envoi LFE de la tranche (D24), en dB : `-Infinity` ou absent, fermé.
@@ -808,9 +818,13 @@ export type StageShape =
 
 /** Les réglages de `matrix`, résolus (défauts posés) et vérifiés. */
 export interface IMatrixSettings {
+  /** Niveau de l'ambiance dans chaque surround, en dB. */
   readonly levelDb: number;
+  /** Retard vers les latéraux, en ms. */
   readonly sideDelayMs: number;
+  /** Retard vers les arrières, en ms. */
   readonly backDelayMs: number;
+  /** Coupure du passe-bas de l'ambiance, en Hz. */
   readonly lowpassHz: number;
 }
 

@@ -22,6 +22,7 @@ export type RecordReason =
   /** Arrêté par `abort()`. */
   | "aborted";
 
+/** Un enregistrement refusé ou perdu. Lire `reason`. */
 export class RecordError extends Error {
   override readonly name = "RecordError";
   constructor(
@@ -40,7 +41,8 @@ export class RecordError extends Error {
  * `refused` est définitive ; toute autre est réessayée.
  */
 export interface IRecordingTarget {
-  put(key: string, bytes: Uint8Array, type: string): Promise<void>;
+  /** Dépose `bytes` sous `key`, du type MIME `type`. */
+  put(key: string, bytes: Uint8Array<ArrayBuffer>, type: string): Promise<void>;
 }
 
 /**
@@ -48,7 +50,9 @@ export interface IRecordingTarget {
  * déposés, redéposé après chacun sous la même clé.
  */
 export interface IRecordingIndex {
+  /** Le nom de l'index sur le support. */
   readonly key: string;
+  /** Son type MIME. */
   readonly type: string;
   /** Un segment de plus, sous `key` ; `date` : l'heure réelle de son début, s'il la faut. */
   add(key: string, segment: IRecordedSegment, date: Date | undefined): void;
@@ -75,7 +79,12 @@ export interface IRecordingLayout {
 
 /** Les noms des objets d'un enregistrement HLS + fMP4, et leur type (RFC 8216 §4 ; `video/iso.segment`, IANA). */
 export const RECORDING_INDEX = "index.m3u8";
+/** Le nom de la section d'initialisation. */
 export const RECORDING_INIT = "init.mp4";
+/**
+ * Le nom du segment n° `sequence` : `000001.m4s`. Au-delà de 999 999, plus de
+ * chiffres.
+ */
 export const segmentKey = (sequence: number): string =>
   `${String(sequence).padStart(6, "0")}.m4s`;
 
@@ -110,6 +119,7 @@ export const hlsLayout = (targetS: number): IRecordingLayout => ({
 export interface IRecorderState {
   /** Segments reçus, et déposés. */
   readonly segments: number;
+  /** Segments déposés. */
   readonly sent: number;
   /** Octets de segments en attente dans la file (l'index, petit, n'y compte pas). */
   readonly queuedBytes: number;
@@ -121,29 +131,35 @@ export interface IRecorderState {
   readonly done: boolean;
 }
 
+/** Réglages de `segmentRecorder` ; tous facultatifs. */
 export interface ISegmentRecorderOptions {
   /** L'organisation ; `hlsLayout(targetS)` par défaut. */
-  readonly layout?: IRecordingLayout;
+  readonly layout?: IRecordingLayout | undefined;
   /**
    * La durée cible de l'organisation par défaut : le `segmentSeconds` du
    * découpage ; 6 par défaut. Elle ne change jamais (RFC 8216 §6.2.1).
    */
-  readonly targetS?: number;
+  readonly targetS?: number | undefined;
   /** Octets de segments en attente au plus ; 64 Mio par défaut. Au-delà : `queue-full`. */
-  readonly maxQueueBytes?: number;
+  readonly maxQueueBytes?: number | undefined;
   /** L'heure réelle du début : donnée à l'index avec le premier segment. */
-  readonly startedAt?: Date;
+  readonly startedAt?: Date | undefined;
   /** Premier délai avant de réessayer, doublé à chaque échec ; 1 000 ms. */
-  readonly retryMs?: number;
+  readonly retryMs?: number | undefined;
   /** Délai maximal entre deux essais ; 30 000 ms. */
-  readonly maxRetryMs?: number;
+  readonly maxRetryMs?: number | undefined;
   /** L'état, à chaque changement. */
-  readonly onState?: (state: IRecorderState) => void;
+  readonly onState?: ((state: IRecorderState) => void) | undefined;
   /** L'attente entre deux essais (tests : une horloge simulée). */
-  readonly wait?: (ms: number) => Promise<void>;
+  readonly wait?: ((ms: number) => Promise<void>) | undefined;
 }
 
+/**
+ * L'enregistreur : une cible de segments à donner à `createMp4Capture`, qui les
+ * dépose et réessaie seule.
+ */
 export interface ISegmentRecorder extends ISegmentSink {
+  /** Où en est le dépôt. */
   readonly state: IRecorderState;
   /** Arrête tout : la file est abandonnée, `close` et `segment` rejettent (`aborted`). */
   abort(): void;
@@ -154,8 +170,8 @@ interface IJob {
   readonly kind: 0 | 1 | 2;
   readonly key: string;
   readonly type: string;
-  /** L'index : rendu à son premier essai, puis figé (`null` avant). */
-  bytes: Uint8Array | null;
+  /** Ses octets ; l'index : lui-même, rendu à son premier essai, puis figé. */
+  body: Uint8Array<ArrayBuffer> | IRecordingIndex;
   /** Pour l'index : tout est-il fini ? */
   readonly ended: boolean;
 }
@@ -228,7 +244,7 @@ export function segmentRecorder(
       kind: INDEX,
       key: index.key,
       type: index.type,
-      bytes: null,
+      body: index,
       ended,
     });
   };
@@ -239,9 +255,9 @@ export function segmentRecorder(
     for (let job = queue.at(head); job !== undefined; job = queue.at(head)) {
       if (failed() !== null) return;
       // L'index se rend ici, une fois : il ne nomme que ce qui le précède.
-      const bytes = (job.bytes ??= encoder.encode(
-        (index as IRecordingIndex).render(job.ended),
-      ));
+      if ("render" in job.body)
+        job.body = encoder.encode(job.body.render(job.ended));
+      const bytes = job.body;
       try {
         await target.put(job.key, bytes, job.type);
       } catch (e) {
@@ -295,7 +311,7 @@ export function segmentRecorder(
           kind: INIT,
           key: layout.init.key,
           type: layout.init.type,
-          bytes: segment.bytes,
+          body: segment.bytes,
           ended: false,
         });
       else {
@@ -305,7 +321,7 @@ export function segmentRecorder(
           kind: MEDIA,
           key,
           type: layout.segmentType,
-          bytes: segment.bytes,
+          body: segment.bytes,
           ended: false,
         });
         if (index !== null) {

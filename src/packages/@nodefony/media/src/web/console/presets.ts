@@ -8,23 +8,35 @@ import type { ILoudness } from "../../model/types";
 import { TARGET_LUFS } from "../../model/loudness";
 import { clampDb } from "../../model/units";
 
+/**
+ * Le gain le plus bas du réglage de volume d'un lecteur, en dB (plus bas :
+ * coupé, `-Infinity`).
+ */
 export const GAIN_MIN_DB = -24;
+/** Le gain le plus haut du réglage de volume d'un lecteur, en dB. */
 export const GAIN_MAX_DB = 6;
+/** Le pas du réglage de volume d'un lecteur, en dB. */
 export const GAIN_STEP_DB = 1;
 
+/** Les réglages d'un `DynamicsCompressorNode`, et sa correction de niveau. */
 export interface ICompressorPreset {
-  threshold: number;
-  knee: number;
-  ratio: number;
-  attack: number;
-  release: number;
+  /** Seuil, en dB. */
+  readonly threshold: number;
+  /** Largeur du coude, en dB. */
+  readonly knee: number;
+  /** Taux : dB d'entrée par dB de sortie au-dessus du seuil. */
+  readonly ratio: number;
+  /** Attaque, en s. */
+  readonly attack: number;
+  /** Retour, en s. */
+  readonly release: number;
   /**
    * Correction après le compresseur, en dB. Le `DynamicsCompressorNode`
    * applique SON gain de rattrapage, non réglable (Web Audio API §1.19.4,
    * « makeup gain ») : cette valeur ramène les passages forts sous leur
    * niveau d'origine.
    */
-  trimDb: number;
+  readonly trimDb: number;
 }
 
 /**
@@ -36,7 +48,7 @@ export interface ICompressorPreset {
  * qui est fort perd jusqu'à 17 dB : 50 dB d'écart en entrée, 30 en sortie.
  */
 export const NIGHT_MODE: Readonly<ICompressorPreset> = Object.freeze({
-  // Durci après écoute (DT 770 : « […] ») :
+  // Durci après écoute (casque DT 770 : aucune différence audible) :
   // le son télé est déjà compressé, il faut un vrai écrasement pour l'entendre.
   threshold: -42,
   knee: 6,
@@ -46,17 +58,20 @@ export const NIGHT_MODE: Readonly<ICompressorPreset> = Object.freeze({
   trimDb: 0,
 });
 
+/** Les réglages de l'effet dialogue : le centre monte, les côtés baissent. */
 export interface IDialoguePreset {
   /** Gain du CENTRE (M = ½(G + D)), où la diffusion stéréo place les voix. */
-  midDb: number;
+  readonly midDb: number;
   /** Gain des CÔTÉS (S = ½(G − D)) : ambiance, musique large. */
-  sideDb: number;
+  readonly sideDb: number;
   /** Bosse de présence sur le centre seul (consonnes) : fréquence, Q, gain. */
-  presenceHz: number;
-  presenceQ: number;
-  presenceDb: number;
+  readonly presenceHz: number;
+  /** Facteur de qualité de la bosse de présence. */
+  readonly presenceQ: number;
+  /** Gain de la bosse de présence, en dB. */
+  readonly presenceDb: number;
   /** Correction au fader : la bosse ne doit pas faire écrêter. */
-  trimDb: number;
+  readonly trimDb: number;
 }
 
 /**
@@ -77,20 +92,28 @@ export const DIALOGUE: Readonly<IDialoguePreset> = Object.freeze({
 /** Coupe-bas : passe-haut du 2ᵉ ordre (12 dB/octave), Butterworth. */
 export const LOW_CUT = Object.freeze({ hz: 180, q: Math.SQRT1_2 });
 
+/** Les réglages de l'égalisation d'intensité entre programmes. */
 export interface INormalizerPreset {
-  targetLufs: number;
-  maxBoostDb: number;
-  maxCutDb: number;
+  /** Intensité visée, en LUFS. */
+  readonly targetLufs: number;
+  /** Correction la plus forte vers le haut, en dB (> 0). */
+  readonly maxBoostDb: number;
+  /** Correction la plus forte vers le bas, en dB (< 0). */
+  readonly maxCutDb: number;
   /** La correction ne pousse jamais la crête mesurée au-delà, en dBFS. */
-  ceilingDbfs: number;
+  readonly ceilingDbfs: number;
   /** Blocs de 100 ms à attendre avant de corriger (3 s : une « short-term » pleine). */
-  minBlocks: number;
+  readonly minBlocks: number;
   /** En deçà de cet écart, on ne touche à rien (pas de pompage). */
-  stepDb: number;
+  readonly stepDb: number;
   /** Constante de temps de la correction, en s : lente, inaudible. */
-  tauS: number;
+  readonly tauS: number;
 }
 
+/**
+ * L'égalisation d'intensité de la lib : vers −23 LUFS, de −12 à +9 dB, crête à
+ * −1 dBFS au plus.
+ */
 export const NORMALIZER: Readonly<INormalizerPreset> = Object.freeze({
   targetLufs: TARGET_LUFS,
   maxBoostDb: 9,
@@ -131,15 +154,24 @@ export function normalizerGain(
 
 /** Les réglages de la tranche — ce qui se retient d'une visite à l'autre. */
 export interface IStripSettings {
+  /** Voix en avant ({@link IDialoguePreset}). */
   dialogue: boolean;
+  /** Mode nuit : la dynamique est réduite. */
   night: boolean;
+  /** Coupe-bas. */
   lowCut: boolean;
+  /** Les deux côtés sommés. */
   mono: boolean;
+  /** Égalisation d'intensité entre programmes. */
   normalize: boolean;
   /** Fader, en dB ; `-Infinity` = coupé. */
   gainDb: number;
 }
 
+/**
+ * Les réglages qui ne changent rien au son : le point de départ, et le bouton «
+ * tout remettre ».
+ */
 export const NEUTRAL_SETTINGS: Readonly<IStripSettings> = Object.freeze({
   dialogue: false,
   night: false,
@@ -149,6 +181,10 @@ export const NEUTRAL_SETTINGS: Readonly<IStripSettings> = Object.freeze({
   gainDb: 0,
 });
 
+/**
+ * Borne un gain de lecteur, en dB, entre {@link GAIN_MIN_DB} et {@link
+ * GAIN_MAX_DB} ; `-Infinity` (coupé) reste permis, tout autre non-fini rend 0.
+ */
 export const clampGainDb = (db: number): number =>
   clampDb(db, GAIN_MIN_DB, GAIN_MAX_DB);
 

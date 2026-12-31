@@ -32,6 +32,7 @@ export const judgeAvSync = (offsetMs: number): AvVerdict =>
       ? "audio-late"
       : "in";
 
+/** Le calage d'une sortie : ce qu'on pose, ce qu'il reste. */
 export interface IAvSync {
   /** Le retard à poser sur le son de la sortie (ms, entier, 0 … {@link SYNC_DELAY_MAX_MS}). */
   readonly delayMs: number;

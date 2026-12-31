@@ -2065,7 +2065,7 @@ describe("player — adaptateur natif", () => {
     const e = createNativeEngine(asVideo(v), h);
     e.load({
       url: "/vod.m3u8",
-      startAt: 90,
+      startS: 90,
       entry: false,
       audioLang: null,
       level: null,
@@ -2107,7 +2107,7 @@ describe("player — adaptateur natif", () => {
     const e = createNativeEngine(asVideo(v), h);
     e.load({
       url: "/vod.m3u8",
-      startAt: 30,
+      startS: 30,
       entry: false,
       audioLang: null,
       level: null,
@@ -2121,7 +2121,7 @@ describe("player — adaptateur natif", () => {
     v.fire("error");
     e.load({
       url: "/vod.m3u8",
-      startAt: -1,
+      startS: -1,
       entry: false,
       audioLang: null,
       level: null,

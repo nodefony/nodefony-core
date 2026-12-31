@@ -14,6 +14,7 @@ import { createNativeEngine } from "./native";
 
 /** Le module des sous-titres d'un fichier, chargé à la demande. */
 export interface IFileTextModule {
+  /** Lit les sous-titres du fichier `url` et les pose sur `video`. */
   readFileTexts(
     video: HTMLVideoElement,
     url: string,
@@ -21,13 +22,18 @@ export interface IFileTextModule {
   ): IFileText;
 }
 
+/** Réglages du moteur de fichiers. */
 export interface IFileEngineOptions {
   /** Lire les sous-titres du fichier ; `true` par défaut. */
-  readonly texts?: boolean;
+  readonly texts?: boolean | undefined;
   /** Charger le module des sous-titres autrement (tests) ; `import("../fileText")` par défaut. */
-  readonly loadTexts?: () => Promise<IFileTextModule>;
+  readonly loadTexts?: (() => Promise<IFileTextModule>) | undefined;
 }
 
+/**
+ * Le moteur des fichiers (`src` de la `<video>`) et de leurs sous-titres.
+ * `createPlayer` le choisit pour une source qui n'est pas du HLS.
+ */
 export function createFileEngine(
   video: HTMLVideoElement,
   host: IEngineHost,

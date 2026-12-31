@@ -10,20 +10,21 @@ export interface IMediaLiveEnd {
    *   relancé aussitôt, sans compter d'échec ;
    * - `refused` : définitif (accès refusé, source absente) ; abandonné.
    */
-  readonly outcome?: "failed" | "restart" | "refused";
+  readonly outcome?: "failed" | "restart" | "refused" | undefined;
   /** Pour le SPECTATEUR, si le direct est abandonné : ni chemin, ni adresse interne. */
-  readonly reason?: string;
+  readonly reason?: string | undefined;
   /** Pour le JOURNAL seulement (dernières lignes de l'encodeur, erreur). */
   readonly detail?: unknown;
   /**
    * `failed` : attente avant la relance, à la place de `restartDelayMs`. `0`
    * quand le producteur sait qu'il n'y a rien à attendre de la source.
    */
-  readonly delayMs?: number;
+  readonly delayMs?: number | undefined;
 }
 
 /** Un lancement, vu par le producteur. */
 export interface IMediaLiveRun {
+  /** Le direct à produire. */
   readonly id: string;
   /** 1 au premier lancement, puis 2, 3… */
   readonly attempt: number;
@@ -116,9 +117,10 @@ export type MediaLiveEvent = { readonly format?: string } & (
   | {
       readonly type: "full";
       readonly group: string | null;
+      /** Un nombre de directs. */
       readonly max: number;
     }
-  /** Le premier segment est là, `ms` après le lancement. */
+  /** Le premier segment est là, `ms` millisecondes après le lancement. */
   | { readonly type: "ready"; readonly ms: number }
   /** Un lancement a fini ; `failures` : échecs de suite, celui-ci compris. */
   | {
@@ -144,26 +146,29 @@ export interface IMediaLiveGroup extends Partial<
     id: string,
   ): Promise<IMediaLiveProducer | null> | IMediaLiveProducer | null;
   /** Directs de CE groupe à la fois, en plus de la limite globale. */
-  readonly maxLives?: number;
+  readonly maxLives?: number | undefined;
   /**
    * Un spectateur (`viewer`) ne regarde qu'un direct à la fois parmi les
    * groupes qui le disent : en ouvrir un ferme aussitôt celui qu'il quitte, si
    * personne d'autre n'y est. `false` par défaut (un mur d'images en ouvre plusieurs).
    */
-  readonly oneLivePerViewer?: boolean;
+  readonly oneLivePerViewer?: boolean | undefined;
   /**
    * Un groupe déjà déclaré dont celui-ci fait partie : ses directs comptent
    * aussi dans la limite de l'autre (« deux en tout, dont un ré-encodé »).
    */
-  readonly within?: string;
+  readonly within?: string | undefined;
 }
 
 /** L'état d'un direct ouvert. */
 export interface IMediaLiveStatus {
+  /** Son groupe. */
   readonly group: string;
+  /** Son identifiant dans le groupe. */
   readonly id: string;
   /** `opening` : pas encore de segment ; `live` ; `restarting` : entre deux lancements. */
   readonly state: "opening" | "live" | "restarting";
+  /** Spectateurs comptés, présents ou en délai de grâce. */
   readonly viewers: number;
   /** Ceux qui ont demandé quelque chose depuis moins de `freshMs`. */
   readonly present: number;
@@ -184,13 +189,19 @@ export interface IMediaLiveProgress {
   readonly stage: "waiting" | "opening" | "buffering";
   /** La dernière étape dite par le producteur (`run.step`). */
   readonly step: string | null;
+  /** Segments prêts. */
   readonly segments: number;
+  /** Segments exigés par ce lecteur. */
   readonly need: number;
-  /** Depuis le début de l'attente. */
+  /** Durée de l'attente jusqu'ici, en ms. */
   readonly ms: number;
 }
 
+/** Qui ouvre, et à quelles conditions. */
 export interface IMediaLiveOpenOptions {
+  /**
+   * L'identifiant du spectateur ; absent : il ne compte pas dans la présence.
+   */
   readonly viewer?: string | undefined;
   /** Un second format du producteur ; absent : la sortie principale. */
   readonly format?: string | undefined;
@@ -218,6 +229,10 @@ export type IMediaLiveOpening =
       readonly full?: { readonly group: string | null; readonly max: number };
     };
 
+/**
+ * Le service du direct : des groupes de directs partagés, ouverts à la première
+ * demande et fermés quand plus personne ne regarde.
+ */
 export interface IMediaLive {
   /** Déclare un groupe, une fois, au démarrage. */
   register(group: string, options: IMediaLiveGroup): void;
@@ -263,6 +278,7 @@ export interface IMediaLive {
 
 /** L'horloge du service : remplaçable, les minuteurs se rendent. */
 export interface IMediaClock {
+  /** Maintenant, en ms. */
   now(): number;
   /** Une fois, dans `ms` ; rend de quoi l'annuler. */
   after(ms: number, run: () => void): () => void;

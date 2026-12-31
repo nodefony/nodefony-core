@@ -15,6 +15,7 @@ import type { IFrameFeed } from "../engine/frames";
 export type ScreenReason =
   "unsupported" | "blocked" | "duplicate" | "unknown" | "closed";
 
+/** Un refus d'une sortie vers un écran. Lire `reason`, jamais le message. */
 export class ScreenError extends Error {
   override readonly name = "ScreenError";
   /** Le code seul est du contrat. */
@@ -49,25 +50,41 @@ export type ScreenImage =
 
 /** Un écran (W3C Window Management §3.4, `ScreenDetailed`). */
 export interface IScreenDetailed {
+  /** Nom de l'écran, donné par le système. */
   readonly label: string;
+  /** Bord gauche, en px CSS, depuis l'origine commune des écrans. */
   readonly left: number;
+  /** Bord haut, en px CSS, depuis l'origine commune des écrans. */
   readonly top: number;
+  /** Largeur, en px CSS. */
   readonly width: number;
+  /** Hauteur, en px CSS. */
   readonly height: number;
+  /** Bord gauche de la zone libre (sans barre du système), en px CSS. */
   readonly availLeft: number;
+  /** Bord haut de la zone libre, en px CSS. */
   readonly availTop: number;
+  /** Largeur de la zone libre, en px CSS. */
   readonly availWidth: number;
+  /** Hauteur de la zone libre, en px CSS. */
   readonly availHeight: number;
+  /** L'écran principal du système. */
   readonly isPrimary: boolean;
+  /** Intégré à la machine. */
   readonly isInternal: boolean;
+  /** Pixels physiques par px CSS. */
   readonly devicePixelRatio: number;
 }
 
 /** La liste des écrans (W3C Window Management §3.3, `ScreenDetails`). */
 export interface IScreenDetails {
+  /** Tous les écrans. */
   readonly screens: readonly IScreenDetailed[];
+  /** Celui de la page. */
   readonly currentScreen: IScreenDetailed;
+  /** Un écran a été branché ou débranché. */
   addEventListener(type: "screenschange", listener: () => void): void;
+  /** Cesse d'écouter. */
   removeEventListener(type: "screenschange", listener: () => void): void;
 }
 
@@ -76,12 +93,15 @@ export interface IScreenDetails {
  * `<audio>`, lire les écrans. C'est `window` ; un test en donne un faux.
  */
 export interface IScreensHost {
+  /** `window.open` ; `null` : fenêtre bloquée. */
   open(url?: string, target?: string, features?: string): Window | null;
+  /** Le document où fabriquer un `<audio>`. */
   readonly document: Document;
   /** W3C Window Management §3.2.1 ; absent hors de Chromium. */
   getScreenDetails?(): Promise<IScreenDetails>;
   /** Le départ de la page de la régie (rechargée, quittée) : ses écrans se ferment avec elle. */
   addEventListener(type: "pagehide", listener: () => void): void;
+  /** Cesse d'écouter. */
   removeEventListener(type: "pagehide", listener: () => void): void;
 }
 
@@ -92,12 +112,19 @@ export interface IScreenInfo {
    * `nom@gauche,haut,largeur×hauteur`. L'API ne donne aucun identifiant.
    */
   readonly id: string;
+  /** Nom de l'écran, donné par le système. */
   readonly label: string;
+  /** Bord gauche, en px CSS, depuis l'origine commune des écrans. */
   readonly left: number;
+  /** Bord haut, en px CSS, depuis l'origine commune des écrans. */
   readonly top: number;
+  /** Largeur, en px CSS. */
   readonly width: number;
+  /** Hauteur, en px CSS. */
   readonly height: number;
+  /** L'écran principal du système. */
   readonly isPrimary: boolean;
+  /** Intégré à la machine. */
   readonly isInternal: boolean;
   /** L'écran où se trouve la page de la régie. */
   readonly current: boolean;
@@ -111,11 +138,15 @@ export interface IScreenInfo {
  * n'importe pas la console.
  */
 export interface IScreenSound {
+  /** L'identifiant de la sortie de la console. */
   readonly id: string;
   /** Vrai : des canaux de la carte, calés à l'échantillon ; faux : un flux. */
   readonly aligned: boolean;
+  /** Le flux à jouer sur l'écran ; `null` : des canaux de la carte. */
   readonly stream: MediaStream | null;
+  /** Le retard en place, en ms. */
   readonly delayMs: number;
+  /** Change le retard, en ms : le calage passe par lui. */
   delay(ms: number): void;
 }
 

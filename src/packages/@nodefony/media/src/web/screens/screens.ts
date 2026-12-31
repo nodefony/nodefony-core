@@ -46,6 +46,7 @@ import type {
  */
 export type ScreenSoundRoute = "card" | "screen" | "app";
 
+/** Le son à envoyer avec l'image d'un écran. */
 export interface IScreenSoundSpec {
   /** La sortie de la console qui porte le son (`console.addOutput`). */
   readonly output: IScreenSound;
@@ -53,13 +54,16 @@ export interface IScreenSoundSpec {
    * L'appareil audio de l'écran (`deviceId` d'`enumerateDevices`). Sans
    * lui, une sortie en flux est laissée à l'application (`app`).
    */
-  readonly sinkId?: string;
+  readonly sinkId?: string | undefined;
 }
 
 /** Le son d'une sortie, tel qu'il est branché. */
 export interface IScreenSoundState {
+  /** La sortie de la console. */
   readonly output: IScreenSound;
+  /** Par où il passe. */
   readonly route: ScreenSoundRoute;
+  /** L'appareil demandé ; `null` : aucun. */
   readonly sinkId: string | null;
   /** Calé à l'échantillon sur la salle (`card` seulement). */
   readonly aligned: boolean;
@@ -67,18 +71,23 @@ export interface IScreenSoundState {
   readonly error: string | null;
 }
 
+/** Une sortie image + son à ouvrir ({@link IScreens.output}). */
 export interface IScreenOutputSpec {
+  /** Identifiant, unique parmi les sorties ouvertes. */
   readonly id: string;
-  readonly label?: string;
+  /** Titre de la fenêtre ; à défaut, l'identifiant. */
+  readonly label?: string | undefined;
   /** L'écran visé (`screens.list`) ; absent : la fenêtre s'ouvre où le navigateur veut, avec la consigne. */
-  readonly screen?: IScreenInfo;
+  readonly screen?: IScreenInfo | undefined;
   /** L'image ; `null` : noir (une sortie ouverte d'avance). */
   readonly image: ScreenImage | null;
-  readonly sound?: IScreenSoundSpec;
+  /** Le son qui l'accompagne ; absent : image seule. */
+  readonly sound?: IScreenSoundSpec | undefined;
 }
 
 /** Une sortie image + son vers un écran. */
 export interface IScreenOutput extends IScreenWindow {
+  /** L'image montrée ; `null` : noir, ou une mosaïque. */
   readonly image: ScreenImage | null;
   /** Par où passe l'image : `stream` (aucun dessin de la lib), `canvas` ou `element`. */
   readonly via: "canvas" | "stream" | "element" | null;
@@ -95,6 +104,7 @@ export interface IScreenOutput extends IScreenWindow {
    * à une image ; la mosaïque rendue ici est alors `closed`.
    */
   showMosaic(spec: IMosaicSpec): IMosaic;
+  /** Le son tel qu'il est branché ; `null` : aucun. */
   readonly sound: IScreenSoundState | null;
   /**
    * Branche, change ou retire (`null`) le son de la sortie.
@@ -118,29 +128,41 @@ export interface IScreenOutput extends IScreenWindow {
   readonly sync: IAvSync | null;
 }
 
+/** Une case d'une mosaïque. */
 export interface IMultiviewTile {
+  /** Celui de `setTile`, `tally` et `removeTile`. */
   readonly id: string;
+  /** Le libellé écrit sur la case. */
   readonly label: string;
+  /** L'image ; `null` : case noire. */
   readonly image: ScreenImage | null;
 }
 
+/** Une mosaïque à montrer. */
 export interface IMosaicSpec {
+  /** Les cases, dans l'ordre. */
   readonly tiles: readonly IMultiviewTile[];
   /** Colonnes de la mosaïque ; par défaut la plus petite grille carrée. */
-  readonly columns?: number;
+  readonly columns?: number | undefined;
 }
 
+/** Une fenêtre de mosaïque à ouvrir ({@link IScreens.multiview}). */
 export interface IMultiviewSpec extends IMosaicSpec {
+  /** Identifiant, unique parmi les sorties ouvertes. */
   readonly id: string;
-  readonly label?: string;
-  readonly screen?: IScreenInfo;
+  /** Titre de la fenêtre ; à défaut, l'identifiant. */
+  readonly label?: string | undefined;
+  /** L'écran visé (`screens.list`) ; absent : où le navigateur veut. */
+  readonly screen?: IScreenInfo | undefined;
 }
 
 /** Les cases d'une mosaïque. */
 export interface IMosaic {
+  /** Les identifiants des cases, dans l'ordre. */
   readonly tiles: readonly string[];
   /** Pose ou remplace une case (elle garde sa place). */
   setTile(tile: IMultiviewTile): void;
+  /** Retire une case ; sans effet si elle est absente. */
   removeTile(id: string): void;
   /** Le témoin d'une case : un cadre rouge (antenne) ou vert (prêt) — une classe posée sur la case. Changé sur un geste, jamais par image. */
   tally(id: string, tally: ScreenTally): void;
@@ -151,11 +173,12 @@ export interface IMosaic {
 /** Une fenêtre qui n'est que mosaïque : plusieurs images dans UNE fenêtre. */
 export interface IMultiview extends IScreenWindow, IMosaic {}
 
+/** Réglages de {@link openScreens}. */
 export interface IScreensOptions {
   /** `window` par défaut. */
-  readonly host?: IScreensHost;
+  readonly host?: IScreensHost | undefined;
   /** Les textes de la consigne affichée dans une fenêtre. */
-  readonly texts?: Partial<IScreenTexts>;
+  readonly texts?: Partial<IScreenTexts> | undefined;
 }
 
 /**
@@ -165,19 +188,25 @@ export interface IScreensOptions {
  */
 export type PlacementFault = "unsupported" | "denied" | null;
 
+/** Les écrans de la machine et les sorties ouvertes dessus. */
 export interface IScreens {
   /** La lib ouvre-t-elle chaque fenêtre SUR son écran ? */
   readonly placement: boolean;
+  /** Pourquoi `placement` est faux. */
   readonly placementFault: PlacementFault;
   /** Les écrans, à jour (vide sans placement) ; un tableau neuf à chaque changement. */
   readonly list: readonly IScreenInfo[];
   /** Les sorties ouvertes, multiviews compris. */
   readonly outputs: readonly IScreenWindow[];
   /**
+   * Ouvre une fenêtre d'image, avec son son. À appeler dans un geste.
+   *
    * @throws ScreenError `duplicate`, `blocked`, `unsupported`, `closed`
    */
   output(spec: IScreenOutputSpec): IScreenOutput;
   /**
+   * Ouvre une fenêtre de mosaïque. À appeler dans un geste.
+   *
    * @throws ScreenError `duplicate`, `blocked`, `unsupported`, `closed`
    */
   multiview(spec: IMultiviewSpec): IMultiview;
@@ -564,7 +593,9 @@ export async function openScreens(
 
 /** Ce que {@link followPreview} lit du mélangeur d'images (`IMixer`, par sa forme). */
 export interface IPreviewSource {
+  /** `preview` : la source prête à passer ; `null` : aucune. */
   readonly state: { readonly preview: string | null };
+  /** Prévenu quand l'état change ; rend de quoi se désabonner. */
   on(
     type: "state",
     listener: (state: { readonly preview: string | null }) => void,

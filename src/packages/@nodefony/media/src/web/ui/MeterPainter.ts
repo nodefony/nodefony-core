@@ -17,22 +17,29 @@ import {
 
 /** Échelle du spectre : les bandes d'un programme vivent bien sous sa crête. */
 export const SPECTRUM_TOP_DB = -12;
+/** Le bas de l'échelle du barre-graphe, en dBFS. */
 export const SPECTRUM_FLOOR_DB = -72;
 
+/** Les couleurs CSS et la police du vumètre et du barre-graphe. */
 export interface IMeterTheme {
-  ok: string;
-  warn: string;
-  bad: string;
+  /** Vumètre jusqu'à −18 dBFS. */
+  readonly ok: string;
+  /** Vumètre de −18 à −9 dBFS. */
+  readonly warn: string;
+  /** Vumètre au-delà de −9 dBFS. */
+  readonly bad: string;
   /** Teinte unique des bandes (une grandeur, donc une seule couleur). */
-  band: string;
+  readonly band: string;
   /** Segment éteint. */
-  off: string;
+  readonly off: string;
   /** Trait de maintien de crête. */
-  hold: string;
+  readonly hold: string;
   /** Étiquettes et graduations. */
-  text: string;
-  grid: string;
-  font: string;
+  readonly text: string;
+  /** Lignes de l'échelle. */
+  readonly grid: string;
+  /** Famille de police CSS, sans taille. */
+  readonly font: string;
 }
 
 /** Ce qu'une image affiche. Les tableaux sont ceux de l'appelant, jamais copiés. */
@@ -45,21 +52,29 @@ export interface IMeterFrame {
   peakHold: Float32Array;
   /** Niveau des bandes, en dBFS. */
   bands: Float32Array;
+  /** Crête maintenue des bandes, en dBFS. */
   bandHold: Float32Array;
 }
 
+/** Ce que dessine le peintre. */
 export interface IMeterPainterOptions {
-  layout: IBandLayout;
-  theme: IMeterTheme;
+  /** Les bandes : celles de la mesure (`IMeterFeed.layout`). */
+  readonly layout: IBandLayout;
+  /** Couleurs et police. */
+  readonly theme: IMeterTheme;
   /** Mini (barre du lecteur) : ni échelle ni étiquettes, pas de vumètre G/D. */
-  mini?: boolean;
+  readonly mini?: boolean | undefined;
   /** Hauteur d'un segment, en px CSS (0 : barres pleines). */
-  segmentPx?: number;
+  readonly segmentPx?: number | undefined;
 }
 
+/** Le dessin du vumètre et du barre-graphe d'un lecteur sur un canvas. */
 export interface IMeterPainter {
   /** À rappeler quand la taille CSS du canvas change. Rend `false` si le canvas est sans surface. */
   resize(): boolean;
+  /**
+   * Peint une image. Sans effet tant que `resize` n'a pas trouvé de surface.
+   */
   draw(frame: IMeterFrame): void;
   /** Décor seul (rien ne joue). */
   clear(): void;
@@ -83,6 +98,10 @@ interface IGeometry {
 const LEVEL_MARKS = [0, -9, -18, -30, -40, -50, -60];
 const SPECTRUM_MARKS = [-12, -24, -36, -48, -60, -72];
 
+/**
+ * Prépare le dessin ; `null` : pas de canvas 2D ici. Appeler `resize()` avant
+ * la première image, puis `draw` depuis `IMeterFeed.subscribe`.
+ */
 export function createMeterPainter(
   canvas: HTMLCanvasElement,
   options: IMeterPainterOptions,

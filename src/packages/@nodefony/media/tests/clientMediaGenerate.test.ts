@@ -547,7 +547,7 @@ describe("media/generate — le blip de l'amorce (D19 5)", () => {
 
   it("44,1 kHz : 1 764 échantillons ; 50 i/s : 960 ; crête au choix", () => {
     expect(blip({ sampleRate: 44_100 }).length).toBe(1764);
-    expect(blip({ sampleRate: 48_000, rate: 50 }).length).toBe(960);
+    expect(blip({ sampleRate: 48_000, fps: 50 }).length).toBe(960);
     expect(peak(blip({ sampleRate: 48_000, crest: 0.1 }))).toBeCloseTo(0.1, 6);
   });
 
@@ -558,7 +558,7 @@ describe("media/generate — le blip de l'amorce (D19 5)", () => {
   it("refuse un réglage hors bornes", () => {
     expect(() => blip({ sampleRate: 100 })).toThrow(GenerateError);
     expect(() => blip({ sampleRate: 48_000, crest: 2 })).toThrow(GenerateError);
-    expect(() => blip({ sampleRate: 48_000, rate: 0 })).toThrow(GenerateError);
+    expect(() => blip({ sampleRate: 48_000, fps: 0 })).toThrow(GenerateError);
   });
 });
 

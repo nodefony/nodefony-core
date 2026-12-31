@@ -232,8 +232,14 @@ const ownSettings = (options: IMediaLiveGroup): Record<string, unknown> =>
     ),
   );
 
+/**
+ * Le service du direct, injectable : voir {@link IMediaLive}. Déclarer ses
+ * groupes au démarrage (`register`), puis répondre depuis un contrôleur
+ * (`respond`).
+ */
 @injectable()
 export class MediaLiveService extends Service implements IMediaLive {
+  /** Le module d'accueil : sa clé `live` configure le service. */
   readonly module: Module;
   /** Remplaçable par une sous-classe (tests). */
   protected readonly clock: IMediaClock = SYSTEM_CLOCK;

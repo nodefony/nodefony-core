@@ -22,7 +22,7 @@ const COMPILE = LIFE;
  * le verrait, et l'import casserait chez celui qui n'a pas ces globales
  * (un serveur sans DOM, un worker, un navigateur sans Node).
  *
- * Six gardes, chacune avec son cas TÉMOIN (elle doit savoir échouer) :
+ * Huit gardes, chacune avec son cas TÉMOIN (elle doit savoir échouer) :
  *  1. les sources compilent avec ECMAScript seul ;
  *  2. le programme n'a CHARGÉ que ces sources et les `lib.es*.d.ts` — une
  *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
@@ -32,7 +32,9 @@ const COMPILE = LIFE;
  *     `web/spatial/ui`, `web/player`, `web/player/element`) se CHARGENT sans
  *     DOM : elles n'y touchent qu'à l'appel ;
  *  6. toute la lib compile sous les options du paquet de destination, plus
- *     strictes que celles d'une application.
+ *     strictes que celles d'une application ;
+ *  7. rien de `@internal` ne reste cité dans les `.d.ts` publiés ;
+ *  8. un seul `new AudioContext`, et les constantes écrites deux fois restent égales.
  */
 const MEDIA = path.join(import.meta.dirname, "../src");
 const ISOMORPHIC = [
@@ -340,7 +342,7 @@ const ZONES: {
     inside: ["server", "format"],
   },
   {
-    // Les services Nodefony (MIGRATION § 2 bis) : la SEULE zone qui tire le
+    // Les services Nodefony (ADR média, D29) : la SEULE zone qui tire le
     // framework (`nodefony`, jamais `nodefony/client`) et zod (le schéma de
     // configuration). De la lib, deux entrées publiques, par leur `index` :
     // au départ, ces chemins deviennent le nom public du paquet.
@@ -381,6 +383,11 @@ const ZONES: {
     inside: ["web/capture", "format/mp4", "format/core"],
     packages: {
       "../engine/worklets/loadWorklet": "web/capture/capture.ts",
+      // Les globales du fil audio, vérifiées au chargement du processeur.
+      "../engine/worklets/scope": [
+        "web/capture/capture.processor.ts",
+        "web/capture/capture.worklet.ts",
+      ],
       // L'horloge du graphe (un calcul sur `getOutputTimestamp`), partagée
       // avec le pont du son du direct.
       "../engine/clock": "web/capture/capture.ts",
@@ -424,6 +431,10 @@ const ZONES: {
     inside: ["web/container", "format/mp4", "format/core", "model"],
     packages: {
       "../engine/worklets/loadWorklet": "web/container/source.ts",
+      "../engine/worklets/scope": [
+        "web/container/container.processor.ts",
+        "web/container/container.worklet.ts",
+      ],
       // L'horloge du graphe : le direct, et l'image d'un fichier sur son son.
       "../engine/clock": ["web/container/live.ts", "web/container/source.ts"],
       // Le seul TYPE d'une source du mélangeur (effacé à la compilation).
@@ -1193,5 +1204,103 @@ describe("lib média — la cause d'une erreur se lit dans `reason`", () => {
          class Watchdog { fault() { return "stalled"; } }`,
       ),
     ).toEqual(["t.ts : A", "t.ts : B", "t.ts : C"]);
+  });
+});
+
+/** Où `new AudioContext` est écrit, commentaires et chaînes exclus. */
+function contextsMade(file: string, text: string): string[] {
+  const found: string[] = [];
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isNewExpression(node) &&
+      /(^|\.)(webkit)?AudioContext$/.test(node.expression.getText(source))
+    )
+      found.push(file);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** La valeur d'une constante numérique de premier niveau, ou `null`. */
+function constantOf(text: string, name: string): number | null {
+  const m = new RegExp(`^(?:export )?const ${name} = ([\\d_.]+);`, "m").exec(
+    text,
+  );
+  return m?.[1] === undefined ? null : Number(m[1].replaceAll("_", ""));
+}
+
+/**
+ * Écrites deux fois exprès : un Worker, un processeur audio ou une entrée à part
+ * ne peut pas tirer le fichier de l'autre sans en porter le poids.
+ */
+const TWINS: readonly (readonly (readonly [file: string, name: string])[])[] = [
+  [
+    ["web/engine/frames.ts", "JUMP_S"],
+    ["web/capture/capture.ts", "JUMP_S"],
+    ["web/container/liveVideo.ts", "JUMP_S"],
+  ],
+  [
+    ["web/engine/frames.ts", "SANE_CLOCK_MS"],
+    ["web/capture/capture.ts", "SANE_CLOCK_MS"],
+    ["web/container/live.ts", "SANE_CLOCK_MS"],
+  ],
+  [
+    ["web/mixer/core.ts", "WARM_MS"],
+    ["web/mixer/mixer.ts", "WARM_MS"],
+  ],
+  [
+    ["web/ui/LevelFeed.ts", "CLIP_HOLD_MS"],
+    ["web/ui/MeterFeed.ts", "CLIP_HOLD_MS"],
+  ],
+  [
+    ["web/console/Console.ts", "OUTPUT_DELAY_MAX_MS"],
+    ["web/screens/sync.ts", "SYNC_DELAY_MAX_MS"],
+  ],
+];
+
+describe("lib média — un seul contexte audio, des constantes jumelles égales", () => {
+  const read = (file: string): string =>
+    readFileSync(path.join(MEDIA, file), "utf8");
+
+  it("la lib crée son `AudioContext` à UN endroit : la session", () => {
+    expect(
+      filesOf(".").flatMap((f) =>
+        contextsMade(show(f), readFileSync(f, "utf8")),
+      ),
+    ).toEqual(["web/engine/AudioSession.ts"]);
+  });
+
+  it("témoin : `window.AudioContext` et `webkitAudioContext` sont vus ; un commentaire et un rendu hors ligne, non", () => {
+    expect(
+      contextsMade(
+        "t.ts",
+        `// new AudioContext()
+         new window.AudioContext(); new webkitAudioContext();
+         new OfflineAudioContext(1, 1, 48000);`,
+      ),
+    ).toEqual(["t.ts", "t.ts"]);
+  });
+
+  it.each(TWINS.map((t) => [t[0]?.[1] ?? "", t] as const))(
+    "%s et ses copies ont la même valeur",
+    (_, twins) => {
+      const values = twins.map(([file, name]) => constantOf(read(file), name));
+      expect(values).not.toContain(null);
+      expect(new Set(values).size).toBe(1);
+    },
+  );
+
+  it("`HALF_TAPS`, recopiée en chiffres dans le texte du processeur", () => {
+    const text = read("web/container/container.worklet.ts");
+    const copy = /this\.half = [^;]*Math\.ceil\((\d+) \*/.exec(text)?.[1];
+    expect(Number(copy)).toBe(constantOf(text, "HALF_TAPS"));
+  });
+
+  it("témoin : une valeur changée, un nom absent se voient", () => {
+    expect(constantOf("const A = 1_000;\n", "A")).toBe(1000);
+    expect(constantOf("export const A = 0.1;\n", "A")).toBe(0.1);
+    expect(constantOf("const B = 1;\n", "A")).toBeNull();
   });
 });

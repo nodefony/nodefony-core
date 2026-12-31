@@ -13,6 +13,7 @@
  */
 import { powerToDb } from "./units";
 
+/** La finesse du barre-graphe : 10 bandes d'octave, ou 28 de tiers d'octave. */
 export type BandResolution = "octave" | "third";
 
 /** Fréquences normales ISO 266, de 31,5 Hz à 16 kHz (tiers d'octave). */
@@ -23,17 +24,25 @@ const ISO_266_THIRD = [
 
 const G = 10 ** 0.3;
 
+/**
+ * Les bandes d'un barre-graphe, de 31,5 Hz à 16 kHz ({@link bandLayout}) ; tous
+ * les tableaux ont `count` cases, du grave à l'aigu.
+ */
 export interface IBandLayout {
-  resolution: BandResolution;
-  count: number;
+  /** Octave ou tiers d'octave. */
+  readonly resolution: BandResolution;
+  /** Nombre de bandes : 10 ou 28. */
+  readonly count: number;
   /** Fréquences centrales exactes, en Hz. */
-  centers: Float64Array;
-  lower: Float64Array;
-  upper: Float64Array;
+  readonly centers: Float64Array;
+  /** Borne basse de chaque bande, en Hz. */
+  readonly lower: Float64Array;
+  /** Borne haute de chaque bande, en Hz. */
+  readonly upper: Float64Array;
   /** Fréquences normales ISO 266, en Hz. */
-  nominal: readonly number[];
+  readonly nominal: readonly number[];
   /** Étiquettes courtes : « 31 », « 1k », « 16k ». */
-  labels: readonly string[];
+  readonly labels: readonly string[];
 }
 
 const label = (hz: number): string =>
@@ -73,17 +82,18 @@ export const BLACKMAN_MEAN_SQUARE = 0.42 ** 2 + 0.5 ** 2 / 2 + 0.08 ** 2 / 2;
 
 /** Table raies → bandes, calculée une fois par (fréquence d'échantillonnage, taille de FFT). */
 export interface IBandMap {
-  layout: IBandLayout;
+  /** Les bandes que cette table remplit. */
+  readonly layout: IBandLayout;
   /** Première raie de chaque bande. */
-  first: Int32Array;
+  readonly first: Int32Array;
   /** Position du premier poids de chaque bande dans `weights` (longueur `count + 1`). */
-  offset: Int32Array;
+  readonly offset: Int32Array;
   /** Part de chaque raie dans sa bande (0…1), bandes mises bout à bout. */
-  weights: Float32Array;
+  readonly weights: Float32Array;
   /** Facteur puissance de raie → carré moyen du signal. */
-  scale: number;
+  readonly scale: number;
   /** Une bande au-delà de Nyquist n'a aucune raie : elle reste au plancher. */
-  binCount: number;
+  readonly binCount: number;
 }
 
 /**

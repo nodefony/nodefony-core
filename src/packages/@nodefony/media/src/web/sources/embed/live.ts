@@ -411,8 +411,8 @@ export function openEmbed(
 
 const IDLE: IEmbedSource["status"] = {
   state: "idle",
-  position: null,
-  duration: null,
+  positionS: null,
+  durationS: null,
   live: null,
   title: null,
   ad: null,

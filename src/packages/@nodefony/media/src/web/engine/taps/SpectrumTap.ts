@@ -11,18 +11,26 @@ import { bandLayout, binsToBands, mapBins } from "../../../model/bands";
 import type { BandResolution, IBandLayout } from "../../../model/bands";
 import type { ITap } from "./Tap";
 
+/** Un barre-graphe spectral posé sur un nœud. À lire à chaque image d'écran. */
 export interface ISpectrumTap extends ITap {
+  /** Ses bandes : combien, à quelles fréquences. */
   readonly layout: IBandLayout;
   /** Niveau de chaque bande, en dBFS efficaces, dans `out` (longueur `layout.count`). */
   read(out: Float32Array): void;
 }
 
+/** La finesse du barre-graphe et de son analyse. */
 export interface ISpectrumOptions {
-  resolution: BandResolution;
+  /** Bandes d'octave ou de tiers d'octave. */
+  readonly resolution: BandResolution;
   /** Puissance de 2. 8192 : raies de 5,9 Hz à 48 kHz ; 2048 : 23 Hz, quatre fois moins de calcul. */
-  fftSize: number;
+  readonly fftSize: number;
 }
 
+/**
+ * Pose un barre-graphe spectral sur la somme mono de `from`. Lissage et
+ * maintien de crête : à l'appelant (`model/ballistics`).
+ */
 export function createSpectrumTap(
   ctx: BaseAudioContext,
   from: AudioNode,

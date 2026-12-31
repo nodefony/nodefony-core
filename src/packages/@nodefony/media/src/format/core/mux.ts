@@ -44,13 +44,14 @@ import type {
   ISegmentSink,
 } from "./types";
 
+/** Réglages d'un écrivain par morceaux ; tous facultatifs. */
 export interface IChunkOptions {
   /** Durée visée d'un morceau, en secondes ; 1 par défaut. */
-  readonly chunkSeconds?: number;
+  readonly chunkSeconds?: number | undefined;
   /** Octets d'échantillons gardés avant de fermer le morceau ; 16 Mio par défaut. */
-  readonly maxChunkBytes?: number;
+  readonly maxChunkBytes?: number | undefined;
   /** En segments (cible `ISegmentSink`) : durée visée d'un segment, en s ; 6 par défaut. */
-  readonly segmentSeconds?: number;
+  readonly segmentSeconds?: number | undefined;
 }
 
 /**
@@ -72,10 +73,12 @@ const segmentedSink = (target: ISegmentSink): IByteSink => ({
 
 /** Une piste en cours d'écriture. */
 export interface IMuxTrack {
+  /** Numéro de la piste, à partir de 1. */
   readonly id: number;
+  /** Ce que l'appelant a déclaré. */
   readonly track: INewTrack;
   /** Fin du dernier échantillon reçu, en ticks de la piste. */
-  end: number;
+  endTicks: number;
 }
 
 /** Un échantillon accepté : son dts est établi (celui donné, sinon son pts). */
@@ -83,10 +86,14 @@ export interface IMuxSample extends ISample {
   readonly dts: number;
 }
 
+/**
+ * La base des écrivains par morceaux. Pour écrire un MP4, prendre `Mp4Muxer` ;
+ * celle-ci sert à écrire un format de plus : l'en-tête, un morceau, la fin.
+ */
 export abstract class ChunkedMuxer implements IMuxer {
   protected readonly tracks: IMuxTrack[] = [];
   /** Octets écrits à la suite dans la cible : l'adresse du prochain. */
-  protected position = 0;
+  protected positionBytes = 0;
   protected readonly sink: IByteSink;
   /** En segments : ni retour en arrière, ni index global. */
   protected readonly segmented: boolean;
@@ -117,7 +124,7 @@ export abstract class ChunkedMuxer implements IMuxer {
   #reach = 0;
   #pilotReach = -1;
   /** Le segment en cours : ses morceaux écrits, leur taille, ses bornes en s. */
-  #parts: Uint8Array[] = [];
+  #parts: Uint8Array<ArrayBuffer>[] = [];
   #partBytes = 0;
   #segmentStart = -1;
   #segmentKey = false;
@@ -151,21 +158,21 @@ export abstract class ChunkedMuxer implements IMuxer {
   protected abstract trailer(): Promise<void>;
 
   protected fail(reason: FormatError["reason"]): FormatError {
-    return new FormatError(reason, this.format, this.position);
+    return new FormatError(reason, this.format, this.positionBytes);
   }
 
   /** Écrit à la suite, et tient l'adresse ; en segments, les octets attendent leur segment. */
-  protected async emit(bytes: Uint8Array): Promise<void> {
+  protected async emit(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     if (this.#target === null) await this.sink.write(bytes);
     else {
       this.#parts.push(bytes);
       this.#partBytes += bytes.length;
     }
-    this.position += bytes.length;
+    this.positionBytes += bytes.length;
   }
 
   /** Les octets en attente, en UNE copie (aucune s'il n'y a qu'un morceau). */
-  #take(): Uint8Array {
+  #take(): Uint8Array<ArrayBuffer> {
     const parts = this.#parts;
     const only = parts.length === 1 ? parts.at(0) : undefined;
     this.#parts = [];
@@ -202,11 +209,15 @@ export abstract class ChunkedMuxer implements IMuxer {
     await target.segment(segment);
   }
 
+  /**
+   * Déclare une piste avant `start` ; rend son numéro. `state` : déjà parti ;
+   * `unsupported` : le format ne la porte pas.
+   */
   addTrack(track: INewTrack): number {
     if (this.#state !== "new") throw this.fail("state");
     this.accept(track);
     const id = this.tracks.length + 1;
-    this.tracks.push({ id, track, end: 0 });
+    this.tracks.push({ id, track, endTicks: 0 });
     return id;
   }
 
@@ -270,7 +281,7 @@ export abstract class ChunkedMuxer implements IMuxer {
       );
     if (this.#pending.length === 0) this.#since = seconds;
     this.#last.set(t.id, dts);
-    t.end = dts + sample.duration;
+    t.endTicks = dts + sample.durationTicks;
     this.#pending.push({ ...sample, dts });
     this.#held += sample.data.length;
     // Les bornes du morceau : O(1), sans allocation.
@@ -278,7 +289,7 @@ export abstract class ChunkedMuxer implements IMuxer {
       this.#chunkKey = sample.key;
     if (this.#from < 0) this.#from = seconds;
     if (seconds > this.#frontier) this.#frontier = seconds;
-    const end = t.end / scale;
+    const end = t.endTicks / scale;
     if (end > this.#reach) this.#reach = end;
     if (t.id === this.#pilot && end > this.#pilotReach) this.#pilotReach = end;
   }

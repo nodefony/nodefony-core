@@ -45,12 +45,14 @@ export type RegieState = "locked" | "relocking" | "freewheel";
  */
 export type RegieOrigin = "start" | "time-of-day" | number;
 
+/** Réglages de {@link createRegie} ; tous facultatifs. */
 export interface IRegieOptions {
   /** Cadence des images (i/s) : un calage de plus d'une image est journalisé ; 25 par défaut. */
-  readonly fps?: number;
-  readonly origin?: RegieOrigin;
+  readonly fps?: number | undefined;
+  /** L'heure de départ ; `start` par défaut. */
+  readonly origin?: RegieOrigin | undefined;
   /** Bat `fn` toutes les `ms`, rend l'arrêt (injection : tests). */
-  readonly every?: (fn: () => void, ms: number) => () => void;
+  readonly every?: ((fn: () => void, ms: number) => () => void) | undefined;
 }
 
 /**
@@ -62,17 +64,23 @@ export interface IRegieOptions {
  * sortie change, `ms` : sa nouvelle latence).
  */
 export interface IRegieEvent {
-  readonly at: number;
+  /** L'instant, en temps de régie (s). */
+  readonly atS: number;
+  /** Ce qui est arrivé. */
   readonly kind: "locked" | "freewheel" | "relocked" | "slip" | "output";
+  /** En ms ; son sens dépend de `kind`. */
   readonly ms: number;
 }
 
 /** L'état à montrer (lu au plus une fois par seconde). */
 export interface IRegieInfo {
+  /** Calée, en recalage ou en roue libre. */
   readonly state: RegieState;
   /** Le temps de régie (s). */
-  readonly at: number;
+  readonly atS: number;
+  /** Cadence des images (i/s). */
   readonly fps: number;
+  /** Du contexte, en Hz. */
   readonly sampleRate: number;
   /** Dérive carte son / système (ppm) ; `null` avant 10 s de relevés. */
   readonly ppm: number | null;
@@ -90,22 +98,29 @@ export interface IRegieInfo {
   };
 }
 
+/**
+ * Le temps d'une régie, battu par la carte son : à donner au mélangeur
+ * (`onLine` → `mixer.clock`) et au suivi du son (`followImage`).
+ */
 export interface IRegie {
   /** Le temps de régie à l'instant `perfMs` (s) ; lu dans l'ordre du temps, il ne recule jamais. */
   now(perfMs?: number): number;
+  /** Calée, en recalage ou en roue libre. */
   readonly state: RegieState;
+  /** Un relevé pour l'écran ; un objet neuf à chaque appel. */
   info(): IRegieInfo;
   /** Le journal, du plus ancien au plus récent ({@link JOURNAL_SIZE} lignes au plus). */
   journal(): IRegieEvent[];
   /**
    * La droite (`régie(p) = regieS + (p − perfMs) / 1000 × rate`) : tout de
    * suite, puis à chaque changement. `offset` : régie − contexte (s), celui
-   * de {@link IRegie.offset} à cet instant (NaN en ROUE LIBRE) — ce qui fait
+   * de {@link IRegie.offsetS} à cet instant (NaN en ROUE LIBRE) — ce qui fait
    * d'un instant du son un instant de régie, sans relevé d'horloge.
    */
   onLine(
     fn: (perfMs: number, regieS: number, rate: number, offset: number) => void,
   ): () => void;
+  /** Prévenu quand l'état change ; rend de quoi se désabonner. */
   onState(fn: (state: RegieState) => void): () => void;
   /** Le contexte audio dont la carte son bat la régie. */
   readonly context: AudioContext;
@@ -114,7 +129,8 @@ export interface IRegie {
    * contexte, celui des `AudioParam` (le son programmé, ADR D18 F7). Il ne
    * change qu'au retour de ROUE LIBRE ; NaN en ROUE LIBRE (le son ne joue pas).
    */
-  readonly offset: number;
+  readonly offsetS: number;
+  /** Arrête le relevé de l'horloge ; le contexte reste ouvert. */
   close(): void;
 }
 
@@ -136,6 +152,7 @@ export const HOLD_MS = 3000;
 export const MIN_SLIP_S = 0.003;
 /** La part de l'écart que la droite prend à chaque relevé (le passe-bas). */
 export const GLIDE = 0.25;
+/** Lignes gardées au journal ; les plus anciennes s'effacent. */
 export const JOURNAL_SIZE = 256;
 /** Relevés gardés pour la pente : une minute à un par seconde. */
 const FIT = 64;
@@ -153,6 +170,10 @@ const secondsOfDay = (): number => {
   );
 };
 
+/**
+ * Ouvre le temps d'une régie sur un contexte audio. Un contexte suspendu : roue
+ * libre, jusqu'à ce que le son parte.
+ */
 export function createRegie(
   ctx: AudioContext,
   options: IRegieOptions = {},
@@ -462,7 +483,7 @@ export function createRegie(
       return state;
     },
     context: ctx,
-    get offset() {
+    get offsetS() {
       return offsetNow();
     },
     info() {
@@ -471,7 +492,7 @@ export function createRegie(
       for (const t of slipAt) if (t > 0 && p - t <= 60_000) perMin++;
       return {
         state,
-        at: read(p),
+        atS: read(p),
         fps,
         sampleRate: ctx.sampleRate,
         ppm: fn >= 10 && rate !== 1 ? (rate - 1) * 1e6 : null,
@@ -481,7 +502,7 @@ export function createRegie(
         slips: { perMin, count: slips, totalMs: slipMs },
       };
     },
-    journal: () => log.map((e) => ({ at: e.at, kind: e.kind, ms: e.ms })),
+    journal: () => log.map((e) => ({ atS: e.at, kind: e.kind, ms: e.ms })),
     onLine(f) {
       lines.add(f);
       // La droite courante d'abord : un abonné tardif (le mélangeur ouvert

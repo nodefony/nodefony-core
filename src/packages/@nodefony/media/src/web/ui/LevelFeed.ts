@@ -32,8 +32,13 @@ export interface ILevelFrame {
   clip: boolean;
 }
 
+/**
+ * Reçoit chaque mesure. L'objet est RÉUTILISÉ d'une image à l'autre : le lire,
+ * ne pas le garder.
+ */
 export type LevelListener = (frame: ILevelFrame) => void;
 
+/** Une seule boucle de mesure pour tous les vumètres d'une console. */
 export interface ILevelFeed {
   /** Pose un point de mesure sur `node` ; rend de quoi le retirer. */
   watch(node: AudioNode, listener: LevelListener): () => void;
@@ -58,22 +63,28 @@ const CLIP_HOLD_MS = 1200;
 /** Fenêtre des analyseurs : 43 ms à 48 kHz, elle couvre deux images à 60 Hz. */
 const FFT_SIZE = 2048;
 
+/** Réglages de la boucle de mesure. */
 export interface ILevelFeedOptions {
   /**
    * Intervalle minimal entre deux mesures, en ms (0 : chaque image). 33 sur
    * un Pi : la moitié du travail, et aucune crête perdue tant que l'intervalle
    * reste sous la fenêtre (43 ms) — la retombée suit `dt`, elle reste juste.
    */
-  everyMs?: number;
+  readonly everyMs?: number | undefined;
   /**
    * Mesurer la valeur efficace (défaut). `false` : crête seule — un vumètre
    * à LED n'affiche rien d'autre ; `frame.rms` reste alors au plancher.
    */
-  rms?: boolean;
+  readonly rms?: boolean | undefined;
   /** Banque de crêtes du fil audio : remplace les analyseurs (crête seule). */
-  peaks?: IPeakBank;
+  readonly peaks?: IPeakBank | undefined;
 }
 
+/**
+ * Ouvre la boucle de mesure d'une console, avec deux analyseurs par point.
+ * {@link createPeakLevelFeed} mesure tout dans le fil audio : à préférer dès
+ * quelques tranches.
+ */
 export function createLevelFeed(
   ctx: BaseAudioContext,
   options: ILevelFeedOptions = {},

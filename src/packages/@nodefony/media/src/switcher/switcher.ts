@@ -38,19 +38,23 @@ export type TransitionKind =
 /** Le témoin d'une source : à l'antenne, prête, ou rien. */
 export type Tally = "program" | "preview" | null;
 
+/** Réglages d'un {@link Switcher} ; tous facultatifs. */
 export interface ISwitcherOptions {
   /** La transition d'AUTO et du levier ; `mix` par défaut. */
-  readonly transition?: TransitionKind;
+  readonly transition?: TransitionKind | undefined;
   /** Durée d'AUTO et du fondu au noir, en s ; 1 par défaut. */
-  readonly durationS?: number;
+  readonly durationS?: number | undefined;
 }
 
 /** Une prise d'antenne : ce qui est passé à l'antenne, et comment. */
 export interface ITake {
+  /** La source quittée ; `null` : le noir. */
   readonly from: string | null;
+  /** La source prise ; `null` : le noir. */
   readonly to: string | null;
-  /** L'instant de la prise : celui de la coupe ; la FIN d'une transition (son départ + sa durée), pas l'instant où elle a été vue. */
-  readonly at: number;
+  /** L'instant de la prise (s) : celui de la coupe ; la FIN d'une transition (son départ + sa durée), pas l'instant où elle a été vue. */
+  readonly atS: number;
+  /** Une coupe, ou la transition jouée. */
   readonly by: TransitionKind | "cut";
 }
 
@@ -65,24 +69,26 @@ export type DatedGesture = "cut" | "auto";
 export interface IArmed {
   /** Son nom : unique — armer un nom déjà armé le remplace, sans bruit. */
   readonly name: string;
+  /** Ce qui partira. */
   readonly gesture: DatedGesture;
   /** La source qui passera à l'antenne, fixée à l'armement : un autre PRÊT ne la change pas. */
   readonly to: string;
   /** L'instant où il part (s). */
-  readonly at: number;
+  readonly atS: number;
   /**
    * Calé sur sa FIN (la sortie calée : la transition finit sur la dernière
-   * image d'un fichier) : l'instant où elle finit — une autre durée d'AUTO
-   * déplace `at`, jamais `end`. NaN : calé sur son départ.
+   * image d'un fichier) : l'instant où elle finit (s) — une autre durée d'AUTO
+   * déplace `atS`, jamais `endS`. NaN : calé sur son départ.
    */
-  readonly end: number;
+  readonly endS: number;
 }
 
+/** Vers où, et calé sur quoi. */
 export interface IArmOptions {
   /** La source visée ; la PRÊTE de l'instant par défaut. */
-  readonly to?: string;
+  readonly to?: string | undefined;
   /** L'instant donné est la FIN du geste (la sortie calée), pas son départ. */
-  readonly end?: boolean;
+  readonly end?: boolean | undefined;
 }
 
 /**
@@ -93,11 +99,14 @@ export interface IArmOptions {
  */
 export type ArmedOutcome = "fired" | "disarmed" | "overridden" | "void";
 
+/** La fin d'un geste armé. */
 export interface IArmedEnd {
+  /** Le geste. */
   readonly armed: IArmed;
+  /** Ce qu'il est devenu. */
   readonly outcome: ArmedOutcome;
-  /** L'instant : celui de l'image où il est parti (son retard : `at − armed.at`), ou de sa fin. */
-  readonly at: number;
+  /** L'instant (s) : celui de l'image où il est parti (son retard : `atS − armed.atS`), ou de sa fin. */
+  readonly atS: number;
 }
 
 /** Gestes armés au plus (ADR D18) : au-delà, l'armement est refusé. */
@@ -115,7 +124,9 @@ export const INSTANT_EPS = 1e-4;
 
 /** Ce que l'état dit à un instant : de quoi peindre la régie sans rien recalculer. */
 export interface ISwitcherState {
+  /** La source à l'ANTENNE ; `null` : le noir. */
   readonly program: string | null;
+  /** La source PRÊTE ; `null` : aucune. */
   readonly preview: string | null;
   /** Les calques posés sur l'antenne, du dessous vers le dessus ; un tableau neuf à chaque changement. */
   readonly layers: readonly ILayer[];
@@ -127,18 +138,21 @@ export interface ISwitcherState {
   readonly lever: number;
   /** Le sens où le levier se tire : 1 vers le bas, −1 vers le haut. */
   readonly direction: 1 | -1;
+  /** Celle d'AUTO et du levier. */
   readonly transition: TransitionKind;
   /** Les parts de cette transition : de quoi calculer la part d'une source sans la connaître. */
   readonly shares: TransitionShares;
+  /** Durée d'AUTO et du fondu au noir, en s. */
   readonly durationS: number;
   /** Un AUTO est en cours. */
   readonly auto: boolean;
   /**
-   * L'AUTO en cours : la position d'où il est parti, et son instant (NaN
+   * L'AUTO en cours : la position d'où il est parti, et son instant (s ; NaN
    * sans AUTO). Avec `durationS`, de quoi dire sa position à tout instant
    * sans attendre l'état suivant : {@link positionAt} (ADR D18, F7).
    */
   readonly autoFrom: number;
+  /** Son instant de départ (s) ; voir `autoFrom`. */
   readonly autoSince: number;
   /** Le fondu au noir de tout l'écran, 0 … 1. */
   readonly black: number;
@@ -149,8 +163,9 @@ export interface ISwitcherState {
    * il ne bouge plus. Avec `toBlack` et `durationS` : {@link blackAt}.
    */
   readonly blackFrom: number;
+  /** Son instant de départ (s) ; voir `blackFrom`. */
   readonly blackSince: number;
-  /** Depuis quand la source à l'antenne y est (instant de la dernière prise). */
+  /** Depuis quand la source à l'antenne y est (s, instant de la dernière prise). */
   readonly programSince: number;
   /**
    * Les gestes armés, par instant de départ. Un tableau neuf à chaque
@@ -173,6 +188,11 @@ const tell = <T>(to: ReadonlySet<(e: T) => void>, e: T): void => {
   for (const listener of to) listener(e);
 };
 
+/**
+ * L'état d'un mélangeur d'images, sans une image. Dans le navigateur,
+ * `createMixer` le tient et fait les images ; à employer seul sur un serveur ou
+ * dans un test. `now` : des secondes, d'une même horloge monotone.
+ */
 export class Switcher {
   #program: string | null = null;
   #preview: string | null = null;
@@ -250,6 +270,7 @@ export class Switcher {
     this.#emit();
   }
 
+  /** Les noms des sources, compositions comprises, dans l'ordre d'arrivée. */
   get sources(): readonly string[] {
     return [...this.#sources];
   }
@@ -399,7 +420,7 @@ export class Switcher {
   /** Une autre durée : un geste calé sur sa fin part plus tôt ou plus tard, sa fin ne bouge pas. */
   set durationS(s: number) {
     this.#durationS = Switcher.#duration(s);
-    if (this.#armed.some((a) => !Number.isNaN(a.end)))
+    if (this.#armed.some((a) => !Number.isNaN(a.endS)))
       this.#armed = this.#armed.reduce<readonly IArmed[]>(
         (list, a) => this.#insert(list, a),
         [],
@@ -439,9 +460,11 @@ export class Switcher {
 
   // ── La lecture ──────────────────────────────────────────────
 
+  /** La source à l'ANTENNE ; `null` : le noir. */
   get program(): string | null {
     return this.#program;
   }
+  /** La source PRÊTE ; `null` : aucune. */
   get preview(): string | null {
     return this.#preview;
   }
@@ -461,7 +484,7 @@ export class Switcher {
   get black(): number {
     return this.#black;
   }
-  /** L'instant de départ de l'AUTO en cours ; NaN sans AUTO. */
+  /** L'instant de départ (s) de l'AUTO en cours ; NaN sans AUTO. */
   get autoSince(): number {
     return this.#autoSince;
   }
@@ -503,8 +526,8 @@ export class Switcher {
       name,
       gesture,
       to,
-      at,
-      end: options.end === true ? at : Number.NaN,
+      atS: at,
+      endS: options.end === true ? at : Number.NaN,
     });
     this.#emit();
     return true;
@@ -539,12 +562,13 @@ export class Switcher {
     this.#since += ds;
     this.#armed = this.#armed.map((a) => ({
       ...a,
-      at: a.at + ds,
-      end: a.end + ds,
+      atS: a.atS + ds,
+      endS: a.endS + ds,
     }));
     this.#emit();
   }
 
+  /** L'état complet, un objet neuf à chaque lecture. */
   get state(): ISwitcherState {
     return {
       program: this.#program,
@@ -615,7 +639,7 @@ export class Switcher {
     this.#reset();
     this.#since = now;
     this.#emit();
-    tell(this.#takes, { from, to: this.#program, at: now, by });
+    tell(this.#takes, { from, to: this.#program, atS: now, by });
   }
 
   /** Retire les calques que `which` désigne. */
@@ -649,16 +673,16 @@ export class Switcher {
    * dure, une coupe est instantanée.
    */
   #insert(list: readonly IArmed[], armed: IArmed): readonly IArmed[] {
-    const { end } = armed;
+    const { endS: end } = armed;
     const a = Number.isNaN(end)
       ? armed
       : {
           ...armed,
-          at: armed.gesture === "auto" ? end - this.#durationS : end,
+          atS: armed.gesture === "auto" ? end - this.#durationS : end,
         };
     // ES2022 (lib du paquet) : pas de `toSorted`. Le tri est stable.
     // oxlint-disable-next-line unicorn/no-array-sort -- copie triée, ES2022
-    return [...list, a].sort((x, y) => x.at - y.at);
+    return [...list, a].sort((x, y) => x.atS - y.atS);
   }
 
   /** Retire les gestes armés que `which` désigne ; dit leur fin ; vrai s'il y en avait. */
@@ -679,7 +703,7 @@ export class Switcher {
   }
 
   #ended(armed: IArmed, outcome: ArmedOutcome, at: number): void {
-    tell(this.#ends, { armed, outcome, at });
+    tell(this.#ends, { armed, outcome, atS: at });
   }
 
   /**
@@ -692,7 +716,10 @@ export class Switcher {
   #fire(now: number): boolean {
     let changed = false;
     let a: IArmed | undefined;
-    while ((a = this.#armed.at(0)) !== undefined && a.at <= now + INSTANT_EPS) {
+    while (
+      (a = this.#armed.at(0)) !== undefined &&
+      a.atS <= now + INSTANT_EPS
+    ) {
       this.#armed = this.#armed.slice(1);
       changed = true;
       const cut = a.gesture === "cut";
@@ -703,7 +730,7 @@ export class Switcher {
         if (cut) this.#swap(now, "cut");
         else {
           this.#autoFrom = 0;
-          this.#autoSince = a.at;
+          this.#autoSince = a.atS;
         }
       }
       this.#ended(a, fired ? "fired" : "void", now);

@@ -1,5 +1,5 @@
 // Le gain AFV (son qui suit l'image, ADR D18 F7) rendu par le moteur audio
-// de CHROME : la page `afvChromePage.ts`, bundlée par esbuild, rejoue les cas
+// de CHROME : la page `afvChromePage.ts`, bundlée par rolldown, rejoue les cas
 // des tests unitaires (node-web-audio-api) et ajoute ce que seul Chrome
 // tranche — départ en retard, 2 000 reposes (timeline bornée), coût par bloc.
 //
@@ -7,24 +7,19 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { rolldown } from "rolldown";
 import { findChrome, launchChrome } from "./headlessChrome.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(path.join(os.tmpdir(), "afv-chrome-"));
 const bundle = path.join(dir, "page.js");
-execFileSync(
-  path.join(here, "../../../node_modules/.bin/esbuild"),
-  [
-    path.join(here, "afvChromePage.ts"),
-    "--bundle",
-    "--format=iife",
-    `--outfile=${bundle}`,
-    "--log-level=warning",
-  ],
-  { stdio: "inherit" },
-);
+const pack = await rolldown({
+  input: path.join(here, "afvChromePage.ts"),
+  logLevel: "silent",
+});
+await pack.write({ file: bundle, format: "iife" });
+await pack.close();
 writeFileSync(
   path.join(dir, "index.html"),
   '<!doctype html><meta charset="utf-8"><script src="page.js"></script>',

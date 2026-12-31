@@ -14,22 +14,26 @@
 
 export interface IDirectorOptions {
   /** Parole continue avant qu'une voix compte, en s ; 1 par défaut. */
-  readonly speakS?: number;
+  readonly speakS?: number | undefined;
   /** Durée minimale d'un plan, en s ; 3 par défaut. */
-  readonly minShotS?: number;
+  readonly minShotS?: number | undefined;
   /** Suspension après un geste à la main, en s ; 10 par défaut. */
-  readonly pauseS?: number;
+  readonly pauseS?: number | undefined;
   /** Le plan large quand plusieurs voix parlent ensemble (la Composition). */
-  readonly wide?: string;
+  readonly wide?: string | undefined;
 }
 
 /** Ce que la régie auto voit de l'antenne. */
 export interface IDirectorView {
+  /** La source à l'ANTENNE ; `null` : le noir. */
   readonly program: string | null;
+  /** Depuis quand, en s, sur l'horloge de `now`. */
   readonly programSince: number;
+  /** Une transition est en cours. */
   readonly transitioning: boolean;
 }
 
+/** Pourquoi la régie auto propose, attend ou se tait. */
 export type DirectorReason =
   | "paused" // suspendue par un geste à la main
   | "busy" // une transition est en cours
@@ -37,7 +41,9 @@ export type DirectorReason =
   | "held" // une source est proposée, le plan en cours tient encore
   | "take"; // il est temps de passer à l'antenne
 
+/** Ce que la régie auto propose ; l'appelant l'applique. */
 export interface IDirectorDecision {
+  /** Pourquoi. */
   readonly reason: DirectorReason;
   /** La source à mettre en PRÊT ; `null` : ne rien toucher. */
   readonly preview: string | null;
@@ -49,6 +55,10 @@ export interface IDirectorDecision {
   readonly waitS: number;
 }
 
+/**
+ * La régie auto : lui dire qui parle (`voice`), puis lire sa décision
+ * (`decide`). Elle n'agit jamais elle-même.
+ */
 export class Director {
   readonly #speakS: number;
   readonly #minShotS: number;
@@ -81,6 +91,10 @@ export class Director {
     this.#pausedUntil = now + this.#pauseS;
   }
 
+  /**
+   * La décision à `now` (s) ; à appeler quand une voix change et quand `waitS`
+   * est écoulé.
+   */
   decide(view: IDirectorView, now: number): IDirectorDecision {
     const speakers = [...this.#talking]
       .filter(([, since]) => now - since >= this.#speakS)

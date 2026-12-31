@@ -22,6 +22,7 @@ const LAW: readonly (readonly [position: number, db: number])[] = [
   [1, 10],
 ];
 
+/** Le haut de la course, en dB : `faderToDb` ne rend jamais plus. */
 export const FADER_MAX_DB = 10;
 /** Position du 0 dB sur la course. */
 export const FADER_UNITY = 0.75;

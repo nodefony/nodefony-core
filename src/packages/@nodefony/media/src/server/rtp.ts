@@ -25,11 +25,12 @@ export function rtpPayload(packet: Uint8Array): Uint8Array | null {
   return from > to ? null : packet.subarray(from, to);
 }
 
+/** Où vont les paquets remis dans l'ordre. */
 export interface IRtpOrderOptions {
   /** Une charge utile, dans l'ordre d'émission. */
   readonly onPayload: (payload: Uint8Array) => void;
   /** `count` paquets ne viendront plus. */
-  readonly onLoss?: (count: number) => void;
+  readonly onLoss?: ((count: number) => void) | undefined;
 }
 
 /**

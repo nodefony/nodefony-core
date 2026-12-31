@@ -382,9 +382,9 @@ describe("mélangeur — la mire faite par le cœur (D19)", () => {
 /** Une amorce dont le 0 tombe à `zero` s (l'horloge du banc : ms, sans droite de régie). */
 const leader = (zero: number, ident = "ESSAI"): IGeneratedImage => ({
   type: "countdown",
-  zero,
-  zeroAt: zero * 1000,
-  rate: 25,
+  zeroS: zero,
+  zeroAtMs: zero * 1000,
+  fps: 25,
   ident,
 });
 
@@ -567,10 +567,11 @@ describe("mélangeur — countdownSource (D19 5)", () => {
       ident: "ESSAI",
     });
     expect(
-      idle.generated?.type === "countdown" && Number.isNaN(idle.generated.zero),
+      idle.generated?.type === "countdown" &&
+        Number.isNaN(idle.generated.zeroS),
     ).toBe(true);
-    expect(countdownSource({ zero: 42 }).generated).toMatchObject({
-      zero: 42,
+    expect(countdownSource({ zeroS: 42 }).generated).toMatchObject({
+      zeroS: 42,
       ident: "",
     });
   });
@@ -692,9 +693,9 @@ function soloBench(image: IGeneratedImage, fail = false) {
 
 const soloLeader = (zero: number, zeroAt: number): IGeneratedImage => ({
   type: "countdown",
-  zero,
-  zeroAt,
-  rate: 25,
+  zeroS: zero,
+  zeroAtMs: zeroAt,
+  fps: 25,
   ident: "",
 });
 
@@ -801,7 +802,7 @@ describe("image générée seule, hors du mélangeur (D25 étape 4 : la mire ou 
     await expect(
       generatedFeed(fromCanvas({} as HTMLCanvasElement)),
     ).rejects.toThrow(MixerError);
-    await expect(generatedFeed(countdownSource({ zero: 12 }))).rejects.toThrow(
+    await expect(generatedFeed(countdownSource({ zeroS: 12 }))).rejects.toThrow(
       RangeError,
     );
   });

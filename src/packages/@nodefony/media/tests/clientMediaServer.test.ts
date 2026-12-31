@@ -108,7 +108,7 @@ function tsFile(count: number, field: boolean, packetSize = TS): Uint8Array {
 const keyframes = (count: number, packetSize = TS) =>
   Array.from({ length: Math.floor((count - 2) / 4) }, (_, i) => ({
     ms: i * 1000,
-    offset: (2 + i * 4) * packetSize,
+    offsetBytes: (2 + i * 4) * packetSize,
   })).filter((k) => k.ms > 0);
 
 interface IMemory extends IByteSource {
@@ -144,7 +144,7 @@ describe("format — démarrage rapide et trames séparées", () => {
   it("planSegments : un premier segment plus court, les suivants à la durée visée", () => {
     const idx = Array.from({ length: 20 }, (_, i) => ({
       ms: 500 + i * 1000,
-      offset: 192 * 1000 * (i + 1),
+      offsetBytes: 192 * 1000 * (i + 1),
     }));
     const segs = planSegments(idx, 192 * 1000 * 22, 6000, 2000);
     expect(segs.at(0)?.ms).toBe(2500);
@@ -186,7 +186,7 @@ describe("media/server — VOD tirée d'un fichier TS", () => {
     expect(vod.psi.length).toBe(2 * TS);
     expect(vod.videoPid).toBe(VIDEO_PID);
     expect(vod.fieldCoded).toBe(true);
-    expect(vod.segments.map((s) => s.start / TS)).toEqual([0, 6, 18, 30]);
+    expect(vod.segments.map((s) => s.startByte / TS)).toEqual([0, 6, 18, 30]);
     expect((await openTsVod(source(false))).fieldCoded).toBe(false);
   });
 

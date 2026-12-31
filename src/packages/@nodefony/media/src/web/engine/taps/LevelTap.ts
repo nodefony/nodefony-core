@@ -11,6 +11,7 @@ import type { IStereoLevel } from "../../../model/types";
 import { gainToDb, measureInto, peakOf } from "../../../model/units";
 import type { ITap } from "./Tap";
 
+/** Un vumètre stéréo posé sur un nœud. À lire à chaque image d'écran. */
 export interface ILevelTap extends ITap {
   /** Mesure l'instant présent dans `out` (aucune allocation). */
   read(out: IStereoLevel): void;
@@ -19,9 +20,12 @@ export interface ILevelTap extends ITap {
 }
 
 /**
+ * Pose un vumètre stéréo sur `from`. Pour une console entière,
+ * `createMeterFeed` mesure tout d'un seul processeur.
+ *
  * @param buffer - tampon de lecture ; plusieurs points peuvent PARTAGER le
- *   même (les lectures se suivent) : un seul tampon reste dans le cache L1,
- *   trente de 8 Ko non (32 Ko de L1 sur le Pi). Longueur : `fftSize`.
+ * même (les lectures se suivent) : un seul tampon reste dans le cache L1,
+ * trente de 8 Ko non (32 Ko de L1 sur le Pi). Longueur : `fftSize`.
  */
 export function createLevelTap(
   ctx: BaseAudioContext,
@@ -70,7 +74,7 @@ export function createLevelTap(
 /** Un `IStereoLevel` au silence, à remplir par `read()`. */
 export function silentStereo(): IStereoLevel {
   return {
-    left: { peak: -Infinity, rms: -Infinity, at: 0 },
-    right: { peak: -Infinity, rms: -Infinity, at: 0 },
+    left: { peak: -Infinity, rms: -Infinity, atMs: 0 },
+    right: { peak: -Infinity, rms: -Infinity, atMs: 0 },
   };
 }

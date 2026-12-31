@@ -4,13 +4,13 @@
  * face au `PannerNode` HRTF du moteur et à la HRIR mesurée.
  *
  * Données (non versionnées, 117 Mo) : Zenodo 12092466, `D1.zip`, décompressé
- * dans `~/.cache/nodefony-media/sadie-ii-v2-2` (ou `NODEFONY_SADIE_DIR`) :
+ * dans `~/.cache/nodefony-media/sadie-ii-v2-2` (ou `NF_SADIE_DIR`) :
  *   unzip D1.zip "D1/D1_HRIR_WAV/48K_24bit/*" "D1/D1_HRIR_WAV/44K_16bit/*"
  *
- *   BINAURAL_BENCH=1 npx vitest run frontend/src/tests/clientMediaBinauralBench.test.ts
- *   BINAURAL_LISTEN=1 … : écrit aussi les fichiers d'écoute (macOS : `say`)
+ *   NF_BINAURAL_BENCH=1 npx vitest run clientMediaBinauralBench
+ *   NF_BINAURAL_LISTEN=1 … : écrit aussi les fichiers d'écoute (macOS : `say`)
  *     dans ~/.cache/nodefony-media/ecoute-binaural/
- *   BINAURAL_WRITE=1 … : régénère `web/spatial/ku100.ts` (D22, étape 2)
+ *   NF_BINAURAL_WRITE=1 … : régénère `web/spatial/ku100.ts` (D22, étape 2)
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -57,8 +57,8 @@ import { openBenchPage, serve } from "./playerBench";
 import { binauralFiltersAt } from "../src/web/spatial/Binaural";
 import type { IBinauralFilters } from "../src/model/spatial";
 
-const ON = process.env["BINAURAL_BENCH"] === "1";
-const LISTEN = process.env["BINAURAL_LISTEN"] === "1";
+const ON = process.env["NF_BINAURAL_BENCH"] === "1";
+const LISTEN = process.env["NF_BINAURAL_LISTEN"] === "1";
 const SADIE = ON ? sadieDir() : null;
 const CHROME = findChrome().path;
 const SR = 48000;
@@ -832,14 +832,14 @@ ${html.join("\n")}</body>`,
 /** Les filtres d'un décodeur du banc, sous la forme de la lib. */
 const asFilters = (d: IDecoder): IBinauralFilters => ({
   order: d.order === 1 ? 1 : d.order === 2 ? 2 : 3,
-  rate: d.rate,
+  sampleRate: d.rate,
   left: d.left,
   right: d.right,
 });
 /** Un décodeur du banc depuis des filtres de la lib. */
 const asDecoder = (f: IBinauralFilters, from: IDecoder): IDecoder => ({
   ...from,
-  rate: f.rate,
+  rate: f.sampleRate,
   taps: f.left[0]?.length ?? 0,
   left: [...f.left],
   right: [...f.right],
@@ -914,8 +914,8 @@ describe.skipIf(SADIE === null)(
       });
     }, 60_000);
 
-    it.skipIf(process.env["BINAURAL_WRITE"] !== "1")(
-      "écrit web/spatial/ku100.ts (BINAURAL_WRITE=1)",
+    it.skipIf(process.env["NF_BINAURAL_WRITE"] !== "1")(
+      "écrit web/spatial/ku100.ts (NF_BINAURAL_WRITE=1)",
       () => {
         const q = quantize(full);
         const bytes = new Uint8Array(q.data.length * 2);
@@ -929,7 +929,7 @@ describe.skipIf(SADIE === null)(
  * KU100 (ADR \`0034-media-contrat.md\`, D22) : 16 filtres par oreille, un par
  * canal ambisonique d'ordre 3 (AmbiX : ACN, SN3D), à donner au mode casque :
  *
- *   const { KU100 } = await import("#media/web/spatial/ku100");
+ *   const { KU100 } = await import("@nodefony/media/web/spatial/ku100");
  *   console.listen({ mode: "binaural" }, { decoder: KU100 });
  *
  * Une entrée à part : chargée au premier passage au casque, elle ne pèse
@@ -952,7 +952,7 @@ describe.skipIf(SADIE === null)(
  * d'octave). Attribution : le fichier NOTICE à la racine de la lib.
  *
  * FICHIER GÉNÉRÉ — ne pas modifier à la main :
- *   BINAURAL_BENCH=1 BINAURAL_WRITE=1 npx vitest run frontend/src/tests/clientMediaBinauralBench.test.ts
+ *   NF_BINAURAL_BENCH=1 NF_BINAURAL_WRITE=1 npx vitest run clientMediaBinauralBench
  */
 import type { IBinauralFilters } from "../../model/spatial";
 
@@ -981,7 +981,7 @@ function unpack(): IBinauralFilters {
   });
   return Object.freeze({
     order: 3,
-    rate: ${full.rate},
+    sampleRate: ${full.rate},
     left: Object.freeze(filters.slice(0, 16)),
     right: Object.freeze(filters.slice(16)),
   });
@@ -1027,7 +1027,7 @@ export const KU100: IBinauralFilters = unpack();
       for (let q = 0; q < set48.az.length; q += 97) {
         const one = {
           order: 1 as const,
-          rate: SR,
+          sampleRate: SR,
           left: [0, 1, 2, 3].map(() => set48.left[q] ?? new Float32Array(1)),
           right: [0, 1, 2, 3].map(() => set48.right[q] ?? new Float32Array(1)),
         };

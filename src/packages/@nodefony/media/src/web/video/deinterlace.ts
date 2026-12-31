@@ -46,71 +46,77 @@ export type TFrameClock = "rvfc" | "pixels";
  */
 export type TActiveClock = TFrameClock | "ticks";
 
+/** Réglages de {@link deinterlace} ; tous facultatifs. */
 export interface IDeinterlaceOptions {
   /** Défaut `tff`. */
-  fieldOrder?: TFieldOrder;
+  readonly fieldOrder?: TFieldOrder | undefined;
   /** Défaut `bwdif`. */
-  algorithm?: TDeinterlaceAlgorithm;
+  readonly algorithm?: TDeinterlaceAlgorithm | undefined;
   /**
    * bwdif exact, avec l'image suivante : l'image prend une image (40 ms) de
    * retard sur le son. `false` : aucun retard, la 2e trame de chaque image est
    * alors moins bien reconstruite (mesuré). Défaut `true`.
    */
-  lookahead?: boolean;
+  readonly lookahead?: boolean | undefined;
   /** Désentrelace aussi la chrominance (4:2:0 entrelacé). Défaut `true`. */
-  chroma?: boolean;
+  readonly chroma?: boolean | undefined;
   /** Force l'horloge d'images (essais). Défaut : `rvfc` s'il existe et se déclenche. */
-  clock?: TFrameClock;
+  readonly clock?: TFrameClock | undefined;
   /** Descend d'un cran si l'affichage ne suit pas (50 → 25 sorties/s → `blend`). Défaut `true`. */
-  adaptive?: boolean;
+  readonly adaptive?: boolean | undefined;
   /** Force WebGL 1 (essais, pilote WebGL 2 défaillant). */
-  webgl1?: boolean;
+  readonly webgl1?: boolean | undefined;
   /**
    * Appelé une fois, quand le GPU ne peut pas suivre la vidéo : `"black"`
    * (5 s sans image allumée — le navigateur ne lui livre pas l'image, iOS) ou
    * `"frozen"` (2 s de lecture sans image neuve — Chrome sur un flux PAFF).
    * À l'appelant de masquer le canvas et d'appeler `stop()`.
    */
-  onFailure?: (why: TDeinterlaceFailure) => void;
+  readonly onFailure?: ((why: TDeinterlaceFailure) => void) | undefined;
 }
 
 /** Ce que le désentrelacement a fait — de quoi nourrir un panneau de diagnostic. */
 export interface IDeinterlaceStatus {
   /** Images envoyées au GPU. */
-  frames: number;
+  readonly frames: number;
   /** Une image non noire a été lue en sortie du GPU. */
-  lit: boolean;
+  readonly lit: boolean;
   /** Dernière erreur (exception, ou code WebGL après l'envoi de l'image). */
-  error: string | null;
+  readonly error: string | null;
   /** Sorties dessinées (deux par image à pleine cadence). */
-  fields: number;
+  readonly fields: number;
   /** Images de la vidéo que la boucle n'a pas vues passer (d'après `presentedFrames`). */
-  skipped: number;
+  readonly skipped: number;
   /** Algorithme réellement appliqué (après repli éventuel). */
-  algorithm: TDeinterlaceAlgorithm;
+  readonly algorithm: TDeinterlaceAlgorithm;
   /** Sorties par image : 2 (50 Hz) ou 1 (25 Hz). */
-  rate: 1 | 2;
-  fieldOrder: TFieldOrder;
-  api: "webgl2" | "webgl1";
-  clock: TActiveClock;
-  lookahead: boolean;
+  readonly outputsPerFrame: 1 | 2;
+  /** L'ordre des trames en service. */
+  readonly fieldOrder: TFieldOrder;
+  /** La version de WebGL obtenue. */
+  readonly api: "webgl2" | "webgl1";
+  /** Ce qui dit quelle image est neuve. */
+  readonly clock: TActiveClock;
+  /** L'image suivante est-elle attendue (une image de retard) ? */
+  readonly lookahead: boolean;
   /** La chrominance entrelacée est-elle désentrelacée elle aussi ? */
-  chroma: boolean;
+  readonly chroma: boolean;
   /** Taille de la source, en pixels. */
-  width: number;
-  height: number;
+  readonly width: number;
+  /** Hauteur de la source, en pixels. */
+  readonly height: number;
   /** Cadence mesurée de la source, en images/s (0 tant qu'inconnue). */
-  fps: number;
+  readonly fps: number;
   /** Temps processeur moyen d'une passe (envoi + dessin), en ms. */
-  cpuMs: number;
+  readonly cpuMs: number;
   /** Pertes de contexte WebGL subies (et restaurées). */
-  lost: number;
+  readonly lost: number;
   /** Mode « demi-image » (flux PAFF : une trame fraîche par image reçue). */
-  half: boolean;
+  readonly half: boolean;
   /** Demi-image : parité de la dernière trame fraîche (0 haute, 1 basse), `null` hors de ce mode. */
-  fresh: 0 | 1 | null;
+  readonly fresh: 0 | 1 | null;
   /** Demi-image : images dont la trame fraîche n'a pas pu être mesurée (alternance supposée). */
-  undecided: number;
+  readonly undecided: number;
 }
 
 /**
@@ -120,6 +126,7 @@ export interface IDeinterlaceStatus {
  */
 export type TDeinterlaceFailure = "black" | "frozen";
 
+/** Un désentrelacement en cours, rendu par {@link deinterlace}. */
 export interface IDeinterlaceHandle {
   /** Arrête la boucle et libère les ressources WebGL ; le canvas garde sa dernière image. */
   stop: () => void;
@@ -184,8 +191,10 @@ export function isDiscontinuity(
  * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export interface IDeinterlaceLevel {
-  algorithm: TDeinterlaceAlgorithm;
-  rate: 1 | 2;
+  /** L'algorithme. */
+  readonly algorithm: TDeinterlaceAlgorithm;
+  /** Sorties par image : 2 (une par trame) ou 1. */
+  readonly outputsPerFrame: 1 | 2;
 }
 
 /**
@@ -193,7 +202,7 @@ export interface IDeinterlaceLevel {
  * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function levelFor(algorithm: TDeinterlaceAlgorithm): IDeinterlaceLevel {
-  return { algorithm, rate: algorithm === "blend" ? 1 : 2 };
+  return { algorithm, outputsPerFrame: algorithm === "blend" ? 1 : 2 };
 }
 
 /**
@@ -211,14 +220,14 @@ export function degrade(
   meanRefreshMs: number,
   periodMs: number,
 ): IDeinterlaceLevel {
-  if (level.rate === 2 && meanRefreshMs > 0.8 * periodMs)
-    return { algorithm: level.algorithm, rate: 1 };
+  if (level.outputsPerFrame === 2 && meanRefreshMs > 0.8 * periodMs)
+    return { algorithm: level.algorithm, outputsPerFrame: 1 };
   if (
-    level.rate === 1 &&
+    level.outputsPerFrame === 1 &&
     level.algorithm !== "blend" &&
     meanRefreshMs > 1.5 * periodMs
   )
-    return { algorithm: "blend", rate: 1 };
+    return { algorithm: "blend", outputsPerFrame: 1 };
   return level;
 }
 
@@ -577,7 +586,8 @@ void main() {
 
 // ─────────────────────────────── Rendu GL ───────────────────────────────
 
-type TGl = WebGLRenderingContext | WebGL2RenderingContext;
+/** Un contexte WebGL, 1 ou 2 : celui que reçoit `createRenderer`. */
+export type TGl = WebGLRenderingContext | WebGL2RenderingContext;
 
 /** Les sources que `texImage2D` accepte (une `<video>` en service ; des images figées aux essais). */
 export type TFrameSource =
@@ -585,11 +595,12 @@ export type TFrameSource =
 
 /** Le rendu, sans horloge : des images qu'on pousse, des sorties qu'on dessine. */
 export interface IDeinterlaceRenderer {
+  /** La version de WebGL obtenue. */
   readonly api: "webgl2" | "webgl1";
   /** Taille de la source : (ré)alloue, et oublie les images déjà poussées. */
-  resize: (width: number, height: number) => void;
+  readonly resize: (width: number, height: number) => void;
   /** Envoie une image dans la texture de réserve. `check` : relit le code d'erreur WebGL (coûteux). */
-  upload: (source: TFrameSource, check: boolean) => string | null;
+  readonly upload: (source: TFrameSource, check: boolean) => string | null;
   /**
    * Taille RÉELLE de l'image de réserve ; `[0, 0]` : elle est arrivée vide ;
    * `null` : mesure impossible ici. Ce n'est pas forcément
@@ -598,23 +609,23 @@ export interface IDeinterlaceRenderer {
    * WebGL ne sait pas interroger la taille d'une texture : on la borne en
    * relisant des pixels (hors de l'image, rien n'est écrit).
    */
-  measure: () => readonly [number, number] | null;
+  readonly measure: () => readonly [number, number] | null;
   /** L'image de réserve diffère-t-elle de la dernière validée ? (horloge `pixels`) */
-  differs: () => boolean;
+  readonly differs: () => boolean;
   /**
    * Ce qui sépare l'image de réserve de la dernière validée : écart de
    * luminance cumulé sur les lignes paires, sur les lignes impaires, et nombre
    * de cases où un pixel diffère (0 : c'est la même image).
    */
-  compare: () => readonly [number, number, number];
+  readonly compare: () => readonly [number, number, number];
   /** Valide l'image de réserve : elle devient la plus récente. */
-  commit: () => void;
+  readonly commit: () => void;
   /** Nombre d'images consécutives en mémoire (0 à 3). */
   readonly depth: number;
   /** L'image précédente n'est plus la voisine : ne garder que la plus récente. */
-  cut: () => void;
+  readonly cut: () => void;
   /** Dessine une sortie de l'image `age` (0 = la plus récente, 1 = celle d'avant). */
-  draw: (
+  readonly draw: (
     algorithm: TDeinterlaceAlgorithm,
     age: 0 | 1,
     second: boolean,
@@ -624,14 +635,15 @@ export interface IDeinterlaceRenderer {
     keep?: 0 | 1,
   ) => void;
   /** Y a-t-il un pixel allumé parmi 5 blocs relus dans la sortie ? */
-  lit: () => boolean;
+  readonly lit: () => boolean;
   /**
    * Empreinte de la sortie qui vient d'être dessinée (5 lignes entières
    * relues) : deux empreintes égales à des instants différents = image
    * réellement inchangée. Indépendante de la comparaison GPU (`compare`).
    */
-  signature: () => number;
-  dispose: () => void;
+  readonly signature: () => number;
+  /** Rend les ressources WebGL ; le canvas garde sa dernière image. */
+  readonly dispose: () => void;
 }
 
 const QUAD = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
@@ -833,7 +845,9 @@ export function createRenderer(
         const extent = (at: (i: number) => boolean) => {
           if (!at(0)) return 0;
           let lo = 0;
-          let hi = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+          const max: unknown = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+          // Contexte perdu : `null`.
+          let hi = typeof max === "number" ? max : 0;
           while (hi - lo > 1) {
             const mid = (lo + hi) >> 1;
             if (at(mid)) lo = mid;
@@ -1342,7 +1356,7 @@ export function deinterlace(
         // Rien à montrer encore : l'image attendue est arrivée vide.
       } else if (
         field === 0 &&
-        level.rate === 2 &&
+        level.outputsPerFrame === 2 &&
         fieldDue(now - arrival, half, refresh) === 1
       ) {
         field = 1;
@@ -1354,7 +1368,7 @@ export function deinterlace(
       ) {
         // Plus d'image (pause, fin, tampon vide) : la plus récente, sans attendre sa suivante.
         flushed = true;
-        paint(r, 0, level.rate === 2);
+        paint(r, 0, level.outputsPerFrame === 2);
       }
     } catch (e) {
       // Image pas encore décodable (changement de source), origine refusée : la suivante.
@@ -1501,7 +1515,7 @@ export function deinterlace(
       fields,
       skipped,
       algorithm: level.algorithm,
-      rate: level.rate,
+      outputsPerFrame: level.outputsPerFrame,
       fieldOrder: order,
       api: isGl2 ? "webgl2" : "webgl1",
       clock: blind ? "ticks" : clock,

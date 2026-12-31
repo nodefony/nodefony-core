@@ -71,8 +71,11 @@ import { createDiffusion, createSpatializer } from "./Spatializer";
 
 /** Un étage de nœuds : une entrée, une sortie. */
 export interface IAudioStage {
+  /** Où entre le son. */
   readonly input: AudioNode;
+  /** D'où il sort. */
   readonly output: AudioNode;
+  /** Débranche ses nœuds. */
   disconnect(): void;
 }
 
@@ -237,17 +240,21 @@ export function createScene(
   return stage(input, s.output, [input, split, gather, s], (p) => s.place(p));
 }
 
-/** Ce que rend un vumètre (structure de `IPeakReader`, sans en tirer le module). */
-interface IPeakSlot {
+/** Un vumètre d'une banque de crêtes (structure de `IPeakReader`, sans en tirer le module). */
+export interface IPeakSlot {
+  /** Écrit la crête depuis la lecture précédente (dBFS) en tête de `out`. */
   readPeak(out: Float32Array): void;
+  /** Rend sa place à la banque ; le son n'en change pas. */
   remove(): void;
 }
 
 /** Un vumètre par canal d'un bus. */
 export interface IChannelMeters {
+  /** Canaux mesurés. */
   readonly count: number;
   /** Crête de chaque canal depuis la lecture précédente, en dBFS, dans `out` (longueur `count`). */
   readPeaks(out: Float32Array): void;
+  /** Retire les mesures ; le son n'en change pas. */
   remove(): void;
 }
 
@@ -549,7 +556,7 @@ export const consolePlacement = {
         "sortie binaurale : décodeur absent (`addOutput(id, { decoder })`)",
       );
     if (mode.mode !== "speakers") {
-      binauralFiltersAt(filters, filters.rate);
+      binauralFiltersAt(filters, filters.sampleRate);
       return null;
     }
     // Comme le décodeur : des filtres ont une mémoire, l'entrée monte en rampe.

@@ -4,11 +4,10 @@ import {
   VOICE_ACTIVITY_PROCESSOR,
   voiceActivityWorkletMain,
 } from "./voiceActivity.worklet";
-import type { IVoiceWorkletScope } from "./voiceActivity.worklet";
+import { workletScope } from "./scope";
 
-// La page n'a pas ces globales : les déclarer mentirait à toute la lib.
 voiceActivityWorkletMain(
-  globalThis as unknown as IVoiceWorkletScope,
+  workletScope(),
   voiceActivityKernel(),
   VOICE_ACTIVITY_PROCESSOR,
 );

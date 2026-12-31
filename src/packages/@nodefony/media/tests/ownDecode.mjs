@@ -12,7 +12,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { patchedBytes, planEntry, splitNals } from "#media/format";
+import {
+  patchedBytes,
+  planEntry,
+  splitNals,
+} from "../src/format/index.ts";
 
 const [browser, clip, mode, hw = "no-preference", vis = "12", hid = "12"] =
   process.argv.slice(2);

@@ -15,7 +15,7 @@ import { splitNals } from "../src/format/h264";
 import type { IHeadlessChrome } from "./headlessChrome";
 
 /** Chemin d'un extrait réel en trames séparées (TS ou tout ce que ffmpeg lit). */
-export const PAFF_SAMPLE_ENV = "NODEFONY_PAFF_SAMPLE";
+export const PAFF_SAMPLE_ENV = "NF_PAFF_SAMPLE";
 
 export const SEGMENT_S = 2;
 export const SEGMENTS = 15;

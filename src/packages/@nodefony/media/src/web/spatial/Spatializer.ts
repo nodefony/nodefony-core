@@ -70,13 +70,14 @@ import type {
 import type { SourceKind } from "../../model/types";
 import { dbToGain } from "../../model/units";
 
+/** Réglages de {@link createSpatializer}. */
 export interface ISpatializerOptions {
   /** Canaux de la source : 1 (une voix) ou 2 (une stéréo). Défaut : 1. */
-  channels?: 1 | 2;
+  readonly channels?: 1 | 2 | undefined;
   /** Position de départ (champs absents : devant, à la distance de référence). */
-  position?: Partial<ISourcePosition>;
+  readonly position?: Partial<ISourcePosition> | undefined;
   /** Largeur d'une source stéréo, en degrés, 0 … 180. Défaut : 60°. */
-  width?: number;
+  readonly width?: number | undefined;
   /**
    * Une SCÈNE (ADR D21, points 5 et 10) : l'azimut nominal de chaque canal
    * d'une source multicanale, LFE exclu (remplace `channels` et `width`).
@@ -87,13 +88,13 @@ export interface ISpatializerOptions {
    * console, qui refuse la rotation d'un `broadcast`). Pas en stéréo : la
    * descente n'a pas d'angle (`SpatialError` `option`).
    */
-  azimuths?: readonly number[];
+  readonly azimuths?: readonly number[] | undefined;
   /**
    * Au casque, le décodeur binaural (D22) : la sortie est alors stéréo. Sans
    * lui, elle est le bus casque ({@link HEADPHONE_BUS_CHANNELS} canaux), à
    * décoder plus loin — une fois pour toutes les sources (la console).
    */
-  decoder?: IBinauralFilters;
+  readonly decoder?: IBinauralFilters | undefined;
   /**
    * Le chemin DIFFUS de l'ITU-R BS.2127 §7.4 (ADR D23 bis), sur une
    * disposition d'enceintes qui fait le tour : un filtre de décorrélation
@@ -101,11 +102,17 @@ export interface ISpatializerOptions {
    * échantillons. La part diffuse est `position.diffuse` (0 … 1). Ignoré en
    * stéréo et au casque. Défaut : `false` (aucun filtre, aucun retard).
    */
-  diffuse?: boolean;
+  readonly diffuse?: boolean | undefined;
 }
 
+/**
+ * Une source placée autour de l'auditeur, rendue pour UN mode d'écoute. Dans
+ * une console, `IConsoleChannel.place` s'en charge.
+ */
 export interface ISpatializer {
+  /** Le type de la source. */
   readonly kind: SourceKind;
+  /** Le mode d'écoute servi : en changer, c'est en créer un autre. */
   readonly mode: ListeningMode;
   /** Où brancher la source. */
   readonly input: AudioNode;
@@ -585,13 +592,12 @@ function glide(
   }
   // La garde : une rafale du fil audio (`baseLatency`, absent d'un contexte
   // hors ligne) et un quantum (`renderQuantumSize`, 128 par défaut).
-  const live = ctx as {
-    readonly renderQuantumSize?: number;
-    readonly baseLatency?: number;
+  const read = (key: string): number => {
+    const v: unknown = Reflect.get(ctx, key);
+    return typeof v === "number" ? v : 0;
   };
-  const frames = live.renderQuantumSize ?? 0;
   const lead =
-    (frames > 0 ? frames : 128) / ctx.sampleRate + (live.baseLatency ?? 0);
+    (read("renderQuantumSize") || 128) / ctx.sampleRate + read("baseLatency");
   const sample = 1 / ctx.sampleRate;
   // Le dernier glissement programmé : d'où il part, l'instant demandé, son
   // départ au plus tard, sa durée.
@@ -699,14 +705,19 @@ function glide(
 /** Les types de la diffusion vivent dans le modèle (la console les nomme sans tirer le rendu). */
 export type { Diffusion, IMatrixOptions } from "../../model/spatial";
 
+/** Une stéréo diffusée sur plusieurs enceintes ({@link createDiffusion}). */
 export interface IDiffusion {
+  /** Le type de la source. */
   readonly kind: SourceKind;
+  /** Avant seul, ambiance, ou copie partout. */
   readonly diffusion: Diffusion;
   /** Entrée stéréo. */
   readonly input: AudioNode;
   /** Les canaux de la disposition. */
   readonly output: AudioNode;
+  /** Canaux de {@link IDiffusion.output}. */
   readonly channels: number;
+  /** Débranche ses nœuds ; le câble amont et le fondu restent à l'appelant. */
   disconnect(): void;
 }
 

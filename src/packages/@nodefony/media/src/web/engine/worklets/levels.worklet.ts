@@ -14,7 +14,9 @@
  * TEXTE de {@link levelsWorkletMain}, chargé par une adresse `blob:`. La
  * fonction ne doit référencer aucun symbole de module : seul son texte voyage.
  */
+import type { IWorkletProcessor } from "./scope";
 
+/** Le nom du processeur des vumètres auprès de l'`AudioWorklet`. */
 export const LEVELS_PROCESSOR = "nodefony-levels";
 
 /** Ce que le nœud passe au processeur (`processorOptions`). */
@@ -23,13 +25,11 @@ export interface ILevelsProcessorOptions {
   readonly every: number;
 }
 
-interface IWorkletProcessor {
-  readonly port: MessagePort;
-}
-
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope` (Web Audio API §1.32.2). */
 export interface ILevelsScope {
-  AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** La classe de base du processeur. */
+  readonly AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** Déclare le processeur sous ce nom. */
   registerProcessor(
     name: string,
     processor: new (options: {
@@ -38,6 +38,11 @@ export interface ILevelsScope {
   ): void;
 }
 
+/**
+ * Le programme du fil audio pour les crêtes : son texte y voyage, elle
+ * n'appelle rien d'extérieur. À employer par la banque de crêtes, jamais dans
+ * la page.
+ */
 export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
   /** Ce que le type veut pour un canal absent ; la garde de longueur l'écarte avant. */
   const NONE = new Float32Array(0);

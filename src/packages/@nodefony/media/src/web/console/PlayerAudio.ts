@@ -39,20 +39,30 @@ import type { ISpectrumTap } from "../engine/taps/SpectrumTap";
 /** Où mesurer : avant tout traitement, ou après le fader (ce qu'on entend). */
 export type TapPoint = "input" | "output";
 
+/** La finesse des mesures d'un lecteur. */
 export interface IMeterOptions {
   /** Fenêtre du vumètre, en échantillons (≥ l'intervalle entre deux lectures). */
-  levelFft: number;
-  spectrumFft: number;
-  resolution: BandResolution;
+  readonly levelFft: number;
+  /** Fenêtre du spectre, en échantillons (puissance de 2). */
+  readonly spectrumFft: number;
+  /** Bandes d'octave ou de tiers d'octave. */
+  readonly resolution: BandResolution;
 }
 
+/**
+ * Le son traité d'UN lecteur : volume, dialogue, nuit, mono, intensité et
+ * mesures, sans voir ni bus ni nœud. Pour plusieurs sources, `createConsole`.
+ */
 export interface IPlayerAudio {
+  /** Le moteur ; `engine.session.unlock()` dans un geste, avant `attach`. */
   readonly engine: IAudioEngine;
+  /** Les réglages demandés, branché ou non. */
   readonly settings: Readonly<IStripSettings>;
   /** Le son d'un élément traverse la tranche. */
   readonly active: boolean;
-  /** Branche le `<video>` (source `music`). Lève `MediaRouteError` (cf le moteur). */
   /**
+   * Branche le `<video>` (source `music`). Lève `MediaRouteError` (cf le moteur).
+   *
    * `sound` : le son de l'élément, décodé à côté (`openLiveAudio`) — sous
    * WebKit, celui d'une `<video>` MSE n'entre pas dans Web Audio (silence).
    * L'élément est alors tu, son volume et son muet suivis.
@@ -62,8 +72,14 @@ export interface IPlayerAudio {
     transport: MediaTransport,
     sound?: AudioNode,
   ): void;
+  /**
+   * Rend l'élément au son direct, sans traitement. Le contexte continue de
+   * tourner.
+   */
   detach(): void;
+  /** L'élément s'en va : retire les mesures et suspend le contexte. */
   release(): Promise<void>;
+  /** Ferme tout. DÉFINITIF : un élément déjà branché restera muet. */
   close(): Promise<void>;
   /** Applique des réglages (retenus même si rien n'est encore branché). */
   apply(settings: IStripSettings): void;
@@ -80,6 +96,10 @@ export interface IPlayerAudio {
   spectrum(out: Float32Array): boolean;
   /** Demande l'affichage des LUFS (panneau ouvert). La normalisation les demande d'elle-même. */
   watchLoudness(on: boolean): void;
+  /**
+   * Où en est la mesure LUFS ; `failed` : ce navigateur la refuse, le reste
+   * marche.
+   */
   readonly loudnessStatus: LoudnessStatus;
   /** Dernier relevé LUFS de l'ENTRÉE (objet réutilisé), ou `null`. */
   readonly loudness: ILoudness | null;
@@ -92,8 +112,12 @@ export interface IPlayerAudio {
 }
 
 /**
+ * Ouvre le son traité d'un lecteur. Rien ne s'allume avant
+ * `engine.session.unlock()`.
+ *
  * @param bus - le centre de notification du service média : y partent
- *   `onSessionState`, `onSource`, `onLoudnessStatus`, `onLoudness`, `onNormalization`.
+ * `onSessionState`, `onSource`, `onLoudnessStatus`, `onLoudness`,
+ * `onNormalization`.
  */
 export function createPlayerAudio(
   bus: IMediaBus,

@@ -69,7 +69,7 @@ export class Writer {
       body();
     });
   }
-  done(): Uint8Array {
+  done(): Uint8Array<ArrayBuffer> {
     return this.#bytes.subarray(0, this.length);
   }
 }

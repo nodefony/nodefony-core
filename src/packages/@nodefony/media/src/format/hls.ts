@@ -12,17 +12,19 @@
 /** Une image clé d'un enregistrement : son temps et sa position dans le fichier. */
 export interface IKeyframe {
   /** Temps depuis le début de l'enregistrement, en ms. */
-  ms: number;
+  readonly ms: number;
   /** Position dans le fichier, en octets. */
-  offset: number;
+  readonly offsetBytes: number;
 }
 
 /** Un segment HLS : une plage d'octets du fichier source et sa durée. */
 export interface ISegment {
   /** Première et dernière+1 position, en octets du fichier source. */
-  start: number;
-  end: number;
-  ms: number;
+  readonly startByte: number;
+  /** Le rang qui suit son dernier octet. */
+  readonly endByte: number;
+  /** Sa durée, en ms. */
+  readonly ms: number;
 }
 
 /**
@@ -42,24 +44,25 @@ export function planSegments(
   target: number,
   first = target,
 ): ISegment[] {
-  const points = [{ ms: 0, offset: 0 }];
+  const points = [{ ms: 0, offsetBytes: 0 }];
   for (const e of idx) {
     const prev = points.at(-1);
     const want = points.length === 1 ? first : target;
-    if (prev !== undefined && e.ms - prev.ms >= want && e.offset < size)
+    if (prev !== undefined && e.ms - prev.ms >= want && e.offsetBytes < size)
       points.push(e);
   }
   const last = idx.at(-1);
-  const rate = last !== undefined && last.ms > 0 ? last.offset / last.ms : 0;
+  const rate =
+    last !== undefined && last.ms > 0 ? last.offsetBytes / last.ms : 0;
   const totalMs =
     last !== undefined && rate > 0
-      ? last.ms + Math.max(0, size - last.offset) / rate
+      ? last.ms + Math.max(0, size - last.offsetBytes) / rate
       : 0;
   return points.map((p, i) => {
     const next = points.at(i + 1);
     return {
-      start: p.offset,
-      end: next?.offset ?? size,
+      startByte: p.offsetBytes,
+      endByte: next?.offsetBytes ?? size,
       ms: Math.max(1, (next?.ms ?? totalMs) - p.ms),
     };
   });
@@ -93,6 +96,7 @@ export function vodPlaylist(
 
 /** Un segment d'enregistrement tel que son manifeste le nomme (D17). */
 export interface IEventSegment {
+  /** Son adresse, telle qu'écrite dans le manifeste (relative à lui). */
   readonly uri: string;
   /** `EXTINF`, en s. */
   readonly durationS: number;
@@ -132,6 +136,10 @@ export class EventPlaylist {
     return this.#count;
   }
 
+  /**
+   * Ajoute un segment fini, à la suite : on n'en retire jamais (RFC 8216
+   * §4.3.3.5).
+   */
   add(segment: IEventSegment): void {
     const rounded = Math.round(segment.durationS);
     if (rounded > this.#target) this.#target = rounded;
@@ -141,6 +149,10 @@ export class EventPlaylist {
     this.#count++;
   }
 
+  /**
+   * Le texte du manifeste ; `ended` : l'enregistrement est fini, plus rien ne
+   * s'ajoutera.
+   */
   render(ended: boolean): string {
     return `#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-TARGETDURATION:${this.#target}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI="${this.map}"\n${this.#body}${ended ? "#EXT-X-ENDLIST\n" : ""}`;
   }
@@ -171,47 +183,51 @@ export function entryKeys(
   seg: ISegment,
   at: number,
 ): number[] {
-  const inside = idx.filter((e) => e.offset >= seg.start && e.offset < seg.end);
-  const origin = seg.start === 0 ? 0 : (inside.at(0)?.ms ?? 0);
+  const inside = idx.filter(
+    (e) => e.offsetBytes >= seg.startByte && e.offsetBytes < seg.endByte,
+  );
+  const origin = seg.startByte === 0 ? 0 : (inside.at(0)?.ms ?? 0);
   const before = inside.filter((e) => e.ms - origin <= at).reverse();
   const after = inside.filter((e) => e.ms - origin > at);
   return [...before.slice(0, 1), ...after, ...before.slice(1)].map(
-    (e) => e.offset,
+    (e) => e.offsetBytes,
   );
 }
 
 /** Un rendu audio du manifeste principal (RFC 8216 §4.3.4.1, `EXT-X-MEDIA:TYPE=AUDIO`). */
 export interface IAudioRenditionSpec {
   /** `GROUP-ID` : le groupe que les variantes citent par `AUDIO`. */
-  group: string;
+  readonly group: string;
   /** `NAME` : distinct dans le groupe (§4.3.4.1.1), dans la langue du rendu. */
-  name: string;
+  readonly name: string;
   /** `LANGUAGE` : une étiquette RFC 5646 (`fr`, `en`, `qaa`…). */
-  language?: string;
+  readonly language?: string | undefined;
   /** `DEFAULT=YES` : au plus un par groupe (§4.3.4.1.1). */
-  isDefault: boolean;
+  readonly isDefault: boolean;
   /**
    * `AUTOSELECT` : jamais pour une audiodescription, que l'auditeur choisit.
    * Écrit `YES` d'office pour le rendu par défaut (§4.3.4.1 : `AUTOSELECT`
    * présent DOIT valoir `YES` quand `DEFAULT=YES`).
    */
-  autoselect: boolean;
+  readonly autoselect: boolean;
   /** `CHARACTERISTICS` : `public.accessibility.describes-video` pour une audiodescription. */
-  characteristics?: string;
+  readonly characteristics?: string | undefined;
   /** Attributs propres à l'application (`X-…`), recopiés tels quels avant `URI`. */
-  extra?: Readonly<Record<string, string>>;
-  uri: string;
+  readonly extra?: Readonly<Record<string, string>> | undefined;
+  /** L'adresse de sa liste de segments. */
+  readonly uri: string;
 }
 
 /** Une variante du manifeste principal (RFC 8216 §4.3.4.2, `EXT-X-STREAM-INF`). */
 export interface IVariantSpec {
   /** `BANDWIDTH`, en bits/s (REQUIRED). */
-  bandwidth: number;
+  readonly bandwidth: number;
   /** `CODECS` (RFC 6381), par exemple `avc1.640028,mp4a.40.2` (SHOULD). */
-  codecs?: string;
+  readonly codecs?: string | undefined;
   /** `AUDIO` : le groupe de rendus audio. */
-  audio?: string;
-  uri: string;
+  readonly audio?: string | undefined;
+  /** L'adresse de sa liste de segments. */
+  readonly uri: string;
 }
 
 /** L'audiodescription, au sens de RFC 8216 §4.3.4.1 (`CHARACTERISTICS`). */

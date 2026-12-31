@@ -33,19 +33,22 @@ export interface ITsVodSource {
   readonly packet: typeof TS_PACKET | typeof M2TS_PACKET;
 }
 
+/** Le découpage d'une VOD. */
 export interface ITsVodOptions {
   /** Durée visée d'un segment, en ms ; 6000 par défaut. */
-  readonly segmentMs?: number;
+  readonly segmentMs?: number | undefined;
   /**
    * Durée visée du PREMIER segment, en ms ; 2000 par défaut. Démarrage
    * rapide (D0) : moins d'octets avant la première image.
    */
-  readonly firstSegmentMs?: number;
+  readonly firstSegmentMs?: number | undefined;
 }
 
 /** Une VOD prête à servir. */
 export interface ITsVod {
+  /** Celle reçue. */
   readonly source: ITsVodSource;
+  /** Ses segments, dans l'ordre. */
   readonly segments: readonly ISegment[];
   /** PAT + PMT, remises en tête de chaque segment. */
   readonly psi: Uint8Array<ArrayBuffer>;
@@ -58,7 +61,9 @@ export interface ITsVod {
   readonly fieldCoded: boolean | null;
 }
 
+/** Durée visée d'un segment par défaut, en ms. */
 export const DEFAULT_SEGMENT_MS = 6000;
+/** Durée visée du premier segment par défaut, en ms. */
 export const DEFAULT_FIRST_SEGMENT_MS = 2000;
 /** Paquets lus en tête : la PAT/PMT et assez de vidéo pour juger le PAFF. */
 const HEAD_PACKETS = 4000;
@@ -141,7 +146,7 @@ export async function readTsVodSegment(
   const seg = vod.segments.at(n);
   if (seg === undefined || n < 0) throw new RangeError("segment inconnu");
   return asTs(
-    await vod.source.bytes.read(seg.start, seg.end - seg.start),
+    await vod.source.bytes.read(seg.startByte, seg.endByte - seg.startByte),
     vod.source.packet,
     vod.psi.length,
   );
@@ -167,7 +172,7 @@ export function tsVodSegment(
   if (entry !== null && vod.videoPid !== null) {
     const { packet } = vod.source;
     const keys = entryKeys(vod.source.keyframes, seg, entry).map(
-      (offset) => ((offset - seg.start) / packet) * TS_PACKET,
+      (offset) => ((offset - seg.startByte) / packet) * TS_PACKET,
     );
     const k = prepareEntry(raw, vod.videoPid, keys);
     entrySegment(raw, vod.videoPid, k ?? 0);

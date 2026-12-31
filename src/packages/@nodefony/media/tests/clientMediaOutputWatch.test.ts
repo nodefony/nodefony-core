@@ -38,7 +38,7 @@ class Emitter {
 }
 
 class FakeContext extends Emitter {
-  state = "running";
+  state: AudioContextState = "running";
   sinkId = "";
   destination = { channelCount: 2, maxChannelCount: 8 };
   resumed = 0;
@@ -47,7 +47,7 @@ class FakeContext extends Emitter {
     this.go("running");
     return Promise.resolve();
   }
-  go(state: string): void {
+  go(state: AudioContextState): void {
     this.state = state;
     this.fire("statechange");
   }
@@ -71,7 +71,7 @@ class FakeMedia extends Emitter {
       { deviceId: "micro", kind: "audioinput", label: "Micro" },
       ...this.ids.map((deviceId) => ({
         deviceId,
-        kind: "audiooutput",
+        kind: "audiooutput" as const,
         label: deviceId,
       })),
     ]);
@@ -190,7 +190,7 @@ describe("watchOutputs — l'appareil perdu", () => {
 });
 
 describe("watchOutputs — le contexte", () => {
-  it.each([
+  it.each<[AudioContextState, string]>([
     ["interrupted", "context:interrupted"],
     ["suspended", "context:stopped"],
     ["closed", "context:stopped"],

@@ -144,7 +144,7 @@ const samples = (n: number, gop = 25, from = 0): ISample[] =>
       trackId: 1,
       dts: ticks,
       pts: ticks,
-      duration: TIMESCALE / FPS,
+      durationTicks: TIMESCALE / FPS,
       key: k % gop === 0,
       data: new Uint8Array(1),
     };

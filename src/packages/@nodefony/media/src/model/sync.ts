@@ -21,9 +21,9 @@ export interface ICrossLag {
    * Décalage en échantillons : positif, `b` est EN RETARD sur `a`
    * (`b[i + lag] ≈ a[i]`).
    */
-  lag: number;
+  readonly lag: number;
   /** Corrélation normalisée au meilleur décalage, de −1 à 1. */
-  rho: number;
+  readonly rho: number;
 }
 
 /**
@@ -60,11 +60,15 @@ export function crossLag(
   return best;
 }
 
+/**
+ * La correction à appliquer à un lecteur ({@link driftStep}) : un saut OU une
+ * vitesse, jamais les deux.
+ */
 export interface IDriftStep {
   /** Saut à faire (s), à AJOUTER à la position du lecteur ; 0 : aucun. */
-  seek: number;
+  readonly seek: number;
   /** Vitesse de lecture à appliquer (1 : normale). */
-  rate: number;
+  readonly playbackRate: number;
 }
 
 /** Au-delà, on saute ; en deçà, on rattrape en douceur. */
@@ -84,12 +88,12 @@ const CATCH_UP_S = 2;
  * écouté : c'est lui la référence.
  */
 export function driftStep(drift: number): IDriftStep {
-  if (!Number.isFinite(drift)) return { seek: 0, rate: 1 };
-  if (Math.abs(drift) > SEEK_ABOVE_S) return { seek: -drift, rate: 1 };
-  if (Math.abs(drift) <= TOLERANCE_S) return { seek: 0, rate: 1 };
+  if (!Number.isFinite(drift)) return { seek: 0, playbackRate: 1 };
+  if (Math.abs(drift) > SEEK_ABOVE_S) return { seek: -drift, playbackRate: 1 };
+  if (Math.abs(drift) <= TOLERANCE_S) return { seek: 0, playbackRate: 1 };
   const delta = Math.max(
     -MAX_RATE_DELTA,
     Math.min(MAX_RATE_DELTA, drift / CATCH_UP_S),
   );
-  return { seek: 0, rate: 1 - delta };
+  return { seek: 0, playbackRate: 1 - delta };
 }

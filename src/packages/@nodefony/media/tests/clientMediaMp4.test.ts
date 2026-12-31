@@ -8,7 +8,7 @@
  * deux doivent rendre les mêmes paquets à 0 près : nombre, dts, pts, durée,
  * image clé, somme de contrôle des octets.
  *
- * `MP4_FIXTURES=1 npx vitest run clientMediaMp4.test` refabrique les fixtures.
+ * `NF_MP4_FIXTURES=1 npx vitest run clientMediaMp4.test` refabrique les fixtures.
  */
 import { open } from "node:fs/promises";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ import {
   mp4Fixture,
 } from "./fixtures/mp4/index";
 
-if (process.env.MP4_FIXTURES === "1")
+if (process.env.NF_MP4_FIXTURES === "1")
   for (const name of Object.keys(MP4_FIXTURES)) makeMp4Fixture(name);
 
 // ffmpeg et ffprobe sont lancés par fixture : sur une machine chargée, 5 s ne suffisent pas.
@@ -107,7 +107,7 @@ describe.skipIf(!FFMPEG)(
             .map((s) => ({
               dts: s.dts,
               pts: s.pts,
-              duration: s.duration,
+              duration: s.durationTicks,
               size: s.data.length,
               key: s.key,
               sha256: sha256(s.data),
@@ -385,7 +385,7 @@ describe("mp4 — ce que le conteneur dit des pistes", () => {
         const { samples } = await read(bytes, [t.id]);
         let top = -Infinity;
         for (const s of samples)
-          top = Math.max(top, (s.pts ?? s.dts ?? 0) + s.duration);
+          top = Math.max(top, (s.pts ?? s.dts ?? 0) + s.durationTicks);
         const truth = (top - (t.startTicks ?? 0)) / t.timescale;
         // Fragmenté sans index : le dernier fragment n'est pas lu, la fin reste inconnue.
         if (media.notes.includes("no-index")) {
@@ -657,7 +657,8 @@ describe("mp4 — fragmenté", () => {
       Math.max(
         ...samples.map(
           (s) =>
-            ((s.dts ?? 0) + s.duration) / (s.trackId === 1 ? 12800 : 48000),
+            ((s.dts ?? 0) + s.durationTicks) /
+            (s.trackId === 1 ? 12800 : 48000),
         ),
       ),
     );
@@ -736,7 +737,7 @@ describe("mp4 — se placer (`seek`)", () => {
         const first = next.find((s) => s.trackId === 2);
         const audioEnd = all
           .filter((s) => s.trackId === 2)
-          .reduce((end, s) => Math.max(end, (s.dts ?? 0) + s.duration), 0);
+          .reduce((end, s) => Math.max(end, (s.dts ?? 0) + s.durationTicks), 0);
         if (first !== undefined && audioEnd / 48000 > real) {
           // Progressif : le paquet qui contient l'instant. Fragmenté : rien
           // de ce qui finit avant l'instant ; le fragment de l'image clé peut
@@ -744,9 +745,9 @@ describe("mp4 — se placer (`seek`)", () => {
           expect((first.dts ?? 0) / 48000).toBeLessThanOrEqual(
             real + (name.includes("progressive") ? 0 : 1024 / 48000),
           );
-          expect(((first.dts ?? 0) + first.duration) / 48000).toBeGreaterThan(
-            real,
-          );
+          expect(
+            ((first.dts ?? 0) + first.durationTicks) / 48000,
+          ).toBeGreaterThan(real);
         }
       }
     },
@@ -1064,11 +1065,13 @@ describe("mp4 — tables écrites à la main", () => {
         chunks: [DATA, DATA + 2200],
       }),
     );
-    expect(samples.map((s) => [s.dts, s.duration, s.data.length])).toEqual([
-      [0, 1024, 2048],
-      [1024, 76, 152],
-      [1100, 400, 800],
-    ]);
+    expect(samples.map((s) => [s.dts, s.durationTicks, s.data.length])).toEqual(
+      [
+        [0, 1024, 2048],
+        [1024, 76, 152],
+        [1100, 400, 800],
+      ],
+    );
   });
 
   it("`mdhd` et `mvhd` de version 1 (64 bits)", async () => {
@@ -1115,14 +1118,14 @@ describe("mp4 — fragments écrits à la main", () => {
       full("trun", 0, 1, u32(4, offset)),
     ];
     const { samples } = await read(file(fragment(traf(after(traf(0))))));
-    expect(samples.map((s) => [s.dts, s.duration, s.key, [...s.data]])).toEqual(
-      [
-        [2 ** 33, 100, false, [0, 1, 2, 3, 4, 5]],
-        [2 ** 33 + 100, 100, false, [6, 7, 8, 9, 10, 11]],
-        [2 ** 33 + 200, 100, false, [12, 13, 14, 15, 16, 17]],
-        [2 ** 33 + 300, 100, false, [18, 19, 20, 21, 22, 23]],
-      ],
-    );
+    expect(
+      samples.map((s) => [s.dts, s.durationTicks, s.key, [...s.data]]),
+    ).toEqual([
+      [2 ** 33, 100, false, [0, 1, 2, 3, 4, 5]],
+      [2 ** 33 + 100, 100, false, [6, 7, 8, 9, 10, 11]],
+      [2 ** 33 + 200, 100, false, [12, 13, 14, 15, 16, 17]],
+      [2 ** 33 + 300, 100, false, [18, 19, 20, 21, 22, 23]],
+    ]);
   });
 
   it("valeurs de `tfhd`, drapeaux du premier échantillon, décalages de composition signés, deux `trun` qui se suivent", async () => {
@@ -1140,7 +1143,7 @@ describe("mp4 — fragments écrits à la main", () => {
     ];
     const { samples } = await read(file(fragment(traf(after(traf(0))))));
     expect(
-      samples.map((s) => [s.dts, s.pts, s.duration, s.key, [...s.data]]),
+      samples.map((s) => [s.dts, s.pts, s.durationTicks, s.key, [...s.data]]),
     ).toEqual([
       [0, 80, 40, true, [0, 1]],
       [40, 0, 40, false, [2, 3]],

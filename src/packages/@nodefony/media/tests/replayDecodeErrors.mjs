@@ -1,10 +1,10 @@
 // Rejoue dans Chrome les octets gardés par chromeDecodeErrors.mjs : depuis le
 // début, puis en entrant par chaque image clé — quelle entrée est refusée ?
 //
-//   [NO_HW=1] node frontend/src/tests/replayDecodeErrors.mjs <dossier err…>
+//   [NF_NO_HW=1] node frontend/src/tests/replayDecodeErrors.mjs <dossier err…>
 //
 // Rendu : par piste vidéo, une ligne par entrée (« ok », images décodées, ou le
-// refus et la taille de l'image en cause). NO_HW=1 : décodage logiciel.
+// refus et la taille de l'image en cause). NF_NO_HW=1 : décodage logiciel.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -53,7 +53,7 @@ await new Promise((r) => {
 });
 const profile = mkdtempSync(join(tmpdir(), "nodefony-replay-"));
 const chrome = spawn(
-  process.env.CHROME ??
+  process.env.NF_CHROME ??
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   [
     "--headless=new",
@@ -62,7 +62,7 @@ const chrome = spawn(
     "--no-first-run",
     "--mute-audio",
     "--autoplay-policy=no-user-gesture-required",
-    ...(process.env.NO_HW === "1"
+    ...(process.env.NF_NO_HW === "1"
       ? ["--disable-accelerated-video-decode"]
       : []),
     "about:blank",

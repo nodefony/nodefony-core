@@ -103,10 +103,10 @@ export function ffmpegDecodeErrors(file: string): string {
   return `${run.status === 0 ? "" : `code ${run.status} `}${run.stderr}`.trim();
 }
 
-/** Une phrase relue par ffmpeg : début et fin en ms, texte. */
+/** Une phrase relue par ffmpeg : début et fin en ticks de 1 ms, comme `cueInMs`, et le texte. */
 export interface IProbeCue {
-  readonly start: number;
-  readonly end: number;
+  readonly startTicks: number;
+  readonly endTicks: number;
   readonly text: string;
 }
 
@@ -133,8 +133,8 @@ export function ffmpegCues(file: string): IProbeCue[] {
       if (timing === null) return [];
       return [
         {
-          start: Math.round(vttTime(timing.at(1) ?? "")),
-          end: Math.round(vttTime(timing.at(2) ?? "")),
+          startTicks: Math.round(vttTime(timing.at(1) ?? "")),
+          endTicks: Math.round(vttTime(timing.at(2) ?? "")),
           text: lines
             .slice(1)
             .join("\n")

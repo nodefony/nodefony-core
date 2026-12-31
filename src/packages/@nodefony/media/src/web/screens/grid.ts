@@ -22,25 +22,31 @@
 import { ScreenError } from "./types";
 import type { IScreenStats, ScreenImage } from "./types";
 import { createView } from "./view";
-import type { IView } from "./view";
+import type { IImageView } from "./view";
 
 /** Une case : son identifiant, son libellé, son image. */
 export interface IGridTile {
+  /** Celui de `setTile`, `tally` et `removeTile`. */
   readonly id: string;
   /** Absent : le libellé de la case reste ce qu'il était (aucun au départ). */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** `null` : une case noire (un participant sans caméra, une source absente). */
   readonly image: ScreenImage | null;
 }
 
+/** Ce que montre la grille au départ. */
 export interface IGridOptions {
-  readonly tiles?: readonly IGridTile[];
+  /** Les cases de départ, dans l'ordre. */
+  readonly tiles?: readonly IGridTile[] | undefined;
   /** Colonnes ; absent ou `null` : la plus petite grille carrée qui tient les cases. */
-  readonly columns?: number | null;
+  readonly columns?: number | null | undefined;
   /** Les compteurs à tenir (ceux d'une fenêtre d'écran) ; absents : ceux de la grille. */
-  readonly stats?: IScreenStats;
+  readonly stats?: IScreenStats | undefined;
 }
 
+/**
+ * Une grille d'images posée dans un élément de la page, rendue par `mountGrid`.
+ */
 export interface IGrid {
   /** L'élément de la grille, posé dans le conteneur (`data-tile` sur chaque case : son identifiant). */
   readonly el: HTMLElement;
@@ -62,7 +68,7 @@ export interface IGrid {
   /** Le témoin d'une case : la classe `nf-tally-<nom>` ; `null` : aucun. Sur un geste ou un changement d'état, jamais par image. */
   tally(id: string, tally: string | null): void;
   /** Par où passe l'image d'une case ; `null` : case noire ou absente. */
-  via(id: string): IView["via"] | null;
+  via(id: string): "canvas" | "stream" | "element" | null;
   /** Retire la grille du conteneur et rend tout : vues, flux, feuille de style. Sans effet si c'est fait. */
   unmount(): void;
 }
@@ -70,7 +76,7 @@ export interface IGrid {
 interface ICell {
   readonly box: HTMLElement;
   caption: HTMLElement | null;
-  view: IView | null;
+  view: IImageView | null;
 }
 
 const TALLY = "nf-tally-";

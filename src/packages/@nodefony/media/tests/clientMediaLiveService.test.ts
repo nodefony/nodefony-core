@@ -1,5 +1,5 @@
 /**
- * Le service du direct (`media/nodefony`, MIGRATION § 2 bis), sur une horloge
+ * Le service du direct (`media/nodefony`, ADR média, D29), sur une horloge
  * et un producteur simulés : partage, présence, grâce, places, relance,
  * abandon, silence, arrêts.
  */

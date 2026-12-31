@@ -32,6 +32,7 @@ export type {
   TFieldOrder,
   TFrameClock,
   TFrameSource,
+  TGl,
 } from "./deinterlace";
 /** @internal */
 export type { IDeinterlaceLevel } from "./deinterlace";

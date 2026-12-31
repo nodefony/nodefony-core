@@ -14,7 +14,9 @@ const isAborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
 export const WINDOW_BYTES = 262_144;
 
 /** Une source qui rend les octets d'un tableau déjà en mémoire, sans copie. */
-export const bytesSource = (data: Uint8Array): IByteSource => ({
+export const bytesSource = (
+  data: Uint8Array,
+): IByteSource & { readonly size: number } => ({
   size: data.length,
   read: (offset, length) =>
     Promise.resolve(data.subarray(offset, offset + length)),
@@ -49,8 +51,8 @@ export class ByteWindow {
     return this.source.size !== null;
   }
 
-  /** Fin de la source si elle est connue (annoncée ou constatée), sinon `Infinity`. */
-  get end(): number {
+  /** Fin de la source, en octets, si elle est connue (annoncée ou constatée), sinon `Infinity`. */
+  get endByte(): number {
     return this.#end;
   }
 

@@ -21,6 +21,7 @@
 /** Où se trouve le focus. */
 export type PlayerKeyZone = "screen" | "button" | "seek" | "volume";
 
+/** Ce qu'une touche demande au lecteur. */
 export type PlayerKeyAction =
   | "toggle"
   | "play"
@@ -39,11 +40,15 @@ export type PlayerKeyAction =
   | "focus-previous"
   | "focus-next";
 
+/** Où en est le lecteur quand la touche arrive. */
 export interface IPlayerKeyContext {
+  /** Où est le focus. */
   readonly zone: PlayerKeyZone;
+  /** Un direct : reculer et avancer n'y ont pas de sens. */
   readonly live: boolean;
   /** Les commandes sont montrées. */
   readonly controls: boolean;
+  /** Le lecteur remplit l'écran. */
   readonly fullscreen: boolean;
 }
 

@@ -9,9 +9,11 @@
 /** Petit côté de l'écran, en pixels CSS, sous lequel l'appareil se tient à la main. */
 const PHONE_MAX = 600;
 
+/** Ce que la rotation pilote. */
 export interface IRotatable {
   /** La vidéo joue : sinon, tourner ne fait rien. */
   playing(): boolean;
+  /** Le lecteur est en plein écran. */
   fullscreen(): boolean;
   /** Entre en plein écran, ou en sort. */
   toggle(): void;
@@ -21,9 +23,7 @@ export interface IRotatable {
 export function fullscreenOnRotate(target: IRotatable): () => void {
   const query = matchMedia("(orientation: landscape)");
   // Absente avant Safari 16.4.
-  const orientation: ScreenOrientation | undefined = (
-    screen as { readonly orientation?: ScreenOrientation }
-  ).orientation;
+  const orientation = "orientation" in screen ? screen.orientation : undefined;
   const source: EventTarget = orientation ?? query;
   const onChange = (): void => {
     if (

@@ -281,9 +281,10 @@ class Cursor implements IHead {
 
 /** Options du lecteur. */
 export interface IMp4DemuxerOptions {
-  readonly limits?: Partial<IFormatLimits>;
+  /** Les bornes à changer ; les autres gardent leur défaut. */
+  readonly limits?: Partial<IFormatLimits> | undefined;
   /** Taille de la fenêtre de lecture, en octets ; 256 Kio par défaut (`WINDOW_BYTES`). */
-  readonly windowBytes?: number;
+  readonly windowBytes?: number | undefined;
 }
 
 /** Le lecteur MP4. `reads` : nombre de lectures faites à la source. */
@@ -322,6 +323,13 @@ export class Mp4Demuxer implements IDemuxer {
     return this.#window.reads;
   }
 
+  /**
+   * Lit l'en-tête (`moov`), et l'index des fragments si la source sait revenir
+   * en arrière. Rappelé, il rend le même objet.
+   * @throws FormatError `signature` (pas un MP4), `truncated` (pas de `moov`),
+   *   `limit` (en-tête trop gros), `unsupported` (`moov` en fin d'une source
+   *   qui ne se lit qu'à la suite), `state` (déjà fermé), `aborted`
+   */
   async open(signal?: AbortSignal): Promise<IMediaInfo> {
     if (this.#closed) throw fail("state", 0);
     if (this.#info !== null) return this.#info;
@@ -332,7 +340,7 @@ export class Mp4Demuxer implements IDemuxer {
       const box = await boxAt(source, at, signal);
       if (box === null) break;
       if (at === 0 && !TOP.has(box.type)) throw fail("signature", 0);
-      const size = box.size === 0 ? source.end - at : box.size;
+      const size = box.size === 0 ? source.endByte - at : box.size;
       if (box.type === "moov") {
         if (size > this.#limits.maxHeaderBytes) throw fail("limit", at);
         moov = await source.bytes(at, size, signal);
@@ -345,7 +353,10 @@ export class Mp4Demuxer implements IDemuxer {
       at += size;
     }
     if (moov === null)
-      throw fail("truncated", Number.isFinite(source.end) ? source.end : 0);
+      throw fail(
+        "truncated",
+        Number.isFinite(source.endByte) ? source.endByte : 0,
+      );
     const header = moov;
     bounded("mp4", at, () => {
       this.#walk(viewOf(header), 0, header.length, at, 0, null);
@@ -638,8 +649,8 @@ export class Mp4Demuxer implements IDemuxer {
       t.stts.v.getUint32(4) === 1;
     // Sans table, le nombre d'échantillons n'est borné par aucun octet du
     // `moov` : il l'est par la source, qui doit les contenir.
-    if (t.uniform * t.count > this.#window.end)
-      throw fail("truncated", this.#window.end);
+    if (t.uniform * t.count > this.#window.endByte)
+      throw fail("truncated", this.#window.endByte);
   }
 
   /**
@@ -825,8 +836,8 @@ export class Mp4Demuxer implements IDemuxer {
             // et une taille nulle ne ferait avancer aucune lecture.
             if ((flags & 0x200) === 0 && n > 0) {
               if (defaults[1] === 0) throw fail("corrupt", at);
-              if (n * defaults[1] > source.end - at)
-                throw fail("truncated", source.end);
+              if (n * defaults[1] > source.endByte - at)
+                throw fail("truncated", source.endByte);
             }
             const run: IRun = {
               t,
@@ -954,15 +965,17 @@ export class Mp4Demuxer implements IDemuxer {
         } else if (!["free", "styp", "skip"].includes(box.type)) break;
         at += box.size;
       }
-      if (out.length === 0 && source.end >= 24) {
-        const tail = viewOf(await source.bytes(source.end - 16, 16, signal, 0));
+      if (out.length === 0 && source.endByte >= 24) {
+        const tail = viewOf(
+          await source.bytes(source.endByte - 16, 16, signal, 0),
+        );
         const size = tail.getUint32(12);
         if (
           fourcc(tail, 4) === "mfro" &&
           size >= 24 &&
-          size <= Math.min(source.end, this.#limits.maxHeaderBytes)
+          size <= Math.min(source.endByte, this.#limits.maxHeaderBytes)
         ) {
-          const start = source.end - size;
+          const start = source.endByte - size;
           const v = viewOf(await source.bytes(start, size, signal, 0));
           let chosen: [ITable, number, number] | null = null;
           for (const b of boxes(v, 8, size, start)) {
@@ -1089,7 +1102,7 @@ export class Mp4Demuxer implements IDemuxer {
         trackId: id,
         dts: head.dts,
         pts: head.dts + head.cts,
-        duration: head.dur,
+        durationTicks: head.dur,
         key: head.key,
         data:
           head.size === 0
@@ -1230,6 +1243,10 @@ export class Mp4Demuxer implements IDemuxer {
     this.#fragments = out;
   }
 
+  /**
+   * Lâche les tables ; tout appel suivant est refusé (`state`). La source reste
+   * à l'appelant.
+   */
   close(): Promise<void> {
     this.#closed = true;
     this.#runs = [];

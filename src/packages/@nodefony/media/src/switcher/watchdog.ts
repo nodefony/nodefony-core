@@ -14,11 +14,12 @@
 
 export interface IWatchdogOptions {
   /** Plus d'image nouvelle depuis tant de s : figée ; 2 par défaut. */
-  readonly stallS?: number;
+  readonly stallS?: number | undefined;
   /** Noire depuis tant de s : en défaut ; 5 par défaut (un fondu au noir voulu en dure moins). */
-  readonly blackS?: number;
+  readonly blackS?: number | undefined;
 }
 
+/** Le défaut d'une source : figée, noire, ou aucun (`null`). */
 export type Fault = "stalled" | "black" | null;
 
 interface IWatched {
@@ -26,6 +27,10 @@ interface IWatched {
   blackSince: number;
 }
 
+/**
+ * Le secours : lui signaler chaque image nouvelle (`frame`), puis lire le
+ * défaut (`fault`). `now` : des secondes, d'une même horloge monotone.
+ */
 export class Watchdog {
   readonly #stallS: number;
   readonly #blackS: number;

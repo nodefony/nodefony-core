@@ -68,9 +68,15 @@ describe("cadence", () => {
 
 describe("choix de l'algorithme et de l'horloge", () => {
   it("bwdif et bob sortent deux fois par image, blend une seule", () => {
-    expect(levelFor("bwdif")).toEqual({ algorithm: "bwdif", rate: 2 });
-    expect(levelFor("bob")).toEqual({ algorithm: "bob", rate: 2 });
-    expect(levelFor("blend")).toEqual({ algorithm: "blend", rate: 1 });
+    expect(levelFor("bwdif")).toEqual({
+      algorithm: "bwdif",
+      outputsPerFrame: 2,
+    });
+    expect(levelFor("bob")).toEqual({ algorithm: "bob", outputsPerFrame: 2 });
+    expect(levelFor("blend")).toEqual({
+      algorithm: "blend",
+      outputsPerFrame: 1,
+    });
   });
   it("un écran à 60 Hz tient les 50 sorties/s", () => {
     const level = levelFor("bwdif");
@@ -79,12 +85,12 @@ describe("choix de l'algorithme et de l'horloge", () => {
   it("un affichage à 30 Hz ne garde qu'une sortie par image, même algorithme", () => {
     expect(degrade(levelFor("bwdif"), 33.4, 40)).toEqual({
       algorithm: "bwdif",
-      rate: 1,
+      outputsPerFrame: 1,
     });
   });
   it("un affichage sous la cadence de la vidéo retombe sur blend, et n'en bouge plus", () => {
-    const slow = degrade({ algorithm: "bwdif", rate: 1 }, 70, 40);
-    expect(slow).toEqual({ algorithm: "blend", rate: 1 });
+    const slow = degrade({ algorithm: "bwdif", outputsPerFrame: 1 }, 70, 40);
+    expect(slow).toEqual({ algorithm: "blend", outputsPerFrame: 1 });
     expect(degrade(slow, 70, 40)).toBe(slow);
   });
   it("l'horloge : rvfc s'il parle, les pixels sinon", () => {

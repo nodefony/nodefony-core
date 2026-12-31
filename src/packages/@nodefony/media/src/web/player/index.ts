@@ -37,6 +37,7 @@ export { forgetPaffProbes } from "./probePaff";
 export type { IPaffSample } from "./probePaff";
 export { createFileEngine } from "./engines/file";
 export type { IFileEngineOptions, IFileTextModule } from "./engines/file";
+export type { IFileText, IFileTextOptions } from "./fileText";
 export { hlsAudioFeed, hlsAudioRelay, hlsVideoFeed } from "./hlsAudioFeed";
 export type {
   IAudioAppendTarget,

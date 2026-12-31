@@ -299,9 +299,9 @@ describe("graphe — sources typées, bus, connexions", () => {
     expect(asFake(film.output).channelCount).toBe(1);
     film.layout.output = "stereo";
     expect(asFake(film.output).channelCount).toBe(2);
-    expect(() => {
-      film.layout.output = 6;
-    }).toThrow(MediaGraphError);
+    // Le type le refuse déjà ; sans typage, c'est l'exécution.
+    const { layout } = film;
+    expect(() => Reflect.set(layout, "output", 6)).toThrow(MediaGraphError);
   });
 
   it("le bus : une sommation avec son fader, puis son mute — et le point AFL entre les deux", () => {

@@ -22,7 +22,7 @@
  * ils sont sautés et le disent.
  *
  * Ce fichier ne tourne que si Chrome est trouvé (`headlessChrome.ts`) et ffmpeg
- * présent ; `NODEFONY_CHROME_REQUIRED=1` fait d'une absence un échec.
+ * présent ; `NF_CHROME_REQUIRED=1` fait d'une absence un échec.
  */
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

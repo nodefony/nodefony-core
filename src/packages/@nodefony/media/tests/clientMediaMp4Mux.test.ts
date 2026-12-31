@@ -96,7 +96,7 @@ async function remux(
 const digest = (samples: readonly ISample[], id: number) =>
   samples
     .filter((s) => s.trackId === id)
-    .map((s) => [s.dts, s.pts, s.duration, s.key, sha256(s.data)]);
+    .map((s) => [s.dts, s.pts, s.durationTicks, s.key, sha256(s.data)]);
 
 /** Les fragments d'un fichier : par `moof`, par piste, les drapeaux d'image clé du premier échantillon. */
 async function fragments(bytes: Uint8Array): Promise<number> {
@@ -448,12 +448,12 @@ describe("mp4 — Opus : amorçage et pré-roulage", () => {
     const uneven: ISample[] = [];
     for (const [i, s] of source.samples.slice(0, 12).entries()) {
       const duration = [120, 240, 480, 960, 1920, 2880].at(i % 6) ?? 960;
-      uneven.push({ ...s, trackId: 1, dts, pts: dts, duration });
+      uneven.push({ ...s, trackId: 1, dts, pts: dts, durationTicks: duration });
       dts += duration;
     }
     const back = await read((await mux([asNew(track)], uneven)).bytes);
-    expect(back.samples.map((s) => [s.dts, s.duration])).toEqual(
-      uneven.map((s) => [s.dts, s.duration]),
+    expect(back.samples.map((s) => [s.dts, s.durationTicks])).toEqual(
+      uneven.map((s) => [s.dts, s.durationTicks]),
     );
   });
 });
@@ -623,7 +623,7 @@ describe("mp4 — refus de l'écrivain", () => {
         trackId: 1,
         dts: k,
         pts: k,
-        duration: 1,
+        durationTicks: 1,
         key: true,
         data,
       });
@@ -641,7 +641,7 @@ describe("mp4 — piste de métadonnées horodatées (`mett`), langue, nom, pist
       trackId: 2,
       dts,
       pts: dts,
-      duration: 1024,
+      durationTicks: 1024,
       key: true,
       data: new TextEncoder().encode(
         JSON.stringify({ fragment: i, é: "placé" }),

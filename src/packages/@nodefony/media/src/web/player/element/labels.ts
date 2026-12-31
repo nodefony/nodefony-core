@@ -5,6 +5,7 @@
  */
 import type { PlayerErrorCode } from "../types";
 
+/** Les textes du lecteur, montrés ou lus par un lecteur d'écran. */
 export interface INodefonyPlayerLabels {
   /** Nom accessible de l'élément. */
   readonly player: string;
@@ -12,16 +13,21 @@ export interface INodefonyPlayerLabels {
   readonly controls: string;
   readonly play: string;
   readonly pause: string;
+  /** Nom accessible de la barre de position. */
   readonly seek: string;
   /** Position lue par un lecteur d'écran : `{current}` et `{duration}` remplacés. */
   readonly position: string;
+  /** Le témoin du direct. */
   readonly live: string;
+  /** Le bouton qui ramène au bord du direct. */
   readonly goLive: string;
   readonly mute: string;
   readonly unmute: string;
+  /** Le choix de la langue. */
   readonly audio: string;
   readonly volume: string;
   readonly rate: string;
+  /** Le choix des sous-titres. */
   readonly text: string;
   /** Aucun sous-titre choisi. */
   readonly textOff: string;
@@ -29,11 +35,15 @@ export interface INodefonyPlayerLabels {
   readonly fullscreen: string;
   readonly exitFullscreen: string;
   readonly loading: string;
+  /** Pendant une relance. */
   readonly retrying: string;
+  /** Le bouton d'une erreur définitive. */
   readonly retry: string;
+  /** Une phrase par code d'erreur. */
   readonly errors: Readonly<Record<PlayerErrorCode, string>>;
 }
 
+/** Les libellés français. */
 export const NODEFONY_PLAYER_LABELS: INodefonyPlayerLabels = {
   player: "Lecteur vidéo",
   controls: "Commandes de lecture",

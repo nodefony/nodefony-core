@@ -16,6 +16,7 @@ import type { IDynamicsProcessorOptions } from "../engine/worklets/dynamics.work
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import type { IInsert, IInsertDriver, IInsertPlace } from "./inserts";
 
+/** Les réglages du compresseur ({@link compressor}). */
 export interface ICompressorSettings {
   /** Au-dessus de ce niveau de crête (dBFS), le son est réduit. */
   readonly thresholdDb: number;
@@ -25,10 +26,12 @@ export interface ICompressorSettings {
   readonly kneeDb: number;
   /** Constantes de temps : 63 % du chemin, en ms. */
   readonly attackMs: number;
+  /** Le retour, 63 % du chemin, en ms. */
   readonly releaseMs: number;
   /** Le gain de sortie, réglé à la main : jamais automatique. */
   readonly gainDb: number;
 }
+/** Les réglages du limiteur à crête vraie ({@link limiter}). */
 export interface ILimiterSettings {
   /** Le plafond de crête vraie, en dBTP (UIT-R BS.1770-4, annexe 2). */
   readonly ceilingDbtp: number;
@@ -38,7 +41,9 @@ export interface ILimiterSettings {
 /** Les bornes de chaque réglage : ce qu'un écran donne à ses curseurs. */
 export type InsertRanges<Settings extends object> = {
   readonly [K in keyof Settings]: {
+    /** Dans l'unité du réglage, que dit son nom (`Db`, `Ms`, `Dbtp`) ; `ratio` : sans unité. */
     readonly min: number;
+    /** Voir `min`. */
     readonly max: number;
   };
 };

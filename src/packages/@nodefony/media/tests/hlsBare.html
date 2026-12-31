@@ -3,7 +3,15 @@
 <meta charset="utf-8" />
 <body style="margin: 0; background: #000">
   <video id="v" muted autoplay playsinline style="width: 100vw"></video>
-  <script src="../../../node_modules/hls.js/dist/hls.min.js"></script>
+  <script>
+    // L'adresse de hls.js est donnée par le lanceur : elle dépend de l'installation.
+    document.write(
+      '<script src="' +
+        new URLSearchParams(location.search).get("hls") +
+        '"></' +
+        "script>",
+    );
+  </script>
   <script>
     const v = document.getElementById("v");
     window.frames5 = 0;

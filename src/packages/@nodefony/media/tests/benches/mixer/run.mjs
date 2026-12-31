@@ -4,8 +4,7 @@
  *
  *   node frontend/src/tests/benches/mixer/run.mjs <banc> [options]
  *
- *   <banc>          mixer, sortie, relecture, copie, compose, encodeur,
- *                   canal, vumetres, webkit, horloge (voir README.md)
+ *   <banc>          une page `<banc>.page.*` de ce dossier (voir README.md)
  *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
  *                   `safaridriver --enable`, et « Autoriser l'automatisation
  *                   à distance » dans Safari) ; défaut : Chrome
@@ -19,7 +18,7 @@
  *                   requête : `worker=0&rec=1`) ; défaut : celles du banc
  *   --fois <n>      rejoue la suite des variantes n fois, et rend le bilan
  *                   (verts sur total) des bancs qui rendent un verdict
- *   --chrome <ch>   Chrome à lancer (défaut : NODEFONY_CHROME, sinon celui
+ *   --chrome <ch>   Chrome à lancer (défaut : NF_CHROME, sinon celui
  *                   de /Applications)
  *
  * Les vidéos de test sont GÉNÉRÉES par ffmpeg (mire `testsrc2`, 20 s, 25 i/s :
@@ -144,6 +143,14 @@ const { values, positionals } = parseArgs({
   },
 });
 const name = positionals[0] ?? "";
+// Un banc dont la page n'est pas là (elle éprouve le code d'une application) n'est pas proposé.
+for (const known of Object.keys(BENCHES))
+  if (
+    !["ts", "js"].some((ext) =>
+      existsSync(new URL(`./${known}.page.${ext}`, import.meta.url)),
+    )
+  )
+    delete BENCHES[known];
 const bench = BENCHES[name];
 if (bench === undefined) {
   console.error(
@@ -340,7 +347,7 @@ const show = (q, value) => {
 async function chrome() {
   const bin =
     values.chrome ??
-    process.env.NODEFONY_CHROME ??
+    process.env.NF_CHROME ??
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
   const profile = mkdtempSync(join(tmpdir(), "mixer-bench-"));
   const port = 9300 + Math.floor(Math.random() * 600);

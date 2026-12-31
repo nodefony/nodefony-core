@@ -123,7 +123,7 @@ function* blocks(
 describe("source de console — le processeur, sur un faux contexte", () => {
   it("un départ daté (`play` avec `at`) part à L'ÉCHANTILLON, au milieu d'un quantum : le premier échantillon du fichier sort à la trame `at`, le compteur y vaut 0", () => {
     for (const at of [1000, 1024, 1087, 1151]) {
-      const b = processor([{ channels: 1, rate: RATE, capacity: RATE }]);
+      const b = processor([{ channels: 1, sampleRate: RATE, capacity: RATE }]);
       const d = new Float32Array(RATE / 2).fill(0.5);
       b.send({ t: "data", k: 0, at: 0, d, e: 0 });
       b.send({ t: "play", at });
@@ -144,7 +144,11 @@ describe("source de console — le processeur, sur un faux contexte", () => {
   it("UN compteur commun : quatre pistes à 48 / 44,1 / 96 / 22,05 kHz, une impulsion au même instant de chacune → la même trame de sortie", () => {
     const rates = [48_000, 44_100, 96_000, 22_050];
     const b = processor(
-      rates.map((rate) => ({ channels: 1, rate, capacity: rate * 4 })),
+      rates.map((rate) => ({
+        channels: 1,
+        sampleRate: rate,
+        capacity: rate * 4,
+      })),
     );
     rates.forEach((rate, k) => {
       const d = new Float32Array(rate * 2);
@@ -165,9 +169,13 @@ describe("source de console — le processeur, sur un faux contexte", () => {
   it("des blocs de 1 à 3 000 trames : à la même fréquence, la sortie EST le signal (0 écart) ; rééchantillonnée, la même qu'en un seul bloc", () => {
     for (const rate of [48_000, 44_100]) {
       const data = sine(997, 0.5, rate * 2, rate);
-      const one = processor([{ channels: 1, rate, capacity: rate * 3 }]);
+      const one = processor([
+        { channels: 1, sampleRate: rate, capacity: rate * 3 },
+      ]);
       one.send({ t: "data", k: 0, at: 0, d: data, e: 0 });
-      const many = processor([{ channels: 1, rate, capacity: rate * 3 }]);
+      const many = processor([
+        { channels: 1, sampleRate: rate, capacity: rate * 3 },
+      ]);
       for (const [at, d] of blocks(data))
         many.send({ t: "data", k: 0, at, d, e: 0 });
       for (const x of [one, many]) {
@@ -188,7 +196,9 @@ describe("source de console — le processeur, sur un faux contexte", () => {
   });
 
   it("le saut repart à la trame EXACTE (ici, la valeur de chaque trame est son numéro)", () => {
-    const b = processor([{ channels: 1, rate: RATE, capacity: RATE * 3 }]);
+    const b = processor([
+      { channels: 1, sampleRate: RATE, capacity: RATE * 3 },
+    ]);
     const ramp = (from: number, n: number) =>
       Float32Array.from({ length: n }, (_, i) => (from + i) / 2 ** 20);
     b.send({ t: "data", k: 0, at: 0, d: ramp(0, RATE), e: 0 });
@@ -217,7 +227,9 @@ describe("source de console — le processeur, sur un faux contexte", () => {
   });
 
   it("un saut à l'arrêt est appliqué tout de suite, sans attendre un rendu (contexte suspendu)", () => {
-    const b = processor([{ channels: 2, rate: 44_100, capacity: 44_100 * 3 }]);
+    const b = processor([
+      { channels: 2, sampleRate: 44_100, capacity: 44_100 * 3 },
+    ]);
     b.send({ t: "seek", n: 48_000, e: 3 });
     expect(b.posted.find((m) => m.t === "seeked")).toEqual({
       t: "seeked",
@@ -230,7 +242,9 @@ describe("source de console — le processeur, sur un faux contexte", () => {
 
   it("lecture, pause, saut : aucun saut de gain (D5 : dérivée seconde ≤ × 1,44 celle du sinus)", () => {
     const amp = 0.1;
-    const b = processor([{ channels: 1, rate: RATE, capacity: RATE * 5 }]);
+    const b = processor([
+      { channels: 1, sampleRate: RATE, capacity: RATE * 5 },
+    ]);
     b.send({
       t: "data",
       k: 0,
@@ -270,7 +284,9 @@ describe("source de console — le processeur, sur un faux contexte", () => {
 
   it("données en retard : fondu de sortie AVANT d'en manquer (D5), compteur arrêté, reprise à la trame où il s'était arrêté", () => {
     const amp = 0.1;
-    const b = processor([{ channels: 1, rate: RATE, capacity: RATE * 3 }]);
+    const b = processor([
+      { channels: 1, sampleRate: RATE, capacity: RATE * 3 },
+    ]);
     const wave = sine(1000, amp, RATE * 2, RATE);
     b.send({ t: "data", k: 0, at: 0, d: wave.slice(0, RATE / 2), e: 0 });
     b.send({ t: "play" });
@@ -303,8 +319,8 @@ describe("source de console — le processeur, sur un faux contexte", () => {
 
   it("la fin : la piste la plus courte se tait à sa trame, `ended` une fois la plus longue jouée", () => {
     const b = processor([
-      { channels: 1, rate: RATE, capacity: RATE * 3 },
-      { channels: 2, rate: 44_100, capacity: 44_100 * 3 },
+      { channels: 1, sampleRate: RATE, capacity: RATE * 3 },
+      { channels: 2, sampleRate: 44_100, capacity: 44_100 * 3 },
     ]);
     b.send({
       t: "data",
@@ -384,7 +400,10 @@ function measure(
 ) {
   const bin = Math.round((hz * N) / to);
   const f = (bin * to) / N;
-  const b = processor([{ channels: 1, rate: from, capacity: from * 4 }], to);
+  const b = processor(
+    [{ channels: 1, sampleRate: from, capacity: from * 4 }],
+    to,
+  );
   b.send({ t: "data", k: 0, at: 0, d: sine(f, amp, from * 3, from), e: 0 });
   b.send({ t: "play" });
   b.render(to * 2.5);
@@ -480,7 +499,9 @@ describe(
         [44_100, 2],
         [96_000, 2],
       ] as const) {
-        const b = processor([{ channels, rate: from, capacity: from * 12 }]);
+        const b = processor([
+          { channels, sampleRate: from, capacity: from * 12 },
+        ]);
         const d = new Float32Array(channels * from * 10);
         b.send({ t: "data", k: 0, at: 0, d, e: 0 });
         b.send({ t: "play" });

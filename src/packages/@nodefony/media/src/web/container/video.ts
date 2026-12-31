@@ -40,16 +40,42 @@
  * désentrelacement d'une piste à trames (`interlaced: "fields"`, rendue
  * telle que décodée), une piste vidéo sans aucune piste son.
  */
-import type { ISample, IVideoTrack } from "../../format/core/types";
+import type {
+  ISample,
+  IVideoTrack,
+  VideoMatrix,
+  VideoPrimaries,
+  VideoTransfer,
+} from "../../format/core/types";
 import type { IFrameFeed } from "../engine/frames";
 import type { IImageSource } from "../mixer/sources";
 import { createWake } from "./wake";
 
+/**
+ * `VideoDecoderConfig`, avec TOUS les noms de couleur de WebCodecs : les types
+ * DOM de TypeScript n'ont pas encore ceux de BT.2020 ni du HDR.
+ */
+export interface IVideoDecoderConfig extends Omit<
+  VideoDecoderConfig,
+  "colorSpace"
+> {
+  /** Les couleurs dites par le conteneur ; absent : au décodeur de les lire. */
+  readonly colorSpace?:
+    | {
+        readonly primaries?: VideoPrimaries | null | undefined;
+        readonly transfer?: VideoTransfer | null | undefined;
+        readonly matrix?: VideoMatrix | null | undefined;
+        readonly fullRange?: boolean | null | undefined;
+      }
+    | undefined;
+}
+
 /** La surface d'un `VideoDecoder` dont la lib se sert (un faux, au banc Node). */
 export interface IVideoDecoderLike {
   readonly state: CodecState;
+  /** Morceaux que le décodeur n'a pas encore pris. */
   readonly decodeQueueSize: number;
-  configure(config: VideoDecoderConfig): void;
+  configure(config: IVideoDecoderConfig): void;
   decode(chunk: EncodedVideoChunk): void;
   flush(): Promise<void>;
   reset(): void;
@@ -60,9 +86,11 @@ export interface IVideoDecoderLike {
 
 /** L'image d'un fichier : sa piste, sa taille, la source du mélangeur. */
 export interface IContainerVideo {
+  /** La piste telle que le conteneur la décrit. */
   readonly track: IVideoTrack;
   /** Taille d'affichage (rapport d'aspect de la piste appliqué), en pixels. */
   readonly width: number;
+  /** Voir `width`. */
   readonly height: number;
   /** La source du mélangeur (`mixer.add(id, video.image)`). */
   readonly image: IImageSource;
@@ -134,10 +162,25 @@ export const AHEAD_MIN_MS = 20;
 /** … et jamais plus de tant d'images d'avance (la file du mélangeur est bornée). */
 export const AHEAD_FRAMES = 3;
 
+/** Ce navigateur décode-t-il `config` ? (`isConfigSupported`, W3C WebCodecs §4.4). */
+export const decodesVideo = async (
+  config: IVideoDecoderConfig,
+): Promise<boolean> => {
+  const decoder: {
+    isConfigSupported(
+      config: IVideoDecoderConfig,
+    ): Promise<{ readonly supported?: boolean }>;
+  } = VideoDecoder;
+  try {
+    return (await decoder.isConfigSupported(config)).supported === true;
+  } catch {
+    return false;
+  }
+};
+
 /** La configuration WebCodecs d'une piste (W3C WebCodecs §7.3, `VideoDecoderConfig`). */
-export function videoDecoderConfig(track: IVideoTrack): VideoDecoderConfig {
+export function videoDecoderConfig(track: IVideoTrack): IVideoDecoderConfig {
   const c = track.config;
-  const cs = c.colorSpace;
   return {
     codec: c.codec,
     codedWidth: c.codedWidth,
@@ -150,22 +193,13 @@ export function videoDecoderConfig(track: IVideoTrack): VideoDecoderConfig {
           displayAspectWidth: c.displayAspectWidth,
           displayAspectHeight: c.displayAspectHeight,
         }),
-    ...(cs === undefined
-      ? {}
-      : {
-          colorSpace: {
-            primaries: cs.primaries as VideoColorPrimaries | null,
-            transfer: cs.transfer as VideoTransferCharacteristics | null,
-            matrix: cs.matrix as VideoMatrixCoefficients | null,
-            fullRange: cs.fullRange,
-          },
-        }),
+    ...(c.colorSpace === undefined ? {} : { colorSpace: c.colorSpace }),
   };
 }
 
 export function videoLane(
   track: IVideoTrack,
-  config: VideoDecoderConfig,
+  config: IVideoDecoderConfig,
   options: IVideoLaneOptions,
 ): IVideoLane {
   const { clock, running } = options;
@@ -362,7 +396,7 @@ export function videoLane(
         new EncodedVideoChunk({
           type: s.key ? "key" : "delta",
           timestamp: Math.round((pts - start) * scale),
-          duration: Math.round(s.duration * scale),
+          duration: Math.round(s.durationTicks * scale),
           data: s.data,
         }),
       );
@@ -533,7 +567,7 @@ export function videoLane(
       if (closed || failed !== null) return;
       waiting.push(sample);
       const pts = sample.pts ?? sample.dts ?? 0;
-      const us = (pts - start + sample.duration) * scale;
+      const us = (pts - start + sample.durationTicks) * scale;
       if (us > lastUs) lastUs = us;
       feed();
     },

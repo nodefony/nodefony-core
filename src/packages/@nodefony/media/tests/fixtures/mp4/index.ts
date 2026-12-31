@@ -1,7 +1,7 @@
 /**
  * Les fixtures MP4 : des fichiers courts, produits par ffmpeg sur des signaux
  * de synthèse (mire, sinus, impulsions). Chaque entrée porte SA commande ;
- * `MP4_FIXTURES=1 npx vitest run clientMediaMp4.test` les refabrique toutes
+ * `NF_MP4_FIXTURES=1 npx vitest run clientMediaMp4.test` les refabrique toutes
  * (ffmpeg 9.0.1 pour celles du dépôt).
  */
 import { execFileSync } from "node:child_process";

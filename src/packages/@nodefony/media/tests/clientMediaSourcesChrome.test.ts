@@ -341,8 +341,8 @@ describe.skipIf(!runnable)("sources au banc Chrome", () => {
     },
   );
 
-  /** Une vraie station (AAC, Icecast…), à la demande : son adresse dans `NODEFONY_STREAM_SAMPLE`. */
-  const real = process.env.NODEFONY_STREAM_SAMPLE;
+  /** Une vraie station (AAC, Icecast…), à la demande : son adresse dans `NF_STREAM_SAMPLE`. */
+  const real = process.env.NF_STREAM_SAMPLE;
   it.skipIf(real === undefined)(
     "une vraie station s'entend",
     LIFE,

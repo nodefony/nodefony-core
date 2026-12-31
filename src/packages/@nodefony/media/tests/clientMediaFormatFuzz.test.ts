@@ -431,18 +431,18 @@ describe("format — octets au hasard (graine fixe)", SLOW, () => {
       const idx = Array.from({ length: pick(random, 30) }, () => {
         ms += pick(random, 3000);
         offset += pick(random, 100000);
-        return { ms, offset };
+        return { ms, offsetBytes: offset };
       });
       const size = pick(random, offset + 50000);
       const target = 1 + pick(random, 8000);
       const segs = planSegments(idx, size, target);
-      expect(segs.at(0)?.start).toBe(0);
-      expect(segs.at(-1)?.end).toBe(size);
+      expect(segs.at(0)?.startByte).toBe(0);
+      expect(segs.at(-1)?.endByte).toBe(size);
       segs.forEach((s, i) => {
-        expect(s.end).toBeGreaterThanOrEqual(s.start);
+        expect(s.endByte).toBeGreaterThanOrEqual(s.startByte);
         expect(Number.isFinite(s.ms)).toBe(true);
         expect(s.ms).toBeGreaterThanOrEqual(1);
-        if (i > 0) expect(s.start).toBe(segs.at(i - 1)?.end);
+        if (i > 0) expect(s.startByte).toBe(segs.at(i - 1)?.endByte);
       });
       // Le manifeste liste chaque segment, et sa durée cible couvre le plus long (RFC 8216 §4.3.3.1).
       const playlist = vodPlaylist(segs, (k) => `ch1/${k}.ts`);
@@ -456,8 +456,11 @@ describe("format — octets au hasard (graine fixe)", SLOW, () => {
       // Où entrer : chaque image clé du segment, une fois, et rien d'autre.
       for (const seg of segs) {
         const inside = idx
-          .filter((e) => e.offset >= seg.start && e.offset < seg.end)
-          .map((e) => e.offset);
+          .filter(
+            (e) =>
+              e.offsetBytes >= seg.startByte && e.offsetBytes < seg.endByte,
+          )
+          .map((e) => e.offsetBytes);
         const keys = entryKeys(idx, seg, pick(random, 10000));
         expect(keys.toSorted((a, b) => a - b)).toEqual(
           inside.toSorted((a, b) => a - b),
@@ -470,7 +473,7 @@ describe("format — octets au hasard (graine fixe)", SLOW, () => {
 describe("format — fixtures réelles abîmées (graine fixe)", SLOW, () => {
   it("groupes d'images réels, quelques octets changés : verdict et plan tiennent leur contrat", () => {
     const random = prng(0x5eed0010);
-    for (const label of ["propre", "mmco"]) {
+    for (const label of ["clean", "mmco"]) {
       const nals = realNals(label);
       expect(nals.length).toBeGreaterThan(6);
       for (let n = 0; n < 120; n++) {
@@ -583,12 +586,12 @@ describe("format — fixtures réelles abîmées (graine fixe)", SLOW, () => {
       if (partial !== null)
         expect({
           ...partial,
-          defaultDuration: 0,
+          defaultDurationTicks: 0,
           defaultSize: 0,
           defaultFlags: 0,
         }).toEqual({
           ...track,
-          defaultDuration: 0,
+          defaultDurationTicks: 0,
           defaultSize: 0,
           defaultFlags: 0,
         });

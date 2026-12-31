@@ -13,14 +13,17 @@ import type {
   SourceTracks,
 } from "./types";
 
+/** Un flux et son nom. */
 export interface IHttpStreamAddress {
   /** L'autre site doit autoriser la lecture (CORS) : sinon Web Audio n'en recevrait que du silence. */
   readonly url: string;
+  /** Le nom affiché. */
   readonly label: string;
 }
+/** Ce qu'on demande pour ouvrir un flux de son. */
 export interface IHttpStreamAsk extends IHttpStreamAddress {
   /** Fixe pour la vie de la source ; `broadcast` par défaut : un programme déjà mixé. */
-  readonly kind?: SourceKind;
+  readonly kind?: SourceKind | undefined;
 }
 /**
  * Un flux en direct. Perdu, il se reprend tout seul (`lost`, puis `ready`).
@@ -31,12 +34,17 @@ export interface IHttpStreamAsk extends IHttpStreamAddress {
  */
 export interface IHttpStreamSource
   extends IConsoleSource, IReloadable<IHttpStreamAddress> {
+  /** L'adresse en cours ; `load` en change. */
   readonly url: string;
+  /** Une seule piste. */
   readonly sound: SourceTracks;
+  /** Un flux de son n'a pas d'image. */
   readonly image: null;
+  /** Un direct ne se déplace pas. */
   readonly transport: null;
 }
 
+/** Comment lire ces flux. */
 export interface IHttpStreamOptions {
   /**
    * D'où vient le son : un `<audio>`, qui lit tout ce que le navigateur lit,
@@ -44,16 +52,22 @@ export interface IHttpStreamOptions {
    * `decode` sous WebKit, où un `<audio>` sans fin ne donne que du silence à
    * Web Audio, `element` ailleurs.
    */
-  readonly sound?: "auto" | "element" | "decode";
+  readonly sound?: "auto" | "element" | "decode" | undefined;
 }
+/** Réglages de {@link httpStreamDriver}. */
 export interface IHttpStreamDriverOptions extends IHttpStreamOptions {
   /** Le nom du type, à l'écran. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** Les adresses que l'application propose (ses stations). */
-  readonly offers?: ISourceDriver<IHttpStreamAsk, IHttpStreamSource>["offers"];
+  readonly offers?:
+    ISourceDriver<IHttpStreamAsk, IHttpStreamSource>["offers"] | undefined;
   /** Prévient quand cette liste change (`ISourceDriver.onOffers`). */
   readonly onOffers?: ((run: () => void) => () => void) | undefined;
 }
+/**
+ * Le pilote des flux de son sans fin, à donner à `createSources`. Une liste HLS
+ * passe par `hlsDriver`.
+ */
 export const httpStreamDriver = ({
   label = "Radio",
   offers = null,

@@ -182,7 +182,7 @@ function differences(
     if (
       s.dts !== (p.dts ?? 0) - dShift ||
       s.pts !== (p.pts ?? 0) - pShift ||
-      s.duration !== p.duration ||
+      s.durationTicks !== p.duration ||
       s.data.length !== p.size ||
       sha256(s.data) !== p.sha256
     )
@@ -350,8 +350,8 @@ describe.skipIf(!HERE)(
       // dans les octets du fichier (`mdat` : 0x320, 0x334).
       const { cues } = await cuesOf("isobmff/09_text.mp4");
       expect(cues).toEqual([
-        { start: 0, end: 2000, text: "3GPP Text Sample" },
-        { start: 4000, end: 6000, text: "3GPP Bold Text Sample" },
+        { startTicks: 0, endTicks: 2000, text: "3GPP Text Sample" },
+        { startTicks: 4000, endTicks: 6000, text: "3GPP Bold Text Sample" },
       ]);
     });
 
@@ -363,14 +363,14 @@ describe.skipIf(!HERE)(
       expect(codec).toBe("wvtt");
       expect(cues).toEqual([
         {
-          start: 11000,
-          end: 12500,
+          startTicks: 11000,
+          endTicks: 12500,
           text: "<v Roger Bingham>We are in New York City.\nWe are looking straight down 5th Avenue.\n",
           settings: "align:start line:10",
         },
         {
-          start: 13000,
-          end: 18000,
+          startTicks: 13000,
+          endTicks: 18000,
           text: "<v Neil DeGrass Tyson>Didn't you already say that?\n",
         },
       ]);

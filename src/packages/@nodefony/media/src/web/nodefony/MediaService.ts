@@ -36,11 +36,17 @@ declare module "nodefony/client" {
   }
 }
 
+/** Réglages du service : sa session audio et la finesse de ses mesures. */
 export interface IMediaServiceOptions extends IAudioSessionOptions {
   /** Profil de mesure (complet, allégé, calme). */
-  profile?: Readonly<IMeterProfile>;
+  readonly profile?: Readonly<IMeterProfile> | undefined;
 }
 
+/**
+ * Le son d'un lecteur en service Nodefony : la session, la tranche et ses
+ * mesures, et leurs événements sur SON bus. Un par page : `kernel.set("media",
+ * new MediaService())`, puis `kernel.get("media")`.
+ */
 export class MediaService extends Service {
   /** Le son du lecteur : session, tranche, points de mesure. */
   readonly audio: IPlayerAudio;

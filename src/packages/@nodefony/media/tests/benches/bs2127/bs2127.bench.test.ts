@@ -4,9 +4,9 @@
  * (§7.3.8) — un geste ou une trajectoire les appelle une dizaine de fois par
  * place et par canal source. Node (V8) : un ordre de grandeur, pas Chrome.
  *
- *   BS2127_BENCH=1 npx vitest run frontend/src/tests/benches/bs2127/bs2127.bench.test.ts
- *   BS2127_DUMP=/chemin.json …    : écrit les gains d'une grille de cas
- *   BS2127_COMPARE=/chemin.json … : écart maximal avec une grille écrite avant
+ *   NF_BS2127_BENCH=1 npx vitest run bs2127.bench
+ *   NF_BS2127_DUMP=/chemin.json …    : écrit les gains d'une grille de cas
+ *   NF_BS2127_COMPARE=/chemin.json … : écart maximal avec une grille écrite avant
  *     (une optimisation ne doit rien changer : attendu, quelques 1e-16 ;
  *     le cas le pire est nommé)
  *
@@ -15,8 +15,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { describe, expect, it } from "vitest";
-import { SPEAKER_LAYOUTS, bs2127Panner } from "#media/web/spatial";
-import type { IBs2127Panner } from "#media/web/spatial";
+import {
+  SPEAKER_LAYOUTS,
+  bs2127Panner,
+} from "../../../src/web/spatial/index";
+import type { IBs2127Panner } from "../../../src/web/spatial/index";
 
 const RAD = Math.PI / 180;
 
@@ -38,9 +41,9 @@ function direction(
   ];
 }
 
-const ON = process.env["BS2127_BENCH"] === "1";
-const DUMP = process.env["BS2127_DUMP"];
-const COMPARE = process.env["BS2127_COMPARE"];
+const ON = process.env["NF_BS2127_BENCH"] === "1";
+const DUMP = process.env["NF_BS2127_DUMP"];
+const COMPARE = process.env["NF_BS2127_COMPARE"];
 const PASSES = 15;
 
 /** Étendues mesurées : [nom, largeur°, hauteur°, distance ADM]. */

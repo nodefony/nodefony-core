@@ -323,7 +323,7 @@ export function openLiveVideo(options: ILiveVideoOptions): ILiveVideo {
         const ticks = sample.pts ?? sample.dts;
         if (ticks === null) continue;
         const at = (ticks - start) / mine.timescale + offsetS;
-        const end = at + sample.duration / mine.timescale;
+        const end = at + sample.durationTicks / mine.timescale;
         fresh.push({ track: mine, sample, at, end });
       }
     } finally {

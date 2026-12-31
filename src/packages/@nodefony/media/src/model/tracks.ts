@@ -13,11 +13,11 @@ import type { IProgram, ITrackDescriptor, TrackRole } from "./types";
 /** Une piste proposée au choix — ce que le lecteur donne au panneau. */
 export interface IAudioTrackOption {
   /** Identifiant opaque, rendu tel quel à `select()`. */
-  id: string;
+  readonly id: string;
   /** Code de langue diffusé : `fra`, `qaa`, `qad`, `deu`… (ISO 639-2). */
-  lang: string;
+  readonly lang: string;
   /** Nom à afficher ; vide = déduit de `lang` par {@link trackLabel}. */
-  label: string;
+  readonly label: string;
 }
 
 /** Ce que le lecteur expose pour changer de piste. */
@@ -95,6 +95,11 @@ export function canonicalLang(lang: string): string {
   return CANONICAL[primary] ?? primary;
 }
 
+/**
+ * Le rôle d'une piste, déduit de son code de langue par convention de diffusion
+ * : `qaa` version originale, `qad` audiodescription, français `main` ; tout
+ * autre code, `alternate`.
+ */
 export function trackRole(lang: string): TrackRole {
   return (
     LANGS[norm(lang)]?.role ?? LANGS[canonicalLang(lang)]?.role ?? "alternate"

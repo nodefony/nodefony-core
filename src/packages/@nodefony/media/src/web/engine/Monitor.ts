@@ -24,22 +24,29 @@ import {
 } from "./ProgramSelector";
 import { createLevelTap, type ILevelTap } from "./taps/LevelTap";
 
+/** Un programme à contrôler ; son nœud reste à l'appelant. */
 export interface IMonitorProgram {
-  id: string;
-  label: string;
-  node: AudioNode;
+  /** Identifiant, unique dans ce contrôle. */
+  readonly id: string;
+  /** Nom à afficher. */
+  readonly label: string;
+  /** D'où sort son son. */
+  readonly node: AudioNode;
   /** La source partagée avec d'autres programmes (une chaîne et ses langues) : fondu à amplitude constante entre eux. */
-  group?: string;
+  readonly group?: string | undefined;
 }
 
+/** Réglages du contrôle : le fondu de l'écoute, la fenêtre des vumètres. */
 export interface IMonitorOptions extends IProgramSelectorOptions {
   /** Fenêtre des vumètres (échantillons). Défaut 2048 : 43 ms à 48 kHz. */
-  fftSize?: number;
+  readonly fftSize?: number | undefined;
 }
 
+/** Écouter un programme au choix et voir le niveau de tous, sans console. */
 export interface IMonitor {
   /** L'écoute : à brancher où l'on veut entendre (haut-parleurs, casque). */
   readonly output: AudioNode;
+  /** Le sélecteur de l'écoute : `selector.select(id)`. */
   readonly selector: IProgramSelector;
   /** Les programmes contrôlés, dans l'ordre d'ajout. */
   readonly programs: readonly { id: string; label: string }[];
@@ -47,11 +54,21 @@ export interface IMonitor {
   readonly latency: ILatencyReport;
   /** Le niveau d'un programme, écouté ou non, dans `out`. Sans effet s'il est inconnu. */
   read(id: string, out: IStereoLevel): void;
+  /**
+   * Ajoute un programme et son vumètre ; le premier est écouté d'office.
+   * `MediaGraphError` `duplicate` : identifiant pris.
+   */
   add(program: IMonitorProgram): void;
+  /** Retire un programme et son vumètre. */
   remove(id: string): void;
+  /** Débranche tout ; les nœuds reçus restent à l'appelant. */
   dispose(): void;
 }
 
+/**
+ * Ouvre un mode contrôle sur des nœuds déjà construits. Ne demande jamais le
+ * micro ; `output` est à brancher par l'appelant.
+ */
 export function createMonitor(
   ctx: BaseAudioContext,
   programs: readonly IMonitorProgram[] = [],
@@ -90,7 +107,7 @@ export function createMonitor(
       return [...meters].map(([id, m]) => ({ id, label: m.label }));
     },
     get latency() {
-      return latencyOf(ctx as { baseLatency?: number; outputLatency?: number });
+      return latencyOf(ctx);
     },
     read(id, out) {
       meters.get(id)?.tap.read(out);

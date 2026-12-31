@@ -83,8 +83,8 @@ class FakeStage {
   stream: FakeStream | null = null;
   status: IEmbedStatus = {
     state: "playing",
-    position: 1,
-    duration: 60,
+    positionS: 1,
+    durationS: 60,
     live: null,
     title: null,
     ad: null,
@@ -258,7 +258,7 @@ describe("les adresses YouTube", () => {
     ["https://www.youtube.com/watch?v=aqz-KE-bpKQ#t=45s", "aqz-KE-bpKQ", 45],
     ["https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=abc", "aqz-KE-bpKQ", null],
   ])("%s", (url, id, start) => {
-    expect(parseYoutube(url)).toEqual({ id, start });
+    expect(parseYoutube(url)).toEqual({ id, startS: start });
   });
   it.each([
     "",
@@ -296,7 +296,7 @@ describe("l'ouverture", () => {
     });
     expect(last().request).toMatchObject({
       provider: "youtube",
-      media: { id: "aqz-KE-bpKQ", start: 30 },
+      media: { id: "aqz-KE-bpKQ", startS: 30 },
     });
     expect(new URL(last().url).hash).toBe("#embed-stage");
     // YouTube interdit de transformer : `broadcast`, quoi qu'on demande.
@@ -528,7 +528,7 @@ describe("la source en service", () => {
     expect(await source.load({ url: "https://youtu.be/dQw4w9WgXcQ?t=5" })).toBe(
       "applied",
     );
-    expect(stage.loaded).toEqual([{ id: "dQw4w9WgXcQ", start: 5 }]);
+    expect(stage.loaded).toEqual([{ id: "dQw4w9WgXcQ", startS: 5 }]);
     expect(source.media.id).toBe("dQw4w9WgXcQ");
     expect(stages.length).toBe(1);
     expect(

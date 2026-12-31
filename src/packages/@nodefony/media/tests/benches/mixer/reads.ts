@@ -3,7 +3,7 @@
 // montre — le numéro d'image du fichier `calee.mp4` (20 pavés : 10 bits et
 // leur complément, un pavé mêlé ne se lit pas de travers), ou un aplat et
 // son niveau.
-import type { IFrameFeed } from "#media/web/mixer";
+import type { IFrameFeed } from "../../../src/web/mixer/index";
 import { stageCanvas } from "./page";
 
 export const RATE = 25;

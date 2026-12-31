@@ -9,10 +9,12 @@
 import { RecordError } from "./recorder";
 import type { IRecordingTarget } from "./recorder";
 
+/** Réglages du dépôt HTTP. */
 export interface IHttpTargetOptions {
   /** En-têtes ajoutés à chaque dépôt (jeton…). */
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly fetch?: typeof fetch;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** Remplace le `fetch` global (jeton à renouveler, tests). */
+  readonly fetch?: typeof fetch | undefined;
 }
 
 /**
@@ -34,7 +36,7 @@ export function httpTarget(
       const r = await send(`${base}/${encodeURIComponent(key)}`, {
         method: "PUT",
         headers: { ...options.headers, "content-type": type },
-        body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }),
+        body: new Blob([bytes], { type }),
       });
       // Le corps n'apprend rien de plus : libéré.
       await r.body?.cancel();

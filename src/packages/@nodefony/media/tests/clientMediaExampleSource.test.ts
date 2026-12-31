@@ -38,9 +38,9 @@ describe("une source à soi, dans l'application", () => {
       ),
       { parser: "typescript" },
     );
-    expect(read("../skills/nodefony-media/references/api.md")).toContain(
-      `\`\`\`ts\n${example}\`\`\``,
-    );
+    expect(
+      read("../skills/nodefony-media/references/api/web-sources.md"),
+    ).toContain(`\`\`\`ts\n${example}\`\`\``);
   });
 
   it("s'offre, s'ouvre, sonne à sa fréquence, se retrouve et se ferme", async () => {

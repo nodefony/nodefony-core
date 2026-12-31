@@ -18,35 +18,46 @@ import type { IColorBarsLook } from "./look";
 
 /** La mire : sa taille, sa profondeur, et son allure ({@link IColorBarsLook}). */
 export interface IColorBarsOptions extends IColorBarsLook {
-  /** Largeur de l'image, paire. */
+  /** Largeur de l'image, en pixels, paire. */
   readonly width: number;
-  /** Hauteur de l'image, paire. */
+  /** Hauteur de l'image, en pixels, paire. */
   readonly height: number;
   /** Profondeur : 8 (défaut), 10 ou 12 bits (annexe B). */
-  readonly bits?: 8 | 10 | 12;
+  readonly bits?: 8 | 10 | 12 | undefined;
   /**
    * Fréquence d'échantillonnage de la luminance, Hz : 74,25 MHz pour 1920 et
    * 1280 de large (SMPTE ST 274, ST 296) ; pour une autre largeur, la même
    * fréquence rapportée à 1920 (le front garde la même part de la ligne) [A].
    */
-  readonly sampleRateHz?: number;
+  readonly sampleRateHz?: number | undefined;
 }
 
 /** Disposition d'un plan, en OCTETS (WebCodecs `PlaneLayout`). */
 export interface IPlaneLayout {
+  /** Début du plan, en octets depuis le début de `data`. */
   readonly offset: number;
+  /** Longueur d'une ligne, en octets. */
   readonly stride: number;
 }
 
 /** Une image Y'CbCr 4:2:0 : Y, puis Cb, puis Cr, dans un seul tableau. */
 export interface IYuvImage {
-  /** Le `VideoPixelFormat` de WebCodecs. */
+  /**
+   * Le `VideoPixelFormat` de WebCodecs, à donner à `new VideoFrame`. En 8 bits,
+   * `I420`. `I420P10` et `I420P12` manquent aux types DOM de TypeScript 6 :
+   * tester `format === "I420"` d'abord, et garder 10 et 12 bits pour écrire ou
+   * comparer les échantillons.
+   */
   readonly format: "I420" | "I420P10" | "I420P12";
+  /** En pixels, paire. */
   readonly width: number;
+  /** En pixels, paire. */
   readonly height: number;
+  /** Bits par échantillon. */
   readonly bits: 8 | 10 | 12;
   /** 8 bits : un octet par échantillon ; 10 et 12 bits : un `Uint16` (boutisme de la machine). */
-  readonly data: Uint8Array | Uint16Array;
+  readonly data: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
+  /** Y, Cb, Cr. */
   readonly layout: readonly [IPlaneLayout, IPlaneLayout, IPlaneLayout];
   /** BT.709, plage réduite : le `VideoColorSpaceInit` de WebCodecs. */
   readonly colorSpace: {
@@ -492,7 +503,7 @@ export function yuvImage(
   a: number,
   b: number,
   bits: 8 | 10 | 12,
-  data: Uint8Array | Uint16Array,
+  data: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>,
 ): IYuvImage {
   const ySize = a * b;
   const cw = a / 2;

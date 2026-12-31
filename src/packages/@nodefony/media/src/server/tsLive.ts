@@ -54,17 +54,21 @@ export interface ITsLiveNames {
 
 /** Une piste de son retenue par l'application. */
 export interface ITsLiveSound {
+  /** Son PID dans le flux. */
   readonly pid: number;
+  /** Ses fichiers. */
   readonly names: ITsLiveNames;
 }
 
 /** Ce que l'en-tête ADTS d'une piste dit (ISO/IEC 13818-7 §6.2). */
 export interface ITsLiveSoundLayout {
+  /** En Hz. */
   readonly sampleRate: number;
   /** `channel_configuration`. */
   readonly channels: number;
 }
 
+/** Ce qu'il faut pour découper un flux MPEG-TS en direct HLS. */
 export interface ITsLiveOptions {
   /** Les fichiers de la vidéo. */
   readonly video: ITsLiveNames;
@@ -78,39 +82,40 @@ export interface ITsLiveOptions {
   /** Un segment sorti de la liste depuis assez longtemps pour s'effacer. */
   readonly onExpired: (name: string) => void;
   /** Première trame d'une piste de son. */
-  readonly onLayout?: (pid: number, layout: ITsLiveSoundLayout) => void;
+  readonly onLayout?:
+    ((pid: number, layout: ITsLiveSoundLayout) => void) | undefined;
   /**
    * Le flux ne peut pas continuer ainsi : `unsupported` (ni H.264, ni AAC en
    * ADTS), `changed` (d'autres pistes qu'à l'ouverture).
    */
   readonly onEnd: (reason: "unsupported" | "changed") => void;
   /** Une image ou du son abîmé à la réception, écarté. */
-  readonly onDamage?: () => void;
+  readonly onDamage?: (() => void) | undefined;
   /** Numéro du premier segment (0) ; au-delà de 0, une discontinuité l'annonce. */
-  readonly startNumber?: number;
+  readonly startNumber?: number | undefined;
   /** Durée visée d'un segment (1000 ms), coupé sur une image clé. */
-  readonly segmentMs?: number;
+  readonly segmentMs?: number | undefined;
   /**
    * Durée du tout premier (120 ms) : l'image clé et de quoi réveiller le
    * décodeur, qui met le plus long (~1 s sur une puce) à démarrer.
    */
-  readonly firstSegmentMs?: number;
+  readonly firstSegmentMs?: number | undefined;
   /**
    * Le son reçu juste avant la première image, gardé (500 ms). En diffusion
    * le son arrive APRÈS l'image du même instant : l'attendre retarderait le
    * premier segment d'autant.
    */
-  readonly soundLeadMs?: number;
+  readonly soundLeadMs?: number | undefined;
   /** Durée visée des suivants (400 ms), coupés sur n'importe quelle image. */
-  readonly startSegmentMs?: number;
+  readonly startSegmentMs?: number | undefined;
   /** Combien de segments courts au départ, le premier compris (4). */
-  readonly startSegments?: number;
+  readonly startSegments?: number | undefined;
   /** Segments listés (10). */
-  readonly listSize?: number;
+  readonly listSize?: number | undefined;
   /** Segments gardés après leur sortie de la liste (3). */
-  readonly keep?: number;
+  readonly keep?: number | undefined;
   /** L'heure du premier échantillon (`EXT-X-PROGRAM-DATE-TIME`). */
-  readonly now?: () => number;
+  readonly now?: (() => number) | undefined;
 }
 
 /** Un découpeur de direct. */
@@ -141,17 +146,17 @@ class LiveList {
 
   constructor(
     readonly names: ITsLiveNames,
-    readonly options: Required<
-      Pick<
-        ITsLiveOptions,
-        | "startNumber"
-        | "segmentMs"
-        | "listSize"
-        | "keep"
-        | "onFile"
-        | "onExpired"
-      >
-    >,
+    readonly options: {
+      readonly [
+        K in
+          | "startNumber"
+          | "segmentMs"
+          | "listSize"
+          | "keep"
+          | "onFile"
+          | "onExpired"
+      ]: NonNullable<ITsLiveOptions[K]>;
+    },
   ) {
     this.#sequence = options.startNumber;
     this.#target = Math.ceil(options.segmentMs / 1000);

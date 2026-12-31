@@ -38,6 +38,7 @@ import { Mp4Muxer, textSamples } from "../../format/mp4/mux";
 export type CaptureReason =
   "unsupported" | "video" | "origin" | "state" | "encoder" | "empty";
 
+/** Une prise refusée ou tombée. Lire `reason` ; la cause est dans `cause`. */
 export class CaptureError extends Error {
   override readonly name = "CaptureError";
   /** Le message n'est pas du contrat (comme `FormatError`) : le code seul ; l'erreur d'origine en `cause`. */
@@ -56,10 +57,10 @@ export const TEXT_SCALE = 1000;
  * Images en attente dans l'encodeur au-delà desquelles une image est sautée :
  * 12, soit 0,5 s à 25 i/s, en temps réel comme en `quality` (où l'encodeur
  * garde des images pour mieux les coder). Un encodeur MATÉRIEL a des hoquets
- * quand la carte graphique compose aussi la page : mesuré (12/12, Mac Intel,
- * console visible, chaîne HD 1440×1080) de 100 à 500 ms. À 3 images (120 ms),
- * chaque hoquet coûtait des images — 10 % au banc, 70 à 90 % sur la machine
- * de l'auteur ; à 12, la même prise : 0 sautée en 1 min 28, la `<video>`
+ * quand la carte graphique compose aussi la page : mesuré (2026-12-12, Mac Intel,
+ * console visible, direct HD 1440×1080) de 100 à 500 ms. À 3 images (120 ms),
+ * chaque hoquet coûtait des images — 10 % au banc, 70 à 90 % dans la console
+ * réelle ; à 12, la même prise : 0 sautée en 1 min 28, la `<video>`
  * toujours à 25 i/s. Un encodeur vraiment bloqué remplit la file quand même :
  * la relance (`STALL_MS`) a sa propre règle.
  */
@@ -88,11 +89,13 @@ const DASH_ROLE = "urn:mpeg:dash:role:2011";
 
 /** La piste des phrases, telle que la prise la déclare. */
 export interface ICaptureText {
+  /** Étiquette BCP 47 (`fr`, `fr-CA`). */
   readonly language: string;
-  readonly label?: string;
-  readonly role?: "subtitle" | "caption";
+  readonly label?: string | undefined;
+  /** `caption` : sous-titres pour sourds et malentendants. `subtitle` par défaut. */
+  readonly role?: "subtitle" | "caption" | undefined;
   /** Affichés par défaut (`tkhd` `track_enabled`) ; `false` par défaut. */
-  readonly default?: boolean;
+  readonly default?: boolean | undefined;
 }
 
 /** Ce que le cœur reçoit au départ : tout est déjà choisi par la page. */
@@ -279,7 +282,7 @@ export function createEncoderCore(
   const waiting: [EncodedVideoChunk, EncodedVideoChunkMetadata | undefined][] =
     [];
   let drained: Promise<unknown> = Promise.resolve();
-  let held: Omit<ISample, "trackId" | "duration"> | null = null;
+  let held: Omit<ISample, "trackId" | "durationTicks"> | null = null;
   let frames = 0;
   let dropped = 0;
   let tooLate = 0;
@@ -422,7 +425,7 @@ export function createEncoderCore(
     put("audio", {
       dts,
       pts: dts,
-      duration: Math.round(((chunk.duration ?? 0) * audioScale) / 1e6),
+      durationTicks: Math.round(((chunk.duration ?? 0) * audioScale) / 1e6),
       key: true,
       data,
     });
@@ -486,7 +489,10 @@ export function createEncoderCore(
   /** L'image tenue part, sa durée allant jusqu'à `until` (ticks) : aucun trou dans la piste. */
   const release = (until: number): void => {
     if (held === null) return;
-    put("video", { ...held, duration: Math.max(1, until - (held.dts ?? 0)) });
+    put("video", {
+      ...held,
+      durationTicks: Math.max(1, until - (held.dts ?? 0)),
+    });
     held = null;
     frames++;
   };
@@ -629,7 +635,7 @@ export function createEncoderCore(
     if (text !== "") cues++;
     for (const { trackId: _, ...sample } of textSamples(
       0,
-      [{ start: last.text, end, text }],
+      [{ startTicks: last.text, endTicks: end, text }],
       last.text,
     ))
       put("text", sample);
@@ -851,52 +857,36 @@ export function createEncoderCore(
 // ── Le passage entre fils ──
 
 /** Une erreur, telle qu'elle passe d'un fil à l'autre (son code reste du contrat). */
-export interface ISentError {
-  readonly name: string;
-  readonly message: string;
-  readonly reason?: string;
-  readonly format?: string;
-  readonly offset?: number;
-}
+export type SentError =
+  | { readonly t: "capture"; readonly reason: CaptureReason }
+  | {
+      readonly t: "format";
+      readonly reason: FormatReason;
+      readonly format: ContainerFormat;
+      readonly offset: number;
+    }
+  | { readonly t: "other"; readonly name: string; readonly message: string };
 
-const FAULTS: ReadonlySet<string> = new Set([
-  "unsupported",
-  "video",
-  "origin",
-  "state",
-  "encoder",
-  "empty",
-]);
-const isCaptureReason = (v: string | undefined): v is CaptureReason =>
-  v !== undefined && FAULTS.has(v);
-
-export const sendError = (e: unknown): ISentError => {
-  if (e instanceof CaptureError)
-    return { name: e.name, message: e.message, reason: e.reason };
+export const sendError = (e: unknown): SentError => {
+  if (e instanceof CaptureError) return { t: "capture", reason: e.reason };
   if (e instanceof FormatError)
     return {
-      name: e.name,
-      message: e.message,
+      t: "format",
       reason: e.reason,
       format: e.format,
       offset: e.offset,
     };
   return {
+    t: "other",
     name: e instanceof Error ? e.name : "Error",
     message: e instanceof Error ? e.message : String(e),
   };
 };
 
 /** L'erreur refaite de l'autre côté : `CaptureError` et `FormatError` gardent leur code. */
-export const readError = (e: ISentError): Error => {
-  if (e.name === "CaptureError" && isCaptureReason(e.reason))
-    return new CaptureError(e.reason);
-  if (e.name === "FormatError" && e.reason !== undefined)
-    return new FormatError(
-      e.reason as FormatReason,
-      (e.format ?? "mp4") as ContainerFormat,
-      e.offset ?? 0,
-    );
+export const readError = (e: SentError): Error => {
+  if (e.t === "capture") return new CaptureError(e.reason);
+  if (e.t === "format") return new FormatError(e.reason, e.format, e.offset);
   const error = new Error(e.message);
   error.name = e.name;
   return error;
@@ -931,14 +921,14 @@ export type ToEncoder =
     }
   | { readonly t: "stop"; readonly end: number; readonly running: boolean }
   | { readonly t: "abort" }
-  | { readonly t: "ack"; readonly id: number; readonly error?: ISentError };
+  | { readonly t: "ack"; readonly id: number; readonly error?: SentError };
 
 /** Le Worker → la page. */
 export type FromEncoder =
   | { readonly t: "ready" }
   /** Une image reçue (prise ou sautée) : la page en a une de moins en route. */
   | { readonly t: "took" }
-  | { readonly t: "refused"; readonly error: ISentError }
+  | { readonly t: "refused"; readonly error: SentError }
   | { readonly t: "write"; readonly id: number; readonly bytes: Uint8Array }
   | {
       readonly t: "writeAt";
@@ -954,9 +944,9 @@ export type FromEncoder =
   | { readonly t: "close"; readonly id: number }
   | { readonly t: "stats"; readonly stats: IEncoderStats }
   | { readonly t: "restart"; readonly count: number }
-  | { readonly t: "fail"; readonly error: ISentError }
+  | { readonly t: "fail"; readonly error: SentError }
   | { readonly t: "done"; readonly stats: IEncoderStats }
-  | { readonly t: "stopped"; readonly error: ISentError };
+  | { readonly t: "stopped"; readonly error: SentError };
 
 /** Un message étiqueté (le reste est de confiance : les deux bouts sont la lib). */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `T` dit l'union à laquelle le message est rendu

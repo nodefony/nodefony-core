@@ -130,7 +130,7 @@ describe("H.264 — lecteur de bits", () => {
     const r = new NalBitReader(Uint8Array.of(0, 0, 3, 1, 3, 0xff), 0, 6);
     expect(r.bits(16)).toBe(0);
     // Le `03` est sauté : le prochain octet lu est `01`.
-    expect(r.position).toBe(24);
+    expect(r.positionBits).toBe(24);
     expect(r.bits(8)).toBe(1);
     // Ce `03`-ci ne suit pas deux zéros : c'est une donnée.
     expect(r.bits(8)).toBe(3);
@@ -2113,28 +2113,30 @@ describe("HLS — manifestes bizarres", () => {
 
   it("découpe : aucune image clé, fichier vide, image clé au-delà du fichier", () => {
     expect(planSegments([], 1000, 6000)).toEqual([
-      { start: 0, end: 1000, ms: 1 },
+      { startByte: 0, endByte: 1000, ms: 1 },
     ]);
-    expect(planSegments([], 0, 6000)).toEqual([{ start: 0, end: 0, ms: 1 }]);
+    expect(planSegments([], 0, 6000)).toEqual([
+      { startByte: 0, endByte: 0, ms: 1 },
+    ]);
     // La seule image clé assez loin est HORS du fichier (index en avance sur
     // l'écriture) : pas de segment qui commencerait après la fin.
     const idx = [
-      { ms: 0, offset: 0 },
-      { ms: 7000, offset: 5000 },
+      { ms: 0, offsetBytes: 0 },
+      { ms: 7000, offsetBytes: 5000 },
     ];
     expect(planSegments(idx, 4000, 6000)).toEqual([
-      { start: 0, end: 4000, ms: 7000 },
+      { startByte: 0, endByte: 4000, ms: 7000 },
     ]);
   });
 
   it("découpe : dernière image clé au temps 0 (débit inconnu) — durées d'au moins 1 ms, jamais NaN", () => {
-    const segs = planSegments([{ ms: 0, offset: 0 }], 9999, 6000);
-    expect(segs).toEqual([{ start: 0, end: 9999, ms: 1 }]);
+    const segs = planSegments([{ ms: 0, offsetBytes: 0 }], 9999, 6000);
+    expect(segs).toEqual([{ startByte: 0, endByte: 9999, ms: 1 }]);
     // Positions toutes nulles : débit nul.
     const flat = planSegments(
       [
-        { ms: 1000, offset: 0 },
-        { ms: 9000, offset: 0 },
+        { ms: 1000, offsetBytes: 0 },
+        { ms: 9000, offsetBytes: 0 },
       ],
       500,
       6000,
@@ -2186,10 +2188,12 @@ describe("HLS — manifestes bizarres", () => {
   });
 
   it("où entrer : segment sans image clé, instant avant la première ou après la dernière", () => {
-    const idx = [1000, 2000, 3000].map((ms) => ({ ms, offset: ms * 10 }));
-    expect(entryKeys([], { start: 0, end: 100, ms: 1 }, 0)).toEqual([]);
-    expect(entryKeys(idx, { start: 50000, end: 60000, ms: 1 }, 0)).toEqual([]);
-    const seg = { start: 0, end: 40000, ms: 4000 };
+    const idx = [1000, 2000, 3000].map((ms) => ({ ms, offsetBytes: ms * 10 }));
+    expect(entryKeys([], { startByte: 0, endByte: 100, ms: 1 }, 0)).toEqual([]);
+    expect(
+      entryKeys(idx, { startByte: 50000, endByte: 60000, ms: 1 }, 0),
+    ).toEqual([]);
+    const seg = { startByte: 0, endByte: 40000, ms: 4000 };
     // Avant la 1re image clé : aucune « dernière avant » — les suivantes, dans l'ordre.
     expect(entryKeys(idx, seg, 500)).toEqual([10000, 20000, 30000]);
     // Après la dernière : elle, puis les précédentes de la plus proche à la plus lointaine.
@@ -2317,7 +2321,7 @@ describe("PAFF — init.mp4 malformé", () => {
       separateColourPlane: false,
       pocType: 0,
       pocBits: 6,
-      defaultDuration: 1800,
+      defaultDurationTicks: 1800,
       defaultSize: 33,
       defaultFlags: 0x01010000,
     };
@@ -2349,7 +2353,7 @@ describe("PAFF — init.mp4 malformé", () => {
     ])
       expect(readPaffTrack(init)).toMatchObject({
         trackId: 1,
-        defaultDuration: 0,
+        defaultDurationTicks: 0,
         defaultSize: 0,
         defaultFlags: 0,
       });
@@ -2472,7 +2476,7 @@ describe("PAFF — en-tête de tranche d'un échantillon malformé", () => {
     separateColourPlane: false,
     pocType: 0,
     pocBits: 6,
-    defaultDuration: 0,
+    defaultDurationTicks: 0,
     defaultSize: 0,
     defaultFlags: 0,
     ...more,

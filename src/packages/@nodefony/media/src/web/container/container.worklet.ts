@@ -33,27 +33,30 @@
  * encore utile de la piste `k` (ce qui précède est libre) — puis
  * `{ t: "seeked", e }`, `{ t: "ended", e }`.
  */
+import type { IWorkletProcessor } from "../engine/worklets/scope";
 
+/** Le nom du processeur de lecture d'un fichier auprès de l'`AudioWorklet`. */
 export const CONTAINER_PROCESSOR = "nodefony-container";
-
-interface IWorkletProcessor {
-  readonly port: MessagePort;
-}
 
 /** Une piste, telle que le processeur la reçoit (`processorOptions.tracks`). */
 export interface IContainerTrackOptions {
+  /** Canaux de la piste. */
   readonly channels: number;
   /** Fréquence de la piste, en Hz. */
-  readonly rate: number;
+  readonly sampleRate: number;
   /** Taille de l'anneau, en trames de la piste. */
   readonly capacity: number;
 }
 
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope` (Web Audio API §1.32.2). */
 export interface IContainerScope {
+  /** La trame du contexte où commence le bloc. */
   readonly currentFrame: number;
+  /** Du contexte, en Hz. */
   readonly sampleRate: number;
-  AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** La classe de base du navigateur. */
+  readonly AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** Range un processeur sous un nom. */
   registerProcessor(
     name: string,
     processor: new (options: {
@@ -105,9 +108,10 @@ export function containerWorkletMain(
     }
     return sum;
   };
+  const get = (o: unknown, key: string): unknown =>
+    typeof o === "object" && o !== null ? Reflect.get(o, key) : undefined;
   const num = (o: unknown, key: string, fallback: number): number => {
-    // `Object()` : `undefined` ou un nombre n'ont simplement pas ce champ.
-    const v: unknown = Reflect.get(Object(o) as object, key);
+    const v = get(o, key);
     return typeof v === "number" ? v : fallback;
   };
 
@@ -299,12 +303,12 @@ export function containerWorkletMain(
     constructor(options: { processorOptions?: unknown }) {
       super();
       const o = options.processorOptions;
-      const list: unknown = Reflect.get(Object(o) as object, "tracks");
+      const list = get(o, "tracks");
       this.tracks = (Array.isArray(list) ? list : []).map(
         (t: unknown) =>
           new Track(
             num(t, "channels", 2),
-            num(t, "rate", OUT),
+            num(t, "sampleRate", OUT),
             num(t, "capacity", OUT * 4),
           ),
       );
@@ -316,12 +320,12 @@ export function containerWorkletMain(
       // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         const m = e.data;
-        const t: unknown = Reflect.get(Object(m) as object, "t");
+        const t = get(m, "t");
         const k = num(m, "k", -1);
         const track = k >= 0 ? this.tracks.at(k) : undefined;
         const current = num(m, "e", -1) === this.epoch;
         if (t === "data" && track !== undefined && current) {
-          const d: unknown = Reflect.get(m as object, "d");
+          const d = get(m, "d");
           if (d instanceof Float32Array) track.write(num(m, "at", 0), d);
         } else if (t === "end" && track !== undefined && current)
           track.finish(num(m, "at", 0));

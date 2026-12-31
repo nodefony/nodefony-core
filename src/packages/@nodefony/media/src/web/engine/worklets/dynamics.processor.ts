@@ -5,11 +5,10 @@ import {
   dynamicsKernel,
   dynamicsWorkletMain,
 } from "./dynamics.worklet";
-import type { IDynamicsScope } from "./dynamics.worklet";
+import { workletScope } from "./scope";
 
-// La page n'a pas ces globales : les déclarer mentirait à toute la lib.
 dynamicsWorkletMain(
-  globalThis as unknown as IDynamicsScope,
+  workletScope(),
   dynamicsKernel(),
   COMPRESSOR_PROCESSOR,
   LIMITER_PROCESSOR,

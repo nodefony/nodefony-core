@@ -19,14 +19,16 @@ import { Mp4Demuxer } from "../../format/mp4/demux";
 import { createPeaks } from "./peaks";
 import type { IPeaks, IWaveform } from "./peaks";
 
+/** Réglages du calcul d'une onde ; tous facultatifs. */
 export interface IWaveformOptions {
   /** Les pistes (`id`) ; absent : toutes les pistes audio décodables. */
-  readonly tracks?: readonly number[];
+  readonly tracks?: readonly number[] | undefined;
   /** Colonnes par piste ; 1 024 par défaut (une tête de tranche en montre 150 à 400). */
-  readonly columns?: number;
+  readonly columns?: number | undefined;
   /** La part d'un cœur prise au plus, 0 … 1 ; 0,5 par défaut. */
-  readonly share?: number;
-  readonly signal?: AbortSignal;
+  readonly share?: number | undefined;
+  /** Annule le calcul. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 export const SLICE_MS = 8;
@@ -138,7 +140,7 @@ export async function analyseWaveforms(
         new EncodedAudioChunk({
           type: "key",
           timestamp: Math.round(pts * lane.scale),
-          duration: Math.round(s.duration * lane.scale),
+          duration: Math.round(s.durationTicks * lane.scale),
           data: s.data,
         }),
       );

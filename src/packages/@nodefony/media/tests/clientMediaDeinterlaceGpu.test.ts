@@ -7,9 +7,9 @@
  * `clientMediaDeinterlace.test.ts` éprouve les fonctions pures ; ce fichier
  * éprouve ce que l'utilisateur voit.
  *
- * CHROME — cherché par `headlessChrome.ts` (`NODEFONY_CHROME` pour imposer un
- * exécutable, `NODEFONY_CHROME_ARGS` pour des drapeaux). Absent : la suite est
- * SAUTÉE, et le dit dans son nom — jamais verte à tort. `NODEFONY_CHROME_REQUIRED=1`
+ * CHROME — cherché par `headlessChrome.ts` (`NF_CHROME` pour imposer un
+ * exécutable, `NF_CHROME_ARGS` pour des drapeaux). Absent : la suite est
+ * SAUTÉE, et le dit dans son nom — jamais verte à tort. `NF_CHROME_REQUIRED=1`
  * (intégration continue) transforme cette absence en échec.
  *
  * TOLÉRANCE — une seule règle, {@link ROUNDING_SLACK} : chaque octet rendu doit
@@ -37,7 +37,7 @@
  * rolldown (dépendance déclarée du projet), tel quel ou faussé au passage :
  * `deinterlace.ts` n'est jamais modifié.
  *
- * `NODEFONY_GPU_REPORT=1` affiche les écarts mesurés par famille de cas.
+ * `NF_GPU_REPORT=1` affiche les écarts mesurés par famille de cas.
  */
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
@@ -403,7 +403,7 @@ function verdict(d: IDeviation, exact: boolean): string | null {
   return null;
 }
 
-/** Écarts cumulés par famille de cas, pour le rapport (`NODEFONY_GPU_REPORT=1`). */
+/** Écarts cumulés par famille de cas, pour le rapport (`NF_GPU_REPORT=1`). */
 const measures = new Map<string, IDeviation>();
 function record(group: string, d: IDeviation): IDeviation {
   const sum = measures.get(group) ?? {
@@ -498,8 +498,8 @@ const MUTANTS: readonly IMutant[] = [
     webgl1: true,
   },
 ];
-/** Rejoue TOUTE la suite contre un shader faussé (`NODEFONY_GPU_MUTANT=<nom>`) : elle doit rougir. */
-const MUTANT_ENV = "NODEFONY_GPU_MUTANT";
+/** Rejoue TOUTE la suite contre un shader faussé (`NF_GPU_MUTANT=<nom>`) : elle doit rougir. */
+const MUTANT_ENV = "NF_GPU_MUTANT";
 
 // ───────────────────── Code exécuté DANS la page ─────────────────────
 //
@@ -1063,7 +1063,7 @@ describe.skipIf(lookup.path === null)(
 
     afterAll(async () => {
       await chrome?.close();
-      if (process.env.NODEFONY_GPU_REPORT === "1") {
+      if (process.env.NF_GPU_REPORT === "1") {
         const lines = [...measures].map(
           ([group, d]) =>
             `  ${group.padEnd(46)} ${String(d.samples).padStart(8)} octets · ` +

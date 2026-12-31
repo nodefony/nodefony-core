@@ -44,31 +44,37 @@ import type { FromMixer, IMixerStats, ToMixer } from "./protocol";
 import { MixerError } from "./sources";
 import type { FaultCause, IImageSource } from "./sources";
 
+/** Réglages de {@link createMixer} ; tous facultatifs. */
 export interface IMixerOptions {
-  /** Taille de l'image de sortie ; 1920 × 1080 par défaut. */
-  readonly width?: number;
-  readonly height?: number;
+  /** Taille de l'image de sortie, en pixels ; 1920 × 1080 par défaut. */
+  readonly width?: number | undefined;
+  /** Voir `width`. */
+  readonly height?: number | undefined;
   /** Cadence de la sortie, images/s ; 25 par défaut. */
-  readonly rate?: number;
-  readonly transition?: TransitionKind;
+  readonly fps?: number | undefined;
+  /** Celle d'AUTO et du levier ; `mix` par défaut. */
+  readonly transition?: TransitionKind | undefined;
   /** Durée d'AUTO et du fondu au noir, en s ; 1 par défaut. */
-  readonly durationS?: number;
+  readonly durationS?: number | undefined;
   /**
    * Le canvas de la page qui MONTRE l'antenne. Dans un Worker, son contrôle
    * lui passe (`transferControlToOffscreen`, HTML §4.12.5) : la page ne
    * dessine plus dedans. Absent : la sortie n'est pas montrée.
    */
-  readonly canvas?: HTMLCanvasElement;
+  readonly canvas?: HTMLCanvasElement | undefined;
   /** Dans un Worker là où il démarre ; `true` par défaut. */
-  readonly worker?: boolean;
+  readonly worker?: boolean | undefined;
   /** WebGL 1 même là où WebGL 2 existe (essais). */
-  readonly webgl1?: boolean;
+  readonly webgl1?: boolean | undefined;
   /** Une source surveillée sans image depuis tant de s : en défaut ; 2 par défaut. */
-  readonly stallS?: number;
+  readonly stallS?: number | undefined;
 }
 
+/** Les événements du mélangeur : le nom donne la charge. */
 export interface IMixerEvents {
+  /** Un changement d'état, jamais une image d'un mouvement en cours. */
   readonly state: ISwitcherState;
+  /** Une source est passée à l'antenne. */
   readonly take: ITake;
   /** La fin d'un geste armé : parti, désarmé, débordé par un geste à la main, sans objet. */
   readonly armed: IArmedEnd;
@@ -84,8 +90,14 @@ export interface IMixerEvents {
   };
 }
 
+/**
+ * Un mélangeur d'images : des sources, une ANTENNE, une source PRÊTE, et les
+ * gestes d'une régie. Ouvert par {@link createMixer}.
+ */
 export interface IMixer {
+  /** Il tourne dans un Worker ; faux : sur le fil de la page. */
   readonly inWorker: boolean;
+  /** La version de WebGL obtenue. */
   readonly api: "webgl2" | "webgl1";
   /** La sortie : l'image de l'antenne, pour l'enregistreur. */
   readonly output: IFrameFeed;
@@ -99,15 +111,23 @@ export interface IMixer {
    * source est arrêtée.
    */
   add(id: string, source: IImageSource): void;
+  /** Retire une source ; à l'antenne, le noir la remplace. */
   remove(id: string): void;
+  /** Les noms des sources présentes. */
   readonly sources: readonly string[];
 
   // Les gestes — appliqués là où vit l'état ; leur effet revient par `state`.
+  /** PRÊT passe à l'antenne d'un coup. */
   cut(): void;
+  /** Coupe directement sur `id`. */
   cutTo(id: string): void;
+  /** La transition se joue seule, à la durée réglée. */
   auto(): void;
+  /** Tire le levier, 0 (haut) … 1 (bas) ; ignoré pendant un AUTO. */
   setLever(lever: number): void;
+  /** Mène tout l'écran au noir, ou l'en ramène. */
   fadeToBlack(): void;
+  /** Met `id` en PRÊT ; sans effet pendant une transition. */
   setPreview(id: string): void;
   /**
    * Pose des calques sur l'antenne, du dessous vers le dessus (`cornerLayer`,
@@ -133,6 +153,7 @@ export interface IMixer {
    * `transition`, le détail en `cause` — jamais une antenne noire plus tard.
    */
   addTransition(name: string, spec: ITransitionSpec): Promise<void>;
+  /** Durée d'AUTO et du fondu au noir, en s. */
   setDuration(s: number): void;
   /**
    * Arme un geste daté (ADR D18) : `gesture` part seul sur la première image
@@ -162,7 +183,7 @@ export interface IMixer {
    * `performance`. Les tics tombent sur ses cases, une transition finit sur
    * la sienne ; le son perd du temps : l'image l'attend (tic tenu). `perfMs`
    * NaN : l'horloge du système, comme sans régie. `offset` : régie −
-   * contexte audio (s, `IRegie.offset`, le quatrième nombre d'`onLine`) —
+   * contexte audio (s, `IRegie.offsetS`, le quatrième nombre d'`onLine`) —
    * avec lui, l'image d'un fichier lu sur ce contexte tombe sur SA case de
    * régie, à l'échantillon (elle porte l'instant du son, pas un relevé
    * d'horloge) ; absent ou NaN : à sa date, au bruit des relevés près.
@@ -209,12 +230,14 @@ export interface IMixer {
    */
   showPreview(canvas: HTMLCanvasElement | null): Promise<boolean>;
 
+  /** Écoute un événement ; rend de quoi se désabonner. */
   on<K extends keyof IMixerEvents>(
     type: K,
     listener: (value: IMixerEvents[K]) => void,
   ): () => void;
   /** Ce que le mélangeur a fait (images reçues, sorties, coûts) ; `null` fermé. */
   stats(): Promise<IMixerStats | null>;
+  /** Arrête tout et rend le Worker et la carte graphique. */
   close(): void;
 }
 
@@ -447,7 +470,7 @@ export async function createMixer(
   const width = options.width ?? 1920;
   const height = options.height ?? 1080;
   const core: IMixerCoreOptions = {
-    ...(options.rate === undefined ? {} : { rate: options.rate }),
+    ...(options.fps === undefined ? {} : { rate: options.fps }),
     ...(options.transition === undefined
       ? {}
       : { transition: options.transition }),
@@ -497,7 +520,7 @@ export async function createMixer(
    */
   const armedSoon = (id: string): boolean => {
     for (const a of state.armed)
-      if (shows(state, a.to, id)) return a.at - now() < WARM_MS / 1000;
+      if (shows(state, a.to, id)) return a.atS - now() < WARM_MS / 1000;
     return false;
   };
   /** Voulue à pleine cadence : à l'antenne, dans un calque, montrée en PRÊT, ou sur le point d'y passer. */
@@ -687,12 +710,12 @@ export async function createMixer(
       const g = source.generated;
       if (g?.type === "countdown") {
         // L'amorce : la cadence, et l'instant du 0 sur l'horloge du cœur —
-        // pour PRÉPARER ses images à temps (leur case, elle, vient de `zero`).
+        // pour PRÉPARER ses images à temps (leur case, elle, vient de `zeroS`).
         const t = performance.now();
         engine.generate(id, {
           ...g,
-          rate: options.rate ?? 25,
-          zeroAt: (engine.inWorker ? epoch(t) : t) + (g.zero - now()) * 1000,
+          fps: options.fps ?? 25,
+          zeroAtMs: (engine.inWorker ? epoch(t) : t) + (g.zeroS - now()) * 1000,
         });
       } else if (g !== undefined) engine.generate(id, g);
       else if (previous?.generated !== undefined) engine.generate(id, null);
@@ -753,7 +776,7 @@ export async function createMixer(
       transitions.add(name);
     },
     arm: (name, gesture, at, opts = {}) =>
-      engine.gesture({ g: "arm", name, gesture, at, options: opts }),
+      engine.gesture({ g: "arm", name, gesture, atS: at, options: opts }),
     disarm: (name) => engine.gesture({ g: "disarm", name: name ?? null }),
     clock: (perfMs, regieS, rate, off = Number.NaN) => {
       if (closed) return;

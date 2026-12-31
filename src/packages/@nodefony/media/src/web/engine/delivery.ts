@@ -14,10 +14,13 @@
 
 /** Ce qui part. Le son : `output.stream.getAudioTracks()[0]` d'une sortie `stream` de la console. */
 export interface IDeliveryFeed {
+  /** La piste de son ; `null` : image seule. Elle reste à l'application. */
   readonly audio: MediaStreamTrack | null;
+  /** La piste d'image ; `null` : son seul. Elle reste à l'application. */
   readonly video: MediaStreamTrack | null;
 }
 
+/** Ce que la diffusion donne au pilote à chaque ouverture. */
 export interface IDeliveryHost {
   /** Interrompu dès que cette liaison n'est plus voulue, même pendant `open`. */
   readonly signal: AbortSignal;
@@ -35,7 +38,12 @@ export interface IDeliveryLink<Stats = unknown> {
   readonly close: () => Promise<void> | void;
 }
 
+/**
+ * Le pilote d'une diffusion, écrit par l'application ou un kit : il sait ouvrir
+ * une liaison ; la lib tient l'état et les reprises. `Stats` : ce qu'il mesure.
+ */
 export interface IDeliveryDriver<Stats = unknown> {
+  /** Nom à afficher. */
   readonly label: string;
   /** Tenue quand le son et l'image partent vraiment. Lever : la liaison a échoué. */
   readonly open: (
@@ -52,18 +60,23 @@ export interface IDeliveryDriver<Stats = unknown> {
 export type DeliveryState =
   "opening" | "live" | "waiting" | "failed" | "closed";
 
+/** Réglages d'une diffusion. */
 export interface IDeliveryOptions {
   /**
    * L'attente (ms) avant l'essai `attempt` (1 : le premier après la chute) ;
    * `null` : ne plus essayer. Défaut : {@link deliveryBackoff}, sans fin.
    */
-  readonly retry?: (attempt: number, cause: unknown) => number | null;
+  readonly retry?:
+    ((attempt: number, cause: unknown) => number | null) | undefined;
   /** L'état a changé. */
-  readonly onChange?: (state: DeliveryState) => void;
+  readonly onChange?: ((state: DeliveryState) => void) | undefined;
 }
 
+/** Une diffusion en cours : son état, ses reprises, sa fin. */
 export interface IDelivery<Stats = unknown> {
+  /** Le nom donné par le pilote. */
   readonly label: string;
+  /** L'état ; ses changements passent par `onChange`. */
   readonly state: DeliveryState;
   /** Pourquoi elle est tombée la dernière fois ; `null` quand elle est `live`. */
   readonly failure: unknown;

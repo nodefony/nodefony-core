@@ -7,8 +7,8 @@
 // page (bridé).
 //
 // Requête : worker=0 (rendu dans la page) ; son=0 (sans son).
-import { createMixer } from "#media/web/mixer";
-import type { IImageSource } from "#media/web/mixer";
+import { createMixer } from "../../../src/web/mixer/index";
+import type { IImageSource } from "../../../src/web/mixer/index";
 import { query, R, stageCanvas, start, wait } from "./page";
 
 const W = 1920;

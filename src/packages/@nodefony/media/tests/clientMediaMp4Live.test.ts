@@ -141,7 +141,7 @@ describe.skipIf(!FFMPEG)("LiveMp4Demuxer : le direct au fil des ajouts", () => {
     for (let i = 1; i < list.length; i++) {
       const a = list[i - 1];
       const b = list[i];
-      expect((b?.pts ?? 0) - (a?.pts ?? 0)).toBe(a?.duration);
+      expect((b?.pts ?? 0) - (a?.pts ?? 0)).toBe(a?.durationTicks);
     }
     await d.close();
     // `close` finit l'itération.

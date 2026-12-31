@@ -14,7 +14,9 @@ export interface IInsertDelays {
    * peut creuser le timbre (effet de peigne).
    */
   readonly on: boolean;
+  /** Fait attendre les chemins (vrai), ou plus personne (faux). */
   readonly enable: (on: boolean) => void;
+  /** Les tranches en direct (`setLive`). */
   readonly live: readonly string[];
   /**
    * Une tranche EN DIRECT n'attend jamais et n'est attendue par personne : la
@@ -42,6 +44,7 @@ export interface IInsertDelays {
    * en 1 à 2 secondes ; ceci donne l'arrivée.
    */
   readonly at: (id: string) => number;
+  /** Prévenu quand un retard change ; rend de quoi se désabonner. */
   readonly onChange: (run: () => void) => () => void;
 }
 

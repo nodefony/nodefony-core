@@ -4,5 +4,6 @@
  * dans le graphe. Le retirer ne change pas un échantillon du son.
  */
 export interface ITap {
+  /** Retire la mesure ; le son n'en change pas. Peut être rappelé. */
   remove(): void;
 }

@@ -18,6 +18,10 @@ import type {
   SessionState,
 } from "./types";
 
+/**
+ * Les événements du média et leurs arguments : la clé donne le type de la
+ * charge. À lire par {@link listenMedia}, qui type l'abonné.
+ */
 export interface IMediaEventMap {
   /** L'état de la session a changé (`interrupted` compris). */
   onSessionState: [state: SessionState];
@@ -33,13 +37,23 @@ export interface IMediaEventMap {
   onTrack: [track: ITrackDescriptor];
 }
 
+/** Le nom d'un événement du média. */
 export type MediaEvent = keyof IMediaEventMap;
 
 /** Le bus, vu du moteur : la part de `Service` (ou d'`Event`) dont il se sert. */
 export interface IMediaBus {
-  fire(eventName: string, ...args: unknown[]): boolean;
-  on(eventName: string, listener: (...args: unknown[]) => unknown): unknown;
-  off(eventName: string, listener: (...args: unknown[]) => unknown): unknown;
+  /** Publie ; vrai si quelqu'un écoutait. */
+  fire<K extends MediaEvent>(eventName: K, ...args: IMediaEventMap[K]): boolean;
+  /** S'abonne ; {@link listenMedia} rend de quoi se désabonner. */
+  on<K extends MediaEvent>(
+    eventName: K,
+    listener: (...args: IMediaEventMap[K]) => void,
+  ): unknown;
+  /** Se désabonne : le MÊME `listener` que celui donné à `on`. */
+  off<K extends MediaEvent>(
+    eventName: K,
+    listener: (...args: IMediaEventMap[K]) => void,
+  ): unknown;
 }
 
 /** Publie un événement, arguments vérifiés par le compilateur. */
@@ -60,8 +74,9 @@ export function listenMedia<K extends MediaEvent>(
   event: K,
   handler: (...args: IMediaEventMap[K]) => void,
 ): () => void {
-  const listener = (...args: unknown[]) => {
-    handler(...(args as IMediaEventMap[K]));
+  // Un écouteur par abonnement : le même `handler`, abonné deux fois, se retire une fois.
+  const listener = (...args: IMediaEventMap[K]): void => {
+    handler(...args);
   };
   bus.on(event, listener);
   return () => {

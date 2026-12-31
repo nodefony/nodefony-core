@@ -146,7 +146,7 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
       const nodes = ["nodefony-voice-activity", "nodefony-capture"].map(
         (n) => new AudioWorkletNode(ctx, n, { processorOptions: { channels: 1, frames: 128 } }) instanceof AudioWorkletNode);
       nodes.push(new AudioWorkletNode(ctx, "nodefony-container", {
-        numberOfInputs: 0, processorOptions: { tracks: [{ channels: 1, rate: 48000, capacity: 4800 }] },
+        numberOfInputs: 0, processorOptions: { tracks: [{ channels: 1, sampleRate: 48000, capacity: 4800 }] },
       }) instanceof AudioWorkletNode);
       await ctx.startRendering();
       const end = performance.now() + 5000;

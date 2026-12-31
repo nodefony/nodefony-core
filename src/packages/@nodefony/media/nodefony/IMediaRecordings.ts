@@ -5,6 +5,7 @@ import type {
   IHlsReply,
 } from "../server/index";
 
+/** La lecture d'enregistrements par bibliothèques nommées. */
 export interface IMediaRecordings {
   /**
    * Déclare une bibliothèque, une fois, au démarrage. `segmentMs`,

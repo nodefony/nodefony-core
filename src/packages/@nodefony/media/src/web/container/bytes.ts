@@ -5,7 +5,13 @@
  */
 import type { IByteSource } from "../../format/core/types";
 
-export const blobByteSource = (blob: Blob): IByteSource => ({
+/**
+ * Lit un `Blob` ou un `File` par plages : la source qu'attendent les lecteurs
+ * de conteneurs. Un fichier distant : `httpByteSource`.
+ */
+export const blobByteSource = (
+  blob: Blob,
+): IByteSource & { readonly size: number } => ({
   size: blob.size,
   read: async (offset, length) =>
     new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),

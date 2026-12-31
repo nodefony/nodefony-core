@@ -24,6 +24,7 @@ export interface IDraw {
   readonly a: string | null;
   /** L'entrante d'une transition, ou `null`. */
   readonly b: string | null;
+  /** La transition entre `a` et `b`. */
   readonly kind: TransitionKind;
   /** Avancement de la transition, 0 … 1. */
   readonly position: number;
@@ -31,6 +32,7 @@ export interface IDraw {
   readonly black: number;
   /** Les calques de `a` et de `b` quand ce sont des compositions ; vides : des sources. */
   readonly sceneA: readonly ILayer[];
+  /** Voir `sceneA`. */
   readonly sceneB: readonly ILayer[];
   /** Les calques, par-dessus (sous le fondu au noir), du dessous vers le dessus. */
   readonly layers: readonly ILayer[];

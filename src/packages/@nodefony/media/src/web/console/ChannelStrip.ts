@@ -56,6 +56,7 @@ import type { IStripSettings } from "./presets";
 
 /** Bornes du gain d'entrée (« trim »), en dB. */
 export const TRIM_MIN_DB = -20;
+/** Le gain d'entrée se règle de −20 à +20 dB. */
 export const TRIM_MAX_DB = 20;
 
 /** Égaliseur 3 bandes : correction maximale de chaque bande, en dB (±). */
@@ -66,6 +67,10 @@ export const EQ_GAIN_MAX_DB = 15;
  * effet.
  */
 export const EQ_LOW_HZ = 80;
+/**
+ * Repère de l'aigu de l'égaliseur, en Hz : la fréquence à AFFICHER (son filtre
+ * est réglé sur {@link EQ_HIGH_SHELF_HZ}).
+ */
 export const EQ_HIGH_HZ = 12_000;
 /**
  * Fréquences réellement données aux `BiquadFilterNode`. Pour Web Audio, la
@@ -76,9 +81,14 @@ export const EQ_HIGH_HZ = 12_000;
  * spécification, mesuré en rendu réel (test « repères à −3 dB »).
  */
 export const EQ_LOW_SHELF_HZ = 121;
+/**
+ * Fréquence du filtre d'aigu, en Hz : celle qui donne le gain voulu au repère
+ * {@link EQ_HIGH_HZ}.
+ */
 export const EQ_HIGH_SHELF_HZ = 8_900;
 /** Course de la fréquence du médium, en Hz. */
 export const EQ_MID_MIN_HZ = 100;
+/** Le médium de l'égaliseur ne monte pas plus haut, en Hz. */
 export const EQ_MID_MAX_HZ = 8_000;
 /** Largeur de la cloche du médium : Q = 0,7, environ deux octaves. */
 export const EQ_MID_Q = 0.7;
@@ -131,23 +141,25 @@ export function nextEq(
   };
 }
 
+/** Ce qu'une fabrique de tranche reçoit. */
 export interface IChannelStripOptions {
   /** Bornes du fader, en dB (défaut : celles du lecteur TV, −24 … +6). */
-  faderMinDb?: number;
-  faderMaxDb?: number;
+  readonly faderMinDb?: number | undefined;
+  /** Voir `faderMinDb`. */
+  readonly faderMaxDb?: number | undefined;
   /**
    * Canaux d'une source MULTICANALE (disposition nommée, ADR D21 : 6 en 5.1,
    * 8 en 7.1). Au-delà de 2, la chaîne garde ses N canaux (point 2) et
    * refuse ce que la norme borne à deux canaux (point 3). Une fabrique qui
    * ne sait pas le faire LÈVE : elle ne replie pas en silence.
    */
-  channels?: number;
+  readonly channels?: number | undefined;
   /**
    * Le canal CENTRAL d'une source multicanale (`-1` ou absent : aucun) :
    * celui que relève le dialogue (D21, point 9). Sans lui, le dialogue est
    * refusé (`channels`).
    */
-  centre?: number;
+  readonly centre?: number | undefined;
 }
 
 /**
@@ -210,7 +222,13 @@ function createEq(
 /** Temps laissé au compresseur fraîchement branché pour remplir son pré-retard. */
 const COMPRESSOR_PRIME_S = 0.02;
 
+/**
+ * Une tranche : tous ses réglages glissent, aucun ne claque. Dans une console,
+ * passer par `IConsoleChannel`, qui sait aussi placer, envoyer et protéger un
+ * `broadcast`.
+ */
 export interface IChannelStrip {
+  /** Le type de sa source : ce qu'il interdit lève `MediaPolicyError`. */
   readonly kind: SourceKind;
   /** Où brancher la source ; point d'écoute « avant tout traitement ». */
   readonly input: AudioNode;
@@ -226,6 +244,7 @@ export interface IChannelStrip {
   readonly postFader: AudioNode;
   /** À brancher sur la sortie : après le fader et le mute. */
   readonly output: AudioNode;
+  /** Les réglages en place ; le même objet, tenu à jour. */
   readonly settings: Readonly<IStripSettings>;
   /** Correction d'intensité en place, en dB (cf {@link IChannelStrip.trim}). */
   readonly trimDb: Gain;
@@ -233,6 +252,7 @@ export interface IChannelStrip {
   readonly inputDb: Gain;
   /** Balance en place : −1 (gauche) … 0 … +1 (droite). */
   readonly panValue: number;
+  /** Coupée par `mute`. */
   readonly muted: boolean;
   /** Égaliseur 3 bandes en place. */
   readonly eqSettings: Readonly<IEqSettings>;
@@ -263,12 +283,17 @@ export interface IChannelStrip {
    * contexte) — un AUTO, un fondu au noir, à l'échantillon.
    */
   afvCurve(values: Float32Array, at: number, durationS: number): void;
+  /** Voix en avant : le centre monte, les côtés baissent (`DIALOGUE`). */
   dialogue(on: boolean): void;
+  /** Mode nuit : dynamique réduite (`NIGHT_MODE`). */
   night(on: boolean): void;
+  /** Coupe-bas. */
   lowCut(on: boolean): void;
+  /** Somme les deux côtés, ½(G + D), en fondu. */
   mono(on: boolean): void;
   /** Correction d'intensité (normalisation entre chaînes) : lente, distincte du fader. */
   trim(db: Gain): void;
+  /** Pose d'un coup les réglages retenus d'une visite précédente, en rampe. */
   apply(settings: IStripSettings): void;
   /** Tout au neutre : le son d'origine, sans coupure. */
   bypass(): void;
@@ -302,6 +327,10 @@ export type StripFactory = (
   options?: IChannelStripOptions,
 ) => IChannelStrip;
 
+/**
+ * Fabrique une tranche en nœuds du navigateur. La console l'appelle d'elle-même
+ * ; à employer seule pour un lecteur sans console.
+ */
 export function createChannelStrip(
   ctx: BaseAudioContext,
   kind: SourceKind,

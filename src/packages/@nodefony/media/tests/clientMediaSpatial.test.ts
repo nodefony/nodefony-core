@@ -1486,7 +1486,7 @@ describe("spatialisation — le rendu binaural (D22)", () => {
     const bad: IBinauralFilters[] = [
       { ...KU100, order: 4 } as unknown as IBinauralFilters,
       { ...KU100, left: KU100.left.slice(0, 9) },
-      { ...KU100, rate: 0 },
+      { ...KU100, sampleRate: 0 },
       { ...KU100, right: [...KU100.right.slice(1), new Float32Array(3)] },
     ];
     for (const f of bad) {
@@ -1524,7 +1524,7 @@ describe("spatialisation — le rendu binaural (D22), relecture de Fable", () =>
       const k = (order + 1) ** 2;
       const low: IBinauralFilters = {
         order,
-        rate: KU100.rate,
+        sampleRate: KU100.sampleRate,
         left: KU100.left.slice(0, k),
         right: KU100.right.slice(0, k),
       };
@@ -1619,15 +1619,16 @@ describe("spatialisation — le rendu binaural (D22), relecture de Fable", () =>
             const g = ear(b, azimuth, elevation);
             let top = 0;
             for (const f of centres)
-              top = Math.max(top, power(h, KU100.rate, f));
+              top = Math.max(top, power(h, KU100.sampleRate, f));
             for (const f of centres) {
               bands = Math.max(
                 bands,
                 Math.abs(
-                  10 * Math.log10(band(g, rate, f) / band(h, KU100.rate, f)),
+                  10 *
+                    Math.log10(band(g, rate, f) / band(h, KU100.sampleRate, f)),
                 ),
               );
-              const want = power(h, KU100.rate, f);
+              const want = power(h, KU100.sampleRate, f);
               if (want > top * 0.01)
                 points = Math.max(
                   points,

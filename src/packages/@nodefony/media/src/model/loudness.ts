@@ -19,20 +19,30 @@
  */
 
 export interface IBiquadCoefficients {
-  b0: number;
-  b1: number;
-  b2: number;
-  a1: number;
-  a2: number;
+  /** Numérateur, échantillon courant. */
+  readonly b0: number;
+  /** Numérateur, un échantillon avant. */
+  readonly b1: number;
+  /** Numérateur, deux échantillons avant. */
+  readonly b2: number;
+  /** Dénominateur, une sortie avant (retranché). */
+  readonly a1: number;
+  /** Dénominateur, deux sorties avant (retranché). */
+  readonly a2: number;
 }
 
+/** Le filtre K de l'UIT-R BS.1770-4 : deux étages en série. */
 export interface IKWeighting {
   /** Étage 1 : plateau des aigus (effet acoustique de la tête). */
-  shelf: IBiquadCoefficients;
+  readonly shelf: IBiquadCoefficients;
   /** Étage 2 : passe-haut (courbe B révisée, « RLB »). */
-  highpass: IBiquadCoefficients;
+  readonly highpass: IBiquadCoefficients;
 }
 
+/**
+ * Un mesureur d'intensité : on lui donne les échantillons, il rend des LUFS
+ * (`-Infinity` : rien à mesurer). Aucune allocation après sa création.
+ */
 export interface ILoudnessMeter {
   /**
    * Avale `frames` échantillons de chaque canal, chacun à son poids (1 par
@@ -41,19 +51,41 @@ export interface ILoudnessMeter {
   process(channels: ArrayLike<ArrayLike<number>>, frames: number): void;
   /** Blocs de 100 ms terminés depuis la remise à zéro (un relevé par bloc). */
   readonly blocks: number;
+  /** Sur les 400 dernières ms, en LUFS ; `-Infinity` avant 400 ms de signal. */
   readonly momentary: number;
+  /**
+   * Sur les 3 dernières secondes, en LUFS ; avant 3 s, sur ce qui existe (au
+   * moins 400 ms).
+   */
   readonly shortTerm: number;
+  /**
+   * Depuis la remise à zéro, portes comprises, en LUFS ; `-Infinity` tant que
+   * rien ne dépasse −70 LUFS.
+   */
   readonly integrated: number;
   /** Crête d'échantillon depuis la remise à zéro, en dBFS. */
   readonly maxPeak: number;
+  /**
+   * Tout repart de zéro, filtres compris : à appeler quand le programme change.
+   */
   reset(): void;
 }
 
+/**
+ * Le calcul d'intensité, sans rien d'extérieur : ce que rend {@link
+ * loudnessKernel}.
+ */
 export interface ILoudnessKernel {
+  /**
+   * Les coefficients du filtre K à `sampleRate` Hz ; à 48 kHz, ceux de la
+   * norme.
+   */
   kWeighting(sampleRate: number): IKWeighting;
   /**
+   * Ouvre un mesureur pour `channelCount` canaux à `sampleRate` Hz.
+   *
    * @param weights - poids de chaque canal (ITU-R BS.1770-4 : 1,41 pour un
-   *   surround, 0 pour le LFE) ; absent, tous à 1.
+   * surround, 0 pour le LFE) ; absent, tous à 1.
    */
   createMeter(
     sampleRate: number,
@@ -62,6 +94,11 @@ export interface ILoudnessKernel {
   ): ILoudnessMeter;
 }
 
+/**
+ * Fabrique le calcul d'intensité. Fonction CLOSE : son texte voyage vers le fil
+ * audio. Dans la page, un serveur ou un test, prendre {@link LOUDNESS}, déjà
+ * fabriqué ; dans un graphe, `createLoudnessTap`.
+ */
 export function loudnessKernel(): ILoudnessKernel {
   /** Blocs de 100 ms : pas des portes (recouvrement de 75 % des blocs de 400 ms). */
   const STEP_S = 0.1;

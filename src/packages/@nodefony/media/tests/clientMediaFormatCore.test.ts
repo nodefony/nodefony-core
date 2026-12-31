@@ -115,9 +115,9 @@ describe("format/core — lire par fenêtre (`ByteWindow`)", () => {
     const source = countedSource(data, { sequential: true });
     const window = new ByteWindow(source, "mp4", 256);
     expect(window.seekable).toBe(false);
-    expect(window.end).toBe(Infinity);
+    expect(window.endByte).toBe(Infinity);
     expect(await window.upTo(900, 200)).toHaveLength(100);
-    expect(window.end).toBe(1000);
+    expect(window.endByte).toBe(1000);
     const reads = source.reads;
     for (let i = 0; i < 50; i++) {
       expect(await window.upTo(950, 200)).toHaveLength(50);
@@ -508,12 +508,14 @@ class LineMuxer extends ChunkedMuxer {
     const line = samples
       .map((s) => `${s.trackId}:${s.dts}${s.key ? "K" : ""}`)
       .join(" ");
-    return this.emit(new TextEncoder().encode(`@${this.position} ${line}\n`));
+    return this.emit(
+      new TextEncoder().encode(`@${this.positionBytes} ${line}\n`),
+    );
   }
   protected trailer(): Promise<void> {
     return this.emit(
       new TextEncoder().encode(
-        `fin ${this.tracks.map((t) => t.end).join(",")}\n`,
+        `fin ${this.tracks.map((t) => t.endTicks).join(",")}\n`,
       ),
     );
   }
@@ -548,7 +550,7 @@ describe("format/core — multiplexer par morceaux (`ChunkedMuxer`), sur un form
     trackId,
     dts,
     pts: dts,
-    duration,
+    durationTicks: duration,
     key,
     data: new Uint8Array(size),
   });

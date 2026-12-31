@@ -117,7 +117,9 @@ export function bs2051Name(s: ISpeaker): string {
 
 /** Un filtre par canal de la disposition. */
 export interface IDecorrelationFilter {
+  /** Le canal de la disposition qu'il décorrèle. */
   readonly channel: number;
+  /** Sa réponse impulsionnelle : 512 coefficients. */
   readonly filter: Float64Array;
 }
 

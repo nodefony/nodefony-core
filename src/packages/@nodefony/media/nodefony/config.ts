@@ -83,7 +83,9 @@ export const mediaRecordingsConfigSchema = z.strictObject({
     .describe("Lire d'avance le segment suivant."),
 });
 
+/** La configuration du direct, défauts posés. */
 export type IMediaLiveConfig = z.output<typeof mediaLiveConfigSchema>;
+/** La configuration des enregistrements, défauts posés. */
 export type IMediaRecordingsConfig = z.output<
   typeof mediaRecordingsConfigSchema
 >;

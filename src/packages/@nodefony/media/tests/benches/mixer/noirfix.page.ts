@@ -3,7 +3,7 @@
 // scénario est une suite de segments ; un segment ouvre un codeur neuf. Le
 // flux (Annex B) est déposé au lanceur ; la description (`avcC`) de chaque
 // codeur est rendue en hexadécimal, pour la comparer.
-import { pluge } from "#media/generate";
+import { pluge } from "../../../src/generate/index";
 import { start } from "./page";
 
 const W = 1920;

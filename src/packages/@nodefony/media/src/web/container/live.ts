@@ -30,6 +30,7 @@ import { graphTimeAt } from "../engine/clock";
 import { openContainerSource } from "./source";
 import type { IContainerSource } from "./source";
 
+/** Où en est le son d'un direct. */
 export type LiveAudioState =
   /** Pas encore d'initialisation et de premier fragment, ou décodage en route. */
   | "opening"
@@ -41,21 +42,22 @@ export type LiveAudioState =
   | "error"
   | "closed";
 
+/** Réglages de {@link openLiveAudio} ; `context` et `element` sont requis. */
 export interface ILiveAudioOptions {
   /** Le contexte de la console. */
   readonly context: BaseAudioContext;
   /** L'élément dont l'IMAGE donne l'heure. */
   readonly element: HTMLMediaElement;
   /** Fenêtre décodée d'avance, en s ; 2 par défaut. */
-  readonly aheadS?: number;
+  readonly aheadS?: number | undefined;
   /** Mémoire du direct, en s derrière l'image ; 30 par défaut. */
-  readonly retainS?: number;
+  readonly retainS?: number | undefined;
   /** Écart son/image toléré avant recalage, en s ; 0,045 par défaut. */
-  readonly toleranceS?: number;
+  readonly toleranceS?: number | undefined;
   /** Rendre l'élément muet tant que le pont tourne ; `true` par défaut. */
-  readonly mute?: boolean;
+  readonly mute?: boolean | undefined;
   /** Période du pilote, en ms ; 200 par défaut. */
-  readonly everyMs?: number;
+  readonly everyMs?: number | undefined;
 }
 
 /** Ce que le pilote a vu : pour le banc et le journal. */
@@ -70,15 +72,24 @@ export interface ILiveAudioStats {
   readonly reopens: number;
 }
 
+/** Les événements du pont : le nom donne la charge. */
 export interface ILiveAudioEvents {
+  /** Le nouvel état. */
   readonly state: LiveAudioState;
+  /** L'échec qui arrête le pont. */
   readonly error: Error;
 }
 
+/**
+ * Le son décodé d'un direct, à nourrir des octets du lecteur (`append`,
+ * `flush`) — `createHlsAudioRelay` le fait pour hls.js.
+ */
 export interface ILiveAudio {
   /** Le son, à brancher sur une tranche : le même nœud pour toute la vie du pont. */
   readonly node: AudioNode;
+  /** Où il en est. */
   readonly state: LiveAudioState;
+  /** L'écart mesuré et les recalages. */
   readonly stats: ILiveAudioStats;
   /**
    * L'instant de l'élément (s) que le son calcule à l'instant `perfMs` de
@@ -94,7 +105,9 @@ export interface ILiveAudio {
   append(bytes: Uint8Array, offsetS?: number): void;
   /** `SourceBuffer.remove(fromS, toS)`, en instants de l'élément. */
   flush(fromS: number, toS: number): void;
+  /** Arrête tout et rend le son à l'élément. */
   close(): Promise<void>;
+  /** S'abonne ; rend de quoi se désabonner. */
   on<K extends keyof ILiveAudioEvents>(
     type: K,
     listener: (value: ILiveAudioEvents[K]) => void,
@@ -167,7 +180,9 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
   let lastFrame: { perf: number; media: number } | null = null;
   let reopens = 0;
   let recent: number[] = [];
-  const listeners = new Map<string, Set<(value: never) => void>>();
+  const listeners: {
+    [K in keyof ILiveAudioEvents]: Set<(value: ILiveAudioEvents[K]) => void>;
+  } = { state: new Set(), error: new Set() };
 
   function fresh(): LiveMp4Demuxer {
     return new LiveMp4Demuxer({
@@ -180,8 +195,7 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
     type: K,
     value: ILiveAudioEvents[K],
   ): void => {
-    for (const f of listeners.get(type) ?? [])
-      (f as (v: ILiveAudioEvents[K]) => void)(value);
+    for (const f of listeners[type]) f(value);
   };
   const setState = (next: LiveAudioState): void => {
     if (next === state || state === "closed" || state === "error") return;
@@ -433,14 +447,9 @@ export function openLiveAudio(options: ILiveAudioOptions): ILiveAudio {
       emit("state", "closed");
     },
     on(type, listener) {
-      let set = listeners.get(type);
-      if (set === undefined) {
-        set = new Set();
-        listeners.set(type, set);
-      }
-      const f = listener as (value: never) => void;
-      set.add(f);
-      return () => set.delete(f);
+      const set = listeners[type];
+      set.add(listener);
+      return () => set.delete(listener);
     },
   };
   return handle;

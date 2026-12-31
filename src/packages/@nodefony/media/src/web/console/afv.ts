@@ -39,6 +39,10 @@ export interface IAfvHost {
   detach?(): void;
 }
 
+/**
+ * Le gain d'une tranche qui suit l'image : ouvert et fermé avec elle, au même
+ * instant.
+ */
 export interface IAfv {
   /**
    * À la main : en rampe vers `gain` (0 … 1) ; `at` (temps du contexte) : à

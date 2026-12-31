@@ -2,11 +2,11 @@
 // lecteur et hls.js réels lisent un direct refait depuis des segments TS gardés
 // (GOP ouvert, plusieurs images clés par segment). Chaque ouverture vise un
 // autre instant, le même d'un passage à l'autre : deux versions de la lib se
-// comparent (`MEDIA=<dossier d'une autre copie de client/media>`).
+// comparent (`NF_MEDIA=<dossier d'une autre copie de client/media>`).
 //
 //   node frontend/src/tests/liveEntry.mjs <dossier de .ts> [ouvertures, 36] [segments réunis, 3]
 //
-// `SEEKS=1` : au lieu d'ouvrir, se déplace vers chaque image clé DÉJÀ en
+// `NF_SEEKS=1` : au lieu d'ouvrir, se déplace vers chaque image clé DÉJÀ en
 // tampon, que le serveur n'a pas réparée, et mesure la reprise.
 // Rendu : une ligne par ouverture en défaut, puis le bilan (refus de décodage,
 // relances du lecteur, première image, retard sur le direct).
@@ -23,7 +23,7 @@ import { rolldown } from "rolldown";
 const [corpus, count = "36", joined = "3"] = process.argv.slice(2);
 if (corpus === undefined) throw new Error("usage : liveEntry.mjs <dossier>");
 const media = resolve(
-  process.env.MEDIA ??
+  process.env.NF_MEDIA ??
     fileURLToPath(new URL("../src", import.meta.url)),
 );
 const work = mkdtempSync(join(tmpdir(), "nodefony-entry-"));
@@ -132,7 +132,7 @@ const origin = "http://127.0.0.1:" + server.address().port;
 
 const profile = join(work, "chrome");
 const chrome = spawn(
-  process.env.CHROME ??
+  process.env.NF_CHROME ??
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   [
     "--headless=new",
@@ -243,7 +243,7 @@ try {
     await cmd("Target.attachToTarget", { targetId, flatten: true })
   ).result;
   await wait(1000);
-  const seeks = process.env.SEEKS === "1";
+  const seeks = process.env.NF_SEEKS === "1";
   const all = [];
   const last = Math.floor(files.length / JOIN) - WINDOW - 4;
   for (let n = 0; n < Number(count); n++) {

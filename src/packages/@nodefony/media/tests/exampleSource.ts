@@ -1,4 +1,4 @@
-/** Une source à soi : un son calculé. L'exemple du skill (`references/api.md`), éprouvé ici. */
+/** Une source à soi : un son calculé. L'exemple du skill (`references/api/web-sources.md`), éprouvé ici. */
 import {
   createSources,
   lazyDriver,

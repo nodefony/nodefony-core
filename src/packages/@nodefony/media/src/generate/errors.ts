@@ -13,6 +13,7 @@ export type GenerateReason = "size" | "option";
 
 /** Une source générée impossible à calculer. Code stable : {@link GenerateError.reason}. */
 export class GenerateError extends Error {
+  /** Pourquoi ; le code seul est du contrat. */
   readonly reason: GenerateReason;
   constructor(reason: GenerateReason, message: string) {
     super(message);

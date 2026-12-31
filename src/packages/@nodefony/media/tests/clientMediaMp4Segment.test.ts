@@ -94,7 +94,7 @@ const contains = (bytes: Uint8Array, type: string): boolean =>
 const digest = (samples: readonly ISample[], id: number) =>
   samples
     .filter((s) => s.trackId === id)
-    .map((s) => [s.dts, s.pts, s.duration, s.key, sha256(s.data)]);
+    .map((s) => [s.dts, s.pts, s.durationTicks, s.key, sha256(s.data)]);
 
 /**
  * Une minute de vidéo à 25 i/s, une image clé par seconde (comme
@@ -111,7 +111,7 @@ async function minute(): Promise<{ tracks: INewTrack[]; samples: ISample[] }> {
   if (frame === undefined || delta === undefined || packet === undefined)
     throw new Error("fixture incomplète");
   const vStep = video.timescale / 25;
-  const aStep = packet.duration;
+  const aStep = packet.durationTicks;
   const samples: ISample[] = [];
   let a = 0;
   for (let i = 0; i < 60 * 25; i++) {
@@ -121,7 +121,7 @@ async function minute(): Promise<{ tracks: INewTrack[]; samples: ISample[] }> {
       trackId: 1,
       dts: t,
       pts: t,
-      duration: vStep,
+      durationTicks: vStep,
       key,
       data: (key ? frame : delta).data,
     });
@@ -132,7 +132,7 @@ async function minute(): Promise<{ tracks: INewTrack[]; samples: ISample[] }> {
         trackId: 2,
         dts: a * aStep,
         pts: a * aStep,
-        duration: aStep,
+        durationTicks: aStep,
         key: true,
         data: packet.data,
       });
@@ -376,7 +376,7 @@ describe("socle — le découpage en segments pour tout format par morceaux (D17
         trackId: 1,
         dts: i,
         pts: i,
-        duration: 1,
+        durationTicks: 1,
         key: i % 10 === 0,
         data: new Uint8Array(1),
       });
@@ -384,7 +384,7 @@ describe("socle — le découpage en segments pour tout format par morceaux (D17
         trackId: 2,
         dts: i * 100,
         pts: i * 100,
-        duration: 100,
+        durationTicks: 100,
         key: true,
         data: new Uint8Array(1),
       });
@@ -440,7 +440,7 @@ describe("socle — le découpage en segments pour tout format par morceaux (D17
           trackId: 1,
           dts: i,
           pts: i,
-          duration: 1,
+          durationTicks: 1,
           key: i % 10 === 0,
           data: new Uint8Array(1),
         });
@@ -448,7 +448,7 @@ describe("socle — le découpage en segments pour tout format par morceaux (D17
         trackId: 2,
         dts: i * 100,
         pts: i * 100,
-        duration: 100,
+        durationTicks: 100,
         key: true,
         data: new Uint8Array(1),
       });

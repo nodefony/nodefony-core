@@ -19,8 +19,8 @@
 // playback, celui de la console, AudioSession.ts) ; tone=<dBFS>|off|carrier (défaut
 // −50 : un son que Chrome tient pour audible, presque inaudible — une page
 // muette est bridée plus fort, ADR D18) ; nohide (lu par run.mjs).
-import { createMixer, fromCanvas } from "#media/web/mixer";
-import { startCarrier } from "#media/web";
+import { createMixer, fromCanvas } from "../../../src/web/mixer/index";
+import { startCarrier } from "../../../src/web/index";
 import { query, stageCanvas, start, wait } from "./page";
 
 /**
@@ -351,7 +351,7 @@ start(async () => {
   let targetPhase: Phase = "visible";
   mixer.on("take", (t) => {
     if (!Number.isFinite(target)) return;
-    const end = graphTimeAt(ctx, t.at * 1000 - originMs);
+    const end = graphTimeAt(ctx, t.atS * 1000 - originMs);
     endErr[targetPhase].push((end - target) * 1000);
     target = Number.NaN;
   });

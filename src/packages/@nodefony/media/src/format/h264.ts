@@ -53,7 +53,7 @@ export class NalBitReader {
   }
 
   /** Position du prochain bit, en bits depuis le début du tampon. */
-  get position(): number {
+  get positionBits(): number {
     return this.#byte * 8 + this.#bit;
   }
 
@@ -86,55 +86,55 @@ const HIGH_PROFILES = new Set([
 /** Ce que l'en-tête de tranche réclame du SPS (§7.3.2.1.1). */
 export interface ISps {
   /** `seq_parameter_set_id`. */
-  id: number;
+  readonly id: number;
   /**
    * `ChromaArrayType` (§7.4.2.1.1) : `chroma_format_idc`, ou 0 quand les
    * plans de couleur sont codés à part (`separate_colour_plane_flag`).
    */
-  chromaArrayType: number;
+  readonly chromaArrayType: number;
   /** `separate_colour_plane_flag` : 2 bits de plus dans l'en-tête de tranche. */
-  separateColourPlane: boolean;
+  readonly separateColourPlane: boolean;
   /** `log2_max_frame_num_minus4 + 4` : largeur de `frame_num`. */
-  frameNumBits: number;
+  readonly frameNumBits: number;
   /** `pic_order_cnt_type` ; 0 : `pic_order_cnt_lsb` est dans la tranche. */
-  pocType: number;
+  readonly pocType: number;
   /** `log2_max_pic_order_cnt_lsb_minus4 + 4` (0 si `pocType !== 0`). */
-  pocBits: number;
+  readonly pocBits: number;
   /** `delta_pic_order_always_zero_flag` (`pocType === 1`). */
-  deltaPocAlwaysZero: boolean;
+  readonly deltaPocAlwaysZero: boolean;
   /** `max_num_ref_frames`. */
-  maxRefFrames: number;
+  readonly maxRefFrames: number;
   /** `gaps_in_frame_num_value_allowed_flag` : des `frame_num` peuvent manquer sans perte. */
-  gapsAllowed: boolean;
+  readonly gapsAllowed: boolean;
   /**
    * `frame_mbs_only_flag` : flux progressif. `false` : des images peuvent
    * être codées en trames séparées (PAFF) ou en macroblocs adaptatifs (MBAFF).
    */
-  frameMbsOnly: boolean;
+  readonly frameMbsOnly: boolean;
 }
 
 /** Ce que l'en-tête de tranche réclame du PPS (§7.3.2.2). */
 export interface IPps {
   /** `pic_parameter_set_id`. */
-  id: number;
+  readonly id: number;
   /** `seq_parameter_set_id` : le SPS auquel ce PPS se rattache. */
-  spsId: number;
+  readonly spsId: number;
   /** `bottom_field_pic_order_in_frame_present_flag`. */
-  bottomFieldPocPresent: boolean;
+  readonly bottomFieldPocPresent: boolean;
   /** `num_ref_idx_l0_default_active_minus1 + 1`. */
-  refIdxL0: number;
+  readonly refIdxL0: number;
   /** `num_ref_idx_l1_default_active_minus1 + 1`. */
-  refIdxL1: number;
+  readonly refIdxL1: number;
   /** `weighted_pred_flag`. */
-  weightedPred: boolean;
+  readonly weightedPred: boolean;
   /** `weighted_bipred_idc` (0 à 2). */
-  weightedBipred: number;
+  readonly weightedBipred: number;
   /** `redundant_pic_cnt_present_flag`. */
-  redundantPicCnt: boolean;
+  readonly redundantPicCnt: boolean;
   /** `entropy_coding_mode_flag` : CABAC (sinon CAVLC). */
-  cabac: boolean;
+  readonly cabac: boolean;
   /** `deblocking_filter_control_present_flag`. */
-  deblocking: boolean;
+  readonly deblocking: boolean;
 }
 
 /** Saute une matrice de quantification (§7.3.2.1.1.1). */
@@ -265,39 +265,41 @@ const SI = 4;
 /** Ce qu'un en-tête de tranche dit du marquage des références. */
 export interface ISliceMarking {
   /** Type de tranche modulo 5 : 0 P, 1 B, 2 I, 3 SP, 4 SI. */
-  sliceType: number;
+  readonly sliceType: number;
   /** `first_mb_in_slice` : 0 pour la 1re tranche d'une image. */
-  firstMb: number;
+  readonly firstMb: number;
   /** `frame_num`. */
-  frameNum: number;
+  readonly frameNum: number;
   /** Image codée en trame (`field_pic_flag`). */
-  field: boolean;
+  readonly field: boolean;
   /** Références actives des listes 0 et 1 (`num_ref_idx_lX_active`). */
-  l0: number;
-  l1: number;
+  readonly l0: number;
+  /** Idem, liste 1 (tranche B). */
+  readonly l1: number;
   /**
    * Opérations MMCO (`memory_management_control_operation`, §7.3.3.3 et
    * §7.4.3.3) : vide
    * si l'image suit la fenêtre glissante, ou n'est pas une référence.
    */
-  mmco: IMmco[];
+  readonly mmco: IMmco[];
   /**
    * CABAC : le bit qui suit l'en-tête (§7.3.3), lu seulement s'il y a des
    * MMCO. Les données commencent à l'octet suivant (§7.3.4) : un en-tête plus
    * court ne les déplace pas.
    */
-  end?: number;
+  readonly endBit?: number;
 }
 
 /** Une opération MMCO, et sa place dans le NAL (en bits, octet d'en-tête compris). */
 export interface IMmco {
   /** `memory_management_control_operation` (1 à 6). */
-  op: number;
+  readonly op: number;
   /** Son premier opérande (0 pour l'opération 5, qui n'en a pas). */
-  value: number;
+  readonly value: number;
   /** Premier bit de l'opération, et bit qui suit son dernier opérande. */
-  from: number;
-  to: number;
+  readonly from: number;
+  /** Le bit qui suit son dernier opérande. */
+  readonly to: number;
 }
 
 /** Saute `ref_pic_list_modification` d'une liste (§7.3.3.1). */
@@ -398,7 +400,7 @@ export function readSliceMarking(
     if (idr) r.bits(2);
     else if (r.bit() === 1) {
       for (;;) {
-        const from = r.position;
+        const from = r.positionBits;
         const op = r.ue();
         if (op === 0) break;
         if (op > 6) throw new RangeError("MMCO invalide");
@@ -406,7 +408,7 @@ export function readSliceMarking(
         // 3, 6 : long_term_frame_idx ; 4 : max_long_term_frame_idx_plus1.
         const value = op === 5 ? 0 : r.ue();
         if (op === 3) r.ue();
-        mmco.push({ op, value, from, to: r.position });
+        mmco.push({ op, value, from, to: r.positionBits });
         if (mmco.length > 64) throw new RangeError("MMCO sans fin");
       }
     }
@@ -421,15 +423,15 @@ export function readSliceMarking(
     r.se();
     r.se();
   }
-  return { ...out, end: r.position };
+  return { ...out, endBit: r.positionBits };
 }
 
 /** Une unité NAL trouvée dans un flux d'octets (annexe B). */
 export interface INal {
   /** `nal_unit_type` (1 tranche, 5 tranche IDR, 7 SPS, 8 PPS…, tableau 7-1). */
-  type: number;
+  readonly type: number;
   /** Le NAL, octet d'en-tête compris ; une vue sur le flux d'origine, sans copie. */
-  data: Uint8Array;
+  readonly data: Uint8Array;
 }
 
 /**
@@ -464,34 +466,35 @@ export function splitNals(stream: Uint8Array): INal[] {
 /** Bits à réécrire dans un NAL : ceux de `[from, to)`, remplacés par `bits`. */
 export interface IBitPatch {
   /** Le NAL visé (la vue rendue par {@link splitNals}). */
-  nal: Uint8Array;
+  readonly nal: Uint8Array;
   /** Rang du premier bit, octet d'en-tête du NAL compris. */
-  from: number;
+  readonly from: number;
   /** Les nouveaux bits (0 ou 1), dans l'ordre du flux. */
-  bits: number[];
+  readonly bits: number[];
   /** Le bit qui suit les anciens. Défaut : autant de bits que `bits`. */
-  to?: number | undefined;
-  /** CABAC : le bit qui suit l'en-tête de tranche (`ISliceMarking.end`). */
-  end?: number | undefined;
+  readonly to?: number | undefined;
+  /** CABAC : le bit qui suit l'en-tête de tranche (`ISliceMarking.endBit`). */
+  readonly endBit?: number | undefined;
 }
 
 /** Verdict sur un point d'entrée, et les réécritures qui le rendent lisible. */
 export interface IEntryPlan {
   /** `true` : lisible (après réécriture) ; `false` : non ; `null` : groupe incomplet. */
-  verdict: boolean | null;
-  patches: IBitPatch[];
+  readonly verdict: boolean | null;
+  /** Les réécritures à appliquer ; vide : rien à changer. */
+  readonly patches: IBitPatch[];
   /**
    * Tranches des images à retirer de l'entrée (la vue de chaque NAL) : des
    * images qui ne servent de référence à aucune autre (`nal_ref_idc` 0) et
    * dont la liste de références dépasse les images présentes à l'entrée —
    * les images B de tête d'un GOP ouvert, qui visent le groupe précédent.
    */
-  drops: Uint8Array[];
+  readonly drops: Uint8Array[];
   /**
    * La mémoire du décodeur est celle de l'encodeur : la suite du flux n'a plus
    * rien à réécrire. `false` : il faudrait lire plus loin pour le savoir.
    */
-  closed: boolean;
+  readonly closed: boolean;
 }
 
 /**
@@ -658,7 +661,7 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
     const more = bits.length === 1 ? 1 : 0;
     const from = (m.mmco.at(0)?.from ?? 0) - more;
     const to = (m.mmco.at(-1)?.to ?? 0) + more;
-    patches.push({ nal, from, bits, to, end: m.end });
+    patches.push({ nal, from, bits, to, endBit: m.endBit });
   };
   for (const n of nals) {
     try {
@@ -824,7 +827,7 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
           missing,
           spare,
           s.maxRefFrames,
-          m.end !== undefined,
+          m.endBit !== undefined,
         );
         if (fill === null) return no();
         refs = refs.filter((f) => !fill.used.includes(operand(f)));
@@ -877,7 +880,7 @@ export function planEntry(nals: readonly INal[]): IEntryPlan {
  *   de début, devant le NAL
  */
 export function patchedBytes(p: IBitPatch): [number, number][] | null {
-  const { nal, from, end } = p;
+  const { nal, from, endBit: end } = p;
   const to = p.to ?? from + p.bits.length;
   const bitAt = (i: number): number =>
     ((nal[i >> 3] ?? 0) >> (7 - (i & 7))) & 1;

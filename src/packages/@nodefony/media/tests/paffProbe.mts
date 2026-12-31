@@ -5,7 +5,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { liveFieldCoded } from "#media/server";
+import { liveFieldCoded } from "../src/server/index.ts";
 
 const [dir = "", secs = "60"] = process.argv.slice(2);
 const seen = new Set<string>();

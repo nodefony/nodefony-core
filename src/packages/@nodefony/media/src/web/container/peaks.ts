@@ -15,12 +15,17 @@ export const HIGH_HZ = 2500;
 
 /** L'onde d'une piste : `columns` crêtes par bande, 0 … 255 (255 : le plus fort de la piste, toutes bandes). */
 export interface IWaveform {
+  /** L'`id` de la piste dans le fichier. */
   readonly trackId: number;
+  /** Longueur des trois tableaux. */
   readonly columns: number;
   /** La durée couverte, s (la colonne `i` couvre `[i, i + 1) × durationS / columns`). */
   readonly durationS: number;
+  /** Crêtes sous {@link LOW_HZ}. */
   readonly low: Uint8Array<ArrayBuffer>;
+  /** Crêtes entre {@link LOW_HZ} et {@link HIGH_HZ}. */
   readonly mid: Uint8Array<ArrayBuffer>;
+  /** Crêtes au-dessus de {@link HIGH_HZ}. */
   readonly high: Uint8Array<ArrayBuffer>;
 }
 

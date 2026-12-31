@@ -48,7 +48,7 @@ export function readTextSample(
   sample: ISample,
 ): readonly ITextCue[] {
   const start = sample.pts ?? sample.dts ?? 0;
-  const end = start + sample.duration;
+  const end = start + sample.durationTicks;
   const v = viewOf(sample.data);
   try {
     if (track.codec === "tx3g") {
@@ -58,7 +58,13 @@ export function readTextSample(
       if (2 + length > v.byteLength) throw corrupt();
       return length === 0
         ? []
-        : [{ start, end, text: tx3gText(sample.data.subarray(2, 2 + length)) }];
+        : [
+            {
+              startTicks: start,
+              endTicks: end,
+              text: tx3gText(sample.data.subarray(2, 2 + length)),
+            },
+          ];
     }
     const cues: ITextCue[] = [];
     const utf8 = new TextDecoder();
@@ -72,8 +78,8 @@ export function readTextSample(
         else if (b.type === "sttg") settings = body;
       }
       cues.push({
-        start,
-        end,
+        startTicks: start,
+        endTicks: end,
         text,
         ...(settings === undefined ? {} : { settings }),
       });
@@ -112,17 +118,24 @@ export function textSamples(
     const data = new Uint8Array(2 + text.length);
     viewOf(data).setUint16(0, text.length);
     data.set(text, 2);
-    out.push({ trackId, dts, pts: dts, duration, key: true, data });
+    out.push({
+      trackId,
+      dts,
+      pts: dts,
+      durationTicks: duration,
+      key: true,
+      data,
+    });
   };
   for (const cue of cues) {
-    if (cue.start < at || cue.end <= cue.start)
+    if (cue.startTicks < at || cue.endTicks <= cue.startTicks)
       throw new FormatError("order", "mp4", 0);
     const text = encoder.encode(cue.text);
     if (text.length > TX3G_MAX_TEXT_BYTES)
       throw new FormatError("limit", "mp4", 0);
-    if (cue.start > at) push(at, cue.start - at, text.subarray(0, 0));
-    push(cue.start, cue.end - cue.start, text);
-    at = cue.end;
+    if (cue.startTicks > at) push(at, cue.startTicks - at, text.subarray(0, 0));
+    push(cue.startTicks, cue.endTicks - cue.startTicks, text);
+    at = cue.endTicks;
   }
   return out;
 }

@@ -500,6 +500,10 @@ function catchUp(
   };
 }
 
+/**
+ * Le moteur hls.js sur `video`. `HlsCtor` vient de l'appelant : la lib ne
+ * l'importe pas ici. `createPlayer` le choisit de lui-même.
+ */
 export function createHlsEngine(
   video: HTMLVideoElement,
   host: IEngineHost,
@@ -551,14 +555,14 @@ export function createHlsEngine(
       ({ level } = request);
       const plan: IEntryPlan = {
         hls: null,
-        live: request.startAt < 0,
+        live: request.startS < 0,
         lastSn: NO_SEGMENT,
         lastCoding: "",
         picture: null,
         aim: -1,
         arriving: false,
       };
-      const own: HlsSettings = { startPosition: request.startAt };
+      const own: HlsSettings = { startPosition: request.startS };
       if (request.audioLang !== null)
         own.audioPreference = { lang: request.audioLang };
       if (request.entry) {

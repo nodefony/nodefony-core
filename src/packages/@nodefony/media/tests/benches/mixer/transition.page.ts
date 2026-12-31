@@ -9,7 +9,7 @@ import {
   createMixer,
   fromCanvas,
   fromVideo,
-} from "#media/web/mixer";
+} from "../../../src/web/mixer/index";
 import {
   playVideos,
   query,

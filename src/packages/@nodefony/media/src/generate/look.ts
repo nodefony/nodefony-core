@@ -9,20 +9,20 @@ import { GenerateError } from "./errors";
 /** Les sous-motifs de RP 219-1 (§4.1, Figure 1), ou la variante UER. */
 export interface IColorBarsLook {
   /** `rp219` (défaut) ou `ebu` : 100/0/75/0, huit barres plein écran (BT.471-1, Fig. 1 b). */
-  readonly pattern?: "rp219" | "ebu";
+  readonly pattern?: "rp219" | "ebu" | undefined;
   /** Sous-motif `*1`, en % du blanc : 40 par défaut (§4.1, « réglable »). */
-  readonly gray1?: number;
+  readonly gray1?: number | undefined;
   /** Sous-motif `*4`, en % du blanc : 15 par défaut (§4.1, « réglable »). */
-  readonly gray4?: number;
+  readonly gray4?: number | undefined;
   /**
    * Sous-motif `*2` : blanc 75 % (défaut), blanc 100 %, +I, ou −I — qui
    * met +Q en `*3` (§4.1 : l'un ne va pas sans l'autre) ; sinon `*3` est noir.
    */
-  readonly chroma?: "white75" | "white100" | "+I" | "-I";
+  readonly chroma?: "white75" | "white100" | "+I" | "-I" | undefined;
   /** Sous-motifs `*5` « sous le noir » et `*6` « au-dessus du blanc », ensemble (§4.1) ; faux par défaut. */
-  readonly extremes?: boolean;
+  readonly extremes?: boolean | undefined;
   /** Front de 10 à 90 % : 55 ns par défaut (§4.2). */
-  readonly riseNs?: number;
+  readonly riseNs?: number | undefined;
 }
 
 /**

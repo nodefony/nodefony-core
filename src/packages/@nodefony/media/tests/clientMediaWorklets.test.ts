@@ -542,7 +542,7 @@ describe("processeur d'intensité (loudness.worklet)", () => {
 
 interface IVoiceMessage {
   s: boolean;
-  t: number;
+  atS: number;
 }
 
 describe("processeur de détection de parole (voiceActivity.worklet)", () => {
@@ -596,16 +596,16 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     expect(got.map((m) => m.s)).toEqual([true, false]);
     // Allumage : la voix commence à 0,5 s ; deux trames voisées de suite, une
     // toutes les 20 ms, sur une fenêtre de 40 ms → entre 20 et 100 ms après.
-    expect(got[0]?.t).toBeGreaterThan(0.52);
-    expect(got[0]?.t).toBeLessThan(0.6);
+    expect(got[0]?.atS).toBeGreaterThan(0.52);
+    expect(got[0]?.atS).toBeLessThan(0.6);
     // Extinction : 400 ms après la dernière trame voisée (la voix cesse à
     // 1,5 s, sa fenêtre de 40 ms se vide ensuite).
-    expect(got[1]?.t).toBeGreaterThan(1.5 + 0.4 - 0.04);
-    expect(got[1]?.t).toBeLessThan(1.5 + 0.4 + 0.08);
+    expect(got[1]?.atS).toBeGreaterThan(1.5 + 0.4 - 0.04);
+    expect(got[1]?.atS).toBeLessThan(1.5 + 0.4 + 0.08);
     // Daté au début d'un bloc de 128 : un multiple de 128/48 000 s.
     for (const m of got)
-      expect((m.t * SR) / QUANTUM).toBeCloseTo(
-        Math.round((m.t * SR) / QUANTUM),
+      expect((m.atS * SR) / QUANTUM).toBeCloseTo(
+        Math.round((m.atS * SR) / QUANTUM),
         6,
       );
   });
@@ -630,8 +630,8 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     play(stereo.scope, stereo.processor, [track, quiet(3)], track.length);
     expect(messages(stereo.scope).map((m) => m.s)).toEqual([true, false]);
     // 6 dB de moins ne changent rien à −20 dBFS (seuil : −50 dB).
-    expect(messages(stereo.scope)[0]?.t).toBeCloseTo(
-      messages(mono.scope)[0]?.t ?? Number.NaN,
+    expect(messages(stereo.scope)[0]?.atS).toBeCloseTo(
+      messages(mono.scope)[0]?.atS ?? Number.NaN,
       2,
     );
   });
@@ -651,7 +651,7 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     const short = boot({ processorOptions: { holdMs: 100 } });
     const track = scene();
     play(short.scope, short.processor, [track], track.length);
-    const off = messages(short.scope)[1]?.t ?? Number.NaN;
+    const off = messages(short.scope)[1]?.atS ?? Number.NaN;
     expect(off).toBeGreaterThan(1.5 + 0.1 - 0.04);
     expect(off).toBeLessThan(1.5 + 0.1 + 0.08);
   });
@@ -669,8 +669,8 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     const sampleOf = (t: number) => Math.round(t * SR);
     // Le message est daté du DÉBUT du bloc où l'état change : la rampe part
     // dans ce bloc, au plus 127 échantillons après.
-    const onAt = sampleOf(on?.t ?? Number.NaN);
-    const offAt = sampleOf(off?.t ?? Number.NaN);
+    const onAt = sampleOf(on?.atS ?? Number.NaN);
+    const offAt = sampleOf(off?.atS ?? Number.NaN);
     expect(presence[onAt]).toBe(0);
     expect(presence[onAt + QUANTUM]).toBeGreaterThan(0);
     // Pentes : 1/(0,15 × 48 000) et 1/(0,8 × 48 000) par échantillon.
@@ -725,7 +725,7 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     play(scope, processor, [track.subarray(half)], track.length - half, (at) =>
       outputs(at + half),
     );
-    const off = messages(scope)[1]?.t ?? Number.NaN;
+    const off = messages(scope)[1]?.atS ?? Number.NaN;
     // `configure` rend aussi à la tenue sa valeur par défaut (400 ms) : même extinction.
     expect(off).toBeGreaterThan(1.5 + 0.4 - 0.04);
     expect(off).toBeLessThan(1.5 + 0.4 + 0.08);
@@ -758,15 +758,15 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     // Les états alternent, du premier « parle » au dernier « se tait ».
     expect(got.length % 2).toBe(0);
     expect(got.map((m) => m.s)).toEqual(got.map((_, k) => k % 2 === 0));
-    expect(got[0]?.t).toBeGreaterThan(0.5);
-    expect(got[0]?.t).toBeLessThan(1);
+    expect(got[0]?.atS).toBeGreaterThan(0.5);
+    expect(got[0]?.atS).toBeLessThan(1);
     // Fin de l'extrait à 4,5 s ; la tenue (400 ms) court depuis la dernière trame voisée.
-    expect(got.at(-1)?.t).toBeGreaterThan(4);
-    expect(got.at(-1)?.t).toBeLessThan(4.5 + 0.4 + 0.1);
+    expect(got.at(-1)?.atS).toBeGreaterThan(4);
+    expect(got.at(-1)?.atS).toBeLessThan(4.5 + 0.4 + 0.1);
     // La parole continue tient l'état : la voix parle plus de 3 des 4 secondes.
     let speaking = 0;
     for (let k = 0; k + 1 < got.length; k += 2)
-      speaking += (got[k + 1]?.t ?? 0) - (got[k]?.t ?? 0);
+      speaking += (got[k + 1]?.atS ?? 0) - (got[k]?.atS ?? 0);
     expect(speaking).toBeGreaterThan(3);
     // … et pas plus que l'extrait et ses tenues.
     expect(speaking).toBeLessThan(4.5);
@@ -850,8 +850,8 @@ describe("le texte envoyé au fil audio se suffit à lui-même", () => {
     const got = port.posted as IVoiceMessage[];
     expect(got.length).toBeGreaterThanOrEqual(2);
     expect(got[0]?.s).toBe(true);
-    expect(got[0]?.t).toBeGreaterThan(0.5);
-    expect(got[0]?.t).toBeLessThan(1);
+    expect(got[0]?.atS).toBeGreaterThan(0.5);
+    expect(got[0]?.atS).toBeLessThan(1);
     expect(got.at(-1)?.s).toBe(false);
   });
 });

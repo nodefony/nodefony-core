@@ -52,8 +52,8 @@ const fake = (fails = false): IFake => {
       return Promise.resolve({
         status: () => ({
           state: "playing",
-          position: 3,
-          duration: null,
+          positionS: 3,
+          durationS: null,
           live: true,
           title: "Titre",
           ad: null,
@@ -109,7 +109,7 @@ const said: StageEvent[] = [];
 /** L'adresse de la scène : par l'historique, la même façon sous happy-dom et sous jsdom. */
 const goTo = (url: string): void => history.replaceState(null, "", url);
 const request = (provider = "fake"): string =>
-  `/stage?embed=${encodeURIComponent(JSON.stringify({ token: TOKEN, provider, media: { id: "abc", start: null } }))}`;
+  `/stage?embed=${encodeURIComponent(JSON.stringify({ token: TOKEN, provider, media: { id: "abc", startS: null } }))}`;
 const opener = (value: unknown): void => {
   Object.defineProperty(window, "opener", { value, configurable: true });
 };

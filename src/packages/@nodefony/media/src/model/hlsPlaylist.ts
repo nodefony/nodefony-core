@@ -7,19 +7,26 @@
 export interface IHlsVariant {
   /** `BANDWIDTH`, bit/s, le seul obligatoire. */
   readonly bandwidth: number;
+  /** `AVERAGE-BANDWIDTH`, bit/s. */
   readonly averageBandwidth: number | null;
   /** `CODECS` (RFC 6381). */
   readonly codecs: string | null;
+  /** `RESOLUTION`, en pixels. */
   readonly resolution: {
     readonly width: number;
     readonly height: number;
   } | null;
+  /** `FRAME-RATE`, images par seconde. */
   readonly frameRate: number | null;
   /** `AUDIO` : le groupe de rendus son de cette variante. */
   readonly audio: string | null;
 }
 /** Un rendu son (RFC 8216 §4.3.4.1, `EXT-X-MEDIA`, `TYPE=AUDIO`). */
 export interface IHlsAudioRendition {
+  /**
+   * `GROUP-ID` : celui que {@link IHlsVariant.audio} cite ; vide : le manifeste
+   * l'omet, contre la norme.
+   */
   readonly groupId: string;
   /** Unique dans SON groupe seulement (§4.3.4.1.1). */
   readonly name: string;
@@ -27,6 +34,9 @@ export interface IHlsAudioRendition {
   readonly language: string | null;
   /** `DEFAULT` et `AUTOSELECT` : absents, ils valent NO. */
   readonly isDefault: boolean;
+  /**
+   * `AUTOSELECT` : le lecteur peut le choisir seul, sans demande de l'auditeur.
+   */
   readonly autoselect: boolean;
   /** `public.accessibility.describes-video` dit l'audiodescription. */
   readonly characteristics: readonly string[];

@@ -16,7 +16,9 @@ import type { PaffCapability } from "./types";
 
 /** La séquence d'essai : segment d'initialisation, un segment média, et leur type MSE. */
 export interface IPaffSample {
+  /** Adresse du segment d'initialisation. */
   readonly init: string;
+  /** Adresse du segment média. */
   readonly segment: string;
   /** Type MSE, codec compris : `video/mp4; codecs="avc1.640028"`. */
   readonly mime: string;

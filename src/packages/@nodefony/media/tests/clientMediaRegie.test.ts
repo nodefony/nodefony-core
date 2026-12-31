@@ -137,10 +137,10 @@ describe("temps de la régie (D18, étape 2b)", () => {
     expect(got).toEqual([Number.NaN]);
     run(WARMUP_MS + 3000);
     expect(r.state).toBe("locked");
-    expect(got.at(-1)).toBe(r.offset);
-    expect(Number.isFinite(r.offset)).toBe(true);
+    expect(got.at(-1)).toBe(r.offsetS);
+    expect(Number.isFinite(r.offsetS)).toBe(true);
     // Sur un relevé de l'horloge de sortie (un instant du contexte → un instant de régie).
-    expect(r.offset).toBeCloseTo(r.now() - graph(), 3);
+    expect(r.offsetS).toBeCloseTo(r.now() - graph(), 3);
   });
 
   it("un calage de 21 ms : suivi en moins de 1,2 s sans reculer, compté quand il a tenu, pas journalisé (sous une image)", () => {

@@ -49,15 +49,19 @@ export const inTicks = (
   timescale: number,
 ): ITextCue[] =>
   cues.map((c) => ({
-    start: Math.round(c.start * timescale),
-    end: Math.round(c.end * timescale),
+    startTicks: Math.round(c.start * timescale),
+    endTicks: Math.round(c.end * timescale),
     text: c.text,
   }));
 
 /** Une phrase lue (ticks de la piste) en millisecondes, réglages gardés. */
 export function cueInMs(cue: ITextCue, timescale: number): ITextCue {
   const ms = (t: number): number => Math.round((t * 1000) / timescale);
-  const out = { start: ms(cue.start), end: ms(cue.end), text: cue.text };
+  const out = {
+    startTicks: ms(cue.startTicks),
+    endTicks: ms(cue.endTicks),
+    text: cue.text,
+  };
   return cue.settings === undefined
     ? out
     : Object.assign(out, { settings: cue.settings });

@@ -9,35 +9,45 @@
  */
 import { loudnessKernel } from "../../../model/loudness";
 import type { ILoudnessKernel, ILoudnessMeter } from "../../../model/loudness";
+import type { IWorkletProcessor } from "./scope";
 
+/** Le nom du processeur LUFS auprès de l'`AudioWorklet`. */
 export const LOUDNESS_PROCESSOR = "nodefony-loudness";
 
 /** Relevé envoyé au fil principal, un par bloc de 100 ms. */
 export interface ILoudnessMessage {
-  m: number;
-  s: number;
-  i: number;
-  p: number;
-  n: number;
-}
-
-interface IWorkletProcessor {
-  readonly port: MessagePort;
+  /** Momentary (400 ms), en LUFS. */
+  readonly m: number;
+  /** Short-term (3 s), en LUFS. */
+  readonly s: number;
+  /** Intégrée, en LUFS. */
+  readonly i: number;
+  /** Crête d'échantillon, en dBFS. */
+  readonly p: number;
+  /** Blocs de 100 ms depuis la remise à zéro. */
+  readonly n: number;
 }
 
 /** Ce que le nœud passe au processeur (`processorOptions`). */
 export interface ILoudnessProcessorOptions {
   /** Poids de chaque canal (BS.1770-4) ; absent : deux canaux de poids 1. */
-  weights?: Float64Array;
+  readonly weights?: Float64Array | undefined;
 }
 
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope` (Web Audio API §1.32.2). */
 export interface IWorkletScope {
+  /** En Hz. */
   readonly sampleRate: number;
-  AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** La classe de base du processeur. */
+  readonly AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** Déclare le processeur sous ce nom. */
   registerProcessor(name: string, processor: new () => IWorkletProcessor): void;
 }
 
+/**
+ * Le programme du fil audio pour les LUFS : son texte y voyage, elle n'appelle
+ * rien d'extérieur. À employer par `createLoudnessTap`, jamais dans la page.
+ */
 export function loudnessWorkletMain(
   scope: IWorkletScope,
   kernel: ILoudnessKernel,

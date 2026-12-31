@@ -24,7 +24,7 @@ export const exampleProvider = (playerUrl: string): IEmbedProvider => ({
   minSize: { width: 100, height: 100 },
   parse(text) {
     const m = /^https:\/\/player\.example\/v\/([a-z\d]+)$/u.exec(text.trim());
-    return m?.[1] === undefined ? null : { id: m[1], start: null };
+    return m?.[1] === undefined ? null : { id: m[1], startS: null };
   },
   mount(media, box, tell) {
     const frame = document.createElement("iframe");
@@ -50,8 +50,8 @@ export const exampleProvider = (playerUrl: string): IEmbedProvider => ({
           resolve({
             status: () => ({
               state: playing ? "playing" : "paused",
-              position: null,
-              duration: null,
+              positionS: null,
+              durationS: null,
               live: true,
               title: `Exemple ${media.id}`,
               ad: null,

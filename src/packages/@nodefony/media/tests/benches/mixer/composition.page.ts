@@ -6,10 +6,24 @@
 // et une prise MP4 que le lanceur relit (`composition.check.mjs`).
 //
 // Requête : worker=0 (rendu dans la page).
-import { createMp4Capture, memorySink } from "#media/web/capture";
-import { createMixer, fromTrack, fromVideo } from "#media/web/mixer";
-import { SAFE_AREA, layoutCells, layoutLayers } from "#media/switcher";
-import type { ILayoutOptions, LayoutKind } from "#media/switcher";
+import {
+  createMp4Capture,
+  memorySink,
+} from "../../../src/web/capture/index";
+import {
+  createMixer,
+  fromTrack,
+  fromVideo,
+} from "../../../src/web/mixer/index";
+import {
+  SAFE_AREA,
+  layoutCells,
+  layoutLayers,
+} from "../../../src/switcher/index";
+import type {
+  ILayoutOptions,
+  LayoutKind,
+} from "../../../src/switcher/index";
 import { countedWorker, countFrames } from "./count";
 import {
   playVideos,

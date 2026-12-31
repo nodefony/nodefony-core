@@ -5,16 +5,16 @@
 //
 //   node frontend/src/tests/entryKeys.mjs <fichier.ts>…   (~7 clés par seconde)
 //
-// `RAW=1` : sans réparation, le témoin. `ONLY=<rang,rang>` : ces clés seules ;
-// `REPEAT=<n>` : n fois chacune, pour un refus qui ne vient pas à chaque coup.
-// `NO_HW=1` : décodage logiciel. `MEDIA=<client/media>` : une autre version.
-// `HLS=<hls.js>` : une autre version de hls.js.
-// `LANES=<n>` : lectures menées ensemble (6).
-// `IMAGES=1` : sans navigateur, ffmpeg décode chaque segment réparé et compare
+// `NF_RAW=1` : sans réparation, le témoin. `NF_ONLY=<rang,rang>` : ces clés seules ;
+// `NF_REPEAT=<n>` : n fois chacune, pour un refus qui ne vient pas à chaque coup.
+// `NF_NO_HW=1` : décodage logiciel. `NF_MEDIA=<client/media>` : une autre version.
+// `NF_HLS=<hls.js>` : une autre version de hls.js.
+// `NF_LANES=<n>` : lectures menées ensemble (6).
+// `NF_IMAGES=1` : sans navigateur, ffmpeg décode chaque segment réparé et compare
 // ses images (MD5) à celles de l'enregistrement lu d'un trait.
-// `TWICE=1` : sans navigateur, ffmpeg lit l'image clé et la suivante, puis TOUTE
+// `NF_TWICE=1` : sans navigateur, ffmpeg lit l'image clé et la suivante, puis TOUTE
 // l'entrée, sans vider sa mémoire : ce que fait Chrome quand il change de
-// décodeur au départ. `LOG=1` : le journal interne des décodeurs de Chrome
+// décodeur au départ. `NF_LOG=1` : le journal interne des décodeurs de Chrome
 // (domaine `Media` du protocole), chaque message compté.
 // Enregistrer : ffmpeg … -map 0:v:0 -c copy -f mpegts <fichier.ts>
 // Rendu : une ligne par clé refusée ou sans image, puis le bilan.
@@ -32,16 +32,16 @@ import { rolldown } from "rolldown";
 const sources = process.argv.slice(2);
 if (sources.length === 0)
   throw new Error("usage : entryKeys.mjs <fichier.ts>…");
-const only = process.env.ONLY?.split(",").map(Number);
-const raw = process.env.RAW === "1";
+const only = process.env.NF_ONLY?.split(",").map(Number);
+const raw = process.env.NF_RAW === "1";
 /** Pages de lecture menées ensemble. */
-const LANES = Number(process.env.LANES ?? 6);
+const LANES = Number(process.env.NF_LANES ?? 6);
 /** Images clés gardées derrière celle d'entrée. */
 const FOLLOWING = 2;
 
 const work = mkdtempSync(join(tmpdir(), "nodefony-keys-"));
 const media =
-  process.env.MEDIA ??
+  process.env.NF_MEDIA ??
   fileURLToPath(new URL("../src", import.meta.url));
 const lib = (path) => join(media, path);
 const entry = join(work, "entry.ts");
@@ -101,7 +101,7 @@ const segment = ({ psi, body }) => {
   return raw ? ts : liveEntrySegment(ts, null);
 };
 
-if (process.env.TWICE === "1") {
+if (process.env.NF_TWICE === "1") {
   /** Images relues en tout : la mémoire a le temps de déborder. */
   const LENGTH = 12;
   const todo = segments
@@ -152,7 +152,7 @@ const imagesOf = async (path) => {
     .filter((l) => l !== "" && !l.startsWith("#"))
     .map((l) => l.split(",").at(-1).trim());
 };
-if (process.env.IMAGES === "1") {
+if (process.env.NF_IMAGES === "1") {
   const truth = new Map();
   for (const file of sources) truth.set(file, new Set(await imagesOf(file)));
   const todo = segments
@@ -189,7 +189,7 @@ if (process.env.IMAGES === "1") {
 }
 
 const hls = readFileSync(
-  process.env.HLS ??
+  process.env.NF_HLS ??
     createRequire(import.meta.url).resolve("hls.js/dist/hls.min.js"),
 );
 const server = http.createServer((q, s) => {
@@ -246,7 +246,7 @@ const play = async (i) => {
 };
 
 const chrome = spawn(
-  process.env.CHROME ??
+  process.env.NF_CHROME ??
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   [
     "--headless=new",
@@ -254,7 +254,7 @@ const chrome = spawn(
     "--user-data-dir=" + join(work, "chrome"),
     "--no-first-run",
     "--mute-audio",
-    ...(process.env.NO_HW === "1"
+    ...(process.env.NF_NO_HW === "1"
       ? ["--disable-accelerated-video-decode"]
       : []),
     "--autoplay-policy=no-user-gesture-required",
@@ -302,7 +302,7 @@ try {
         }),
       );
     });
-  if (process.env.LOG === "1")
+  if (process.env.NF_LOG === "1")
     ws.send(JSON.stringify({ id: ++seq, method: "Media.enable" }));
   while (!(await evaluate("typeof globalThis.Hls === 'function'")))
     await wait(50);
@@ -310,7 +310,7 @@ try {
     .map((_, i) => i)
     .filter((i) => only?.includes(i) ?? true);
   const todo = Array.from(
-    { length: Number(process.env.REPEAT ?? 1) },
+    { length: Number(process.env.NF_REPEAT ?? 1) },
     () => once,
   ).flat();
   const total = todo.length;

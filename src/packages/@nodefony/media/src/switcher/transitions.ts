@@ -29,6 +29,10 @@ export interface ITransitionSpec {
    * pixels. Elle rend `a` à 0 et `b` à 1.
    */
   readonly glsl: string;
+  /**
+   * Ses parts, que le son qui suit reprend : elles doivent dire ce que `glsl`
+   * montre.
+   */
   readonly shares: TransitionShares;
 }
 

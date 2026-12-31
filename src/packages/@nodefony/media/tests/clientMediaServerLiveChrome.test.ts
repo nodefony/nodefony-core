@@ -16,7 +16,7 @@
  *   `reencode` de l'application. Sans extrait, ces cas sont sautés et le
  *   disent.
  *
- * Ne tourne que si Chrome et ffmpeg sont là ; `NODEFONY_CHROME_REQUIRED=1`
+ * Ne tourne que si Chrome et ffmpeg sont là ; `NF_CHROME_REQUIRED=1`
  * fait d'une absence un échec.
  */
 import {

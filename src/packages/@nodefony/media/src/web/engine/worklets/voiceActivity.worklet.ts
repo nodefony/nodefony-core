@@ -22,26 +22,28 @@ import type {
   IVoiceActivityKernel,
   IVoiceActivityOptions,
 } from "../../../model/voiceActivity";
+import type { IWorkletProcessor } from "./scope";
 
+/** Le nom du processeur de détection de parole auprès de l'`AudioWorklet`. */
 export const VOICE_ACTIVITY_PROCESSOR = "nodefony-voice-activity";
 
 /** Message envoyé au fil principal à chaque changement d'état. */
 export interface IVoiceActivityMessage {
   /** La voix parle. */
-  s: boolean;
+  readonly s: boolean;
   /** Instant du changement (s, horloge du contexte). */
-  t: number;
-}
-
-interface IWorkletProcessor {
-  readonly port: MessagePort;
+  readonly atS: number;
 }
 
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope` (Web Audio API §1.32.2). */
 export interface IVoiceWorkletScope {
+  /** En Hz. */
   readonly sampleRate: number;
+  /** L'instant du bloc en cours, en s (horloge du contexte). */
   readonly currentTime: number;
-  AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** La classe de base du processeur. */
+  readonly AudioWorkletProcessor: new () => IWorkletProcessor;
+  /** Déclare le processeur sous ce nom. */
   registerProcessor(
     name: string,
     processor: new (options?: {
@@ -50,6 +52,11 @@ export interface IVoiceWorkletScope {
   ): void;
 }
 
+/**
+ * Le programme du fil audio pour la détection de parole : son texte y voyage,
+ * elle n'appelle rien d'extérieur. À employer par `createVoiceActivityTap`,
+ * jamais dans la page.
+ */
 export function voiceActivityWorkletMain(
   scope: IVoiceWorkletScope,
   kernel: IVoiceActivityKernel,
@@ -94,7 +101,10 @@ export function voiceActivityWorkletMain(
       const n = this.detector.transitions;
       if (n !== this.sent) {
         this.sent = n;
-        const message = { s: this.detector.speaking, t: scope.currentTime };
+        const message: IVoiceActivityMessage = {
+          s: this.detector.speaking,
+          atS: scope.currentTime,
+        };
         // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage(message);

@@ -21,8 +21,8 @@
  * tient la dernière, ou le cœur la répète pour qui veut les répétitions).
  *
  * L'AMORCE (`countdown`, D19 étape 5) est la seule qui bouge : « 10 » et
- * l'identification à l'arrêt ; lancée (`zero`), un chiffre par seconde
- * jusqu'à 3, UNE case de blanc à `zero − 2` (le flash, UER R 37), puis le
+ * l'identification à l'arrêt ; lancée (`zeroS`), un chiffre par seconde
+ * jusqu'à 3, UNE case de blanc à `zeroS − 2` (le flash, UER R 37), puis le
  * noir (UER R 49, Table 2 : 2 s de noir). Chaque image est donnée au cœur
  * {@link LEAD_S} D'AVANCE avec SON instant de régie : le cœur la sert à sa
  * case, comme l'image d'un fichier (D18) — aucun minuteur ne décide d'une
@@ -49,14 +49,14 @@ export type IGeneratedImage =
   | {
       readonly type: "countdown";
       /** L'instant du 0 (s de régie) ; NaN : à l'arrêt, l'image d'attente (« 10 » et l'identification). */
-      readonly zero: number;
+      readonly zeroS: number;
       /**
        * Le même instant sur l'horloge du cœur (ms) : il sert seulement à
-       * PRÉPARER les images à temps ; leur case vient de `zero`.
+       * PRÉPARER les images à temps ; leur case vient de `zeroS`.
        */
-      readonly zeroAt: number;
+      readonly zeroAtMs: number;
       /** Cadence de la sortie (i/s) : le flash dure une case. */
-      readonly rate: number;
+      readonly fps: number;
       /** L'identification, sous le cercle ; vide : aucune. */
       readonly ident: string;
     };
@@ -110,7 +110,7 @@ export interface IGeneratedIo<F> {
    * lui, maintenant.
    */
   push(id: string, frame: F, when?: number, at?: number): void;
-  /** L'horloge du cœur (ms), celle de `zeroAt`. */
+  /** L'horloge du cœur (ms), celle de `zeroAtMs`. */
   now(): number;
   /** Un réveil dans `ms` ; rend de quoi l'annuler. */
   later(fn: () => void, ms: number): () => void;
@@ -199,7 +199,7 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
         id,
         io.clone(frame),
         when,
-        run.zeroAt + (when - image.zero) * 1000,
+        run.zeroAt + (when - image.zeroS) * 1000,
       );
     };
     const free = (keep: number): void => {
@@ -224,13 +224,13 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
     wake(() => {
       free(step + 2);
       if (step > LEADER_FLASH_STEP) {
-        void put(step, image.zero - step);
+        void put(step, image.zeroS - step);
         roll(id, image, n, run, step - 1);
         return;
       }
       // Le flash et le noir, dans l'ordre de leurs cases.
-      void put(step, image.zero - LEADER_FLASH_S).then(() =>
-        put(LEADER_BLACK_STEP, image.zero - LEADER_FLASH_S + 1 / run.rate),
+      void put(step, image.zeroS - LEADER_FLASH_S).then(() =>
+        put(LEADER_BLACK_STEP, image.zeroS - LEADER_FLASH_S + 1 / run.rate),
       );
       // Le noir à l'antenne : lui seul reste tenu.
       wake(() => free(LEADER_BLACK_STEP), LEADER_FLASH_S - 1);
@@ -283,10 +283,10 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
           }
           // Ce que le cœur gardait d'une amorce d'avant est retiré.
           io.push(id, io.clone(frame), Number.NaN);
-          if (Number.isNaN(image.zero)) return;
+          if (Number.isNaN(image.zeroS)) return;
           const run: IRun<F> = {
-            zeroAt: image.zeroAt,
-            rate: image.rate,
+            zeroAt: image.zeroAtMs,
+            rate: image.fps,
             frames: new Map(),
             cancel: null,
           };

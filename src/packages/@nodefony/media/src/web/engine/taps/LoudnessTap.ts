@@ -15,6 +15,7 @@ import type {
 import { loadWorklet } from "../worklets/loadWorklet";
 import type { ITap } from "./Tap";
 
+/** Une mesure d'intensité (LUFS) posée sur un nœud. */
 export interface ILoudnessTap extends ITap {
   /** Le dernier relevé (objet réutilisé, mis à jour en place). */
   readonly reading: ILoudness;
@@ -40,11 +41,13 @@ const isMessage = (data: unknown): data is ILoudnessMessage =>
   typeof data === "object" && data !== null && "m" in data && "n" in data;
 
 /**
+ * Pose une mesure LUFS sur `from`, le temps de charger son `AudioWorklet`.
+ *
  * @param weights - poids de chaque canal mesuré (ITU-R BS.1770-4 ; pour une
- *   disposition d'enceintes, `loudnessWeights` de `media/web/spatial`).
- *   Absent : deux canaux de poids 1, un mono copié à gauche et à droite.
+ * disposition d'enceintes, `loudnessWeights` de `media/web/spatial`).
+ * Absent : deux canaux de poids 1, un mono copié à gauche et à droite.
  * @throws si `AudioWorklet` manque ou si le module est refusé : l'appelant
- *   continue sans LUFS (le vumètre et le spectre n'en dépendent pas).
+ * continue sans LUFS (le vumètre et le spectre n'en dépendent pas).
  */
 export async function createLoudnessTap(
   ctx: BaseAudioContext,
@@ -76,7 +79,7 @@ export async function createLoudnessTap(
     shortTerm: -Infinity,
     integrated: -Infinity,
     maxPeak: -Infinity,
-    at: 0,
+    atMs: 0,
   };
   let blocks = 0;
   const tap: ILoudnessTap = {
@@ -118,7 +121,7 @@ export async function createLoudnessTap(
     reading.shortTerm = d.s;
     reading.integrated = d.i;
     reading.maxPeak = d.p;
-    reading.at = ctx.currentTime * 1000;
+    reading.atMs = ctx.currentTime * 1000;
     blocks = d.n;
     tap.onReading?.(reading, blocks);
   }

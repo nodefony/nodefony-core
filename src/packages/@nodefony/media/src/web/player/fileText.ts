@@ -39,6 +39,7 @@ export const TEXT_WINDOW_BYTES = 4096;
 /** Le schéma de rôles DASH (DASH-IF IOP Part 9 V5.0.0, §5.1.1). */
 const DASH_ROLE = "urn:mpeg:dash:role:2011";
 
+/** Réglages des sous-titres d'un MP4 ouvert tel quel ; remplis par `createFileEngine`. */
 export interface IFileTextOptions {
   /**
    * Montrer d'office ces sous-titres (id ou langue) ; `null` : aucun ;
@@ -46,11 +47,13 @@ export interface IFileTextOptions {
    * 14496-12 §8.3.2 — le drapeau `default` de `web/capture`), aucune sinon.
    */
   readonly select: string | null | undefined;
-  readonly fetch?: typeof fetch;
+  /** Remplace le `fetch` global (jeton, tests). */
+  readonly fetch?: typeof fetch | undefined;
   /** Octets de la requête d'ouverture (`httpByteSource`) ; 64 Kio par défaut. */
-  readonly headBytes?: number;
+  readonly headBytes?: number | undefined;
   /** Fabrique d'une phrase ; `new VTTCue(…)` par défaut (absent sous Node). */
-  readonly cue?: (start: number, end: number, text: string) => TextTrackCue;
+  readonly cue?:
+    ((start: number, end: number, text: string) => TextTrackCue) | undefined;
   /** Les pistes trouvées, puis à chaque choix : celles de l'état du lecteur. */
   readonly report: (
     list: readonly IPlayerTextTrack[],
@@ -58,6 +61,7 @@ export interface IFileTextOptions {
   ) => void;
 }
 
+/** Les sous-titres d'un MP4 en cours de lecture. Rendu par le module `IFileTextModule`. */
 export interface IFileText {
   /** Montre ces sous-titres (`null` : aucun) ; les autres sont coupés. */
   select(id: string | null): void;
@@ -226,15 +230,18 @@ export function readFileTexts(
         const track = texts.find((t) => t.id === s.trackId);
         if (track === undefined) continue;
         for (const c of readTextSample(track, s)) {
-          const start = c.start / track.timescale;
-          const end = c.end / track.timescale;
-          const key = `${track.id} ${c.start} ${c.end} ${c.text}`;
+          const start = c.startTicks / track.timescale;
+          const end = c.endTicks / track.timescale;
+          const key = `${track.id} ${c.startTicks} ${c.endTicks} ${c.text}`;
           const target = made.find((m) => m.id === String(track.id));
           if (target === undefined || seen.has(key)) continue;
           seen.add(key);
           target.track.addCue(cue(start, end, cueText(track, c)));
         }
-        head = Math.max(head, ((s.pts ?? 0) + s.duration) / track.timescale);
+        head = Math.max(
+          head,
+          ((s.pts ?? 0) + s.durationTicks) / track.timescale,
+        );
         covered[pass] = [from, head];
         // Assez d'avance : attendre que la lecture rattrape, ou un déplacement.
         while (

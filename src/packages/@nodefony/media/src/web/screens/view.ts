@@ -18,7 +18,7 @@
 import { ScreenError } from "./types";
 import type { IScreenStats, ScreenImage } from "./types";
 
-export interface IView {
+export interface IImageView {
   /** L'élément à poser dans la fenêtre. */
   readonly el: HTMLElement;
   /** Par où passe l'image. */
@@ -54,7 +54,7 @@ function feedView(
   win: Window,
   image: Extract<ScreenImage, { kind: "feed" }>,
   stats: IScreenStats,
-): IView {
+): IImageView {
   const { canvas, ctx } = canvas2d(win.document);
   let width = 0;
   let height = 0;
@@ -113,7 +113,7 @@ function streamView(
   stream: MediaStream,
   /** Le flux est à la vue (tiré d'une `<video>`) : ses pistes sont arrêtées avec elle. */
   owned: boolean,
-): IView {
+): IImageView {
   const video = doc.createElement("video");
   video.style.cssText = FILL;
   video.muted = true;
@@ -140,7 +140,7 @@ function elementView(
   doc: Document,
   source: HTMLVideoElement,
   stats: IScreenStats,
-): IView {
+): IImageView {
   const { canvas, ctx } = canvas2d(doc);
   let width = 0;
   let height = 0;
@@ -184,7 +184,7 @@ export function createView(
   win: Window,
   image: ScreenImage,
   stats: IScreenStats,
-): IView {
+): IImageView {
   const doc = win.document;
   if (image.kind === "feed") return feedView(win, image, stats);
   if (image.kind === "track") {

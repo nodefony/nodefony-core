@@ -721,8 +721,8 @@ describe("LevelTap — deux analyseurs derrière un répartiteur", () => {
     tap.read(out);
     expect(out.left.peak).toBeCloseTo(-20, 1);
     expect(out.left.rms).toBeCloseTo(-20 - 10 * Math.log10(2), 2);
-    expect(out.left.at).toBe(1500);
-    expect(out.right).toEqual({ peak: -Infinity, rms: -Infinity, at: 1500 });
+    expect(out.left.atMs).toBe(1500);
+    expect(out.right).toEqual({ peak: -Infinity, rms: -Infinity, atMs: 1500 });
 
     const peaks = new Float32Array(2);
     right.wave = new Float32Array(1024).fill(-0.5);
@@ -747,8 +747,8 @@ describe("LevelTap — deux analyseurs derrière un répartiteur", () => {
 
   it("niveau au silence : −∞ partout", () => {
     expect(silentStereo()).toEqual({
-      left: { peak: -Infinity, rms: -Infinity, at: 0 },
-      right: { peak: -Infinity, rms: -Infinity, at: 0 },
+      left: { peak: -Infinity, rms: -Infinity, atMs: 0 },
+      right: { peak: -Infinity, rms: -Infinity, atMs: 0 },
     });
     // Deux objets distincts : remplir l'un ne touche pas l'autre.
     expect(silentStereo().left).not.toBe(silentStereo().left);
@@ -874,7 +874,7 @@ describe("LoudnessTap — relevés du processeur d'intensité", () => {
       shortTerm: -Infinity,
       integrated: -Infinity,
       maxPeak: -Infinity,
-      at: 0,
+      atMs: 0,
     });
 
     const seen: [number, number][] = [];
@@ -888,7 +888,7 @@ describe("LoudnessTap — relevés du processeur d'intensité", () => {
       shortTerm: -24,
       integrated: -25,
       maxPeak: -3,
-      at: 2500,
+      atMs: 2500,
     });
     expect(tap.blocks).toBe(7);
     expect(seen).toEqual([[-23, 7]]);
@@ -921,7 +921,7 @@ describe("LoudnessTap — relevés du processeur d'intensité", () => {
       shortTerm: -Infinity,
       integrated: -Infinity,
       maxPeak: -Infinity,
-      at: 1000,
+      atMs: 1000,
     });
   });
 
@@ -1010,15 +1010,15 @@ describe("VoiceActivityTap — changements d'état du processeur de parole", () 
     expect(tap.speaking).toBe(false);
 
     // Sans rappel : l'état suit quand même.
-    node.port.deliver({ s: true, t: 0.5 });
+    node.port.deliver({ s: true, atS: 0.5 });
     expect(tap.speaking).toBe(true);
 
     const seen: [boolean, number][] = [];
     tap.onChange = (speaking, at) => {
       seen.push([speaking, at]);
     };
-    node.port.deliver({ s: false, t: 1.25 });
-    for (const junk of [null, "x", { s: true }, { t: 3 }, 4])
+    node.port.deliver({ s: false, atS: 1.25 });
+    for (const junk of [null, "x", { s: true }, { atS: 3 }, 4])
       node.port.deliver(junk);
     expect(seen).toEqual([[false, 1.25]]);
     expect(tap.speaking).toBe(false);
@@ -1040,7 +1040,7 @@ describe("VoiceActivityTap — changements d'état du processeur de parole", () 
     expect(from.links).toEqual([]);
     // Même livré de force (port factice rouvert), le message n'a plus d'écouteur.
     node.port.closed = false;
-    node.port.deliver({ s: true, t: 1 });
+    node.port.deliver({ s: true, atS: 1 });
     expect(calls).toBe(0);
     expect(tap.speaking).toBe(false);
     expect(() => tap.remove()).not.toThrow();

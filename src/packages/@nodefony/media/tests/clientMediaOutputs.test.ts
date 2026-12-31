@@ -1376,7 +1376,7 @@ describe("sorties (D25, étape 2) — la sortie binaurale : le casque de la rég
         source: "master",
         destination: STREAM,
         format: "binaural",
-        decoder: { order: 3, rate: SR, left: [], right: [] },
+        decoder: { order: 3, sampleRate: SR, left: [], right: [] },
       }),
     ).toThrow(SpatialError);
     expect(

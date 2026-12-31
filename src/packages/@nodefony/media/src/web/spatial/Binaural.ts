@@ -36,6 +36,7 @@ export interface IBinauralDecoder {
   readonly input: GainNode;
   /** Les deux oreilles. */
   readonly output: AudioNode;
+  /** Débranche ses nœuds. */
   disconnect(): void;
 }
 
@@ -52,6 +53,7 @@ export interface IVirtualSpeakers {
    * disposition n'a pas de LFE.
    */
   lfe(): GainNode | null;
+  /** Débranche ses nœuds. */
   disconnect(): void;
 }
 
@@ -75,7 +77,8 @@ function checked(f: IBinauralFilters): number {
   };
   if (!Number.isInteger(f.order) || f.order < 1 || f.order > AMBISONIC_ORDER)
     fail(`ordre hors de [1, ${AMBISONIC_ORDER}] : ${f.order}`);
-  if (!Number.isFinite(f.rate) || f.rate <= 0) fail(`fréquence ${f.rate}`);
+  if (!Number.isFinite(f.sampleRate) || f.sampleRate <= 0)
+    fail(`fréquence ${f.sampleRate}`);
   if (f.left.length !== k || f.right.length !== k)
     fail(`${k} filtres par oreille attendus`);
   if (taps === 0) fail("filtres vides");
@@ -129,17 +132,17 @@ export function binauralFiltersAt(
 
 /** {@link binauralFiltersAt} sur un jeu déjà vérifié. */
 function filtersAt(filters: IBinauralFilters, rate: number): IBinauralFilters {
-  if (rate === filters.rate) return filters;
+  if (rate === filters.sampleRate) return filters;
   let byRate = resampled.get(filters);
   if (byRate === undefined)
     resampled.set(filters, (byRate = new Map<number, IBinauralFilters>()));
   let at = byRate.get(rate);
   if (at === undefined) {
     const to = (h: Float32Array): Float32Array =>
-      resample(h, filters.rate, rate);
+      resample(h, filters.sampleRate, rate);
     at = {
       order: filters.order,
-      rate,
+      sampleRate: rate,
       left: filters.left.map(to),
       right: filters.right.map(to),
     };
@@ -180,7 +183,7 @@ export function decoderNodes(
   direct.connect(output);
   nodes.push(input, split, direct, output);
   f.left.forEach((left, k) => {
-    const ir = ctx.createBuffer(2, taps, f.rate);
+    const ir = ctx.createBuffer(2, taps, f.sampleRate);
     ir.getChannelData(0).set(left);
     ir.getChannelData(1).set(f.right[k] ?? left);
     const conv = ctx.createConvolver();
@@ -261,7 +264,7 @@ export function createVirtualSpeakers(
         right[i] = (right[i] ?? 0) + g * (r[i] ?? 0);
       }
     }
-    const ir = ctx.createBuffer(2, taps, f.rate);
+    const ir = ctx.createBuffer(2, taps, f.sampleRate);
     ir.copyToChannel(left, 0);
     ir.copyToChannel(right, 1);
     const conv = ctx.createConvolver();

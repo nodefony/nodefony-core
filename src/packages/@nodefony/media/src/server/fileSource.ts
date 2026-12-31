@@ -14,26 +14,30 @@ import type { IByteSink, IByteSource } from "../format/core/types";
 
 /** Ce qui est lu du `FileHandle` de Node. */
 export interface IFileHandle {
+  /** La taille du fichier, en octets. */
   stat(): Promise<{ readonly size: number }>;
+  /** Lit au plus `length` octets à `position`. */
   read(
     buffer: Uint8Array,
     offset: number,
     length: number,
     position: number,
   ): Promise<{ readonly bytesRead: number }>;
+  /** Écrit ; `position` à `null` : à la suite. */
   write(
     buffer: Uint8Array,
     offset: number,
     length: number,
     position: number | null,
   ): Promise<{ readonly bytesWritten: number }>;
+  /** Ferme le fichier. */
   close(): Promise<void>;
 }
 
 /** La source d'octets d'un fichier ouvert en lecture ; sa taille est lue une fois. */
 export async function fileByteSource(
   handle: Pick<IFileHandle, "stat" | "read">,
-): Promise<IByteSource> {
+): Promise<IByteSource & { readonly size: number }> {
   const { size } = await handle.stat();
   return {
     size,

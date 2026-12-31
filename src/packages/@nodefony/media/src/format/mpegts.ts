@@ -101,6 +101,7 @@ export function isAdtsOnly(psi: Uint8Array): boolean {
 export interface ITsStream {
   /** `stream_type` (tableau 2-34) : 0x1b H.264, 0x0f AAC en ADTS. */
   readonly type: number;
+  /** Le PID de ses paquets (13 bits). */
   readonly pid: number;
   /** Code de langue ISO 639-2 de son descripteur (§2.6.18), en minuscules ; `null` : pas dite. */
   readonly lang: string | null;
@@ -201,7 +202,7 @@ export const ptsGap = (a: number, b: number): number => {
 /** Un flux élémentaire, et où chacun de ses octets se trouve dans le TS. */
 export interface IElementaryStreamMap {
   /** Le flux élémentaire : les charges utiles bout à bout (une copie). */
-  es: Uint8Array;
+  readonly es: Uint8Array<ArrayBuffer>;
   /** Le rang dans le TS de l'octet `i` du flux. */
   tsOffset(i: number): number;
 }
@@ -229,7 +230,7 @@ export const elementaryStream = (
   ts: Uint8Array,
   pid: number,
   limit: number,
-): Uint8Array => mapElementaryStream(ts, pid, limit).es;
+): Uint8Array<ArrayBuffer> => mapElementaryStream(ts, pid, limit).es;
 
 /** Paquets 192 → 188 d'un bloc entier. */
 export function stripM2ts(b: Uint8Array): Uint8Array<ArrayBuffer> {

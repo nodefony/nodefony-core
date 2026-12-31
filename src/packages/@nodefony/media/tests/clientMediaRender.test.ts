@@ -1230,7 +1230,7 @@ describe("rendu réel — intensité (LUFS) par l'AudioWorklet", HEAVY, () => {
       shortTerm: NaN,
       integrated: NaN,
       maxPeak: NaN,
-      at: 0,
+      atMs: 0,
     };
     expect(reading.momentary).toBeCloseTo(-23, 1);
     expect(reading.shortTerm).toBeCloseTo(-23, 1);
