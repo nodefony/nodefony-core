@@ -1789,7 +1789,8 @@
       "env": [],
       "output": "",
       "calledBy": [
-        "pages.yml"
+        "pages.yml",
+        "scripts/site/check-site-lighthouse.mjs"
       ],
       "testedBy": [
         "scripts/site/site-versions.test.mjs"
@@ -1880,6 +1881,30 @@
       "testedBy": [
         "scripts/site/site-versions.test.mjs"
       ]
+    },
+    {
+      "path": "scripts/site/check-site-lighthouse.mjs",
+      "test": false,
+      "purpose": "Contrôle la vitesse, l'accessibilité, les bonnes pratiques et le référencement du site bâti, avec Lighthouse, en téléphone simulé.",
+      "usage": [
+        "node scripts/site/check-site-lighthouse.mjs <site assemblé> [--runs 3] [--out <dossier>] [/page/ …]"
+      ],
+      "options": [],
+      "env": [
+        {
+          "name": "GITHUB_ACTIONS",
+          "help": ""
+        },
+        {
+          "name": "GITHUB_STEP_SUMMARY",
+          "help": ""
+        }
+      ],
+      "output": "",
+      "calledBy": [
+        "pages.yml"
+      ],
+      "testedBy": []
     },
     {
       "path": "scripts/site/check-site-links.mjs",
@@ -2043,6 +2068,24 @@
       ],
       "testedBy": [
         "scripts/site/html-text.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/site/lib/lighthouse-verdict.mjs",
+      "test": false,
+      "purpose": "Le JUGEMENT d'un relevé Lighthouse : médiane des passages, seuils, et ce qui bloque ou avertit. Aucune mesure ici — `check-site-lighthouse.mjs` la fait.",
+      "usage": [
+        "import { judge, readReport, THRESHOLDS } from \"./lib/lighthouse-verdict.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "pages.yml",
+        "scripts/site/check-site-lighthouse.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/lighthouse-verdict.test.mjs"
       ]
     },
     {
@@ -2271,6 +2314,19 @@
       "testedBy": [
         "scripts/site/webmcp-tools.test.mjs"
       ]
+    },
+    {
+      "path": "scripts/site/lighthouse-verdict.test.mjs",
+      "test": true,
+      "purpose": "",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
     },
     {
       "path": "scripts/site/llms-plan.test.mjs",
