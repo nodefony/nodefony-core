@@ -46,6 +46,14 @@ Les dépendances de production d'une application MINIMALE, lues dans le gabarit 
 - **Appelé par** : `site/build-site-plan.mjs` · `site/lib/llms-plan.mjs`
 - **Testé par** : `site/site-plan.test.mjs`
 
+## [`doc-images.mjs`](doc-images.mjs)
+
+Les images d'une page de documentation : ce qu'une page a le droit d'écrire, et le HTML que le site en tire.
+
+- **Usage** : `import { inspectDocImages, docImagesPlugin } from "./lib/doc-images.mjs"`
+- **Appelé par** : `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs` · `site/build-docs-site.mjs`
+- **Testé par** : `site/doc-images.test.mjs`
+
 ## [`html-text.mjs`](html-text.mjs)
 
 Retrait des balises HTML — **une seule implémentation pour tout le dépôt**.
@@ -53,6 +61,14 @@ Retrait des balises HTML — **une seule implémentation pour tout le dépôt**.
 - **Usage** : `import { sansBalises, anchorHeadings } from "./lib/html-text.mjs"`
 - **Appelé par** : `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/readme-html.mjs`
 - **Testé par** : `site/html-text.test.mjs`
+
+## [`lighthouse-verdict.mjs`](lighthouse-verdict.mjs)
+
+Le JUGEMENT d'un relevé Lighthouse : médiane des passages, seuils, et ce qui bloque ou avertit. Aucune mesure ici — `check-site-lighthouse.mjs` la fait.
+
+- **Usage** : `import { judge, readReport, THRESHOLDS } from "./lib/lighthouse-verdict.mjs"`
+- **Appelé par** : `pages.yml` · `site/check-site-lighthouse.mjs`
+- **Testé par** : `site/lighthouse-verdict.test.mjs`
 
 ## [`llms-plan.mjs`](llms-plan.mjs)
 

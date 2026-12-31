@@ -198,5 +198,7 @@ head.insertBefore(sel,head.querySelector("#theme-toggle"));
 }).catch(function(){});
 })();
 </script>
-<style>.nf-version{margin-left:auto;margin-right:8px;font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);}</style>`;
+<style>.nf-version{margin-left:auto;margin-right:8px;font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);}
+/* Ajouté après l'affichage : à la ligne, il repousserait tout le texte. */
+@media (max-width:700px){.nf-version{max-width:min(7.5rem,45vw - 5rem);margin-right:0;}}</style>`;
 }

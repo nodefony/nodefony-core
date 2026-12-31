@@ -1007,6 +1007,20 @@ function buildComponents(
       // Inline only (les blocks passent par `pre` → CodeBlock).
       return <code className={className}>{children}</code>;
     },
+    img({ src, alt, title }) {
+      const address = typeof src === "string" ? src : "";
+      if (/^(?:https?:)?\/|^data:image\//i.test(address)) {
+        return <img src={address} alt={alt ?? ""} title={title} />;
+      }
+      // Rangée à côté de la page, dans le paquet du module : aucune route ne la
+      // sert ici. Dire ce qu'elle montre vaut mieux qu'une image cassée.
+      return (
+        <Text component="span" display="block" size="sm" c="dimmed" fs="italic">
+          Image visible sur le site de documentation : {alt}
+          {title ? ` — ${title}` : ""}
+        </Text>
+      );
+    },
     a({ href, children }) {
       const h = href ?? "";
       const ext = /^https?:\/\//i.test(h);

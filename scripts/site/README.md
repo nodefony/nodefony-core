@@ -31,7 +31,7 @@ Index de tout l'outillage : [`scripts/`](../README.md).
 Assemble le site en ligne à partir de rendus DÉJÀ faits : la version publiée à la racine, `dev` sous `/next/`, chaque release archivée sous `/<version>/`.
 
 - **Usage** : `node scripts/site/assemble-site.mjs --published <dossier> --out <dossier> [--next <dossier>] [--archives <dossier>] [--version <x.y.z>]`
-- **Appelé par** : `pages.yml`
+- **Appelé par** : `pages.yml` · `site/check-site-lighthouse.mjs`
 - **Testé par** : `site/site-versions.test.mjs`
 - **Utilise** : `lib/repo-root.mjs` · `site/lib/out-dir.mjs` · `site/lib/site-versions.mjs`
 
@@ -42,7 +42,7 @@ Construit le SITE de documentation publié — toute la doc Nodefony en HTML aut
 - **Usage** : `node scripts/site/build-docs-site.mjs [--out tmp/sites/docs] [--mount /docs] [--channel published|next] [--quiet]`
 - **Usage** : `node scripts/site/build-docs-site.mjs --list`
 - **Appelé par** : `node.js.yml` · `.githooks/pre-push` · `site/build-site.mjs` · `.claude/skills/nodefony-devkit-bench/scripts/bench-first-impression.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs` · `.claude/skills/nodefony-documentation/scripts/render-figures.mjs`
-- **Utilise** : `lib/doc-links.mjs` · `lib/repo-root.mjs` · `site/lib/admonitions.mjs` · `site/lib/adr-publication.mjs` · `site/lib/api-reference.mjs` · `site/lib/html-text.mjs` · `site/lib/markdown-source.mjs` · `site/lib/module-docs.mjs` · `site/lib/out-dir.mjs` · `site/lib/page-summary.mjs` · `site/lib/seo-head.mjs` · `site/lib/site-nav.mjs` · `site/lib/site-versions.mjs` · `site/lib/translations.mjs` · `site/lib/webmcp-tools.mjs` · `site/markdown-highlight.mjs`
+- **Utilise** : `lib/doc-links.mjs` · `lib/repo-root.mjs` · `site/lib/admonitions.mjs` · `site/lib/adr-publication.mjs` · `site/lib/api-reference.mjs` · `site/lib/doc-images.mjs` · `site/lib/html-text.mjs` · `site/lib/markdown-source.mjs` · `site/lib/module-docs.mjs` · `site/lib/out-dir.mjs` · `site/lib/page-summary.mjs` · `site/lib/seo-head.mjs` · `site/lib/site-nav.mjs` · `site/lib/site-versions.mjs` · `site/lib/translations.mjs` · `site/lib/webmcp-tools.mjs` · `site/markdown-highlight.mjs`
 
 ## [`build-perf-site.mjs`](build-perf-site.mjs)
 
@@ -78,6 +78,16 @@ Rend UN site complet — accueil, documentation, mesures, qualité, plan — dan
 - **Testé par** : `site/site-versions.test.mjs`
 - **Utilise** : `lib/repo-root.mjs` · `generate/generate-symbols.ts` · `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/build-qualite-site.mjs` · `site/build-site-plan.mjs` · `site/check-site-seo.mjs` · `site/lib/out-dir.mjs` · `site/lib/site-versions.mjs` · `site/readme-html.mjs` · `repo/turbo.mjs`
 
+## [`check-site-lighthouse.mjs`](check-site-lighthouse.mjs)
+
+Contrôle la vitesse, l'accessibilité, les bonnes pratiques et le référencement du site bâti, avec Lighthouse, en téléphone simulé.
+
+- **Usage** : `node scripts/site/check-site-lighthouse.mjs <site assemblé> [--runs 3] [--out <dossier>] [/page/ …]`
+- **Variable** `GITHUB_ACTIONS`
+- **Variable** `GITHUB_STEP_SUMMARY`
+- **Appelé par** : `pages.yml`
+- **Utilise** : `site/assemble-site.mjs` · `site/lib/lighthouse-verdict.mjs`
+
 ## [`check-site-links.mjs`](check-site-links.mjs)
 
 Refuse un site dont un lien interne ne mène nulle part.
@@ -95,10 +105,22 @@ Refuse un site RENDU dont une page n'a pas son référencement propre : titre, d
 - **Appelé par** : `site/build-site.mjs`
 - **Utilise** : `site/lib/seo-check.mjs`
 
+## [`doc-images.test.mjs`](doc-images.test.mjs)
+
+La hauteur occupe les trois octets 27 à 29.
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `site/lib/doc-images.mjs`
+
 ## [`html-text.test.mjs`](html-text.test.mjs)
 
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `site/lib/html-text.mjs`
+
+## [`lighthouse-verdict.test.mjs`](lighthouse-verdict.test.mjs)
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `site/lib/lighthouse-verdict.mjs`
 
 ## [`llms-plan.test.mjs`](llms-plan.test.mjs)
 
