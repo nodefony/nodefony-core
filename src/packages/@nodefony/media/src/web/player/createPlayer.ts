@@ -503,12 +503,16 @@ export function createPlayer(
     // l'ait demandé : le premier `play()` s'est perdu (un chargement qui le
     // suit l'annule sans évènement, HTML § media element load algorithm).
     // Redemandée, sans insister : un refus du navigateur reste un refus.
+    // Muette et page cachée, rien ne s'est perdu : le navigateur la suspend
+    // pour économiser l'énergie. La relancer la ferait jouer un instant, et
+    // ceux qui écoutent la croiraient repartie : elle attend le retour.
     if (
       wantPlay &&
       video.paused &&
       !video.ended &&
       video.readyState >= HAVE_CURRENT_DATA &&
-      replays < MAX_REPLAYS
+      replays < MAX_REPLAYS &&
+      !(video.muted && hidden())
     ) {
       replays++;
       video.play().catch(() => undefined);

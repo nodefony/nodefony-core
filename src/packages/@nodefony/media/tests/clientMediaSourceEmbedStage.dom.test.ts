@@ -106,11 +106,10 @@ let asked: unknown[] = [];
 let answer: () => Promise<unknown>;
 const desk = { closed: false, said: [] as unknown[] };
 const said: StageEvent[] = [];
-const happy = window as unknown as {
-  happyDOM: { setURL: (url: string) => void };
-};
+/** L'adresse de la scène : par l'historique, la même façon sous happy-dom et sous jsdom. */
+const goTo = (url: string): void => history.replaceState(null, "", url);
 const request = (provider = "fake"): string =>
-  `https://console.test/stage?embed=${encodeURIComponent(JSON.stringify({ token: TOKEN, provider, media: { id: "abc", start: null } }))}`;
+  `/stage?embed=${encodeURIComponent(JSON.stringify({ token: TOKEN, provider, media: { id: "abc", start: null } }))}`;
 const opener = (value: unknown): void => {
   Object.defineProperty(window, "opener", { value, configurable: true });
 };
@@ -128,7 +127,7 @@ beforeEach(() => {
   desk.closed = false;
   desk.said = [];
   answer = () => Promise.resolve(streamOf());
-  happy.happyDOM.setURL(request());
+  goTo(request());
   opener({
     get closed() {
       return desk.closed;
@@ -367,18 +366,14 @@ describe("la scène", () => {
   });
 
   it.each([
-    ["sans demande", "https://console.test/stage", true],
-    [
-      "avec une demande illisible",
-      "https://console.test/stage?embed=%7B",
-      true,
-    ],
+    ["sans demande", "/stage", true],
+    ["avec une demande illisible", "/stage?embed=%7B", true],
     ["pour un fournisseur inconnu", request("inconnu"), true],
     ["sans console", request(), false],
   ])(
     "ouverte %s : elle le dit, et ne monte rien",
     async (_what, url, withDesk) => {
-      happy.happyDOM.setURL(url);
+      goTo(url);
       if (!withDesk) opener(null);
       const f = fake();
       const stage = await mountStage({ providers: [f.entry] });

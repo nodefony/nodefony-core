@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -43,15 +43,46 @@ const ISOMORPHIC = [
   "generate",
 ];
 
+/** Les services Nodefony : dans la lib ici, à la racine du module d'accueil (à côté de `src/`) là-bas. */
+const SERVICES = [
+  path.join(MEDIA, "nodefony"),
+  path.join(MEDIA, "../nodefony"),
+].find((dir) => existsSync(path.join(dir, "MediaLiveService.ts")));
+if (SERVICES === undefined) throw new Error("services introuvables");
+
 /** Les fichiers `.ts` d'un dossier de la lib, sous-dossiers compris. */
-const filesOf = (dir: string): string[] =>
-  readdirSync(path.join(MEDIA, dir), { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => path.join(MEDIA, dir, f));
+const filesOf = (dir: string): string[] => {
+  const root = dir === "nodefony" ? SERVICES : path.join(MEDIA, dir);
+  return (
+    readdirSync(root, { recursive: true, encoding: "utf8" })
+      // `nodefony/config/` : la configuration du module d'accueil, pas la nôtre.
+      .filter(
+        (f) =>
+          f.endsWith(".ts") &&
+          !(dir === "nodefony" && f.startsWith(`config${path.sep}`)),
+      )
+      .map((f) => path.join(root, f))
+  );
+};
+
+/** Les mêmes deux entrées, sous leur nom public : ce que les services importent une fois dans le module. */
+const PUBLIC_NAMES: Readonly<Record<string, readonly string[]>> = {
+  "@nodefony/media/server": [
+    "nodefony/IMediaLive.ts",
+    "nodefony/IMediaRecordings.ts",
+    "nodefony/MediaLiveService.ts",
+    "nodefony/MediaRecordingsService.ts",
+    "nodefony/refusal.ts",
+  ],
+  "@nodefony/media/format": ["nodefony/MediaLiveService.ts"],
+};
 
 /** Chemin d'affichage : relatif à la lib, en `/` quel que soit le système. */
 const show = (file: string): string =>
-  path.relative(MEDIA, file).split(path.sep).join("/");
+  path
+    .relative(file.startsWith(SERVICES) ? path.dirname(SERVICES) : MEDIA, file)
+    .split(path.sep)
+    .join("/");
 
 /** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`), `switcher/` (le mélangeur d'images, D16) et `generate/` (les sources générées, D19). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
@@ -330,6 +361,7 @@ const ZONES: {
         "nodefony/refusal.ts",
       ],
       "../format/index": "nodefony/MediaLiveService.ts",
+      ...PUBLIC_NAMES,
     },
   },
   {
@@ -664,15 +696,32 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
   });
 
   it("aucun point d'entrée n'a d'`export *` : le contrôle du module d'accueil ne le suit pas", () => {
-    const { imports } = JSON.parse(
-      readFileSync(
-        path.join(import.meta.dirname, "../../../package.json"),
-        "utf8",
+    // Ici le champ `imports` de l'application ; dans le module, ses `exports` :
+    // la version bâtie, ramenée à sa source.
+    const file = ["../../../package.json", "../package.json"]
+      .map((p) => path.join(import.meta.dirname, p))
+      .find((p) => existsSync(p));
+    if (file === undefined) throw new Error("package.json introuvable");
+    const { imports = {}, exports = {} } = JSON.parse(
+      readFileSync(file, "utf8"),
+    ) as {
+      imports?: Record<string, string>;
+      exports?: Record<string, string | { default: string }>;
+    };
+    const entries = [
+      ...Object.entries(imports)
+        .filter(([name]) => name.startsWith("#media"))
+        .map(([, to]) => to),
+      ...Object.values(exports).flatMap((to) =>
+        typeof to !== "string" && to.default.startsWith("./dist/client/")
+          ? [
+              to.default
+                .replace("./dist/client/", "./src/")
+                .replace(/\.js$/u, ".ts"),
+            ]
+          : [],
       ),
-    ) as { imports: Record<string, string> };
-    const entries = Object.entries(imports)
-      .filter(([name]) => name.startsWith("#media"))
-      .map(([, file]) => path.join(import.meta.dirname, "../../..", file));
+    ].map((to) => path.join(path.dirname(file), to));
     expect(entries.length).toBeGreaterThan(20);
     expect(
       entries.filter((f) =>
@@ -941,6 +990,8 @@ const SERVICE_OPTIONS: ts.CompilerOptions = {
   lib: ["lib.esnext.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
   types: ["node"],
   noUnusedParameters: true,
+  // Dans le module, `@nodefony/media/server` se lit à sa source, pas à son build.
+  customConditions: ["nodefony-source"],
 };
 
 /** Les fichiers de la lib en erreur sous les options du paquet, triés. */

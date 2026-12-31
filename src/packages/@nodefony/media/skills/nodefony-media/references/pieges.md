@@ -210,6 +210,11 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     fenêtre en plein écran devant celle de Safari suffit : 0 image/s, 6 passages sur 6 le
     2026-12-30 — lire `cachee`, `videos[].arretee` et `faults` du banc `incrust` avant de
     soupçonner le mélangeur (`run.mjs --safari --devant` tient la fenêtre devant).
+  - **Muette et cachée, une `<video>` en pause n'a pas perdu sa lecture** : Chrome aussi la
+    suspend, pour l'énergie. Le chien de garde du lecteur la relançait : elle jouait un instant, la
+    source se disait prête, puis tout s'arrêtait. Il attend donc le retour de la page quand la
+    vidéo est muette ; avec du son, il redemande tout de suite (2026-12-31, banc « onglet caché »
+    de `clientMediaSourceHlsChrome`).
   - **Page cachée, le mélangeur ne tient sa cadence que dans son Worker** : 25 sorties/s cachée
     comme visible (Safari 27.2, la page jouant du son, banc `cachee`, 2026-12-30). Rendu sur
     place (`worker: false`, ou Worker refusé : `inWorker` faux), le minuteur de la page est bridé :

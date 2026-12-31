@@ -78,7 +78,10 @@ export function createPeaks(
         if (col >= n) return;
         // La fin de la colonne, en trames du bloc (au moins une trame : la
         // boucle avance toujours) ; la boucle intérieure ne calcule plus d'indice.
-        const end = Math.min(frames, Math.max(i + 1, Math.ceil(((col + 1) * total) / n) - at));
+        const end = Math.min(
+          frames,
+          Math.max(i + 1, Math.ceil(((col + 1) * total) / n) - at),
+        );
         let pl = low[col] ?? 0;
         let pm = mid[col] ?? 0;
         let ph = high[col] ?? 0;

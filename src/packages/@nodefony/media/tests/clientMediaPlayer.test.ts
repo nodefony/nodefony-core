@@ -42,6 +42,7 @@ class FakeVideo extends EventTarget {
   currentTime = 0;
   playbackRate = 1;
   duration = Number.NaN;
+  muted = false;
   paused = true;
   ended = false;
   readyState = 0;
@@ -620,6 +621,32 @@ describe("player — première image et chien de garde", () => {
     const before = p.video.plays;
     p.clock.advance(20_000);
     expect(p.video.plays).toBe(before);
+  });
+
+  it("muette et page cachée : la pause est celle du navigateur, rien n'est redemandé avant le retour ; avec du son, si", async () => {
+    const page = Object.assign(new EventTarget(), {
+      visibilityState: "hidden",
+    });
+    vi.stubGlobal("document", page);
+    const r = await rig({}, (v) => {
+      v.muted = true;
+    });
+    firstImage(r);
+    r.video.paused = true;
+    const before = r.video.plays;
+    r.clock.advance(20_000);
+    expect(r.video.plays).toBe(before);
+    page.visibilityState = "visible";
+    r.clock.advance(1000);
+    expect(r.video.plays).toBe(before + 1);
+
+    page.visibilityState = "hidden";
+    const heard = await rig();
+    firstImage(heard);
+    heard.video.paused = true;
+    const once = heard.video.plays;
+    heard.clock.advance(1000);
+    expect(heard.video.plays).toBe(once + 1);
   });
 
   it("onglet caché : le délai ne court pas (Chrome y suspend l'image)", async () => {

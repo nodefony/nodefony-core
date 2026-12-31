@@ -65,7 +65,7 @@ export function readWav(bytes: Uint8Array): {
       for (let i = 0; i < frames; i++)
         for (let c = 0; c < count; c++) {
           const p = body + (i * count + c) * width;
-          let x = 0;
+          let x: number;
           if (format === 3 && bits === 32) x = v.getFloat32(p, true);
           else if (bits === 16) x = v.getInt16(p, true) / 32768;
           else if (bits === 24)
