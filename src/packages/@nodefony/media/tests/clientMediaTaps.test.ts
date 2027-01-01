@@ -272,6 +272,29 @@ describe("SpectrumTap — barre-graphe sur un analyseur", () => {
     );
   });
 
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : le silence, pas les dernières raies ; hors ligne, elles se lisent",
+    (state) => {
+      const context = new FakeContext();
+      const tap = createSpectrumTap(context.ctx, new FakeNode().node, {
+        resolution: "octave",
+        fftSize: 1024,
+      });
+      for (const a of context.analysers) a.spectrum = () => -40;
+      const read = () => {
+        const out = new Float32Array(10);
+        tap.read(out);
+        return Array.from(out);
+      };
+      const playing = read();
+      expect(playing.every((v) => Number.isFinite(v))).toBe(true);
+      Object.assign(context, { state });
+      expect(read()).toEqual(Array.from({ length: 10 }, () => -Infinity));
+      Object.assign(context, { startRendering: () => undefined });
+      expect(read()).toEqual(playing);
+    },
+  );
+
   it("retiré : seul son câble est défait", () => {
     const context = new FakeContext();
     const from = new FakeNode();
