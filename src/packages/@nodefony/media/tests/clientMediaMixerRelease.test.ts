@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMixerCore } from "../src/web/mixer/core";
 import type { ICoreImage } from "../src/web/mixer/core";
 import { createRenderer } from "../src/web/mixer/gl";
-import type { ToMixer } from "../src/web/mixer/protocol";
+import { createMixer } from "../src/web/mixer/mixer";
+import type { FromMixer, ToMixer } from "../src/web/mixer/protocol";
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- le type visé est le seul sens de l'appel
 const as = <T>(v: unknown): T => v as T;
@@ -329,5 +330,60 @@ describe("mélangeur — le Worker répond toujours", () => {
     expect(() => tell({ t: "preview", canvas: b.canvas() })).toThrow("refusé");
     expect(sent.at(-1)).toBe("previewed:false");
     tell({ t: "stop" });
+  });
+});
+
+describe("mélangeur — la page et son Worker", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** La page du mélangeur devant un Worker factice, qui note ce qu'il reçoit. */
+  const facing = async () => {
+    const heard: ToMixer[] = [];
+    const flags = { refuses: false };
+    let say: (m: FromMixer) => void = () => undefined;
+    vi.stubGlobal("VideoFrame", CountedImage);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    vi.stubGlobal(
+      "Worker",
+      class {
+        addEventListener(type: string, fn: (e: { data: FromMixer }) => void) {
+          if (type === "message") say = (data) => fn({ data });
+        }
+        postMessage(m: ToMixer) {
+          if (m.t === "frame" && flags.refuses) throw new Error("image fermée");
+          heard.push(m);
+          if (m.t === "start") say({ t: "ready", api: "webgl2" });
+        }
+        terminate() {
+          /* rien à rendre */
+        }
+      },
+    );
+    const mixer = await createMixer();
+    const count = (t: ToMixer["t"]): number =>
+      heard.filter((m) => m.t === t).length;
+    return { mixer, flags, count, heard, say: (m: FromMixer) => say(m) };
+  };
+
+  it("une image que `postMessage` refuse : fermée, et la source continue d'envoyer", async () => {
+    const b = await facing();
+    let push: (frame: VideoFrame, at: number) => void = () => undefined;
+    b.mixer.add("a", {
+      kind: "video",
+      start: (p) => {
+        push = p;
+      },
+      stop: () => undefined,
+    });
+    b.flags.refuses = true;
+    for (let i = 0; i < 5; i++) {
+      const refused = new CountedImage();
+      expect(() => push(as<VideoFrame>(refused), i)).toThrow("image fermée");
+      expect(refused.closes).toBe(1);
+    }
+    b.flags.refuses = false;
+    push(as<VideoFrame>(new CountedImage()), 9);
+    expect(b.count("frame")).toBe(1);
+    b.mixer.close();
   });
 });

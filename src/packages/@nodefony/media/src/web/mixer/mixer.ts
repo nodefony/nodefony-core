@@ -410,18 +410,24 @@ const workerLink = async (
         frame.close();
         return;
       }
+      try {
+        tell(
+          {
+            t: "frame",
+            id,
+            frame,
+            at: epoch(at),
+            sent: epoch(performance.now()),
+            when,
+          },
+          [frame],
+        );
+      } catch (e) {
+        // Pas partie : elle est à fermer ici, et aucun accusé ne viendra.
+        frame.close();
+        throw e;
+      }
       inFlight.set(id, flying + 1);
-      tell(
-        {
-          t: "frame",
-          id,
-          frame,
-          at: epoch(at),
-          sent: epoch(performance.now()),
-          when,
-        },
-        [frame],
-      );
     },
     want: (on, repeats, joined) =>
       tell({ t: "want", on, repeats, joined: joined === true }),
