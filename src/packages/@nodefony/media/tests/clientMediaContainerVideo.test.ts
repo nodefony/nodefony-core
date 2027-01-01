@@ -135,6 +135,12 @@ class GreedyDecoder extends FakeDecoder {
       this.init.output(as<VideoFrame>(this.frames.make(ts)));
     }
   }
+  /** La fin du fichier : il rend d'un coup tout ce qu'il gardait. */
+  override flush(): Promise<void> {
+    this.keep = 0;
+    this.emit();
+    return Promise.resolve();
+  }
 }
 
 /** Une piste de `n` images à 25 i/s, une image clé toutes les `gop`. */
@@ -333,6 +339,25 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
     const ts = [...new Set(r.pushed.map((p) => p.ts))];
     expect(ts.length).toBeGreaterThanOrEqual(75);
     expect(ts).toEqual(ts.map((_, i) => i * 40_000));
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+
+  it("un décodeur qui garde neuf images et les rend d'un coup à la fin (Firefox) : les dernières images du fichier, toutes", () => {
+    const r = rig({ greedy: true });
+    const d = r.dec() as GreedyDecoder;
+    d.keep = 9;
+    for (const s of samples(50)) r.lane.submit(s);
+    r.lane.end();
+    d.emit();
+    r.play();
+    for (let i = 0; i < 300; i++) {
+      d.emit();
+      vi.advanceTimersByTime(10);
+    }
+    expect(r.pushed.map((p) => Math.round(p.ts / 40_000))).toEqual(
+      Array.from({ length: 50 }, (_, i) => i),
+    );
     r.lane.close();
     expect(r.frames.alive).toBe(0);
   });

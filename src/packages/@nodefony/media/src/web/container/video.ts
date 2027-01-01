@@ -150,6 +150,8 @@ export interface IVideoLaneOptions {
   readonly decoder?: (init: VideoDecoderInit) => IVideoDecoderLike;
 }
 
+/** Images qu'un décodeur garde au plus pour les réordonner : 16 en H.264 comme en HEVC [NV : UIT-T H.264 et H.265, annexe A, non relues ici]. */
+const KEPT_MAX = 16;
 /** À l'arrêt : regarder si le mélangeur veut l'image (une touche PRÊT, une sortie). */
 const IDLE_MS = 250;
 /** En lecture, sans image décodée encore : le décodeur réveille avant. */
@@ -219,10 +221,11 @@ export function videoLane(
       : c.codedWidth;
 
   // L'anneau des images décodées, dans l'ordre d'affichage (WebCodecs les rend
-  // ainsi) ; deux fois `max` de place : un décodeur qui réordonne (images B)
-  // peut rendre d'un coup ce qu'il tenait. On ne lui DONNE à décoder que
-  // tant que `count + inside − hold < max`.
-  const cap = max * 2;
+  // ainsi). On ne DONNE au décodeur que tant que `count + inside − hold < max` ;
+  // il reste la place de ce qu'il garde et rend d'un coup, à la fin du fichier
+  // surtout. À deux fois `max`, les plus anciennes étaient jetées : Firefox
+  // 162 y perdait de 1 à 5 images par fichier (mesuré le 2027-01-01).
+  const cap = max + KEPT_MAX;
   const ring: (VideoFrame | null)[] = Array.from(
     { length: cap },
     (): VideoFrame | null => null,
