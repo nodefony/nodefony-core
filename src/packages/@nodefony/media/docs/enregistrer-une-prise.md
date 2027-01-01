@@ -131,6 +131,7 @@ Chaque morceau de 6 s part en `PUT` dès qu'il est fermé. Une coupure du résea
 - **Changer d'onglet** : dans Firefox, l'image d'une vidéo se fige ; Chrome continue.
 - **Changer de taille d'image** : la nouvelle est mise au cadre de départ, avec des bandes noires.
 - **Un refus** lève `CaptureError`, avec `reason` : `unsupported`, `video`, `origin`, `state`, `encoder` ou `empty`. `origin` : l'image vient d'un autre site qui n'autorise pas ta page.
+- **Un disque bloqué** : au-delà de 200 Mo en attente d'écriture, la prise s'arrête avec une `FormatError`, `reason` `limit`. Ce n'est pas une limite de taille : une cible qui suit enregistre sans borne. Vers un fichier, rien n'est sur le disque tant que la cible ne répond pas ; pour une longue prise, préfère les segments.
 
 ## Pour aller plus loin
 

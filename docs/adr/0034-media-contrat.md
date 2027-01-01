@@ -2669,6 +2669,17 @@ Safari respecte. Prise Safari de 30 s après : 25 images/s au Worker, accusé
 en 2 ms, 0 sautée, 736 images (24,5/s) dans le fichier, image pleine, le
 son de la TV à −31 dB.
 
+**Une cible bloquée arrête la prise (#1442) [décidé par l'auteur le
+2027-01-01].** Une cible qui ne prend plus rien laissait les échantillons
+encodés s'empiler sans borne : 240 Mo en 10 min, mesuré. Au-delà de 200 Mo en
+attente, la prise s'arrête par `FormatError` `limit` et rend ce qui attendait.
+Un direct ne peut pas ralentir sa source, et sauter des images ne sert à rien
+quand plus rien ne s'écrit : OBS Studio borne de même sa file, à 256 Mio
+(`libobs/util/buffered-file-serializer.c`), puis attend. La borne protège la
+mémoire, pas le fichier : `FileSystemWritableFileStream` n'écrit le sien qu'à
+`close()`. Budgets relevés, accord de l'auteur du même jour :
+`@nodefony/media/web/capture` de 7,5 à 8 Ko, son Worker de 3,5 à 4 Ko.
+
 ### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
 
 **Le besoin.** La console mêle déjà des sons ; elle reçoit aussi des

@@ -3,7 +3,7 @@ title: "Recording a take"
 description: "Record the sound and picture you mix into an MP4 file, in memory, on disk or on a server."
 lang: en
 translationOf: ../enregistrer-une-prise.md
-sourceHash: b5c86e0ef3f7
+sourceHash: e4de76ab0402
 module: "@nodefony/media"
 topic: media-enregistrer-prise
 audience: [developer]
@@ -134,6 +134,7 @@ Each 6 s segment is sent with `PUT` as soon as it is complete. The recorder catc
 - **Switching tabs**: in Firefox, the picture of a video freezes; Chrome keeps going.
 - **Changing the picture size**: the new picture is fitted into the original frame, with black bars.
 - **A refusal** throws `CaptureError`, with a `reason`: `unsupported`, `video`, `origin`, `state`, `encoder` or `empty`. `origin`: the picture comes from another site that does not allow your page.
+- **A stuck disk**: beyond 200 MB waiting to be written, the take stops with a `FormatError` whose `reason` is `limit`. This is not a size limit: a sink that keeps up records without bound. With a file, nothing reaches the disk while the sink does not respond; for a long take, prefer segments.
 
 ## Going further
 
