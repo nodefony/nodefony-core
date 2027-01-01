@@ -9,6 +9,7 @@
  */
 import type { IStereoLevel } from "../../../model/types";
 import { gainToDb, measureInto, peakOf } from "../../../model/units";
+import { isHalted } from "./Tap";
 import type { ITap } from "./Tap";
 
 /** Un vumètre stéréo posé sur un nœud. À lire à chaque image d'écran. */
@@ -44,18 +45,23 @@ export function createLevelTap(
   const left = make(0);
   const right = make(1);
   from.connect(splitter);
+  /** La fenêtre d'un canal ; contexte arrêté, le silence et non la dernière. */
+  const load = (analyser: AnalyserNode): void => {
+    if (isHalted(ctx)) buffer.fill(0);
+    else analyser.getFloatTimeDomainData(buffer);
+  };
   return {
     read(out) {
       const at = ctx.currentTime * 1000;
-      left.getFloatTimeDomainData(buffer);
+      load(left);
       measureInto(buffer, at, out.left);
-      right.getFloatTimeDomainData(buffer);
+      load(right);
       measureInto(buffer, at, out.right);
     },
     readPeak(out) {
-      left.getFloatTimeDomainData(buffer);
+      load(left);
       out[0] = gainToDb(peakOf(buffer));
-      right.getFloatTimeDomainData(buffer);
+      load(right);
       out[1] = gainToDb(peakOf(buffer));
     },
     remove() {

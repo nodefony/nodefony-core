@@ -731,6 +731,27 @@ describe("LevelTap — deux analyseurs derrière un répartiteur", () => {
     expect(peaks[1]).toBeCloseTo(20 * Math.log10(0.5), 4);
   });
 
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : le silence, pas la dernière fenêtre ; hors ligne, elle se lit",
+    (state) => {
+      const context = new FakeContext();
+      const tap = createLevelTap(context.ctx, new FakeNode().node, 256);
+      for (const a of context.analysers) a.wave = new Float32Array(256).fill(1);
+      const out = silentStereo();
+      const peaks = new Float32Array(2);
+      const read = () => {
+        tap.read(out);
+        tap.readPeak(peaks);
+        return [out.left.peak, out.left.rms, out.right.peak, ...peaks];
+      };
+      expect(read()).toEqual([0, 0, 0, 0, 0]);
+      Object.assign(context, { state });
+      expect(read()).toEqual(Array.from({ length: 5 }, () => -Infinity));
+      Object.assign(context, { startRendering: () => undefined });
+      expect(read()).toEqual([0, 0, 0, 0, 0]);
+    },
+  );
+
   it("tampon partagé : la lecture passe par le tampon fourni", () => {
     const context = new FakeContext();
     const shared = new Float32Array(256);

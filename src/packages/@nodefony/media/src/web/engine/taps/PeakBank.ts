@@ -15,6 +15,7 @@ import {
   levelsWorkletSource,
 } from "../worklets/levels.worklet";
 import type { ILevelsProcessorOptions } from "../worklets/levels.worklet";
+import { isHalted } from "./Tap";
 import type { ITap } from "./Tap";
 
 /** Entrées par nœud de la banque. */
@@ -101,14 +102,6 @@ export async function openPeakBank(
   const blocks: IBlock[] = [];
   let size = 0;
   let muted = false;
-  /** Hors ligne, un contexte suspendu l'est à un instant choisi : ses crêtes se lisent. */
-  const live = !("startRendering" in ctx);
-  /** Plus un bloc n'est rendu : le processeur ne dira pas que le son s'est tu. */
-  const halted = (): boolean => {
-    // `interrupted` (Safari) manque au type du DOM.
-    const state: string = ctx.state;
-    return live && (state === "suspended" || state === "interrupted");
-  };
 
   const tell = (block: IBlock) => {
     // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
@@ -197,7 +190,7 @@ export async function openPeakBank(
       return {
         readPeak(out) {
           // Sinon la dernière crête, et son écrêtage, s'afficheraient sans fin.
-          if (halted()) {
+          if (isHalted(ctx)) {
             block.latest[2 * slot] = 0;
             block.latest[2 * slot + 1] = 0;
           }
