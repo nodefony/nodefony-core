@@ -8,6 +8,7 @@ import { format } from "prettier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SourcesHost } from "../src/web/sources/index";
 import { openSources } from "./exampleSource";
+import { renderChannels } from "./offlineRender";
 
 const SR = 48_000;
 const read = (path: string): string =>
@@ -62,7 +63,7 @@ describe("une source à soi, dans l'application", () => {
     });
 
     source.sound?.[0].node.connect(context.destination);
-    const heard = (await context.startRendering()).getChannelData(0);
+    const [heard = new Float32Array()] = await renderChannels(context);
     let rises = 0;
     for (let i = 1; i < heard.length; i++)
       if ((heard[i - 1] ?? 0) < 0 && (heard[i] ?? 0) >= 0) rises++;

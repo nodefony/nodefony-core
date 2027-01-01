@@ -240,6 +240,13 @@ describe("addProcessor", () => {
     expect(calls).toEqual(["blob:", "https://app.test/a.processor.ts"]);
   });
 
+  it("bâti, avec un .ts dans ses paramètres : le fichier d'abord", async () => {
+    const url = "https://app.test/a.processor.js?from=a.ts";
+    const { context, calls } = fakeContext(() => true);
+    await addProcessor(context, url, () => "");
+    expect(calls).toEqual([url]);
+  });
+
   it("sans repli, demande l'adresse telle quelle (Vite sert un .ts en développement)", async () => {
     const { context, calls } = fakeContext(() => true);
     await addProcessor(context, "https://app.test/a.processor.ts");
