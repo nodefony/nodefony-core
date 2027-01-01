@@ -12,6 +12,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createChannelLevels } from "../src/web/engine/taps/ChannelLevels";
 import { createLevelTap, silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
 import {
@@ -813,6 +814,30 @@ describe("LevelTap — deux analyseurs derrière un répartiteur", () => {
     expect(() => gone.remove()).not.toThrow();
     expect(context.splitters[1]?.links).toEqual([]);
   });
+});
+
+describe("ChannelLevels — un analyseur par canal d'une sortie", () => {
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : le silence, pas la dernière fenêtre ; hors ligne, elle se lit",
+    (state) => {
+      const context = new FakeContext();
+      const from = new FakeNode().node;
+      const tap = createChannelLevels(context.ctx, from, 6, 256);
+      for (const a of context.analysers) a.wave = new Float32Array(256).fill(1);
+      const read = () => {
+        const peak = new Float32Array(6);
+        const rms = new Float32Array(6);
+        tap.read(peak, rms);
+        return [...peak, ...rms];
+      };
+      const all = (v: number) => Array.from({ length: 12 }, () => v);
+      expect(read()).toEqual(all(0));
+      Object.assign(context, { state });
+      expect(read()).toEqual(all(-Infinity));
+      Object.assign(context, { startRendering: () => undefined });
+      expect(read()).toEqual(all(0));
+    },
+  );
 });
 
 describe("chargeur de processeurs", () => {
