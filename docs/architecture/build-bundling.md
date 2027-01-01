@@ -283,6 +283,10 @@ n'est pas déclaré** (`bundler/index.ts#FRAMEWORK_SCOPE`) : recopié dans `dist
 dédoublerait ses singletons (`ormRegistry`, registres d'entités) sans la moindre erreur. Une peer
 oubliée se paie alors, au pire, d'un `ERR_MODULE_NOT_FOUND` franc.
 
+Un raccourci du champ `imports` (`"#media/*": "@nodefony/media/*"`) suit sa cible : vers un paquet
+externe, il reste un `import`, que Node résout au démarrage par le même champ ; vers un fichier de
+l'application, il est bâti avec elle.
+
 | Type de projet                     | Mode                       | Pourquoi                                                                     |
 | ---------------------------------- | -------------------------- | ---------------------------------------------------------------------------- |
 | **Application** (`create app`)     | `externalDeps: true`       | Le runtime vient de `node_modules` : rien à recopier.                        |

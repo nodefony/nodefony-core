@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Kernel } from "nodefony";
 import { defineMediaConfig } from "../nodefony/config/defineModuleConfig";
 import MediaModule from "../index";
+import manifest from "../package.json";
 
 type Fragment = Readonly<Record<string, readonly string[]>>;
 
@@ -68,5 +69,11 @@ describe("media — politique de contenu", () => {
   it("sans pare-feu (application sans @nodefony/security), démarre", async () => {
     const kernel = await bootModule({}, null);
     expect(() => kernel.emit("onReady")).not.toThrow();
+  });
+});
+
+describe("media — démarrage d'une commande", () => {
+  it("reste chargé par le run allégé : une application injecte ses services (ADR-0032, #1455)", () => {
+    expect(manifest).not.toHaveProperty("nodefony.servesTraffic");
   });
 });
