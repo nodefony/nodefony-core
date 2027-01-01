@@ -286,6 +286,13 @@ export function containerWorkletMain(
     /** Lecture voulue ; lecture en cours (le compteur avance). */
     want = false;
     run = false;
+    /**
+     * La trame du contexte qui suit le dernier bloc rendu. Le compteur du
+     * contexte BÉGAIE dans Chrome quand des nœuds sont posés ou retirés (un
+     * bloc relit la trame du précédent, un suivant rattrape ; le son, lui, est
+     * entier) : seul, il faisait partir un son daté jusqu'à 256 trames tard.
+     */
+    next = 0;
     /** Trame du contexte avant laquelle la lecture ne part pas (`play` avec `at`). */
     due = -Infinity;
     g = 0;
@@ -351,9 +358,14 @@ export function containerWorkletMain(
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
       this.port.postMessage({ t: "seeked", e: this.epoch });
     }
-    report(at = scope.currentFrame): void {
+    /** La trame du contexte, jamais derrière ce qui est déjà rendu. */
+    now(): number {
+      return Math.max(this.next, scope.currentFrame);
+    }
+    report(): void {
       this.since = 0;
       const { n, run, want, epoch: e } = this;
+      const at = this.now();
       const s = this.tracks.map((t) => t.start);
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
       this.port.postMessage({ t: "pos", n, at, s, run, want, e });
@@ -362,6 +374,8 @@ export function containerWorkletMain(
       if (!this.alive) return false;
       const q = outputs[0]?.[0]?.length ?? 128;
       const was = this.run;
+      const now = this.now();
+      this.next = now + q;
       let target = 0;
       /** La première trame de ce quantum à jouer (un départ programmé). */
       let o = 0;
@@ -370,11 +384,11 @@ export function containerWorkletMain(
           this.tracks.every((t) => t.ready(frames));
         if (
           !this.run &&
-          scope.currentFrame + q > this.due &&
+          this.next > this.due &&
           ok(q + this.fade + this.again)
         ) {
           this.run = true;
-          o = Math.max(0, this.due - scope.currentFrame);
+          o = Math.max(0, this.due - now);
         }
         if (this.run && ok(q + this.fade)) target = 1;
       }
@@ -405,8 +419,7 @@ export function containerWorkletMain(
         this.port.postMessage({ t: "ended", e: this.epoch });
       }
       this.since += q;
-      if (this.since >= this.every || was !== this.run)
-        this.report(scope.currentFrame + q);
+      if (this.since >= this.every || was !== this.run) this.report();
       return true;
     }
   }
