@@ -1344,18 +1344,21 @@ describe("spatialisation — limites du rendu", () => {
     for (let i = 0; i < 10; i++) time(s);
     // La source qui a reçu 5 000 positions contre une source NEUVE à chaque
     // tour, mesurées EN ALTERNANCE : les deux voient la même machine (cache,
-    // fréquence du processeur). Le MEILLEUR de neuf : un à-coup ne touche
-    // qu'une mesure, l'accumulation, elle, ralentirait CHAQUE mesure de `s`.
+    // fréquence du processeur). Le TOTAL des neuf, pas la meilleure : Windows
+    // compte ce temps par pas de 15,6 ms, une mesure y sort à 0 et le minimum
+    // ne dit plus rien ; l'accumulation, elle, ralentirait CHAQUE mesure de `s`.
     const worn: number[] = [];
     const control: number[] = [];
     for (let i = 0; i < 9; i++) {
       worn.push(time(s));
       control.push(time(fresh()));
     }
+    const total = (all: readonly number[]): number =>
+      all.reduce((sum, x) => sum + x, 0);
     expect(
-      Math.min(...worn),
+      total(worn),
       `usée ${worn.map((x) => x.toFixed(1)).join(" ")} ms de processeur ; neuve ${control.map((x) => x.toFixed(1)).join(" ")}`,
-    ).toBeLessThan(Math.min(...control) * 3);
+    ).toBeLessThan(total(control) * 3);
   });
 
   it("la part diffuse seule glisse, ou une place répétée : l'étendue (BS.2127 §7.3.8) ne se recalcule pas", () => {
