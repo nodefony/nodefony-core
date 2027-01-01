@@ -498,6 +498,37 @@ describe("l'image d'un fichier — ce qu'elle garde, quand elle se réveille", (
     expect(held(refs)).toBe(0);
     r.lane.close();
   });
+
+  it("un minuteur compte en millisecondes ENTIÈRES (WHATWG HTML, `long timeout`) : la voie ne se réveille pas avant l'échéance", () => {
+    const real = globalThis.setTimeout;
+    let fired = 0;
+    vi.stubGlobal("setTimeout", (f: () => void, ms: number) =>
+      real(() => {
+        fired++;
+        f();
+      }, Math.trunc(ms)),
+    );
+    const r = rig();
+    for (const s of samples(100)) r.lane.submit(s);
+    r.dec().emit();
+    // Les échéances tombent entre deux millisecondes : 39,6 puis 40 ms…
+    r.at(0.0004);
+    r.play();
+    const shown: number[] = [];
+    r.lane.feed.subscribe((f) => {
+      shown.push(f.timestamp);
+      f.close();
+    });
+    fired = 0;
+    for (let i = 0; i < 280; i++) {
+      vi.advanceTimersByTime(7);
+      r.dec().emit();
+    }
+    expect(shown.length).toBeGreaterThan(45);
+    // Un réveil par image montrée, et rien de plus.
+    expect(fired).toBeLessThanOrEqual(shown.length + 2);
+    r.lane.close();
+  });
 });
 
 describe("l'image d'un fichier — seule, hors du mélangeur (`feed` : une tranche sur un écran, ADR D25 étape 4)", () => {

@@ -450,7 +450,10 @@ export function videoLane(
       }
     }
     armed = true;
-    wake.set(delay);
+    // Un minuteur compte en millisecondes ENTIÈRES (WHATWG HTML §8.7, `long
+    // timeout`) : 39,6 sonnait à 39, avant l'échéance, et se reposait à 0,6
+    // — soit 0 — jusqu'à elle.
+    wake.set(Math.ceil(delay));
   }
   const rearm = (): void => {
     armed = false;
