@@ -406,7 +406,8 @@ describe("lecteur — mesure d'intensité (LUFS)", () => {
     await settle();
     expect(tv.loudnessStatus).toBe("failed");
     expect(statuses(bus)).toEqual(["loading", "failed"]);
-    expect(ctx.calls.addModule).toBe(1);
+    // Un seul chargement : le texte, puis l'adresse du fichier.
+    expect(ctx.calls.addModule).toBe(2);
     // Le son, lui, n'a rien perdu.
     expect(bus.of("onSource")).toEqual([[true], [false], [true], [false]]);
   });

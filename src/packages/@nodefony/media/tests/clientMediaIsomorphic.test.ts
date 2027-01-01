@@ -394,7 +394,7 @@ const ZONES: {
     // (Qu'il ne tire pas le lecteur MP4 se mesure : `clientMediaBudgets`.)
     inside: ["web/capture", "format/mp4", "format/core"],
     packages: {
-      "../engine/worklets/loadWorklet": "web/capture/capture.ts",
+      "../../runtime/processor": "web/capture/capture.ts",
       // Les globales du fil audio, vérifiées au chargement du processeur.
       "../engine/worklets/scope": [
         "web/capture/capture.processor.ts",
@@ -442,7 +442,7 @@ const ZONES: {
     // (Qu'il ne tire pas l'écrivain MP4 se mesure : `clientMediaBudgets`.)
     inside: ["web/container", "format/mp4", "format/core", "model"],
     packages: {
-      "../engine/worklets/loadWorklet": "web/container/source.ts",
+      "../../runtime/processor": "web/container/source.ts",
       "../engine/worklets/scope": [
         "web/container/container.processor.ts",
         "web/container/container.worklet.ts",
@@ -563,6 +563,13 @@ const ZONES: {
       "nodefony/client": "web/nodefony/MediaService.ts",
       "../../../../Service": "web/nodefony/MediaService.ts",
       "../../../INodefonyKernel": "web/nodefony/MediaService.ts",
+      // Le chargeur de processeurs, le seul de la lib (#1463).
+      "../../../runtime/processor": [
+        "web/engine/taps/LoudnessTap.ts",
+        "web/engine/taps/PeakBank.ts",
+        "web/engine/taps/VoiceActivityTap.ts",
+      ],
+      "../../runtime/processor": "web/console/dynamics.ts",
     },
   },
 ];

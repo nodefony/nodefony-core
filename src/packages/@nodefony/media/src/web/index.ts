@@ -9,7 +9,6 @@
  * Pas encore de conférence (#1100).
  */
 export { CROSSFADE_TAU_S, rampAt, rampTo } from "./engine/Ramp";
-export { loadWorklet } from "./engine/worklets/loadWorklet";
 export {
   CARRIER_DBFS,
   createAudioSession,

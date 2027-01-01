@@ -13,7 +13,7 @@ import {
   voiceActivityWorkletSource,
 } from "../worklets/voiceActivity.worklet";
 import type { IVoiceActivityMessage } from "../worklets/voiceActivity.worklet";
-import { loadWorklet } from "../worklets/loadWorklet";
+import { addProcessor } from "../../../runtime/processor";
 import type { ITap } from "./Tap";
 
 /** Une détection de parole posée sur un nœud. */
@@ -26,11 +26,10 @@ export interface IVoiceActivityTap extends ITap {
 
 /** Charge le processeur dans ce contexte, une seule fois. */
 export function loadVoiceActivityWorklet(ctx: BaseAudioContext): Promise<void> {
-  return loadWorklet(
+  return addProcessor(
     ctx,
-    VOICE_ACTIVITY_PROCESSOR,
-    voiceActivityWorkletSource,
     () => new URL("../worklets/voiceActivity.processor.ts", import.meta.url),
+    voiceActivityWorkletSource,
   );
 }
 

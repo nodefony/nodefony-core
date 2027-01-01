@@ -242,7 +242,7 @@ de contenu stricte. Marqué `@experimental` : la forme peut changer.
 | Export                                 | Rôle                                                                                                                                                                                             |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `compileWasm(source, options?)`        | compile un module WebAssembly (adresse, réponse, octets), dans la page ou un Worker ; le module se transmet tel quel à un AudioWorklet (`processorOptions`)                                      |
-| `addProcessor(context, url, fallback)` | charge un processeur audio UNE fois par adresse : le FICHIER d'abord, sinon un texte chargé par `blob:`                                                                                          |
+| `addProcessor(context, url, fallback)` | charge un processeur audio UNE fois par adresse : le FICHIER d'abord, sinon un texte chargé par `blob:` ; le seul chargeur de la lib                                                             |
 | `createAudioKernel(source, options)`   | instancie un noyau audio WebAssembly DANS l'AudioWorklet (synchrone, sans chargement) ; `options` : `channels`, `maxFrames` (`IAudioKernelOptions`) → `IAudioKernel`                             |
 | `AUDIO_KERNEL_ABI`                     | la version du contrat entre JavaScript et un noyau                                                                                                                                               |
 | `MediaRuntimeError`                    | le refus, sa cause d'origine dans `cause` ; `reason` (`MediaRuntimeErrorReason`) : `insecure-context`, `unreachable`, `wasm-blocked`, `wasm-invalid`, `kernel-incompatible`, `processor-refused` |
@@ -392,7 +392,6 @@ documentation. La signature est dans le `.d.ts` installé.
 | `LEVELS_PROCESSOR`           | constante | Le nom du processeur des vumètres auprès de l'`AudioWorklet`.                                                                  |
 | `levelsWorkletMain`          | fonction  | Le programme du fil audio pour les crêtes                                                                                      |
 | `levelsWorkletSource`        | fonction  | Le texte du module à charger par `audioWorklet.addModule()`.                                                                   |
-| `loadWorklet`                | fonction  | Charge un module dans ce contexte, une seule fois par `name`.                                                                  |
 | `LOUDNESS_PROCESSOR`         | constante | Le nom du processeur LUFS auprès de l'`AudioWorklet`.                                                                          |
 | `loudnessWorkletMain`        | fonction  | Le programme du fil audio pour les LUFS                                                                                        |
 | `loudnessWorkletSource`      | fonction  | Le texte du module à charger par `audioWorklet.addModule()`.                                                                   |
