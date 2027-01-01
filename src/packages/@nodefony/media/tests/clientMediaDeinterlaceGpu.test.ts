@@ -1679,6 +1679,19 @@ describe.skipIf(lookup.path === null)(
         expect(r.after).toMatchObject({ clock: "rvfc", half: true });
         expect([r.shown, r.uploads, r.reads]).toEqual([50, 50, 50]);
       });
+
+      it("zap d'une source mal annoncée vers une saine : retour à rVFC, un envoi par image et aucune relecture", async () => {
+        const r = await inPage(pageCost, "zap");
+        expect(r.before).toMatchObject({ clock: "pixels", half: true });
+        expect(r.after).toMatchObject({ clock: "rvfc", half: false });
+        expect([r.shown, r.uploads, r.reads]).toEqual([50, 50, 0]);
+      });
+
+      it("zap vers une source elle aussi mal annoncée : les pixels restent l'horloge (contrôle)", async () => {
+        const r = await inPage(pageCost, "zapSilent");
+        expect(r.before.clock).toBe("pixels");
+        expect(r.after.clock).toBe("pixels");
+      });
     });
 
     // Les trois vidéos figées tournent ENSEMBLE dans la page (`concurrent`) : chacune

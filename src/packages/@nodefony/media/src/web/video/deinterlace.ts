@@ -1083,8 +1083,15 @@ export function deinterlace(
   let silent = 0;
   let silentCalls = 0;
   let silentTime = -1;
-  /** rVFC s'est tu en cours de route : on reste sur les pixels. */
+  /** rVFC s'est tu en cours de route : on reste sur les pixels, pour cette source. */
   let mute = false;
+  /**
+   * Nouvelle source alors que rVFC était écarté : on reste sur l'horloge de
+   * repli, et on compte ses annonces ; suivies, il reprend la main.
+   */
+  let recheck = false;
+  let recheckCalls = 0;
+  let recheckPresented = 0;
   /** Mode demi-image, et parité de la trame fraîche des deux dernières images. */
   let halfFrame = false;
   let parityNew: 0 | 1 | null = null;
@@ -1330,6 +1337,24 @@ export function deinterlace(
         lastTime = time;
       }
 
+      if (recheck) {
+        const images = presented - recheckPresented;
+        // Même règle que pour l'écarter : au plus un quart d'images manquées sur 100.
+        if (images >= 100 && rvfcCalls - recheckCalls >= 0.75 * images) {
+          recheck = false;
+          mute = false;
+          blind = false;
+          // L'image courante vient d'être prise par l'horloge de repli.
+          taken = presented;
+          mediaTime = presentedTime;
+          seen = 0;
+          missed = 0;
+        } else if (images >= 100 || images < 0) {
+          recheckCalls = rvfcCalls;
+          recheckPresented = presented;
+        }
+      }
+
       const rate = video.playbackRate > 0 ? video.playbackRate : 1;
       const half = (period * 1000) / 2 / rate;
       if (fresh) {
@@ -1496,6 +1521,9 @@ export function deinterlace(
   const onEmptied = () => {
     sourceWidth = 0;
     sourceHeight = 0;
+    recheck = (mute || blind) && options.clock === undefined;
+    recheckCalls = rvfcCalls;
+    recheckPresented = presented;
   };
   canvas.addEventListener("webglcontextlost", onLost);
   canvas.addEventListener("webglcontextrestored", onRestored);
