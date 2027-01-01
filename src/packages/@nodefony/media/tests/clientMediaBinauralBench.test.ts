@@ -56,6 +56,7 @@ import {
 import { openBenchPage, serve } from "./playerBench";
 import { binauralFiltersAt } from "../src/web/spatial/Binaural";
 import type { IBinauralFilters } from "../src/model/spatial";
+import { renderChannels } from "./offlineRender";
 
 const ON = process.env["NF_BINAURAL_BENCH"] === "1";
 const LISTEN = process.env["NF_BINAURAL_LISTEN"] === "1";
@@ -81,8 +82,7 @@ async function renderNode(
 ): Promise<Float32Array[]> {
   const ctx = new OfflineAudioContext(2, Math.round(seconds * SR), SR);
   buildGraph(ctx as unknown as BaseAudioContext, spec);
-  const b = await ctx.startRendering();
-  return [b.getChannelData(0), b.getChannelData(1)];
+  return renderChannels(ctx);
 }
 
 /** Le glisser d'une voix (−90° → +90° par 2° toutes les 10 ms) et la scène 7.1 tournée de 360° en 2 s. */

@@ -52,7 +52,7 @@ import {
   meterChannels,
 } from "../src/web/spatial/ConsolePlacement";
 import { maxDifference, sine } from "../src/web/testing/signals";
-import { renderScene } from "./offlineRender";
+import { renderChannels, renderScene } from "./offlineRender";
 import type { At } from "./offlineRender";
 import { KU100 } from "../src/web/spatial/ku100";
 import type { IBinauralFilters } from "../src/model/spatial";
@@ -2597,8 +2597,7 @@ async function virtualReference(
       .connect(conv)
       .connect(ctx.destination);
   }
-  const b = await ctx.startRendering();
-  return [b.getChannelData(0), b.getChannelData(1)];
+  return renderChannels(ctx);
 }
 
 describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", () => {

@@ -19,6 +19,7 @@ import {
 } from "../src/web/engine/AudioGraph";
 import { consolePlacement } from "../src/web/spatial/ConsolePlacement";
 import { sine } from "../src/web/testing/signals";
+import { renderChannels } from "./offlineRender";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -63,10 +64,7 @@ async function render(
     ...(stereo ? {} : { layout: "mono" as const }),
   });
   set(c);
-  const out = await ctx.startRendering();
-  return Array.from({ length: out.numberOfChannels }, (_, i) =>
-    out.getChannelData(i),
-  );
+  return renderChannels(ctx);
 }
 
 /** Le sinus d'entrée, en RMS. */

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TRANSITIONS, afvGainAt } from "../src/switcher";
 import type { ISwitcherState } from "../src/switcher";
 import { AFV_POINTS, afvBetween, createAfv } from "../src/web/console/afv";
+import { renderChannels } from "./offlineRender";
 
 const SR = 48_000;
 /** Un multiple du bloc (128) : les instants de suspension tombent juste. */
@@ -34,8 +35,11 @@ function rig(seconds: number) {
     gate as unknown as AudioNode,
     () => base.createGain(),
   );
-  const render = async (): Promise<Float32Array> =>
-    (await ctx.startRendering()).getChannelData(0);
+  const render = async (): Promise<Float32Array> => {
+    const [heard] = await renderChannels(ctx);
+    if (heard === undefined) throw new Error("rendu sans canal");
+    return heard;
+  };
   return { ctx, afv, render };
 }
 

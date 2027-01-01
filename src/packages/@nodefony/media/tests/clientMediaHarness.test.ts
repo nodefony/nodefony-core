@@ -5,6 +5,8 @@
  * résumé du banc ; machine libre, le banc échoue. Aucun Chrome n'est lancé
  * ici : le lancement et le témoin de charge sont remplacés.
  */
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChromeMuteError, launchChrome } from "./headlessChrome";
 import type { IHeadlessChrome, ILaunchDeps } from "./headlessChrome";
@@ -146,5 +148,36 @@ describe("harnais — la ligne de résumé d'un banc", () => {
       warn: false,
       text: "banc : 3 critères de temps réel jugés, machine libre.",
     });
+  });
+});
+
+describe("harnais — les échantillons rendus sous Node sont copiés (#1461)", () => {
+  /** Une lecture de `getChannelData()` faite sur un rendu : sa mémoire peut être déjà rendue. */
+  const READ =
+    /startRendering\(\)\)\s*\.getChannelData|const (\w+) = await \w+\.startRendering\(\)(?:(?!\n\}\n)[^])*?\b\1\.getChannelData\(/;
+  const unsafe = (code: string): boolean =>
+    /^(?:import|\}) .*from "node-web-audio-api"/m.test(code) &&
+    // Le code d'une page Chrome, écrit dans un gabarit, n'est pas concerné.
+    READ.test(code.replaceAll(/`[^`]*`/g, "``"));
+
+  it("aucun test ne lit un rendu par getChannelData()", () => {
+    const found = globSync("**/*.ts", { cwd: import.meta.dirname }).filter(
+      (f) => unsafe(readFileSync(join(import.meta.dirname, f), "utf8")),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("le contrôle mord : les deux formes d'une lecture directe", () => {
+    const head = 'import { OfflineAudioContext } from "node-web-audio-api";\n';
+    expect(
+      unsafe(head + "(await ctx.startRendering()).getChannelData(0);"),
+    ).toBe(true);
+    expect(
+      unsafe(
+        head +
+          "const b = await ctx.startRendering();\nreturn b.getChannelData(0);",
+      ),
+    ).toBe(true);
+    expect(unsafe(head + "buffer.getChannelData(0).set(tone);")).toBe(false);
   });
 });

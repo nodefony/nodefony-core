@@ -1497,8 +1497,8 @@ describe("spatialisation — le rendu binaural (D22)", () => {
     const ctx = new OfflineAudioContext(2, 4410, 44_100);
     const d = createBinauralDecoder(ctx as unknown as BaseAudioContext, KU100);
     d.output.connect(ctx.destination);
-    const b = await ctx.startRendering();
-    expect(b.getChannelData(0).every(Number.isFinite)).toBe(true);
+    const [left] = await renderChannels(ctx);
+    expect(left?.every(Number.isFinite)).toBe(true);
   });
 
   it("un jeu de filtres mal formé est refusé (`SpatialError` `option`), sans repli", () => {
