@@ -170,6 +170,10 @@ VideoFrame(video)` sans `timestamp` : l'image à la position de lecture, WebCode
   Edge) reste à l'application, appelé dans le geste.
 - **Échec en cours de prise** (encodeur, cible pleine) : état `error`, événement `error`, la
   cible est fermée (les fragments déjà écrits se relisent), `stop()` rejette avec l'erreur.
+- **Cible bloquée** : plus de 200 Mo encodés en attente d'écriture : même échec, `FormatError`
+  `limit`. La taille de la prise n'est pas bornée, seul le retard l'est. `fileSystemSink` : si
+  l'écriture en cours n'aboutit jamais, sa fermeture non plus, et le fichier n'apparaît pas.
+  `segmentRecorder` a sa propre file (64 Mio, `maxQueueBytes`, `RecordError` `queue-full`).
 
 ## Autres exports
 

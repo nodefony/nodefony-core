@@ -131,14 +131,14 @@
       "subpath": "@nodefony/media/web/capture",
       "file": "src/packages/@nodefony/media/dist/client/web/capture/index.js",
       "base": "@nodefony/media/format/mp4/mux",
-      "budgetKB": 7.5,
+      "budgetKB": 8,
       "referenceKB": 7.46
     },
     {
       "subpath": "@nodefony/media/web/capture (Worker)",
       "file": "src/packages/@nodefony/media/dist/client/web/capture/encode.worker.js",
       "base": "@nodefony/media/format/mp4/mux",
-      "budgetKB": 3.5,
+      "budgetKB": 4,
       "referenceKB": 3.42
     },
     {

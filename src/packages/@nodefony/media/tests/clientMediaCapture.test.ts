@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FormatError, bytesSource } from "../src/format/core/index";
 import type {
   IAudioTrack,
+  IByteSink,
   ISample,
   ITextTrack,
   IVideoTrack,
@@ -71,6 +72,8 @@ const chunk = (
 const accepts = { audio: new Set(["mp4a.40.2", "opus"]), video: true };
 /** Échec d'encodage à provoquer (`error` de l'encodeur). */
 const breaks = { audio: false };
+/** Octets d'un paquet de son encodé. */
+const weighs = { audio: 4 };
 
 class FakeAudioData {
   readonly timestamp: number;
@@ -141,7 +144,9 @@ class FakeAudioEncoder {
         data.timestamp,
         (data.numberOfFrames * 1e6) / data.sampleRate,
         "key",
-        new Uint8Array([1, 2, 3, this.inputs.length & 0xff]),
+        weighs.audio === 4
+          ? new Uint8Array([1, 2, 3, this.inputs.length & 0xff])
+          : new Uint8Array(weighs.audio),
       ),
       first
         ? {
@@ -607,6 +612,7 @@ beforeEach(() => {
   accepts.audio = new Set(["mp4a.40.2", "opus"]);
   accepts.video = true;
   breaks.audio = false;
+  weighs.audio = 4;
   draws.length = 0;
   FakeWorkletNode.instances.length = 0;
   FakeWorkletNode.quiet = false;
@@ -1657,6 +1663,65 @@ describe("prise MP4 — les cibles", () => {
       reason: "limit",
     });
     expect(capture.state).toBe("error");
+  });
+
+  describe("une cible bloquée, ou lente (#1442)", () => {
+    const MEGABYTE = 1_000_000;
+    /** Les écritures en cours : le test les fait aboutir, ou pas. */
+    const blockable = () => {
+      const held: (() => void)[] = [];
+      const close = vi.fn(() => Promise.resolve());
+      const sink: IByteSink = {
+        write: () => new Promise<void>((resolve) => void held.push(resolve)),
+        close,
+      };
+      return { held, close, sink };
+    };
+    /** `count` paquets de son d'un mégaoctet, à partir du `from`-ième. */
+    const feed = (from: number, count: number): void => {
+      for (let i = from; i < from + count; i++)
+        node().port.deliver(packet(ORIGIN_FRAME + i * 2048));
+    };
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    it("elle ne répond jamais : la prise tient jusqu'à 200 Mo en attente, puis s'arrête (`FormatError` `limit`) ; encodeur et processeur rendus", async () => {
+      weighs.audio = MEGABYTE;
+      const r = rig();
+      const { close, sink } = blockable();
+      const capture = createMp4Capture({ ...r.options, sink });
+      const errors: Error[] = [];
+      capture.on("error", (e) => errors.push(e));
+      await capture.start();
+      feed(0, 195);
+      await settle();
+      expect(capture.state).toBe("recording");
+      feed(195, 10);
+      expect(capture.state).toBe("error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ name: "FormatError", reason: "limit" });
+      await expect(capture.stop()).rejects.toBe(errors[0]);
+      expect(FakeAudioEncoder.instances.map((e) => e.state)).toEqual([
+        "closed",
+      ]);
+      expect(node().port.posted).toContain("end");
+      expect(r.source.to).toEqual([]);
+      expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("lente mais qui avance : jamais arrêtée, même après bien plus de 200 Mo au total", async () => {
+      weighs.audio = MEGABYTE;
+      const r = rig();
+      const { held, sink } = blockable();
+      const capture = createMp4Capture({ ...r.options, sink });
+      await capture.start();
+      for (let round = 0; round < 5; round++) {
+        feed(round * 100, 100);
+        // La cible rattrape son retard avant la suite.
+        for (await settle(); held.length > 0; await settle())
+          for (const resolve of held.splice(0)) resolve();
+      }
+      expect(capture.state).toBe("recording");
+    });
   });
 
   it("`fileSystemSink` : `createWritable`, écrit à la suite ; `writeAt` = `seek` + `write` puis retour à la fin ; `close`", async () => {

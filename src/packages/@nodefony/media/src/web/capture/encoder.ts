@@ -33,7 +33,8 @@ import { Mp4Muxer, textSamples } from "../../format/mp4/mux";
  * - `encoder` : un encodeur a échoué en cours de prise ;
  * - `empty` : rien n'a été reçu (contexte audio suspendu tout du long).
  * Les refus du conteneur et de la cible restent des `FormatError`
- * (`limit` : mémoire pleine, phrase de plus de 2 048 octets).
+ * (`limit` : mémoire pleine, cible bloquée avec 200 Mo en attente, phrase de
+ * plus de 2 048 octets).
  */
 export type CaptureReason =
   "unsupported" | "video" | "origin" | "state" | "encoder" | "empty";
@@ -65,6 +66,12 @@ export const TEXT_SCALE = 1000;
  * la relance (`STALL_MS`) a sa propre règle.
  */
 const MAX_QUEUE = 12;
+/**
+ * Octets encodés qui attendent la cible, au plus (200 Mo) : au-delà, elle est
+ * tenue pour bloquée et la prise s'arrête (`FormatError` `limit`), plutôt que
+ * de remplir la mémoire (240 Mo en 10 min, mesuré).
+ */
+const MAX_WAITING_BYTES = 200_000_000;
 /**
  * L'encodeur vidéo qui n'a RIEN rendu depuis `STALL_MS` alors que sa file
  * déborde est relancé, une fois par `STALL_MS` au plus ; un encodeur lent,
@@ -266,6 +273,9 @@ export function createEncoderCore(
     sample: Omit<ISample, "trackId">;
   }[] = [];
   let chain: Promise<void> = Promise.resolve();
+  /** Les échantillons que la cible n'a pas encore pris, et leurs octets (celui en cours d'écriture compris). */
+  let unwritten: ISample[] = [];
+  let waitingBytes = 0;
   const last = { audio: -Infinity, video: -Infinity, text: 0 };
   // Image.
   let canvas: OffscreenCanvas | null = null;
@@ -337,12 +347,21 @@ export function createEncoderCore(
   const fail = (error: Error): void => {
     if (failed !== null) return;
     failed = error;
+    unwritten = [];
     teardown();
     ended();
     // Avant l'annonce : la page ferme alors le port du processeur, qui
     // tournerait (et posterait ses paquets) jusqu'à la fin du contexte.
     io.endAudio();
     io.fail(error);
+  };
+
+  /** Écrit le plus ancien échantillon en attente ; vidée par un échec, la file n'écrit plus rien. */
+  const writeOldest = async (): Promise<void> => {
+    const oldest = unwritten.shift();
+    if (oldest === undefined) return;
+    await muxer.write(oldest);
+    waitingBytes -= oldest.data.length;
   };
 
   /** Écrit, dans l'ordre d'arrivée, une fois l'en-tête possible. */
@@ -359,12 +378,13 @@ export function createEncoderCore(
       openMuxer();
       return;
     }
-    const trackId = ids[kind];
-    chain = chain
-      .then(() => muxer.write({ ...sample, trackId }))
-      .catch((e: unknown) => {
-        fail(e instanceof Error ? e : new CaptureError("encoder"));
-      });
+    unwritten.push({ ...sample, trackId: ids[kind] });
+    waitingBytes += sample.data.length;
+    if (waitingBytes > MAX_WAITING_BYTES)
+      fail(new FormatError("limit", "mp4", waitingBytes));
+    chain = chain.then(writeOldest).catch((e: unknown) => {
+      fail(e instanceof Error ? e : new CaptureError("encoder"));
+    });
   };
 
   /** L'en-tête s'écrit quand chaque encodeur a dit sa configuration. */
@@ -888,6 +908,7 @@ export function createEncoderCore(
 
     abort() {
       failed ??= new CaptureError("state");
+      unwritten = [];
       teardown();
       ended();
     },
