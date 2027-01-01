@@ -273,7 +273,8 @@ export function createEncoderCore(
   let lastKeyUs = -Infinity;
   /** La description écrite en tête (`avcC`), en texte pour la comparer. */
   let avcc = "";
-  let outputMs = 0;
+  /** Les encodeurs OUVERTS (remplacés qui finissent compris) ; pour l'image, l'instant de la dernière sortie (à défaut, de l'ouverture). */
+  const live = new Map<AudioEncoder | VideoEncoder, number>();
   let restartMs = -Infinity;
   let restarts = 0;
   /** La dernière image donnée était RGB (dessinée) ; `null` : aucune encore. */
@@ -321,9 +322,13 @@ export function createEncoderCore(
     io.stats(stats());
   };
 
+  /** Ferme un encodeur : ce qu'il tient en file est rendu. */
+  const shut = (encoder: AudioEncoder | VideoEncoder): void => {
+    live.delete(encoder);
+    if (encoder.state !== "closed") encoder.close();
+  };
   const teardown = (): void => {
-    for (const encoder of [audioEncoder, videoEncoder])
-      if (encoder !== null && encoder.state !== "closed") encoder.close();
+    live.forEach((_, encoder) => shut(encoder));
     lastImage?.close();
     lastImage = null;
     still = null;
@@ -441,7 +446,6 @@ export function createEncoderCore(
     meta?: EncodedVideoChunkMetadata,
   ): void => {
     const config = meta?.decoderConfig;
-    outputMs = performance.now();
     // Un encodeur relancé doit rendre la description écrite en tête (`avcC`,
     // une fois dans le `moov`) : sinon, la prise s'arrête plutôt que
     // d'écrire des images que la piste ne décrit pas.
@@ -565,6 +569,7 @@ export function createEncoderCore(
   const openVideo = (config: VideoEncoderConfig): void => {
     const encoder: VideoEncoder = new VideoEncoder({
       output: (chunk, meta) => {
+        live.set(encoder, performance.now());
         if (encoder === videoEncoder && draining > 0)
           waiting.push([chunk, meta]);
         else onVideoChunk(chunk, meta);
@@ -574,7 +579,31 @@ export function createEncoderCore(
       },
     });
     encoder.configure(config);
+    live.set(encoder, performance.now());
     videoEncoder = encoder;
+  };
+  /** Cet encodeur n'a rien rendu depuis `STALL_MS`. */
+  const stalled = (encoder: VideoEncoder): boolean =>
+    performance.now() - (live.get(encoder) ?? 0) > STALL_MS;
+  /**
+   * Vide un encodeur, sans attendre sans fin un encodeur bloqué : celui qui
+   * n'a rien rendu depuis `STALL_MS` est fermé (ses images sont comptées
+   * perdues à l'arrêt) ; un encodeur lent, qui rend encore, ne l'est jamais.
+   */
+  const finish = async (encoder: VideoEncoder): Promise<void> => {
+    live.set(encoder, performance.now());
+    const timer = setInterval(() => {
+      if (stalled(encoder)) shut(encoder);
+    }, 1000);
+    try {
+      await encoder.flush();
+    } catch (e) {
+      // Une vraie panne l'a déjà remplacé (`onVideoError`) ; encore le
+      // courant, il vient d'être fermé ici, et le fichier se termine.
+      if (encoder !== videoEncoder) throw e;
+    } finally {
+      clearInterval(timer);
+    }
   };
   /**
    * Une image YUV après une image RGB (le passage direct après un fondu
@@ -593,13 +622,13 @@ export function createEncoderCore(
     openVideo(start.video);
     lastKeyUs = -Infinity;
     const retire = (): void => {
-      if (old.state !== "closed") old.close();
+      shut(old);
       draining--;
       if (draining > 0) return;
       const ready = waiting.splice(0);
       if (failed === null) for (const [c, m] of ready) onVideoChunk(c, m);
     };
-    drained = Promise.all([drained, old.flush().then(retire, retire)]);
+    drained = Promise.all([drained, finish(old).then(retire, retire)]);
   };
   /**
    * Relance l'encodeur vidéo : l'ancien est fermé (ses images en attente
@@ -611,8 +640,8 @@ export function createEncoderCore(
     dropped += videoEncoder.encodeQueueSize;
     // Déjà comptées : pas une seconde fois à l'arrêt.
     sent -= videoEncoder.encodeQueueSize;
-    if (videoEncoder.state !== "closed") videoEncoder.close();
-    restartMs = outputMs = performance.now();
+    shut(videoEncoder);
+    restartMs = performance.now();
     lastKeyUs = -Infinity;
     openVideo(start.video);
     restarts++;
@@ -673,6 +702,7 @@ export function createEncoderCore(
     error: (e) => fail(new CaptureError("encoder", { cause: e })),
   });
   audioEncoder.configure(start.audio);
+  live.set(audioEncoder, 0);
   if (start.video !== null) openVideo(start.video);
 
   return {
@@ -698,11 +728,17 @@ export function createEncoderCore(
         return;
       }
       // L'encodeur qui démarre (aucune sortie encore) n'en saute aucune ;
-      // bloqué (rien rendu depuis `STALL_MS`), il est relancé.
-      if (videoEncoder.encodeQueueSize > maxQueue && videoTrack !== null) {
+      // bloqué (rien rendu depuis `STALL_MS`, au départ compris : sa file,
+      // et les images qu'elle tient ouvertes, grandiraient sans fin), il est
+      // relancé.
+      const stuck = stalled(videoEncoder);
+      if (
+        videoEncoder.encodeQueueSize > maxQueue &&
+        (videoTrack !== null || stuck)
+      ) {
         dropped++;
         frame.close();
-        if (performance.now() - outputMs > STALL_MS) restart();
+        if (stuck) restart();
         tell();
         return;
       }
@@ -816,7 +852,7 @@ export function createEncoderCore(
       });
       try {
         await audioEncoder.flush();
-        await videoEncoder?.flush();
+        if (videoEncoder !== null) await finish(videoEncoder);
         // Les remplacés finissent ; les sorties du dernier, en attente, partent.
         await drained;
       } catch (e) {

@@ -26,10 +26,11 @@ let unpipe: (() => void) | null = null;
 let k = 0;
 let pipeDropped = 0;
 /** Les images sautées par l'envoyeur du canal comptent avec celles du cœur. */
-const withPipe = (stats: IEncoderStats): IEncoderStats =>
-  pipeDropped === 0
-    ? stats
-    : { ...stats, dropped: stats.dropped + pipeDropped, pipe: pipeDropped };
+const withPipe = (stats: IEncoderStats): IEncoderStats => ({
+  ...stats,
+  dropped: stats.dropped + pipeDropped,
+  pipe: pipeDropped,
+});
 let next = 0;
 const waiting = new Map<number, { ok: () => void; ko: (e: Error) => void }>();
 /** Une écriture de la page : rendue quand elle l'a faite (ou refusée). */
