@@ -42,7 +42,8 @@ export interface IMutablePeakBank extends IPeakBank {
   /**
    * `true` : le processeur ne lit ni ne poste plus rien ; `false` : il repart
    * de zéro. Le graphe ne bouge pas : débrancher puis rebrancher les points
-   * ferait sauter des blocs au rendu, donc au son et à une prise en cours.
+   * ferait sauter des blocs aux AUTRES processeurs (le compte de
+   * `currentFrame` y a des trous ; la sortie, elle, n'en montre pas).
    */
   mute(on: boolean): void;
 }
@@ -89,6 +90,14 @@ export async function openPeakBank(
   const blocks: IBlock[] = [];
   let size = 0;
   let muted = false;
+  /** Hors ligne, un contexte suspendu l'est à un instant choisi : ses crêtes se lisent. */
+  const live = !("startRendering" in ctx);
+  /** Plus un bloc n'est rendu : le processeur ne dira pas que le son s'est tu. */
+  const halted = (): boolean => {
+    // `interrupted` (Safari) manque au type du DOM.
+    const state: string = ctx.state;
+    return live && (state === "suspended" || state === "interrupted");
+  };
 
   const tell = (block: IBlock) => {
     // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
@@ -175,6 +184,11 @@ export async function openPeakBank(
       let attached = true;
       return {
         readPeak(out) {
+          // Sinon la dernière crête, et son écrêtage, s'afficheraient sans fin.
+          if (halted()) {
+            block.latest[2 * slot] = 0;
+            block.latest[2 * slot + 1] = 0;
+          }
           out[0] = gainToDb(block.latest[2 * slot] ?? 0);
           out[1] = gainToDb(block.latest[2 * slot + 1] ?? 0);
           block.consumed = true;

@@ -1235,6 +1235,37 @@ describe("PeakBank — les vumètres d'une console sur un processeur", () => {
     expect(Array.from(out)).toEqual([-Infinity, -Infinity]);
   });
 
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : la dernière crête ne reste pas ; à la reprise, rien d'avant ne revient",
+    async (state) => {
+      const { made, context, peaks } = await bank();
+      const reader = peaks.attach(new FakeNode().node);
+      const out = new Float32Array(2);
+      const read = () => {
+        reader.readPeak(out);
+        return Array.from(out);
+      };
+      made[0]?.port.deliver(posted({ 0: 1, 1: 1 }));
+      expect(read()).toEqual([0, 0]);
+      expect(read()).toEqual([0, 0]); // pas de nouvel envoi : la même
+      Object.assign(context, { state });
+      expect(read()).toEqual([-Infinity, -Infinity]);
+      Object.assign(context, { state: "running" });
+      expect(read()).toEqual([-Infinity, -Infinity]);
+      made[0]?.port.deliver(posted({ 0: 1, 1: 0 }));
+      expect(read()).toEqual([0, -Infinity]);
+      // Hors ligne, on suspend pour lire : la crête reste.
+      const offline = new FakeContext();
+      Object.assign(offline, { state, startRendering: () => undefined });
+      const still = (await createPeakBank(offline.ctx)).attach(
+        new FakeNode().node,
+      );
+      made[1]?.port.deliver(posted({ 0: 1, 1: 1 }));
+      still.readPeak(out);
+      expect(Array.from(out)).toEqual([0, 0]);
+    },
+  );
+
   it("tout retiré : le dernier nœud est fermé ; un nouveau point en rouvre un", async () => {
     const { made, peaks } = await bank();
     const from = new FakeNode();
