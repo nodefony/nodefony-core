@@ -63,9 +63,16 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
     case "add":
       mixer?.core.add(m.id, m.watched);
       return;
-    case "preview":
-      post({ t: "previewed", ok: mixer?.preview(m.canvas) ?? false });
+    case "preview": {
+      // Une réponse toujours : la page attend la sienne, dans l'ordre.
+      let ok = false;
+      try {
+        ok = mixer?.preview(m.canvas) ?? false;
+      } finally {
+        post({ t: "previewed", ok });
+      }
       return;
+    }
     case "remove":
       mixer?.core.remove(m.id);
       return;
@@ -73,9 +80,14 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       mixer?.generate(m.id, m.image);
       return;
     case "frame":
-      if (mixer === null) m.frame.close();
-      else mixer.frame(m.id, m.frame, m.at, m.sent, m.when);
-      post({ t: "took", id: m.id });
+      // L'accusé part même si l'image est refusée : deux perdus, et la page
+      // n'envoyait plus rien de cette source.
+      try {
+        if (mixer === null) m.frame.close();
+        else mixer.frame(m.id, m.frame, m.at, m.sent, m.when);
+      } finally {
+        post({ t: "took", id: m.id });
+      }
       return;
     case "want":
       outlets.setPage(m.on, m.repeats, m.joined === true);

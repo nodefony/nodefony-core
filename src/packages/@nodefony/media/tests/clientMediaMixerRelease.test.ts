@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMixerCore } from "../src/web/mixer/core";
 import type { ICoreImage } from "../src/web/mixer/core";
 import { createRenderer } from "../src/web/mixer/gl";
+import type { ToMixer } from "../src/web/mixer/protocol";
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- le type visé est le seul sens de l'appel
 const as = <T>(v: unknown): T => v as T;
@@ -276,5 +277,57 @@ describe("mélangeur — ce que le rendu WebGL rend", () => {
     const canvas = Object.assign(b.canvas(), { style: {} });
     createRenderer(canvas)?.destroy();
     expect(b.count.lost).toBe(0);
+  });
+});
+
+describe("mélangeur — le Worker répond toujours", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("une image refusée par le GPU, un écran PRÊT sans rendu : l'accusé et la réponse partent", async () => {
+    vi.useFakeTimers();
+    const b = countedGl();
+    const sent: string[] = [];
+    let hear: (e: { data: ToMixer }) => void = () => undefined;
+    vi.stubGlobal("self", {
+      addEventListener: (_: string, fn: typeof hear) => {
+        hear = fn;
+      },
+      postMessage: (m: { t: string; ok?: boolean }) =>
+        sent.push(m.ok === undefined ? m.t : `${m.t}:${String(m.ok)}`),
+      close: () => undefined,
+    });
+    await import("../src/web/mixer/mixer.worker");
+    const tell = (data: ToMixer): void => hear({ data });
+    tell({
+      t: "start",
+      canvas: b.canvas(),
+      options: {},
+      webgl1: false,
+      shown: true,
+    });
+    tell({ t: "add", id: "a", watched: false });
+    tell({ t: "add", id: "b", watched: false });
+    b.flags.throws = true;
+    const image = new CountedImage();
+    expect(() =>
+      tell({
+        t: "frame",
+        id: "b",
+        frame: as<VideoFrame>(image),
+        at: 0,
+        sent: 0,
+        when: undefined,
+      }),
+    ).toThrow("envoi refusé");
+    expect(image.closes).toBe(1);
+    expect(sent.at(-1)).toBe("took");
+    b.flags.compiles = false;
+    expect(() => tell({ t: "preview", canvas: b.canvas() })).toThrow("refusé");
+    expect(sent.at(-1)).toBe("previewed:false");
+    tell({ t: "stop" });
   });
 });
