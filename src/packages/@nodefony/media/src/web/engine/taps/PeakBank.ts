@@ -9,7 +9,7 @@
  * 54 fenêtres de 2048 échantillons à chaque image.
  */
 import { gainToDb } from "../../../model/units";
-import { loadWorklet } from "../worklets/loadWorklet";
+import { addProcessor } from "../../../runtime/processor";
 import {
   LEVELS_PROCESSOR,
   levelsWorkletSource,
@@ -93,11 +93,10 @@ export async function openPeakBank(
 ): Promise<IMutablePeakBank> {
   if (typeof AudioWorkletNode === "undefined" || !("audioWorklet" in ctx))
     throw new Error("AudioWorklet indisponible (contexte non sécurisé ?)");
-  await loadWorklet(
+  await addProcessor(
     ctx,
-    LEVELS_PROCESSOR,
-    levelsWorkletSource,
     () => new URL("../worklets/levels.processor.ts", import.meta.url),
+    levelsWorkletSource,
   );
   const blocks: IBlock[] = [];
   let size = 0;

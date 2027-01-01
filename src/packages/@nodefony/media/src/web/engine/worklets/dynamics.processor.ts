@@ -1,4 +1,4 @@
-/** Le compresseur et le limiteur en FICHIER, une entrée du build : voir `loadWorklet`. */
+/** Le compresseur et le limiteur en FICHIER, une entrée du build : voir `addProcessor`. */
 import {
   COMPRESSOR_PROCESSOR,
   LIMITER_PROCESSOR,

@@ -24,7 +24,8 @@ const WEB = fileURLToPath(new URL("../src/web", import.meta.url));
 const PROCESSORS = globSync("**/*.processor.ts", { cwd: WEB }).toSorted();
 const served = (file: string): string => basename(file).replace(/\.ts$/, ".js");
 /** Ce que la construction d'un paquet doit faire : désigner le fichier bâti. */
-const FILE_URL = /new URL\(\s*"[^"]*?([\w]+\.processor)\.ts"/g;
+// (Entre accents graves, c'est l'exemple d'un commentaire.)
+const FILE_URL = /(?<!`)new URL\(\s*"[^"]*?([\w]+\.processor)\.ts"/g;
 const rewritten = new Set<string>();
 const toBuilt: RolldownPlugin = {
   name: "processeurs-batis",
@@ -61,6 +62,7 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
     const lib = await rolldown({
       input: {
         web: join(WEB, "index.ts"),
+        runtime: join(WEB, "../runtime/index.ts"),
         capture: join(WEB, "capture/index.ts"),
         container: join(WEB, "container/index.ts"),
       },
@@ -108,7 +110,7 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
     // Aucun appel de la lib n'oublie le sien.
     for (const f of globSync("**/*.ts", { cwd: WEB })) {
       const code = readFileSync(join(WEB, f), "utf8");
-      if (/await loadWorklet\(|return loadWorklet\(/.test(code))
+      if (/(?:await|return) addProcessor\(/.test(code))
         expect(code, f).toMatch(/\.processor\.ts", import\.meta\.url/);
     }
   });
@@ -116,9 +118,9 @@ describe.runIf(runnable)("processeurs en fichier, CSP sans blob:", () => {
   it("témoin : sous cette CSP, le texte en blob: est refusé", async () => {
     expect(
       await chrome.evaluate(`(async () => {
-        const { loadWorklet } = await import("/web.js");
+        const { addProcessor } = await import("/runtime.js");
         const ctx = new OfflineAudioContext(1, 128, 48000);
-        return loadWorklet(ctx, "x", () => "").then(() => "chargé", () => "refusé");
+        return addProcessor(ctx, "/absent.processor.js", () => "").then(() => "chargé", () => "refusé");
       })()`),
     ).toBe("refusé");
   });

@@ -12,7 +12,7 @@ import type {
   ILoudnessMessage,
   ILoudnessProcessorOptions,
 } from "../worklets/loudness.worklet";
-import { loadWorklet } from "../worklets/loadWorklet";
+import { addProcessor } from "../../../runtime/processor";
 import type { ITap } from "./Tap";
 
 /** Une mesure d'intensité (LUFS) posée sur un nœud. */
@@ -29,11 +29,10 @@ export interface ILoudnessTap extends ITap {
 
 /** Charge le processeur dans ce contexte, une seule fois. */
 export function loadLoudnessWorklet(ctx: BaseAudioContext): Promise<void> {
-  return loadWorklet(
+  return addProcessor(
     ctx,
-    LOUDNESS_PROCESSOR,
-    loudnessWorkletSource,
     () => new URL("../worklets/loudness.processor.ts", import.meta.url),
+    loudnessWorkletSource,
   );
 }
 

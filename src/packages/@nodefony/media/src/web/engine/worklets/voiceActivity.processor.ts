@@ -1,4 +1,4 @@
-/** Le détecteur de parole en FICHIER, une entrée du build : voir `loadWorklet`. */
+/** Le détecteur de parole en FICHIER, une entrée du build : voir `addProcessor`. */
 import { voiceActivityKernel } from "../../../model/voiceActivity";
 import {
   VOICE_ACTIVITY_PROCESSOR,

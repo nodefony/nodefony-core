@@ -33,7 +33,7 @@ import type {
 import { Mp4Demuxer } from "../../format/mp4/demux";
 import type { ChannelLayout } from "../../model/types";
 import { RAMP_TAU_S } from "../../model/units";
-import { loadWorklet } from "../engine/worklets/loadWorklet";
+import { addProcessor } from "../../runtime/processor";
 import { blobByteSource } from "./bytes";
 import { graphTimeAt } from "../engine/clock";
 import type { IContainerVideo, IVideoDecoderConfig, IVideoLane } from "./video";
@@ -656,11 +656,10 @@ export async function openContainerSource(
   try {
     const early = failed();
     if (early !== null) throw early;
-    await loadWorklet(
+    await addProcessor(
       ctx,
-      CONTAINER_PROCESSOR,
-      containerWorkletSource,
       () => new URL("./container.processor.ts", import.meta.url),
+      containerWorkletSource,
     );
   } catch (e) {
     fail(new ContainerSourceError("unsupported", { cause: e }));

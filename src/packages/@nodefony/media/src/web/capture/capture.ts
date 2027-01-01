@@ -25,7 +25,7 @@ import type {
   ISegmentSink,
 } from "../../format/core/types";
 import { textSamples } from "../../format/mp4/mux";
-import { loadWorklet } from "../engine/worklets/loadWorklet";
+import { addProcessor } from "../../runtime/processor";
 import { graphTimeAt, resampleClock } from "../engine/clock";
 import { mediaInstant } from "../engine/frames";
 import type { IFrameFeed } from "../engine/frames";
@@ -1106,11 +1106,10 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           rewind: !("segment" in target) && target.writeAt !== undefined,
           text: options.text ?? null,
         };
-        await loadWorklet(
+        await addProcessor(
           ctx,
-          CAPTURE_PROCESSOR,
-          captureWorkletSource,
           () => new URL("./capture.processor.ts", import.meta.url),
+          captureWorkletSource,
         );
         // Le Worker d'abord ; sur place s'il ne démarre pas.
         engine =
