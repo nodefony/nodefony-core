@@ -1636,4 +1636,44 @@ describe("spatialisation — le rendu binaural (D22), relecture de Fable", () =>
       expect(points).toBeLessThan(0.1);
     }
   });
+
+  it("un jeu rééchantillonné : le noyau se calcule une fois par point, pas par filtre ; la formule, au bit près", () => {
+    const rate = 44_100;
+    // Un jeu neuf : le cache est par objet.
+    const fresh: IBinauralFilters = { ...KU100 };
+    const sin = vi.spyOn(Math, "sin");
+    let at: IBinauralFilters;
+    let calls: number;
+    try {
+      at = binauralFiltersAt(fresh, rate);
+      calls = sin.mock.calls.length;
+    } finally {
+      sin.mockRestore();
+    }
+    const r = KU100.sampleRate / rate;
+    const rho = 1 / r;
+    const half = 16 / rho;
+    const length = at.left[0]?.length ?? 0;
+    // Un sinus par point du noyau ; 32 fois plus quand chaque filtre refaisait le sien.
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(length * (2 * half + 1));
+    for (const ear of ["left", "right"] as const)
+      KU100[ear].forEach((h, f) => {
+        const want = new Float32Array(length);
+        for (let j = 0; j < length; j++) {
+          const t = j * r;
+          let s = 0;
+          const hi = Math.min(h.length - 1, Math.floor(t + half));
+          for (let k = Math.max(0, Math.ceil(t - half)); k <= hi; k++) {
+            const x = Math.PI * rho * (t - k);
+            s +=
+              (h[k] ?? 0) *
+              (x === 0 ? 1 : Math.sin(x) / x) *
+              (0.5 + 0.5 * Math.cos((Math.PI * (t - k)) / half));
+          }
+          want[j] = s * rho * r;
+        }
+        expect(at[ear][f]).toEqual(want);
+      });
+  });
 });

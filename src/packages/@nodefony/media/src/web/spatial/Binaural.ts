@@ -89,30 +89,46 @@ function checked(f: IBinauralFilters): number {
 }
 
 /**
- * Un filtre d'une fréquence à une autre, par interpolation à bande limitée :
- * sinc coupé sous la moitié de la plus basse des deux fréquences, fenêtre de
- * Hann sur ±{@link HALF} échantillons à cette fréquence. Le gain est gardé :
- * `h'[j] = r·ρ·Σ h[k]·sinc(ρ(j·r − k))`, `r` le pas en échantillons
- * d'origine, `ρ = min(1, 1/r)`.
+ * Des filtres de même longueur d'une fréquence à une autre, par interpolation
+ * à bande limitée : sinc coupé sous la moitié de la plus basse des deux
+ * fréquences, fenêtre de Hann sur ±{@link HALF} échantillons à cette
+ * fréquence. Le gain est gardé : `h'[j] = r·ρ·Σ h[k]·sinc(ρ(j·r − k))`, `r`
+ * le pas en échantillons d'origine, `ρ = min(1, 1/r)`.
+ *
+ * Le noyau ne dépend que de `j` et de `k` : calculé une fois par point, il
+ * sert à tous les filtres. Ses deux facteurs restent séparés, pour garder
+ * l'ordre des produits, donc chaque échantillon au bit près.
  */
-function resample(h: Float32Array, from: number, to: number): Float32Array {
+function resample(
+  filters: readonly Float32Array[],
+  taps: number,
+  from: number,
+  to: number,
+): Float32Array[] {
   const r = from / to;
   const rho = Math.min(1, 1 / r);
   const half = HALF / rho;
-  const out = new Float32Array(Math.ceil(h.length / r));
-  for (let j = 0; j < out.length; j++) {
+  const length = Math.ceil(taps / r);
+  const out = filters.map(() => new Float32Array(length));
+  const sinc = new Float64Array(Math.floor(2 * half) + 2);
+  const hann = new Float64Array(sinc.length);
+  for (let j = 0; j < length; j++) {
     const t = j * r;
-    let s = 0;
-    const hi = Math.min(h.length - 1, Math.floor(t + half));
-    for (let k = Math.max(0, Math.ceil(t - half)); k <= hi; k++) {
-      const u = t - k;
+    const lo = Math.max(0, Math.ceil(t - half));
+    const n = Math.min(taps - 1, Math.floor(t + half)) - lo + 1;
+    for (let i = 0; i < n; i++) {
+      const u = t - (lo + i);
       const x = Math.PI * rho * u;
-      s +=
-        (h[k] ?? 0) *
-        (x === 0 ? 1 : Math.sin(x) / x) *
-        (0.5 + 0.5 * Math.cos((Math.PI * u) / half));
+      sinc[i] = x === 0 ? 1 : Math.sin(x) / x;
+      hann[i] = 0.5 + 0.5 * Math.cos((Math.PI * u) / half);
     }
-    out[j] = s * rho * r;
+    for (let f = 0; f < filters.length; f++) {
+      const h = filters[f] ?? NONE;
+      let s = 0;
+      for (let i = 0; i < n; i++)
+        s += (h[lo + i] ?? 0) * (sinc[i] ?? 0) * (hann[i] ?? 0);
+      (out[f] ?? NONE)[j] = s * rho * r;
+    }
   }
   return out;
 }
@@ -138,13 +154,19 @@ function filtersAt(filters: IBinauralFilters, rate: number): IBinauralFilters {
     resampled.set(filters, (byRate = new Map<number, IBinauralFilters>()));
   let at = byRate.get(rate);
   if (at === undefined) {
-    const to = (h: Float32Array): Float32Array =>
-      resample(h, filters.sampleRate, rate);
+    const taps = filters.left[0]?.length ?? 0;
+    const count = filters.left.length;
+    const all = resample(
+      [...filters.left, ...filters.right],
+      taps,
+      filters.sampleRate,
+      rate,
+    );
     at = {
       order: filters.order,
       sampleRate: rate,
-      left: filters.left.map(to),
-      right: filters.right.map(to),
+      left: all.slice(0, count),
+      right: all.slice(count),
     };
     byRate.set(rate, at);
   }
