@@ -35,6 +35,7 @@ import {
   firstPriority,
   linksInSection,
   modifiedOf,
+  sessionLogArgs,
   stateWrittenAt,
   newlyDone,
   uncitedWork,
@@ -226,7 +227,11 @@ if (!stateFile) {
   );
   // ── 3. Garde-fou `_state` ↔ commits, CALCULÉ.
   if (since) {
-    const commits = git("log", `--since=${since}`, "--format=%h%x09%s")
+    const commits = git(
+      "log",
+      ...sessionLogArgs(since, () => null).args,
+      "--format=%h%x09%s",
+    )
       .out.split("\n")
       .filter(Boolean)
       .map((l) => {

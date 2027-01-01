@@ -230,15 +230,20 @@ export function stateWrittenAt({ committedAt, modified, mtime }) {
  * seul motif d'un hash nu, `abc1234^` partait en `--since=abc1234^` — un filtre
  * de DATE que git lit n'importe comment : tout l'historique.
  *
+ * Seule la ligne PRINCIPALE compte (`--first-parent`) : une branche fusionnée
+ * vaut son commit de fusion. Sans cela, l'import d'un historique étranger (#1258)
+ * plaçait le début de session sur un commit sans ancêtre commun, et tout le
+ * dépôt passait pour ajouté par la session.
+ *
  * @param {string | null} since - révision ou date du début de session.
  * @param {(rev: string) => string | null} resolve - hash d'une révision, ou `null`.
  * @returns les arguments, et `anchored: false` quand aucune ancre n'existe.
  */
 export function sessionLogArgs(since, resolve) {
-  if (!since) return { args: ["-20"], anchored: false };
+  if (!since) return { args: ["--first-parent", "-20"], anchored: false };
   const sha = resolve(since);
   return {
-    args: sha ? [`${sha}..HEAD`] : [`--since=${since}`],
+    args: ["--first-parent", sha ? `${sha}..HEAD` : `--since=${since}`],
     anchored: true,
   };
 }

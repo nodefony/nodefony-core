@@ -143,7 +143,7 @@ function prepare() {
 
   // Tickets cités par les commits de la session, et leur état.
   // Le corps compte autant que le sujet : `Refs #466` s'écrit en pied de message.
-  const messages = range ? git("log", range, "--format=%B").out : "";
+  const messages = range ? git("log", ...logArgs, "--format=%B").out : "";
   const cited = mentionedTickets(messages);
   const online = sh("gh", ["api", "rate_limit", "--jq", ".rate.remaining"], {
     timeout: 10_000,
