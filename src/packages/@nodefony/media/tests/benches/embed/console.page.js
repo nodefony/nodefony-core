@@ -7,6 +7,7 @@
  * Les échantillons sont lus tels que le navigateur les livre
  * (MediaStreamTrackProcessor), sans passer par un AudioContext.
  */
+/* oxlint-disable no-undef -- une page de navigateur : ses globaux sont les siens */
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const epoch = () => performance.timeOrigin + performance.now();
 const dB = (a) => (a > 0 ? Math.round(200 * Math.log10(a)) / 10 : -Infinity);

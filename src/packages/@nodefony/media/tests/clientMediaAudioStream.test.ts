@@ -9,10 +9,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  AudioStreamDemuxer,
-  audioFrame,
-} from "../src/format/audioStream";
+import { AudioStreamDemuxer, audioFrame } from "../src/format/audioStream";
 import type { ISample } from "../src/format/core/types";
 import { FFMPEG, ffprobePackets } from "./fixtures/ffprobe";
 

@@ -15,7 +15,7 @@
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
 | Décor de banc | 76 |
-| Runtime produit | 103 |
+| Runtime produit | 104 |
 
 ## Décor de banc
 
@@ -245,7 +245,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (103)
+## Runtime produit (104)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -304,6 +304,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_BROWSER_WAIT_MS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/actions.mjs:50` |
 | `NF_BROWSER_WHOAMI` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:156` |
 | `NF_BROWSER_WIDTHS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:1195` |
+| `NF_CHROME_REQUIRED` | `src/packages/@nodefony/media/vitest.config.ts:34` |
 | `NF_CLUSTER` | `src/nodefony/src/service/cluster/clusterMaster.ts:56` |
 | `NF_CLUSTER_PROBE` | `src/nodefony/src/service/cluster/clusterMaster.ts:66` |
 | `NF_DATABASE_URL` | `src/nodefony/src/tests/CliIntegration.test.ts:2999` |

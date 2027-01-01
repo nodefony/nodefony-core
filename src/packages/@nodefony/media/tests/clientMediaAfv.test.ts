@@ -11,11 +11,7 @@ import { OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TRANSITIONS, afvGainAt } from "../src/switcher";
 import type { ISwitcherState } from "../src/switcher";
-import {
-  AFV_POINTS,
-  afvBetween,
-  createAfv,
-} from "../src/web/console/afv";
+import { AFV_POINTS, afvBetween, createAfv } from "../src/web/console/afv";
 
 const SR = 48_000;
 /** Un multiple du bloc (128) : les instants de suspension tombent juste. */

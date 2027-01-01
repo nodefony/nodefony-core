@@ -86,12 +86,7 @@ import {
   composeMedia,
 } from "../src/web/nodefony/MediaService";
 import { createPlayerAudio } from "../src/web/console/PlayerAudio";
-import {
-  concat,
-  maxStep,
-  noise,
-  sine,
-} from "../src/web/testing/signals";
+import { concat, maxStep, noise, sine } from "../src/web/testing/signals";
 import { LIFE_MS } from "./patience";
 
 // Ce fichier est du CALCUL (modèle, noyaux des worklets, bruits de 2^19

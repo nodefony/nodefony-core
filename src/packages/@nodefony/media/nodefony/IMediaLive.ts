@@ -1,5 +1,5 @@
 /** Le contrat du service du direct ({@link MediaLiveService}). */
-import type { HlsQuery, IHlsReply, ILiveSource } from "../server/index";
+import type { HlsQuery, IHlsReply, ILiveSource } from "@nodefony/media/server";
 import type { IMediaLiveConfig } from "./config";
 
 /** Comment un lancement a fini. */

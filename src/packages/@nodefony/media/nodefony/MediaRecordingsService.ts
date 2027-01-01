@@ -7,13 +7,13 @@
  */
 import { Service, injectable, parseModuleConfig } from "nodefony";
 import type { Module } from "nodefony";
-import { createHlsAssistant } from "../server/index";
+import { createHlsAssistant } from "@nodefony/media/server";
 import type {
   HlsQuery,
   IHlsAssistant,
   IHlsAssistantOptions,
   IHlsReply,
-} from "../server/index";
+} from "@nodefony/media/server";
 import { mediaRecordingsConfigSchema } from "./config";
 import type { IMediaRecordingsConfig } from "./config";
 import type { IMediaRecordings } from "./IMediaRecordings";

@@ -22,7 +22,6 @@ export function timings(size = 200): ITimings {
       if (count === 0) return null;
       // `Float64Array.prototype.sort` trie en nombres (pas en chaînes) ; sur une
       // copie (`toSorted` est ES2023, hors de la lib du paquet).
-      // oxlint-disable-next-line unicorn/no-array-sort -- copie triée, ES2022
       const sorted = ring.slice(0, count).sort();
       return Math.round((sorted[count >> 1] ?? 0) * 100) / 100;
     },

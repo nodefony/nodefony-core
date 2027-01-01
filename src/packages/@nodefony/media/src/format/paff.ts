@@ -243,7 +243,6 @@ export function isFieldPair(
 
 const median = (values: readonly number[]): number =>
   // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
-  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
   [...values].sort((x, y) => x - y)[values.length >> 1] ?? 0;
 
 /**

@@ -13,10 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  FormatError,
-  WINDOW_BYTES,
-} from "../../src/format/core/index";
+import { FormatError, WINDOW_BYTES } from "../../src/format/core/index";
 import type {
   IByteSink,
   IByteSource,

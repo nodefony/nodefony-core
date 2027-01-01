@@ -19,14 +19,14 @@
  */
 import { Service, injectable, parseModuleConfig } from "nodefony";
 import type { Module } from "nodefony";
-import { countSegments, nextSequence } from "../format/index";
-import { LIVE_ENTRY, createHlsLiveRelay } from "../server/index";
+import { countSegments, nextSequence } from "@nodefony/media/format";
+import { LIVE_ENTRY, createHlsLiveRelay } from "@nodefony/media/server";
 import type {
   HlsQuery,
   IHlsLiveRelay,
   IHlsReply,
   ILiveSource,
-} from "../server/index";
+} from "@nodefony/media/server";
 import { mediaLiveConfigSchema } from "./config";
 import type { IMediaLiveConfig } from "./config";
 import type {

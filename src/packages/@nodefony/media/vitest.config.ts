@@ -18,6 +18,25 @@ import { tmpGuard } from "../../../../scripts/test/vitest/tmp-guard.ts";
  * pas seul. Sans cette exclusion, `npm test` du module frappe un serveur absent
  * et échoue — chaque gabarit étant pourtant juste isolément.
  */
+const NEVER = ["**/node_modules/**", "**/dist/**", "tests/**/*.e2e.test.ts"];
+const BENCHES = [
+  "tests/**/*Chrome.test.ts",
+  "tests/**/*Gpu.test.ts",
+  "tests/clientMediaBinauralBench.test.ts",
+];
+
+/**
+ * En CI, les bancs Chrome ne se jouent que sur demande (`NF_CHROME_REQUIRED=1`) :
+ * seize minutes, et des mesures en temps réel que les autres suites de la passe
+ * fausseraient. Demander `--project bench` sans la variable y échoue, en le disant.
+ */
+const WITH_BENCHES =
+  process.env["CI"] === undefined || process.env["NF_CHROME_REQUIRED"] === "1";
+if (!WITH_BENCHES)
+  console.warn(
+    "média : bancs Chrome NON joués (CI sans NF_CHROME_REQUIRED=1) — tests/README.md",
+  );
+
 export default defineConfig({
   test: {
     // Socle du dépôt du framework : dossier temporaire propre à la passe, contrôlé
@@ -25,8 +44,40 @@ export default defineConfig({
     // et cache de transformation hors de la forge.
     globalSetup: tmpGuard(),
     ...transformCache,
-    include: ["tests/**/*.test.ts"],
-    exclude: ["**/node_modules/**", "**/dist/**", "tests/**/*.e2e.test.ts"],
+    // `unit` et `dom` d'abord ; `bench` pilote un vrai Chrome, UN fichier à la
+    // fois : lancés ensemble, les bancs temps réel se gênent et ne jugent rien.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["tests/**/*.test.ts"],
+          exclude: [...NEVER, ...BENCHES, "tests/**/*.dom.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          include: ["tests/**/*.dom.test.ts"],
+          exclude: NEVER,
+        },
+      },
+      ...(WITH_BENCHES
+        ? [
+            {
+              extends: true as const,
+              test: {
+                name: "bench",
+                include: BENCHES,
+                exclude: NEVER,
+                fileParallelism: false,
+              },
+            },
+          ]
+        : []),
+    ],
   },
   oxc: {
     decorator: { legacy: true, emitDecoratorMetadata: false },

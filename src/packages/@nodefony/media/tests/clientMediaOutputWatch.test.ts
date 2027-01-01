@@ -11,10 +11,7 @@ import {
   OUTPUT_HOLD_MS,
   watchOutputs,
 } from "../src/web/engine/AudioOutputs";
-import type {
-  IDeviceInfo,
-  IOutputFault,
-} from "../src/web/engine/AudioOutputs";
+import type { IDeviceInfo, IOutputFault } from "../src/web/engine/AudioOutputs";
 import { createAudioSession } from "../src/web/engine/AudioSession";
 
 class Emitter {

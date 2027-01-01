@@ -99,7 +99,6 @@ export class Director {
     const speakers = [...this.#talking]
       .filter(([, since]) => now - since >= this.#speakS)
       // ES2022 (lib du paquet) : pas de `toSorted`.
-      // oxlint-disable-next-line unicorn/no-array-sort -- copie triée, ES2022
       .sort((a, b) => a[1] - b[1])
       .map(([id]) => id);
     const decision = (

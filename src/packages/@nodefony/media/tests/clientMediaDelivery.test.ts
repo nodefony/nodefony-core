@@ -4,10 +4,7 @@
  * autant de fermetures que d'ouvertures, quoi qu'il arrive et quand.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  deliveryBackoff,
-  openDelivery,
-} from "../src/web/engine/delivery";
+import { deliveryBackoff, openDelivery } from "../src/web/engine/delivery";
 import type {
   DeliveryState,
   IDeliveryDriver,

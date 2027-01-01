@@ -203,8 +203,8 @@ source: "docs/skills/index.md"
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
     "meta": "🟢 conforme v1.4.0" },
   { "icon": "🔧", "title": "media", "href": "nodefony-media.md",
-    "desc": "Charge un Web Worker, un AudioWorklet ou un module WebAssembly dans une application Nodefony par `@nodefony/media` (expérimental) : `compileWasm`, `addProcessor`, `createAudioKernel`, options `blobMedia` et `wasm`, codes d'erreur.",
-    "meta": "🟢 conforme v1.0.0" }
+    "desc": "Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par `@nodefony/media` plutôt qu'hls.js, un AudioContext, un relais HLS ou un MP4 écrits à la main.",
+    "meta": "🟢 conforme v1.0.0 · ⚙️ 9 scripts · 📎 13 réf" }
 ]
 ```
 
@@ -249,12 +249,12 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
 | [`nodefony-client`](nodefony-client.md) | 1.4.0 | 375 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 549 | 2 | 1 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 550 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 369 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 159 | 0 | 0 | ✅ |
-| [`nodefony-media`](nodefony-media.md) | 1.0.0 | 58 | 0 | 0 | ✅ |
+| [`nodefony-media`](nodefony-media.md) | 1.0.0 | 348 | 13 | 9 | ✅ |
 
 ## 🔗 Pour aller plus loin
 

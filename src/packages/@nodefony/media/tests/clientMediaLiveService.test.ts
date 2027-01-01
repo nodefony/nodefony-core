@@ -6,10 +6,7 @@
 import { createTestModule } from "nodefony/testing";
 import { describe, expect, it, vi } from "vitest";
 import { Injector } from "nodefony";
-import {
-  MediaLiveService,
-  MediaRecordingsService,
-} from "../nodefony";
+import { MediaLiveService, MediaRecordingsService } from "../nodefony";
 import type {
   IMediaClock,
   IMediaLiveGroup,

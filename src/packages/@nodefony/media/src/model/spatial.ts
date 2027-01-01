@@ -199,7 +199,6 @@ export function rendersHeight(
   const az = all
     .filter(isPlaneSpeaker)
     .map((s) => normalizeAzimuth(s.azimuth))
-    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, le paquet compile en ES2022 ; le tableau vient de `map`.
     .sort((a, b) => a - b);
   if (az.length < 3) return false;
   for (let i = 0; i < az.length; i++) {
@@ -488,7 +487,6 @@ function ring(speakers: readonly ISpeaker[]): ISpeaker[] {
     .map((s) => Object.assign({}, s, { azimuth: normalizeAzimuth(s.azimuth) }));
   // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
   // à cette fonction, trié en place.
-  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
   return placed.sort((a, b) => a.azimuth - b.azimuth);
 }
 
@@ -658,7 +656,6 @@ export function frontPair(
     });
     // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
     // à cette fonction, trié en place.
-    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
     return candidates.sort(
       (a, b) =>
         Math.abs(normalizeAzimuth(a.azimuth) - 30 * side) -

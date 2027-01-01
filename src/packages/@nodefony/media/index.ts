@@ -1,10 +1,12 @@
-import { Kernel, Module } from "nodefony";
+import { Kernel, Module, services } from "nodefony";
 import type { IFirewallGate } from "@nodefony/http";
 import config, { type IMediaConfigInput } from "./nodefony/config/config";
 import {
   defineMediaConfig,
   mediaConfigJsonSchema,
 } from "./nodefony/config/defineModuleConfig";
+
+import { MediaLiveService, MediaRecordingsService } from "./nodefony/index";
 
 /**
  * @nodefony/media — le média du navigateur (console audio, sources, lecteur,
@@ -40,6 +42,7 @@ const CSP_CONTRIBUTOR = "media";
  * version mineure de la série 10, toujours annoncé au changelog — politique de
  * compatibilité, § « Surfaces expérimentales ».
  */
+@services([MediaLiveService, MediaRecordingsService])
 class MediaModule extends Module {
   constructor(kernel: Kernel) {
     super("media", kernel, import.meta.url, config);
@@ -100,3 +103,29 @@ export default MediaModule;
 // entrer l'augmentation dans son programme : `use("@nodefony/media", { … })`
 // accepterait alors n'importe quelle clé, que Zod retirerait en silence au boot.
 export type { IMediaConfigInput } from "./nodefony/config/config";
+
+// Les deux services et leurs contrats, un par un.
+export {
+  MediaLiveService,
+  MediaRecordingsService,
+  mediaLiveConfigSchema,
+  mediaRecordingsConfigSchema,
+} from "./nodefony/index";
+export type {
+  IMediaClock,
+  IMediaLive,
+  IMediaLiveConfig,
+  IMediaLiveEnd,
+  IMediaLiveGroup,
+  IMediaLiveOpenOptions,
+  IMediaLiveOpening,
+  IMediaLiveProcess,
+  IMediaLiveProducer,
+  IMediaLiveProgress,
+  IMediaLiveRun,
+  IMediaLiveStatus,
+  IMediaRecordings,
+  IMediaRecordingsConfig,
+  MediaLiveClosing,
+  MediaLiveEvent,
+} from "./nodefony/index";

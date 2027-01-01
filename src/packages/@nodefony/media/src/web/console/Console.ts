@@ -1418,7 +1418,6 @@ export function createConsole(
     };
     const signature = JSON.stringify(envelope);
     // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
-    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
     const by = [...new Set(spec.by)].sort();
     const key = by.join(",");
     const known = duckers.get(key);

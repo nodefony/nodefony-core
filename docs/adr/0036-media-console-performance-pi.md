@@ -406,7 +406,7 @@ La spec ne change pas : rien n'est retiré, aucune scène n'est allégée. C'est
 | ------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
 | TV du kiosque (une ou deux sources, dialogue, nuit, LUFS, vumètres) | **Pi 3 B+**                      | Mesuré : fil audio à 16 %, rapport 1,000 ; 0 puis 9 coupures (0,4 s) en 2 × 30 s, à élucider |
 | Console multipiste (11 pistes, démonstration)                       | Ordinateur ou tablette récents   | Tient sur le Mac                                                                             |
-| Conférence, plateau, podcast (N invités WebRTC, mix-minus)          | La machine de chaque participant | Conçu (`0034-media-contrat.md`)                                                                   |
+| Conférence, plateau, podcast (N invités WebRTC, mix-minus)          | La machine de chaque participant | Conçu (`0034-media-contrat.md`)                                                              |
 
 Pourquoi :
 

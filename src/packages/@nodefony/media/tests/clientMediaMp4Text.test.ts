@@ -20,11 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { FormatError, bytesSource } from "../src/format/core/index";
-import type {
-  ISample,
-  ITextCue,
-  ITextTrack,
-} from "../src/format/core/index";
+import type { ISample, ITextCue, ITextTrack } from "../src/format/core/index";
 import { Mp4Demuxer, readTextSample } from "../src/format/mp4/demux";
 import { textSamples } from "../src/format/mp4/mux";
 import { concat } from "./fixtures/bitstream";

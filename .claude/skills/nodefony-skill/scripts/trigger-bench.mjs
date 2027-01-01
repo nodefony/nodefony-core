@@ -198,6 +198,42 @@ const CASES = [
     "nodefony-troubleshoot",
     "package",
   ],
+  // Le média : un SYMPTÔME (« pas de son ») ou un objet (« un lecteur HLS »),
+  // jamais le nom d'une façade que l'utilisateur ne connaît pas encore.
+  ["je n'ai pas de son sur ma vidéo", "nodefony-media", "package"],
+  ["ajoute un vumètre et le LUFS au lecteur", "nodefony-media", "package"],
+  [
+    "mets un lecteur HLS avec choix de la langue et sous-titres",
+    "nodefony-media",
+    "package",
+  ],
+  [
+    "sers ce direct en HLS et compte les spectateurs",
+    "nodefony-media",
+    "package",
+  ],
+  [
+    "la vidéo se lit dans Safari mais pas dans Chrome",
+    "nodefony-media",
+    "package",
+  ],
+  [
+    "enregistre une prise MP4 de la console avec l'image",
+    "nodefony-media",
+    "package",
+  ],
+  [
+    "envoie l'antenne en plein écran sur le second écran, avec un multiview",
+    "nodefony-media",
+    "package",
+  ],
+  ["reçois la télévision d'une box en RTSP", "nodefony-media", "package"],
+  [
+    "une console de mixage avec un mix-minus pour l'invité",
+    "nodefony-media",
+    "package",
+  ],
+  ["lis les pistes de ce conteneur MP4", "nodefony-media", "package"],
   // La montée de version : le MOMENT (une version est sortie), jamais la
   // commande — qui la connaît n'a pas besoin du skill pour la taper.
   ["mettre à jour nodefony", "nodefony-upgrade", "package"],
@@ -384,6 +420,9 @@ const NEGATIVE_CASES = [
   ],
   ["ma route répond 404", "nodefony-security-review", "package"],
   ["ajoute une page de connexion", "nodefony-security-review", "package"],
+  ["un canal temps réel pour le chat", "nodefony-media", "package"],
+  ["conteneur Docker de l'application", "nodefony-media", "package"],
+  ["envoyer des octets audio sur la socket", "nodefony-media", "package"],
 ];
 
 /**

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  hlsRenditionOf,
-  hlsVariantOf,
-} from "../src/model/hlsPlaylist";
+import { hlsRenditionOf, hlsVariantOf } from "../src/model/hlsPlaylist";
 
 describe("ce qu'annonce un manifeste HLS (RFC 8216 §4.3.4)", () => {
   it("une variante ; sans BANDWIDTH, ce n'en est pas une", () => {

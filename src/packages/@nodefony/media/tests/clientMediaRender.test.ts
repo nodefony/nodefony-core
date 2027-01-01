@@ -25,11 +25,7 @@
 import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaPolicyError, dbToGain } from "../src/index";
-import type {
-  IDuckingSpec,
-  ILoudness,
-  SourceKind,
-} from "../src/index";
+import type { IDuckingSpec, ILoudness, SourceKind } from "../src/index";
 import {
   EQ_HIGH_HZ,
   EQ_LOW_HZ,
@@ -44,11 +40,7 @@ import type {
 } from "../src/web/console/Console";
 import type { SoloMode } from "../src/web/console/SoloLogic";
 import { createAudioGraph } from "../src/web/engine/AudioGraph";
-import type {
-  IAudioGraph,
-  IBus,
-  ISource,
-} from "../src/web/engine/AudioGraph";
+import type { IAudioGraph, IBus, ISource } from "../src/web/engine/AudioGraph";
 import { createMonitor } from "../src/web/engine/Monitor";
 import { silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createProgramSelector } from "../src/web/engine/ProgramSelector";
@@ -61,16 +53,9 @@ import { calibrationNoise } from "../src/generate";
 import { renderChannels, renderScene } from "./offlineRender";
 import type { At } from "./offlineRender";
 import { VOICE_SECONDS, voiceTrack } from "./referenceVoice";
-import {
-  BANK_INPUTS,
-  createPeakBank,
-} from "../src/web/engine/taps/PeakBank";
+import { BANK_INPUTS, createPeakBank } from "../src/web/engine/taps/PeakBank";
 import { createPeakLevelFeed } from "../src/web/ui/LevelFeed";
-import {
-  maxDifference,
-  noise,
-  sine,
-} from "../src/web/testing/signals";
+import { maxDifference, noise, sine } from "../src/web/testing/signals";
 
 /**
  * Aucun test d'ici ne mesure SON temps : sous la suite entière en parallèle,

@@ -11,10 +11,7 @@ import path from "node:path";
 import { rolldown } from "rolldown";
 import { describe, expect, it } from "vitest";
 import { createMixerCore } from "../src/web/mixer/core";
-import type {
-  ICoreImage,
-  IMixerCoreHost,
-} from "../src/web/mixer/core";
+import type { ICoreImage, IMixerCoreHost } from "../src/web/mixer/core";
 import { generatedSources } from "../src/web/mixer/generated";
 import { soloGenerated } from "../src/web/mixer/solo";
 import type { IGeneratedImage } from "../src/web/mixer/generated";

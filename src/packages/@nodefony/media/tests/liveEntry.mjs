@@ -23,8 +23,7 @@ import { rolldown } from "rolldown";
 const [corpus, count = "36", joined = "3"] = process.argv.slice(2);
 if (corpus === undefined) throw new Error("usage : liveEntry.mjs <dossier>");
 const media = resolve(
-  process.env.NF_MEDIA ??
-    fileURLToPath(new URL("../src", import.meta.url)),
+  process.env.NF_MEDIA ?? fileURLToPath(new URL("../src", import.meta.url)),
 );
 const work = mkdtempSync(join(tmpdir(), "nodefony-entry-"));
 const bundle = async (input, options) => {

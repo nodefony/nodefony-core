@@ -39,10 +39,7 @@ import {
   EQ_MID_MAX_HZ,
   EQ_MID_MIN_HZ,
 } from "../src/web/console/ChannelStrip";
-import {
-  monitorSource,
-  soloFeeds,
-} from "../src/web/console/SoloLogic";
+import { monitorSource, soloFeeds } from "../src/web/console/SoloLogic";
 import {
   ledThreshold,
   ledZone,

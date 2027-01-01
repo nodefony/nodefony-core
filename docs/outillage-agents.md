@@ -249,8 +249,8 @@ serait sans effet à la régénération suivante.
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
     "meta": "🟢 conforme v1.4.0" },
   { "icon": "🔧", "title": "media", "href": "skills/nodefony-media.md",
-    "desc": "Charge un Web Worker, un AudioWorklet ou un module WebAssembly dans une application Nodefony par `@nodefony/media` (expérimental) : `compileWasm`, `addProcessor`, `createAudioKernel`, options `blobMedia` et `wasm`, codes d'erreur.",
-    "meta": "🟢 conforme v1.0.0" }
+    "desc": "Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par `@nodefony/media` plutôt qu'hls.js, un AudioContext, un relais HLS ou un MP4 écrits à la main.",
+    "meta": "🟢 conforme v1.0.0 · ⚙️ 9 scripts · 📎 13 réf" }
 ]
 ```
 <!-- skills-cards:end -->

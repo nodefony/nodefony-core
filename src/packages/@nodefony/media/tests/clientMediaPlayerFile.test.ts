@@ -9,10 +9,7 @@
  * (`clientMediaPlayerFileChrome.test.ts`).
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  contentRangeSize,
-  httpByteSource,
-} from "../src/web/player/httpSource";
+import { contentRangeSize, httpByteSource } from "../src/web/player/httpSource";
 import {
   TEXT_AHEAD_S,
   TEXT_WINDOW_BYTES,

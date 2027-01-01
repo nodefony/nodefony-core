@@ -102,10 +102,7 @@ describe.skipIf(lookup.path === null || !hasFfmpeg())(
         await bundleIife(from("../src/web/index.ts"), "Media"),
       );
       await chrome.evaluate(
-        await bundleIife(
-          from("../src/web/sources/index.ts"),
-          "Sources",
-        ),
+        await bundleIife(from("../src/web/sources/index.ts"), "Sources"),
       );
       await chrome.evaluate(
         await bundleIife(from("../src/format/mp4/live.ts"), "Mp4Live"),

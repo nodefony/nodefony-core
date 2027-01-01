@@ -1,5 +1,5 @@
 /** Un refus, à la forme de ceux de `server/` : `{ "error": texte }`, lisible par une personne. */
-import type { IHlsReply } from "../server/index";
+import type { IHlsReply } from "@nodefony/media/server";
 
 export const refusal = (
   status: number,

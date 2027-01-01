@@ -10,15 +10,9 @@
  * livrés à la main, dans l'ordre où un navigateur les livre.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  createLevelTap,
-  silentStereo,
-} from "../src/web/engine/taps/LevelTap";
+import { createLevelTap, silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
-import {
-  BANK_INPUTS,
-  createPeakBank,
-} from "../src/web/engine/taps/PeakBank";
+import { BANK_INPUTS, createPeakBank } from "../src/web/engine/taps/PeakBank";
 import {
   createRecorderTap,
   recordingType,

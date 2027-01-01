@@ -7,10 +7,7 @@ import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
 import { describe, expect, it, vi } from "vitest";
 import { createConsole, loadDynamics } from "../src/web";
 import type { IConsole, IInsertDriver } from "../src/web";
-import {
-  INSERT_DELAY_MAX_S,
-  solveDelays,
-} from "../src/web/console/align";
+import { INSERT_DELAY_MAX_S, solveDelays } from "../src/web/console/align";
 import type { IDelayEdge } from "../src/web/console/align";
 import { createAudioGraph } from "../src/web/engine/AudioGraph";
 import { consolePlacement } from "../src/web/spatial/ConsolePlacement";

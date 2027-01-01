@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  GAIN_MAX_DB,
-  NEUTRAL_SETTINGS,
-} from "../src/web/console/presets";
+import { GAIN_MAX_DB, NEUTRAL_SETTINGS } from "../src/web/console/presets";
 import { MediaRouteError } from "../src/web/engine/AudioEngine";
 import { silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createPlayerAudio } from "../src/web/console/PlayerAudio";

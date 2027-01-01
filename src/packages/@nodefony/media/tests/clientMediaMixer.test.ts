@@ -12,11 +12,7 @@ import type {
   IMixerCoreOptions,
 } from "../src/web/mixer/core";
 import { fitRect, placeLayer } from "../src/web/mixer/place";
-import {
-  cornerLayer,
-  gridLayers,
-  layoutLayers,
-} from "../src/switcher";
+import { cornerLayer, gridLayers, layoutLayers } from "../src/switcher";
 import type { ILayer } from "../src/switcher";
 import type { IDraw } from "../src/web/mixer/gl";
 import { createOutlets } from "../src/web/mixer/outlets";
@@ -26,11 +22,7 @@ import {
   pipeSender,
 } from "../src/web/engine/frames";
 import { fromTrack, fromVideo } from "../src/web/mixer/sources";
-import type {
-  IArmedEnd,
-  ISwitcherState,
-  ITake,
-} from "../src/switcher";
+import type { IArmedEnd, ISwitcherState, ITake } from "../src/switcher";
 
 class FakeImage implements ICoreImage {
   closed = false;

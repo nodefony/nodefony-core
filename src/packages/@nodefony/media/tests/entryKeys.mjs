@@ -41,8 +41,7 @@ const FOLLOWING = 2;
 
 const work = mkdtempSync(join(tmpdir(), "nodefony-keys-"));
 const media =
-  process.env.NF_MEDIA ??
-  fileURLToPath(new URL("../src", import.meta.url));
+  process.env.NF_MEDIA ?? fileURLToPath(new URL("../src", import.meta.url));
 const lib = (path) => join(media, path);
 const entry = join(work, "entry.ts");
 writeFileSync(

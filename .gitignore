@@ -147,3 +147,6 @@ src/nodefony/.ai/
 # la seule source — celle que reçoit `create app --demo`. Le corriger ici serait
 # perdu au build suivant : on corrige le gabarit.
 /src/demo/
+
+# Fichiers de conformité MPEG : téléchargés par le test, jamais redistribués.
+/src/packages/@nodefony/media/tests/fixtures/mpeg-conformance/

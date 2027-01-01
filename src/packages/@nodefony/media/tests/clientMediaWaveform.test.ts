@@ -5,11 +5,7 @@
  * et le coût : banc Chrome.
  */
 import { describe, expect, it } from "vitest";
-import {
-  HIGH_HZ,
-  LOW_HZ,
-  createPeaks,
-} from "../src/web/container/peaks";
+import { HIGH_HZ, LOW_HZ, createPeaks } from "../src/web/container/peaks";
 
 const RATE = 48_000;
 const sine = (hz: number, seconds: number, amp = 0.5): Float32Array =>
@@ -110,7 +106,7 @@ describe("l'onde par bandes — graves, médiums, aigus", () => {
     q.push([a, a, a, a, a, a], 6, a.length, 0);
     expect(Math.max(...q.result(1).low)).toBe(255);
   });
-it("une frontière de colonne exacte (8 997 × 40 / 44 985 = 8) : la lecture avance, chaque colonne est écrite", () => {
+  it("une frontière de colonne exacte (8 997 × 40 / 44 985 = 8) : la lecture avance, chaque colonne est écrite", () => {
     // En flottant, 8 997 × (40 / 44 985) vaut 7,999… : l'ancien calcul de la
     // fin de colonne retombait sur la trame en cours, boucle sans fin.
     const x = sine(1000, 44_985 / RATE);
@@ -122,7 +118,8 @@ it("une frontière de colonne exacte (8 997 × 40 / 44 985 = 8) : la lecture ava
     // Le cas réel : un jingle de 673 024 trames sur 400 colonnes (la trame 42 064).
     const p = createPeaks(RATE, 400, 673_024);
     const one = new Float32Array(1024).fill(0.5);
-    for (let at = 0; at < 673_024; at += 1024) p.push([one], 1, Math.min(1024, 673_024 - at), at);
+    for (let at = 0; at < 673_024; at += 1024)
+      p.push([one], 1, Math.min(1024, 673_024 - at), at);
     expect(Math.min(...p.result(1).low)).toBe(255);
   });
 });

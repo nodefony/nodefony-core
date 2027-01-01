@@ -141,9 +141,9 @@ après un redémarrage ; sans base, il attend en mémoire, et toute perte est co
 
 ## Son et image du navigateur
 
-| Paquet            | Prends-le quand…                                                                                                                                                 | Ne le prends pas si…                                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `@nodefony/media` | ta page charge un Worker, un AudioWorklet ou du WebAssembly, ou lit un média par une URL `blob:` : il règle la politique de contenu et nomme la cause d'un refus | tu cherches un lecteur ou une console audio prêts à l'emploi : ce paquet expérimental ne les a pas encore |
+| Paquet            | Prends-le quand…                                                                                                                                                                                       | Ne le prends pas si…                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `@nodefony/media` | ta page joue, mesure, mélange ou enregistre du son et de l'image (lecteur HLS, console, prise MP4), ton serveur sert un direct ou des enregistrements, ou tu charges un AudioWorklet ou du WebAssembly | tu attends un codec ou une façade de conférence : le navigateur décode, ffmpeg reste à toi, et la conférence n'est pas livrée |
 
 ## Intelligence artificielle
 
@@ -189,7 +189,7 @@ dossier.
   { "icon": "📨", "title": "@nodefony/notification", "href": "../../packages/@nodefony/notification/docs/index.md",
     "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" },
   { "icon": "🎧", "title": "@nodefony/media", "href": "../../packages/@nodefony/media/docs/index.md",
-    "desc": "Worker, AudioWorklet et WebAssembly dans la page, sous une politique de contenu stricte.", "meta": "expérimental" }
+    "desc": "Lecteur HLS, console audio, mélangeur d'images, prise MP4, et les services d'un direct.", "meta": "expérimental" }
 ]
 ```
 

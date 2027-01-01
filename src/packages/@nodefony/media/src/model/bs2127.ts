@@ -352,7 +352,6 @@ function prepare(
       azimuth: normalizeAzimuth(s.azimuth),
       elevation: s.elevation ?? 0,
     }))
-    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, le paquet compile en ES2022 ; le tableau vient de `map`.
     .sort((a, b) => a.azimuth - b.azimuth);
   const n = mid.length;
   const channels = layoutChannels(layout);

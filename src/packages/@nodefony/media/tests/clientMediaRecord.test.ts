@@ -15,10 +15,7 @@ import {
   segmentKey,
   segmentRecorder,
 } from "../src/record/index";
-import type {
-  IRecordingLayout,
-  IRecordingTarget,
-} from "../src/record/index";
+import type { IRecordingLayout, IRecordingTarget } from "../src/record/index";
 
 const init = (): IRecordedSegment => ({
   kind: "init",

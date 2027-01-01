@@ -85,13 +85,13 @@ entière, sans un échec.
 
 `headlessChrome.ts` pilote Chrome par CDP, sans Playwright ni Puppeteer.
 
-| Variable               | Effet                                                           |
-| ---------------------- | --------------------------------------------------------------- |
-| `NF_CHROME`            | le chemin du navigateur                                         |
-| `NF_CHROME_REQUIRED=1` | son absence fait échouer la suite, au lieu de la sauter (CI)    |
-| `NF_CHROME_ARGS`       | des drapeaux de plus ; `--no-sandbox` dans un conteneur en root |
-| `NF_CHROME_HEADFUL=1`  | une vraie fenêtre, à la main (mesures de la carte graphique)    |
-| `NF_CHROME_AUDIO=1`    | le son sort vraiment ; sans elle, Chrome est muet               |
+| Variable               | Effet                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `NF_CHROME`            | le chemin du navigateur                                                                                      |
+| `NF_CHROME_REQUIRED=1` | son absence fait échouer la suite, au lieu de la sauter ; en CI, sans elle, le projet `bench` n'est pas joué |
+| `NF_CHROME_ARGS`       | des drapeaux de plus ; `--no-sandbox` dans un conteneur en root                                              |
+| `NF_CHROME_HEADFUL=1`  | une vraie fenêtre, à la main (mesures de la carte graphique)                                                 |
+| `NF_CHROME_AUDIO=1`    | le son sort vraiment ; sans elle, Chrome est muet                                                            |
 
 Ni écran ni carte graphique n'est nécessaire : WebGL retombe sur SwiftShader.
 

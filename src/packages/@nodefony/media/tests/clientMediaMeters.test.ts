@@ -15,24 +15,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { bandLayout } from "../src/model/bands";
 import type { BandResolution } from "../src/model/bands";
 import type { IStereoLevel } from "../src/model/types";
-import type {
-  IPeakBank,
-  IPeakReader,
-} from "../src/web/engine/taps/PeakBank";
+import type { IPeakBank, IPeakReader } from "../src/web/engine/taps/PeakBank";
 import type {
   IMeterOptions,
   IPlayerAudio,
 } from "../src/web/console/PlayerAudio";
-import {
-  LED_THEME,
-  ledSignature,
-  paintLedMeter,
-} from "../src/web/ui/LedMeter";
+import { LED_THEME, ledSignature, paintLedMeter } from "../src/web/ui/LedMeter";
 import type { LedCanvas } from "../src/web/ui/LedMeter";
-import {
-  createLevelFeed,
-  createPeakLevelFeed,
-} from "../src/web/ui/LevelFeed";
+import { createLevelFeed, createPeakLevelFeed } from "../src/web/ui/LevelFeed";
 import type { ILevelFrame } from "../src/web/ui/LevelFeed";
 import {
   CALM_PROFILE,
@@ -40,14 +30,8 @@ import {
   LITE_PROFILE,
   createMeterFeed,
 } from "../src/web/ui/MeterFeed";
-import {
-  createMeterPainter,
-  readTheme,
-} from "../src/web/ui/MeterPainter";
-import type {
-  IMeterFrame,
-  IMeterTheme,
-} from "../src/web/ui/MeterPainter";
+import { createMeterPainter, readTheme } from "../src/web/ui/MeterPainter";
+import type { IMeterFrame, IMeterTheme } from "../src/web/ui/MeterPainter";
 
 afterEach(() => {
   vi.unstubAllGlobals();

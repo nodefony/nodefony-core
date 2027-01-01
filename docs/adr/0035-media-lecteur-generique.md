@@ -209,7 +209,7 @@ dans les sources des projets, **[non vérifié]** à prouver avant de s'y appuye
 | Désentrelacement                          | aucun lecteur étudié n'en propose   | bwdif en WebGL, 50 i/s, testé à l'octet près contre l'étalon                                                                                  |
 | Console son                               | volume et muet                      | Web Audio multipiste, vumètres, intensité BS.1770 isomorphe                                                                                   |
 | Flux diffusés « sales » (pas d'IDR, MMCO) | « stream issue »                    | segment d'arrivée réparé par le serveur, erreurs codées                                                                                       |
-| Kiosque à GPU faible                      | Tizen, webOS ; personne sur un Pi 3 | mesures en temps réel et budgets dans l'ADR (`0036-media-console-performance-pi.md`)                                                                     |
+| Kiosque à GPU faible                      | Tizen, webOS ; personne sur un Pi 3 | mesures en temps réel et budgets dans l'ADR (`0036-media-console-performance-pi.md`)                                                          |
 | Intégration serveur                       | lecteurs purement clients           | même modèle Node / navigateur, service Nodefony : rend possible la négociation de capacité (a)                                                |
 
 Pour l'interface, la référence 2026 est Video.js v10 : inutile de la

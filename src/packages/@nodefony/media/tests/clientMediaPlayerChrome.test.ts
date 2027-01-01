@@ -439,9 +439,7 @@ describe.skipIf(!runnable)(
       media = generate(workdir, paffSource);
       bench = await serve(workdir);
       const code = await bundleIife(
-        fileURLToPath(
-          new URL("../src/web/player/index.ts", import.meta.url),
-        ),
+        fileURLToPath(new URL("../src/web/player/index.ts", import.meta.url)),
         "NodefonyPlayer",
       );
       chrome = await launchChrome(lookup.path ?? "", [

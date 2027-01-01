@@ -53,11 +53,7 @@ import type {
   IMatrixOptions,
   ISpatializerOptions,
 } from "../src/web/spatial/Spatializer";
-import {
-  maxDifference,
-  noise,
-  sine,
-} from "../src/web/testing/signals";
+import { maxDifference, noise, sine } from "../src/web/testing/signals";
 import { renderChannels, renderScene } from "./offlineRender";
 import { cpuMs, LIFE_MS } from "./patience";
 import {

@@ -25,6 +25,19 @@ Le média du navigateur (console audio, sources, lecteur, enregistrement) et sa 
   que `SsrfError` et `FetchPublicError` de `@nodefony/security`.
 - **Config Zod** : `config/config.ts` est la source unique des défauts.
 
+- **Aucun codec embarqué**, aucun framework d'interface : le lecteur est un Web Component.
+- **Chaque choix de format cite sa norme et sa section**, jamais « ffmpeg fait comme ça ».
+- **Aucun réglage pensé pour une machine ou un fournisseur** : une limite se dit par un refus codé.
+- **Exports nommés un par un** dans une entrée publiée, chacun avec son TSDoc et sa page du skill
+  (`clientMediaTypes`, `clientMediaSkill`). Aucune conversion de type.
+- **À lire avant de modifier la lib** : `docs/adr/media/passation.md` (exigences de l'auteur, défauts
+  contournés, pistes écartées, ce qui n'a jamais été essayé en vrai).
+- Les décisions du média : ADR-0034 (modèle et moteur), 0035 (lecteur), 0036 (performance).
+
+- **Documentation** : `docs/` (français, source) et `docs/en/`. Une page changée périme sa traduction
+  (`sourceHash`). Dessins calculés par `scripts/figures/`, jamais retouchés. Les images ne sont pas publiées
+  dans le paquet (`!docs/images`).
+
 ## Interdits sans accord
 
 - Modifier `rolldown.config.ts` / `tsconfig*.json`.
@@ -34,6 +47,7 @@ Le média du navigateur (console audio, sources, lecteur, enregistrement) et sa 
 
 ```bash
 npm run typecheck && npm test && npm run build
+npx vitest run --project bench                 # vrai Chrome, un fichier à la fois (tests/README.md)
 npm run test:browsers                          # Chrome et Firefox réels
 npm run test:browsers -- chrome firefox safari # avant toute publication ; ouvre un onglet Safari
 npm run native:check                           # si native/ a changé

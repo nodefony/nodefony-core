@@ -173,6 +173,13 @@ const SUGGESTIONS = DICTIONARY.suggestions;
  */
 export const DEFAULT_EXCEPTIONS = [
   {
+    path: "src/packages/@nodefony/media/src/",
+    identifier: "noiseSuppression",
+    reason:
+      "nom du W3C, pas un mot français : la contrainte `noiseSuppression` de " +
+      "Media Capture and Streams, passée telle quelle à `getUserMedia`.",
+  },
+  {
     path: "src/modules/test/nodefony/entity/benchOrm.ts",
     reason:
       "tables `llx_societe` / `llx_facture` du banc ORM : noms de tables et de " +
@@ -1396,7 +1403,8 @@ export function scanRepo({ root, paths, exceptions = [] } = {}) {
   // Un balayage PARTIEL (des fichiers nommés — le hook pre-commit) ne peut pas
   // juger qu'une exception est « sans effet » : elle vise le plus souvent un
   // fichier qu'il n'a pas lu. Il ne signale donc que celles qui visent un
-  // fichier balayé ; le balayage complet, lui, les juge toutes.
+  // fichier balayé, jamais un dossier : ses autres fichiers n'ont pas été lus.
+  // Le balayage complet, lui, les juge toutes.
   const partial = paths !== undefined;
   const files = [];
   for (const p of paths ?? ["src"]) walk(root, p, files);
@@ -1416,7 +1424,9 @@ export function scanRepo({ root, paths, exceptions = [] } = {}) {
   const unused = partial
     ? allUnused.filter(
         (e) =>
-          e.path !== undefined && files.some((f) => pathMatches(f, e.path)),
+          e.path !== undefined &&
+          !e.path.endsWith("/") &&
+          files.some((f) => pathMatches(f, e.path)),
       )
     : allUnused;
   return {

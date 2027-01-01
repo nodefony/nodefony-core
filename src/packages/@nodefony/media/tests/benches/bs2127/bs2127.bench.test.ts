@@ -15,10 +15,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { describe, expect, it } from "vitest";
-import {
-  SPEAKER_LAYOUTS,
-  bs2127Panner,
-} from "../../../src/web/spatial/index";
+import { SPEAKER_LAYOUTS, bs2127Panner } from "../../../src/web/spatial/index";
 import type { IBs2127Panner } from "../../../src/web/spatial/index";
 
 const RAD = Math.PI / 180;

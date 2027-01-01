@@ -27,11 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { FormatError, bytesSource } from "../src/format/core/index";
-import type {
-  FormatReason,
-  ISample,
-  ITextCue,
-} from "../src/format/core/index";
+import type { FormatReason, ISample, ITextCue } from "../src/format/core/index";
 import { Mp4Demuxer, readTextSample } from "../src/format/mp4/demux";
 import {
   FFMPEG,

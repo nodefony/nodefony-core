@@ -47,6 +47,7 @@ de son geste, et ceux-là ne se devinent pas — ils se paient.
 | Une logique métier réutilisable, hors de tout controller                  | `nodefony-add-service`           |
 | Du temps réel : chat, canal, notification, jeu, sondes, tableau de bord   | `nodefony-add-realtime-channel`  |
 | Du code qui tourne dans la PAGE : socket, noyau client, hooks, rôles      | `nodefony-client`                |
+| Du son, une vidéo, un direct HLS, un MP4 — avec `@nodefony/media`         | `nodefony-media`                 |
 | Afficher qui est en ligne, combien de présents, « en train d'écrire »     | `nodefony-add-realtime-presence` |
 | Des octets en temps réel : image, audio, mesures binaires, CBOR           | `nodefony-add-realtime-binary`   |
 | Exposer ou appeler un service gRPC                                        | `nodefony-add-grpc-service`      |

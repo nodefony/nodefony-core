@@ -2,7 +2,7 @@
   "name": "@nodefony/media",
   "version": "10.0.3",
   "type": "module",
-  "description": "Browser media for Nodefony (experimental): load Web Workers, AudioWorklets and WebAssembly under a strict Content-Security-Policy",
+  "description": "Browser and server media for Nodefony (experimental): HLS and file player, audio console, video mixer, spatial audio, MP4 recording, live HLS service, WebAssembly and AudioWorklet loading under a strict CSP",
   "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
@@ -17,7 +17,157 @@
       "import": "./dist/client/runtime/index.js",
       "default": "./dist/client/runtime/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./model": {
+      "nodefony-source": "./src/index.ts",
+      "types": "./dist/client/types/index.d.ts",
+      "import": "./dist/client/index.js",
+      "default": "./dist/client/index.js"
+    },
+    "./format": {
+      "nodefony-source": "./src/format/index.ts",
+      "types": "./dist/client/types/format/index.d.ts",
+      "import": "./dist/client/format/index.js",
+      "default": "./dist/client/format/index.js"
+    },
+    "./format/core": {
+      "nodefony-source": "./src/format/core/index.ts",
+      "types": "./dist/client/types/format/core/index.d.ts",
+      "import": "./dist/client/format/core/index.js",
+      "default": "./dist/client/format/core/index.js"
+    },
+    "./format/mp4/demux": {
+      "nodefony-source": "./src/format/mp4/demux.ts",
+      "types": "./dist/client/types/format/mp4/demux.d.ts",
+      "import": "./dist/client/format/mp4/demux.js",
+      "default": "./dist/client/format/mp4/demux.js"
+    },
+    "./format/mp4/mux": {
+      "nodefony-source": "./src/format/mp4/mux.ts",
+      "types": "./dist/client/types/format/mp4/mux.d.ts",
+      "import": "./dist/client/format/mp4/mux.js",
+      "default": "./dist/client/format/mp4/mux.js"
+    },
+    "./web": {
+      "nodefony-source": "./src/web/index.ts",
+      "types": "./dist/client/types/web/index.d.ts",
+      "import": "./dist/client/web/index.js",
+      "default": "./dist/client/web/index.js"
+    },
+    "./web/video": {
+      "nodefony-source": "./src/web/video/index.ts",
+      "types": "./dist/client/types/web/video/index.d.ts",
+      "import": "./dist/client/web/video/index.js",
+      "default": "./dist/client/web/video/index.js"
+    },
+    "./web/spatial": {
+      "nodefony-source": "./src/web/spatial/index.ts",
+      "types": "./dist/client/types/web/spatial/index.d.ts",
+      "import": "./dist/client/web/spatial/index.js",
+      "default": "./dist/client/web/spatial/index.js"
+    },
+    "./web/spatial/ui": {
+      "nodefony-source": "./src/web/spatial/ui/index.ts",
+      "types": "./dist/client/types/web/spatial/ui/index.d.ts",
+      "import": "./dist/client/web/spatial/ui/index.js",
+      "default": "./dist/client/web/spatial/ui/index.js"
+    },
+    "./web/spatial/ku100": {
+      "nodefony-source": "./src/web/spatial/ku100.ts",
+      "types": "./dist/client/types/web/spatial/ku100.d.ts",
+      "import": "./dist/client/web/spatial/ku100.js",
+      "default": "./dist/client/web/spatial/ku100.js"
+    },
+    "./web/screens": {
+      "nodefony-source": "./src/web/screens/index.ts",
+      "types": "./dist/client/types/web/screens/index.d.ts",
+      "import": "./dist/client/web/screens/index.js",
+      "default": "./dist/client/web/screens/index.js"
+    },
+    "./web/sources": {
+      "nodefony-source": "./src/web/sources/index.ts",
+      "types": "./dist/client/types/web/sources/index.d.ts",
+      "import": "./dist/client/web/sources/index.js",
+      "default": "./dist/client/web/sources/index.js"
+    },
+    "./web/player": {
+      "nodefony-source": "./src/web/player/index.ts",
+      "types": "./dist/client/types/web/player/index.d.ts",
+      "import": "./dist/client/web/player/index.js",
+      "default": "./dist/client/web/player/index.js"
+    },
+    "./web/player/element": {
+      "nodefony-source": "./src/web/player/element/index.ts",
+      "types": "./dist/client/types/web/player/element/index.d.ts",
+      "import": "./dist/client/web/player/element/index.js",
+      "default": "./dist/client/web/player/element/index.js"
+    },
+    "./web/capture": {
+      "nodefony-source": "./src/web/capture/index.ts",
+      "types": "./dist/client/types/web/capture/index.d.ts",
+      "import": "./dist/client/web/capture/index.js",
+      "default": "./dist/client/web/capture/index.js"
+    },
+    "./web/container": {
+      "nodefony-source": "./src/web/container/index.ts",
+      "types": "./dist/client/types/web/container/index.d.ts",
+      "import": "./dist/client/web/container/index.js",
+      "default": "./dist/client/web/container/index.js"
+    },
+    "./web/container/live": {
+      "nodefony-source": "./src/web/container/live.ts",
+      "types": "./dist/client/types/web/container/live.d.ts",
+      "import": "./dist/client/web/container/live.js",
+      "default": "./dist/client/web/container/live.js"
+    },
+    "./web/container/waveform": {
+      "nodefony-source": "./src/web/container/waveform.ts",
+      "types": "./dist/client/types/web/container/waveform.d.ts",
+      "import": "./dist/client/web/container/waveform.js",
+      "default": "./dist/client/web/container/waveform.js"
+    },
+    "./web/mixer": {
+      "nodefony-source": "./src/web/mixer/index.ts",
+      "types": "./dist/client/types/web/mixer/index.d.ts",
+      "import": "./dist/client/web/mixer/index.js",
+      "default": "./dist/client/web/mixer/index.js"
+    },
+    "./web/clock": {
+      "nodefony-source": "./src/web/clock/index.ts",
+      "types": "./dist/client/types/web/clock/index.d.ts",
+      "import": "./dist/client/web/clock/index.js",
+      "default": "./dist/client/web/clock/index.js"
+    },
+    "./record": {
+      "nodefony-source": "./src/record/index.ts",
+      "types": "./dist/client/types/record/index.d.ts",
+      "import": "./dist/client/record/index.js",
+      "default": "./dist/client/record/index.js"
+    },
+    "./server": {
+      "nodefony-source": "./src/server/index.ts",
+      "types": "./dist/client/types/server/index.d.ts",
+      "import": "./dist/client/server/index.js",
+      "default": "./dist/client/server/index.js"
+    },
+    "./testing": {
+      "nodefony-source": "./src/web/testing/index.ts",
+      "types": "./dist/client/types/web/testing/index.d.ts",
+      "import": "./dist/client/web/testing/index.js",
+      "default": "./dist/client/web/testing/index.js"
+    },
+    "./switcher": {
+      "nodefony-source": "./src/switcher/index.ts",
+      "types": "./dist/client/types/switcher/index.d.ts",
+      "import": "./dist/client/switcher/index.js",
+      "default": "./dist/client/switcher/index.js"
+    },
+    "./generate": {
+      "nodefony-source": "./src/generate/index.ts",
+      "types": "./dist/client/types/generate/index.d.ts",
+      "import": "./dist/client/generate/index.js",
+      "default": "./dist/client/generate/index.js"
+    }
   },
   "sideEffects": [
     "**/*.worker.js",
@@ -26,7 +176,9 @@
   "files": [
     "dist",
     "docs",
-    "skills"
+    "!docs/images",
+    "skills",
+    "NOTICE"
   ],
   "scripts": {
     "build": "rolldown -c rolldown.config.ts && tsgo -p tsconfig.declarations.json && tsgo -p tsconfig.client.json --emitDeclarationOnly",
@@ -42,6 +194,9 @@
     "stability": "experimental",
     "servesTraffic": true
   },
+  "dependencies": {
+    "hls.js": "^1.7.4"
+  },
   "peerDependencies": {
     "nodefony": "^10.0.3",
     "zod": "^4.6.7",
@@ -49,7 +204,13 @@
   },
   "devDependencies": {
     "nodefony": "^10.0.3",
-    "@nodefony/http": "^10.0.3"
+    "@nodefony/http": "^10.0.3",
+    "node-web-audio-api": "2.3.0",
+    "@nodefony/framework": "^10.0.3",
+    "axe-core": "4.14.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rolldown": "1.6.0"
   },
   "license": "Apache-2.0",
   "author": "Christophe CAMENSULI <ccamensuli@gmail.com>",

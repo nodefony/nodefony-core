@@ -681,7 +681,6 @@ export class Switcher {
           atS: armed.gesture === "auto" ? end - this.#durationS : end,
         };
     // ES2022 (lib du paquet) : pas de `toSorted`. Le tri est stable.
-    // oxlint-disable-next-line unicorn/no-array-sort -- copie triée, ES2022
     return [...list, a].sort((x, y) => x.atS - y.atS);
   }
 

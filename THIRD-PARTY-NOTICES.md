@@ -3,7 +3,7 @@
 > Fichier **généré** — ne pas l'éditer à la main : `npx nodefony licenses --write`.
 > Un inventaire écrit à la main se périme au premier `npm install`.
 
-Ce dépôt redistribue 538 paquets tiers. Les licences
+Ce dépôt redistribue 540 paquets tiers. Les licences
 permissives qu'ils emploient imposent de conserver leur notice de copyright et le
 texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`.
 
@@ -12,7 +12,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | Licence | Paquets | Ce qu'elle impose |
 | --- | ---: | --- |
 | MIT | 438 | garder la notice et le texte de la licence |
-| Apache-2.0 | 47 | garder la notice et le fichier NOTICE ; signaler les fichiers modifiés (brevets concédés) |
+| Apache-2.0 | 49 | garder la notice et le fichier NOTICE ; signaler les fichiers modifiés (brevets concédés) |
 | ISC | 19 | garder la notice et le texte de la licence |
 | BSD-3-Clause | 12 | garder la notice ; ne pas invoquer le nom des auteurs pour promouvoir |
 | BSD-2-Clause | 12 | garder la notice et le texte de la licence |
@@ -134,6 +134,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `@nodefony/framework` | 10.0.3 | Apache-2.0 |
 | `@nodefony/frontend` | 10.0.3 | Apache-2.0 |
 | `@nodefony/http` | 10.0.3 | Apache-2.0 |
+| `@nodefony/media` | 10.0.3 | Apache-2.0 |
 | `@nodefony/mongoose` | 10.0.3 | Apache-2.0 |
 | `@nodefony/notification` | 10.0.3 | Apache-2.0 |
 | `@nodefony/orm-core` | 10.0.3 | Apache-2.0 |
@@ -329,6 +330,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `has-flag` | 4.0.0 | MIT |
 | `has-symbols` | 1.1.0 | MIT |
 | `hasown` | 2.0.4 | MIT |
+| `hls.js` | 1.7.5 | Apache-2.0 |
 | `html-encoding-sniffer` | 7.0.0 | MIT |
 | `htmlparser2` | 12.0.0 | MIT |
 | `http-errors` | 2.0.1 | MIT |

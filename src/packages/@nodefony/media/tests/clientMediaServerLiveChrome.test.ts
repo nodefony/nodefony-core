@@ -387,9 +387,7 @@ describe.skipIf(!runnable)(
         return r.handle(request);
       });
       const code = await bundleIife(
-        fileURLToPath(
-          new URL("../src/web/player/index.ts", import.meta.url),
-        ),
+        fileURLToPath(new URL("../src/web/player/index.ts", import.meta.url)),
         "NodefonyPlayer",
       );
       chrome = await launchChrome(lookup.path ?? "", [

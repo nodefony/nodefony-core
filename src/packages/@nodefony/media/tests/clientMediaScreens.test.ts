@@ -1129,10 +1129,7 @@ describe("écrans — une entrée à part, chargée à la demande", () => {
     "`media/web` n'en porte rien ; sa taille est mesurée (gzip −9, minifiée)",
     { timeout: 60_000 },
     async () => {
-      const media = join(
-        dirname(fileURLToPath(import.meta.url)),
-        "../src",
-      );
+      const media = join(dirname(fileURLToPath(import.meta.url)), "../src");
       const bundled = async (entry: string): Promise<string> => {
         const bundle = await rolldown({
           input: join(media, entry),

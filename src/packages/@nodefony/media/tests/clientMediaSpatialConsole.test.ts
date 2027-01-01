@@ -31,10 +31,7 @@ import type {
 } from "../src/model/spatial";
 import { RAMP_TAU_S, dbToGain } from "../src/model/units";
 import type { SourceKind } from "../src/model/types";
-import {
-  LISTEN_DIP_S,
-  createConsole,
-} from "../src/web/console/Console";
+import { LISTEN_DIP_S, createConsole } from "../src/web/console/Console";
 import type {
   IConsole,
   IConsoleChannel,
@@ -47,10 +44,7 @@ import {
   MediaGraphError,
   createAudioGraph,
 } from "../src/web/engine/AudioGraph";
-import type {
-  IAudioGraph,
-  IInlet,
-} from "../src/web/engine/AudioGraph";
+import type { IAudioGraph, IInlet } from "../src/web/engine/AudioGraph";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
 import { createPeakBank } from "../src/web/engine/taps/PeakBank";
 import {

@@ -14,10 +14,7 @@
 // seul, un fondu retour, la mire seule.
 import { colorBars, lineup, pluge } from "../../../src/generate/index";
 import type { IYuvImage } from "../../../src/generate/index";
-import {
-  createMp4Capture,
-  memorySink,
-} from "../../../src/web/capture/index";
+import { createMp4Capture, memorySink } from "../../../src/web/capture/index";
 import {
   colorBarsSource,
   createMixer,

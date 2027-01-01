@@ -316,7 +316,6 @@ export function createRegie(
     if (nn < NOISE) nn++;
     if (nn < 8) return;
     scratch.set(noise);
-    // oxlint-disable-next-line unicorn/no-array-sort -- tri en place d'un tableau à nous, sans allocation
     const sorted = scratch.subarray(0, nn).sort();
     sigma = 1.4826 * (sorted[nn >> 1] ?? 0);
   };

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mediaLiveConfigSchema, mediaRecordingsConfigSchema } from "../config";
 
 /**
  * @nodefony/media — CONFIGURATION DU MODULE (schéma Zod = source unique).
@@ -55,6 +56,10 @@ export const mediaConfigSchema = z.strictObject({
         "Sans lui, le navigateur refuse de compiler un module WebAssembly. À `true` " +
         "seulement si l'application en charge un.",
     ),
+  /** Le direct partagé entre spectateurs (`MediaLiveService`). */
+  live: mediaLiveConfigSchema.prefault({}),
+  /** La lecture d'enregistrements (`MediaRecordingsService`). */
+  recordings: mediaRecordingsConfigSchema.prefault({}),
 });
 
 /** Config telle que l'APP l'écrit dans `use()` — tous les champs optionnels. */

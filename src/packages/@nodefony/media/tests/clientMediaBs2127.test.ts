@@ -4,11 +4,7 @@
  * par `tests/bs2127/reference.py` dans `reference.json`.
  */
 import { describe, expect, it } from "vitest";
-import {
-  bs2127Panner,
-  direction,
-  extentMod,
-} from "../src/model/bs2127";
+import { bs2127Panner, direction, extentMod } from "../src/model/bs2127";
 import { SPEAKER_LAYOUTS } from "../src/model/spatial";
 import reference from "./bs2127/reference.json";
 

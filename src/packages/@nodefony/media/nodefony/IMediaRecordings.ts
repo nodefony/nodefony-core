@@ -3,7 +3,7 @@ import type {
   HlsQuery,
   IHlsAssistantOptions,
   IHlsReply,
-} from "../server/index";
+} from "@nodefony/media/server";
 
 /** La lecture d'enregistrements par bibliothèques nommées. */
 export interface IMediaRecordings {

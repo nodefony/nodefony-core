@@ -5,10 +5,7 @@
  */
 import { OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  createSources,
-  httpStreamDriver,
-} from "../src/web/sources/index";
+import { createSources, httpStreamDriver } from "../src/web/sources/index";
 import type { SourcesHost } from "../src/web/sources/index";
 import { driverFaults } from "./sourceDriver";
 

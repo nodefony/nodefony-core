@@ -18,17 +18,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vitest";
 import { bytesSource } from "../src/format/core/index";
-import type {
-  IByteSink,
-  INewTrack,
-  ITrack,
-} from "../src/format/core/index";
+import type { IByteSink, INewTrack, ITrack } from "../src/format/core/index";
 import { Mp4Demuxer } from "../src/format/mp4/demux";
 import { Mp4Muxer } from "../src/format/mp4/mux";
-import {
-  fileByteSink,
-  fileByteSource,
-} from "../src/server/fileSource";
+import { fileByteSink, fileByteSource } from "../src/server/fileSource";
 import { FFMPEG } from "./fixtures/ffprobe";
 import { mp4Fixture } from "./fixtures/mp4/index";
 

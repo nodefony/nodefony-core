@@ -140,7 +140,6 @@ export function decorrelationFilters(
   const cached = CACHE.get(key);
   if (cached !== undefined) return cached;
   // Tri des chaînes par unités de code : celui de Python pour ces noms ASCII.
-  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, le paquet compile en ES2022 ; le tableau vient de `slice`.
   const sorted = names.slice().sort();
   const made = speakers.map((s, i) => ({
     channel: s.channel,

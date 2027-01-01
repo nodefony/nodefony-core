@@ -2,11 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import {
-  CaptureError,
-  readError,
-  sendError,
-} from "../src/web/capture/encoder";
+import { CaptureError, readError, sendError } from "../src/web/capture/encoder";
 import { workletScope } from "../src/web/engine/worklets/scope";
 import { FormatError } from "../src/format/core/index";
 import { LIFE } from "./patience";
