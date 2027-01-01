@@ -102,10 +102,11 @@ fusionner. La matrice macOS complète tourne donc **une fois par nuit** sur `dev
 sur une poussée **`release/**`** et sur le **commit d'estampille**
 (`chore(release): <version>`) poussé sur `dev` — toute publication garde sa passe
 macOS, et la garde de publication la juge sur ce commit-là. Une fusion ordinaire
-dans `dev` ne lance aucun job macOS ; une PR n'en lance que deux, les **tests
-unitaires** et les **tests d'intégration**, pour voir tôt un défaut propre à macOS.
-La règle s'écrit par deux expressions recopiées dans chaque matrice, gardées — et
-évaluées sur chaque événement — par `scripts/ci/macos-on-pr.test.mjs`.
+dans `dev` et une PR ne lancent aucun job macOS : un défaut propre à macOS se voit
+donc à la passe de nuit, après la fusion. Pour le chercher plus tôt sur une branche :
+`gh workflow run node.js.yml --ref <branche>`.
+La règle s'écrit par une expression recopiée dans chaque matrice, gardée — et
+évaluée sur chaque événement — par `scripts/ci/macos-on-pr.test.mjs`.
 
 **Un job jamais attribué est relancé, pas compté vert.** L'abandon faute
 de machine frappe encore (annotation « The job was not acquired by Runner »).
@@ -123,7 +124,7 @@ vise macOS soit surveillé. Pour lire ses décisions sans rien relancer :
 | Workflow | Job | Ce qu'il prouve | Décor |
 | --- | --- | --- | --- |
 | `node.js.yml` | Statique + gates du dépôt | types, lint, audit des dépendances, conformité des skills — **3 systèmes × 2 versions de Node** (macOS la nuit et à la publication) | — |
-| `node.js.yml` | Tests unit | suites unitaires, **3 systèmes × 2 versions de Node** | — |
+| `node.js.yml` | Tests unit | suites unitaires, **3 systèmes × 2 versions de Node** (macOS la nuit et à la publication) | — |
 | `node.js.yml` | Filet CLI | le binaire `nodefony` démarre vraiment (`NF_RUN_CLI_BOOT`) — 3 systèmes, macOS la nuit et à la publication | — |
 | `node.js.yml` | Tests intégration | pipeline HTTP/WS sur serveur réel, dont le câblage du 429 (backoff NIST) | serveur **dev ET production** |
 | `node.js.yml` | Décor | l'application démarrée sur **PostgreSQL, MariaDB, MongoDB** (en parallèle) : `/readyz` à 200, chaque entité a son connecteur ouvert, la pastille « défaut » suit les briques durables, aucun `default` Drizzle sur MongoDB | la base du décor, serveur dev |

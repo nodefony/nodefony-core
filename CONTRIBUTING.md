@@ -116,8 +116,8 @@ l'expliquer, et dire comment vous l'avez prouvé. Aucune étiquette n'est exigé
   version publiée part de sa branche de maintenance, `release/<majeure>.<mineure>.x` (par
   exemple `release/10.0.x`). `main` ne porte que ce qui est publié : n'y ouvrez pas de PR.
 - Gardez la branche à jour par `git merge` de sa base (jamais de rebase d'une branche déjà
-  poussée), et laissez la forge tourner : les matrices ubuntu / macOS / Windows sont là pour
-  trouver ce que votre poste ne peut pas voir. Le check `ci-ok` résume la CI ; la PR entre en
+  poussée), et laissez la forge tourner : les matrices ubuntu / Windows sont là pour
+  trouver ce que votre poste ne peut pas voir (macOS tourne la nuit, sur `dev`). Le check `ci-ok` résume la CI ; la PR entre en
   squash, un sujet = un commit.
 - Décrivez **comment vous avez prouvé** que ça marche. « Les tests passent » n'est pas une preuve
   si aucun test ne couvrait le cas.
