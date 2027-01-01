@@ -115,10 +115,12 @@ function knownNames(program: ts.Program): Set<string> {
     ts.forEachChild(node, visit);
   };
   for (const file of program.getSourceFiles()) {
+    // TypeScript rend des `/` partout ; nos dossiers sont écrits au format du système.
+    const name = path.resolve(file.fileName);
     const inLib =
-      (file.fileName.startsWith(MEDIA) || file.fileName.startsWith(SERVICES)) &&
-      !file.fileName.startsWith(VIRTUAL) &&
-      !file.fileName.startsWith(SKILL);
+      (name.startsWith(MEDIA) || name.startsWith(SERVICES)) &&
+      !name.startsWith(VIRTUAL) &&
+      !name.startsWith(SKILL);
     if (inLib) visit(file);
     else if (program.isSourceFileDefaultLibrary(file))
       for (const word of wordsOf(file.text)) known.add(word);

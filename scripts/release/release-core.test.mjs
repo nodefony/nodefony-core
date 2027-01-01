@@ -1102,9 +1102,12 @@ describe("MAX_BUFFER_GIT — le plafond confronté au journal RÉEL", () => {
   // publication réelle, après quarante minutes d'épreuve.
 
   const journalComplet = () => {
-    const racine = execSync("git rev-list --max-parents=0 HEAD", {
-      encoding: "utf8",
-    }).trim();
+    // `--first-parent` : un historique importé par fusion (#1258) apporte sa
+    // propre racine ; celle du dépôt est au bout des premiers parents.
+    const racine = execSync(
+      "git rev-list --first-parent --max-parents=0 HEAD",
+      { encoding: "utf8" },
+    ).trim();
     return execSync(`git log ${racine}..HEAD --no-merges --format=%h%B`, {
       encoding: "utf8",
       maxBuffer: MAX_BUFFER_GIT,

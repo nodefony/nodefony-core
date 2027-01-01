@@ -150,6 +150,9 @@ export const OPTIONS: ts.CompilerOptions = {
 /** Où les blocs sont posés pour la compilation : dans la lib, pour résoudre comme elle. */
 export const VIRTUAL = path.join(MEDIA, "__skill__");
 
+/** Un chemin en `/` : c'est ainsi que TypeScript nomme ses fichiers, Windows compris. */
+const slash = (file: string): string => file.split(path.sep).join("/");
+
 /** Compile des blocs avec les entrées ; rend le programme et les erreurs DES BLOCS. */
 export function compile(blocks: readonly IBlock[]): {
   program: ts.Program;
@@ -157,7 +160,7 @@ export function compile(blocks: readonly IBlock[]): {
 } {
   const virtual = new Map(
     blocks.map((block, index) => [
-      path.join(VIRTUAL, `block${index}.ts`),
+      slash(path.join(VIRTUAL, `block${index}.ts`)),
       block,
     ]),
   );

@@ -24,6 +24,7 @@ import {
 } from "../src/web/mixer/sources";
 import { GenerateError } from "../src/generate";
 import { layoutLayers } from "../src/switcher";
+import { LIFE } from "./patience";
 
 /** Les images ouvertes du banc en cours : elles doivent toutes finir fermées. */
 let alive = new Set<Frame>();
@@ -772,28 +773,32 @@ describe("image générée seule, hors du mélangeur (D25 étape 4 : la mire ou 
     b.solo.close();
   });
 
-  it("mémoire : 200 cycles brancher / débrancher sur la mire, puis 200 amorces ouvertes et fermées en route — chaque image fermée une fois, aucun réveil laissé", async () => {
-    const b = soloBench({ type: "bars", look: {} });
-    await settle();
-    for (let i = 0; i < 200; i++) {
-      const offs = [b.reader(), b.reader(), b.reader()];
-      for (const r of offs) r.off();
-      expect(alive.size).toBe(2);
-    }
-    expect([b.made, b.clones, b.waking]).toEqual([1, 601, 0]);
-    b.solo.close();
-    expect(alive.size).toBe(0);
-    for (let i = 0; i < 200; i++) {
-      const l = soloBench(soloLeader(100, 12_000));
-      const r = l.reader();
+  it(
+    "mémoire : 200 cycles brancher / débrancher sur la mire, puis 200 amorces ouvertes et fermées en route — chaque image fermée une fois, aucun réveil laissé",
+    LIFE,
+    async () => {
+      const b = soloBench({ type: "bars", look: {} });
       await settle();
-      // Fermée à un instant différent à chaque cycle : avant, pendant, après le flash.
-      await l.advance(i * 65);
-      if (i % 2 === 0) r.off();
-      l.solo.close();
-      expect([alive.size, l.waking]).toEqual([0, 0]);
-    }
-  });
+      for (let i = 0; i < 200; i++) {
+        const offs = [b.reader(), b.reader(), b.reader()];
+        for (const r of offs) r.off();
+        expect(alive.size).toBe(2);
+      }
+      expect([b.made, b.clones, b.waking]).toEqual([1, 601, 0]);
+      b.solo.close();
+      expect(alive.size).toBe(0);
+      for (let i = 0; i < 200; i++) {
+        const l = soloBench(soloLeader(100, 12_000));
+        const r = l.reader();
+        await settle();
+        // Fermée à un instant différent à chaque cycle : avant, pendant, après le flash.
+        await l.advance(i * 65);
+        if (i % 2 === 0) r.off();
+        l.solo.close();
+        expect([alive.size, l.waking]).toEqual([0, 0]);
+      }
+    },
+  );
 
   it("`generatedFeed` : refuse, codé, une source qui n'est pas générée, et une amorce lancée sans temps de régie", async () => {
     await expect(

@@ -55,7 +55,8 @@ elle qui rend `clientMediaRender.test.ts` exécutable sous Node — rendu RÉEL
 (`OfflineAudioContext`), environ une seconde. Rien d'autre à configurer :
 environnement `node` ; seul `AudioWorkletNode` est posé en global, le temps des
 tests qui l'utilisent — LUFS et banque de crêtes des vumètres (le moteur
-l’instancie par son nom) —, puis retiré. C'est un module natif précompilé.
+l’instancie par son nom) —, puis retiré. C'est un module natif précompilé ;
+sous Linux il lui faut PipeWire et ALSA (Debian, Ubuntu : `apt install libpipewire-0.3-0t64 libasound2t64`).
 
 Trois défauts de l'instrument, contournés dans `offlineRender.ts` et documentés en tête de ce fichier :
 

@@ -22,19 +22,41 @@ export interface IAudioRendition {
   readonly autoselect: boolean;
 }
 
+/** Un caractère de nom d'attribut (RFC 8216, § 4.2) : `A`-`Z`, `0`-`9`, `-`. */
+function isKeyCode(code: number): boolean {
+  return (
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2d
+  );
+}
+
 /** Attributs d'une ligne de manifeste : `CLÉ=valeur` ou `CLÉ="valeur, avec virgules"`. */
 function attributes(line: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of line.matchAll(/[A-Z0-9-]+=(?:"[^"]*"|[^,]*)/g)) {
-    // La correspondance entière est toujours là (un groupe, pour le type, ne
-    // l'est jamais) : on la coupe à son premier `=`, que la clé ne contient pas.
-    const pair = m[0];
-    const cut = pair.indexOf("=");
-    const key = pair.slice(0, cut);
-    const raw = pair.slice(cut + 1);
-    out.set(key, raw.startsWith('"') ? raw.slice(1, -1) : raw);
+  // Une seule passe, sans expression régulière : le manifeste vient du réseau,
+  // et une longue suite de `-` rendait la recherche quadratique.
+  let from = 0;
+  for (;;) {
+    const cut = line.indexOf("=", from);
+    if (cut === -1) return out;
+    let start = cut;
+    while (start > from && isKeyCode(line.charCodeAt(start - 1))) start--;
+    if (start === cut) {
+      // Un `=` sans clé n'ouvre rien : sa suite peut en porter une.
+      from = cut + 1;
+      continue;
+    }
+    const quoted = line.charCodeAt(cut + 1) === 0x22;
+    const close = quoted ? line.indexOf('"', cut + 2) : -1;
+    const comma = close === -1 ? line.indexOf(",", cut + 1) : -1;
+    const end = close !== -1 ? close + 1 : comma === -1 ? line.length : comma;
+    out.set(
+      line.slice(start, cut),
+      quoted ? line.slice(cut + 2, end - 1) : line.slice(cut + 1, end),
+    );
+    from = end;
   }
-  return out;
 }
 
 /** L'adresse absolue d'une `URI` de manifeste, ou `null` si elle est illisible. */

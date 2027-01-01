@@ -30,7 +30,9 @@ function sourcesDuRuntime(): string[] {
   const out: string[] = [];
   const exclu = (p: string): boolean =>
     /(^|[/\\])(dist|node_modules|tests?|templates)([/\\]|$)/u.test(p) ||
-    /\.(test|spec)\.tsx?$/u.test(p);
+    /\.(test|spec)\.tsx?$/u.test(p) ||
+    // Une config de test ne part pas dans le paquet : elle n'est pas du runtime.
+    /(^|[/\\])vitest[^/\\]*\.config\.ts$/u.test(p);
   const marcher = (dir: string): void => {
     let entrees: string[];
     try {

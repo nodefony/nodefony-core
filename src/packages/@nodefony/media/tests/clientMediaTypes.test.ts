@@ -88,12 +88,16 @@ function programOf(
   options: ts.CompilerOptions = OPTIONS,
 ): ts.Program {
   const base = ts.createCompilerHost(options, true);
-  return ts.createProgram([...files, ...virtual.keys()], options, {
+  // TypeScript nomme ses fichiers en `/`, Windows compris.
+  const own = new Map(
+    [...virtual].map(([f, text]) => [f.split(path.sep).join("/"), text]),
+  );
+  return ts.createProgram([...files, ...own.keys()], options, {
     ...base,
-    fileExists: (f) => virtual.has(f) || base.fileExists(f),
-    readFile: (f) => virtual.get(f) ?? base.readFile(f),
+    fileExists: (f) => own.has(f) || base.fileExists(f),
+    readFile: (f) => own.get(f) ?? base.readFile(f),
     getSourceFile: (f, v) => {
-      const text = virtual.get(f);
+      const text = own.get(f);
       return text === undefined
         ? base.getSourceFile(f, v)
         : ts.createSourceFile(f, text, v, true);
@@ -446,7 +450,11 @@ function narrowings(program: ts.Program, under: string): string[] {
   const checker = program.getTypeChecker();
   const out: string[] = [];
   for (const file of program.getSourceFiles()) {
-    if (!file.fileName.startsWith(under) || file.isDeclarationFile) continue;
+    if (
+      !path.resolve(file.fileName).startsWith(under) ||
+      file.isDeclarationFile
+    )
+      continue;
     const visit = (n: ts.Node): void => {
       if (
         (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) &&

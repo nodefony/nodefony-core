@@ -16,6 +16,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { createHttpHarness } from "@nodefony/framework/testing";
 import type { IHttpHarness } from "@nodefony/framework/testing";
@@ -471,7 +472,9 @@ describe.skipIf(MISSING.length > 0)(TITLE, () => {
   }, 120_000);
 
   it("l'enregistrement : durée entière, puis un saut", async () => {
-    const built = (await import(path.join(root, "dist/indexOf.js"))) as {
+    const built = (await import(
+      pathToFileURL(path.join(root, "dist/indexOf.js")).href
+    )) as {
       indexOf(path: string): Promise<{ ms: number; offsetBytes: number }[]>;
     };
     const keyframes = await built.indexOf(file);

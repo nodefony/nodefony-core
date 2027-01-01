@@ -79,12 +79,19 @@ const PUBLIC_NAMES: Readonly<Record<string, readonly string[]>> = {
   "@nodefony/media/format": ["nodefony/MediaLiveService.ts"],
 };
 
+/** Un chemin en `/` : c'est ainsi que TypeScript nomme ses fichiers, Windows compris. */
+const slash = (file: string): string => file.split(path.sep).join("/");
+
 /** Chemin d'affichage : relatif à la lib, en `/` quel que soit le système. */
-const show = (file: string): string =>
-  path
-    .relative(file.startsWith(SERVICES) ? path.dirname(SERVICES) : MEDIA, file)
-    .split(path.sep)
-    .join("/");
+const show = (file: string): string => {
+  const full = path.resolve(file);
+  return slash(
+    path.relative(
+      full.startsWith(SERVICES) ? path.dirname(SERVICES) : MEDIA,
+      full,
+    ),
+  );
+};
 
 /** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`), `switcher/` (le mélangeur d'images, D16) et `generate/` (les sources générées, D19). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
@@ -138,7 +145,12 @@ function hostWith(
   options: ts.CompilerOptions,
   virtual: ReadonlyMap<string, string>,
 ): ts.CompilerHost {
-  const files = new Map([[COMMON, COMMON_SOURCE], ...virtual]);
+  const files = new Map(
+    [[COMMON, COMMON_SOURCE] as const, ...virtual].map(([f, text]) => [
+      slash(f),
+      text,
+    ]),
+  );
   const base = ts.createCompilerHost(options);
   return {
     ...base,
@@ -842,9 +854,7 @@ describe(
       // Une déclaration par source, plus rien.
       expect(dts.size).toBe(sources.length);
       expect(
-        [...dts.keys()].some((f) =>
-          f.endsWith(path.join("format", "index.d.ts")),
-        ),
+        [...dts.keys()].some((f) => slash(f).endsWith("format/index.d.ts")),
       ).toBe(true);
       expect(consumerErrors(dts)).toEqual([]);
     });

@@ -20,6 +20,7 @@
 // @usage node scripts/release/attw.mjs
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,15 +65,63 @@ export function assetEntrypoints(manifest) {
   );
 }
 
+/** Résolutions que le framework ne sert pas : il est ESM uniquement. */
+const IGNORED_RESOLUTIONS = new Set(["node10", "node16-cjs"]);
+
+/**
+ * Les problèmes qui concernent une résolution SERVIE (node16-ESM, bundler).
+ *
+ * Le profil `esm-only` de l'outil n'écarte que les problèmes portant
+ * `resolutionKind` ; une erreur de résolution interne porte `resolutionOption`
+ * et fait échouer la commande même pour node10. Vécu : `@nodefony/media`, dont
+ * les types s'importent par le nom du paquet — que node10, sans `exports`, ne
+ * sait pas lire.
+ *
+ * @param problems - `analysis.problems` du rapport JSON
+ * @returns les seuls problèmes à refuser
+ */
+export function countedProblems(problems) {
+  return problems.filter(
+    (p) => !IGNORED_RESOLUTIONS.has(p.resolutionKind ?? p.resolutionOption),
+  );
+}
+
+/**
+ * Analyse un tarball ; le rapport passe par un FICHIER, qu'aucun tampon ne coupe.
+ *
+ * @returns les problèmes retenus, ou `failure` si l'outil n'a rien rendu
+ */
 function runAttw(tgz, exclude) {
-  const args = ["--yes", ATTW, tgz, "--profile", "esm-only"];
+  const args = ["--yes", ATTW, tgz, "--profile", "esm-only", "-f", "json"];
   if (exclude.length > 0) args.push("--exclude-entrypoints", ...exclude);
-  // `npx` est un `.cmd` sous Windows : Node exige alors un shell pour le lancer.
-  return spawnSync("npx", args, {
-    encoding: "utf8",
-    shell: process.platform === "win32",
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-attw-"));
+  const out = path.join(dir, "report.json");
+  const fd = fs.openSync(out, "w");
+  try {
+    // `npx` est un `.cmd` sous Windows : Node exige alors un shell pour le lancer.
+    const r = spawnSync("npx", args, {
+      encoding: "utf8",
+      shell: process.platform === "win32",
+      stdio: ["ignore", fd, "pipe"],
+    });
+    const text = fs.readFileSync(out, "utf8");
+    try {
+      const { analysis } = JSON.parse(text);
+      return { problems: countedProblems(analysis.problems ?? []) };
+    } catch {
+      return { problems: [], failure: `${text}${r.stderr || r.error || ""}` };
+    }
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Une ligne par problème : sa nature, où il est, ce qui ne se résout pas. */
+function describeProblem(p) {
+  const where = p.fileName ?? p.entrypoint ?? "";
+  const mode = p.resolutionKind ?? p.resolutionOption ?? "";
+  return `  ${p.kind} [${mode}] ${where} ${p.moduleSpecifier ?? ""}`.trimEnd();
 }
 
 if (
@@ -95,13 +144,15 @@ if (
   for (const name of tarballs) {
     const tgz = path.join(DIR, name);
     const r = runAttw(tgz, assetEntrypoints(readPackedManifest(tgz)));
-    if (r.status === 0) {
+    if (r.failure === undefined && r.problems.length === 0) {
       console.log(`✓ ${name}`);
       continue;
     }
     refused.push(name);
     // Le rapport ENTIER : la ligne fautive est rarement à la fin.
-    console.log(`✗ ${name}\n${r.stdout}${r.stderr}`);
+    console.log(
+      `✗ ${name}\n${r.failure ?? r.problems.map(describeProblem).join("\n")}`,
+    );
   }
   if (refused.length > 0) {
     console.error(

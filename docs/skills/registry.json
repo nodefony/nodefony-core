@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-31",
+  "generatedAt": "2027-01-01",
   "count": 47,
   "repoScripts": [
     {
@@ -3212,6 +3212,21 @@
       "calledBy": [
         "scaffold.yml",
         "scripts/release/smoke-docker.sh"
+      ],
+      "testedBy": [
+        "scripts/release/attw.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/release/attw.test.mjs",
+      "test": true,
+      "purpose": "",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:release"
       ],
       "testedBy": []
     },

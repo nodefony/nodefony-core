@@ -2292,6 +2292,18 @@ describe("HLS — rendus audio d'un manifeste principal malformé", () => {
     ).not.toThrow();
   });
 
+  // Le coût suit la longueur de la ligne : l'ancienne recherche demandait des
+  // minutes sur celle-ci, et gelait la page.
+  it("ligne piégée, 800 000 tirets ou signes égal : lue d'une traite", () => {
+    for (const trap of ["-", "="]) {
+      const manifest = [
+        `#EXT-X-MEDIA:${trap.repeat(800_000)}`,
+        '#EXT-X-MEDIA:TYPE=AUDIO,URI="a.m3u8"',
+      ].join("\n");
+      expect(urls(manifest)).toEqual(["https://media.example/ch1/a.m3u8"]);
+    }
+  });
+
   // DÉFAUT corrigé le 2026-12-06 : l'URI d'un rendu vient de l'extérieur, et
   // `new URL()` lève `TypeError: Invalid URL` sur une URI malformée — un seul
   // rendu faux faisait perdre TOUS les rendus du manifeste.

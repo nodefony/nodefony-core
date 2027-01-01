@@ -1631,6 +1631,16 @@ if (!(PUBLIER && !ECRIRE)) {
   const RS = "\x1e";
   const US = "\x1f";
   //
+  // Un historique IMPORTÉ par fusion (#1258, des centaines de commits écrits
+  // dans un autre dépôt) n'est pas le journal de cette version : seuls comptent
+  // les commits qui descendent de la racine du dépôt, celle qu'on atteint par
+  // les premiers parents.
+  const racine = git("rev-list", "--first-parent", "--max-parents=0", "HEAD");
+  const duDepot = new Set(
+    git("rev-list", "--ancestry-path", `${racine}..HEAD`).split("\n"),
+  );
+  let importes = 0;
+  //
   // Et les FICHIERS touchés (`--name-only`) : ce qui n'atteint aucun installeur
   // n'entre pas au changelog (`perimetrePublie`). Git les écrit APRÈS le
   // format, d'où le séparateur d'enregistrement en TÊTE et un dernier US qui
@@ -1640,14 +1650,16 @@ if (!(PUBLIER && !ECRIRE)) {
     `${dernierTag}..HEAD`,
     "--no-merges",
     "--name-only",
-    `--format=${RS}%h${US}%B${US}`,
+    `--format=${RS}%H %h${US}%B${US}`,
   )
     .split(RS)
     .map((bloc) => {
-      const [sha, ...reste] = bloc.split(US);
+      const [ids, ...reste] = bloc.split(US);
+      const [complet = "", sha = ""] = ids.trim().split(" ");
       const fichiers = reste.length > 1 ? reste.pop() : "";
       return {
-        sha: sha.trim(),
+        complet,
+        sha,
         message: reste.join(US).trim(),
         fichiers: fichiers
           .split("\n")
@@ -1655,7 +1667,12 @@ if (!(PUBLIER && !ECRIRE)) {
           .filter(Boolean),
       };
     })
-    .filter((c) => c.message);
+    .filter((c) => c.message)
+    .filter(({ complet }) => {
+      if (duDepot.has(complet)) return true;
+      importes++;
+      return false;
+    });
 
   const analyse = analyserCommits(commits, {
     publie: perimetrePublie(paquets),
@@ -1727,6 +1744,7 @@ if (!(PUBLIER && !ECRIRE)) {
       (ruptures.length
         ? `, dont ${ruptures.length} RUPTURE(S)`
         : ", aucune rupture signalée") +
+      (importes ? ` · ${importes} d'un historique importé, écartés` : "") +
       (analyse.ecartes
         ? ` · ${analyse.ecartes} sans effet utilisateur écartés (docs, ci, chore… ou aucun fichier publié)`
         : "") +

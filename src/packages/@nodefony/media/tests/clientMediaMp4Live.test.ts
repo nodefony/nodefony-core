@@ -15,8 +15,11 @@ import { boxes } from "../src/format/mp4/boxes";
 import { LiveMp4Demuxer } from "../src/format/mp4/live";
 import { FFMPEG } from "./fixtures/ffprobe";
 
-const TMP = mkdtempSync(join(tmpdir(), "media-live-"));
-afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+// Sans ffmpeg, toute la suite saute et `afterAll` ne passe pas : rien à créer.
+const TMP = FFMPEG ? mkdtempSync(join(tmpdir(), "media-live-")) : "";
+afterAll(() => {
+  if (TMP !== "") rmSync(TMP, { recursive: true, force: true });
+});
 
 interface ICut {
   readonly init: Uint8Array;
