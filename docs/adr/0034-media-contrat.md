@@ -3060,6 +3060,20 @@ banc `frozen` : les quatre cas suivent (machine chargée : 24 à 50 sorties par 
 Tailles : `web/mixer` 8,38 → 8,50 Ko (budget 8,5), son Worker 7,98 → 7,99 Ko (budget 8) — les
 deux au plafond.
 
+**Audit de performance et de mémoire (2027-01-01).** Budget du Worker du
+mélangeur relevé de 10 à 11 Ko, accord de l'auteur du même jour : 10 334 octets
+mesurés pour 10 240 admis. Ce que ces octets paient :
+
+- les sorties vers la page sont accusées, six au plus en route, la plus récente
+  en attente, les sautées fermées : page bloquée 4 s, 100 images 1080p
+  s'empilaient, 7 au plus désormais (Chrome 159) ;
+- un rendu détruit rend son contexte WebGL tout de suite : Chrome 159 en garde
+  quatre par Worker et perd le plus ancien, celui de l'antenne, qui restait
+  figée au quatrième écran PRÊT branché ;
+- au retour d'un contexte perdu, l'image des sources immobiles est redemandée.
+  Reste noire jusqu'à son prochain changement : une piste immobile
+  (`fromTrack`) dans Chrome ; l'éviter tiendrait un tampon par piste.
+
 ### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
