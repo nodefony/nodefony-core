@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AUDIO_KERNEL_ABI,
   addProcessor,
@@ -195,6 +195,70 @@ describe("addProcessor", () => {
     ).rejects.toMatchObject({ reason: "processor-refused" });
     open = true;
     await addProcessor(context, "/a.js");
+  });
+
+  it("fichier refusé : le repli réussi est gardé, son adresse blob: révoquée", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    const { context, calls } = fakeContext((url) => url.startsWith("blob:"));
+    const text = vi.fn(() => "");
+    const first = addProcessor(context, "/a.js", text);
+    await first;
+    expect(addProcessor(context, "/a.js", text)).toBe(first);
+    expect(calls).toEqual(["/a.js", "blob:"]);
+    expect(text).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    revoke.mockRestore();
+  });
+
+  it("un chargement par adresse et par contexte", async () => {
+    const one = fakeContext(() => true);
+    const two = fakeContext(() => true);
+    await addProcessor(one.context, "/a.js");
+    await addProcessor(one.context, "/b.js");
+    await addProcessor(two.context, "/a.js");
+    expect(one.calls).toEqual(["/a.js", "/b.js"]);
+    expect(two.calls).toEqual(["/a.js"]);
+  });
+
+  it.each([
+    ["source recopiée sans être compilée", "https://app.test/a.processor.ts"],
+    ["la même, avec une version", "https://app.test/a.processor.ts?v=1"],
+    ["incorporé en data:", "data:text/javascript;base64,YS5qcw=="],
+    ["module lu du disque (Node)", "file:///lib/a.processor.js"],
+  ])(
+    "pas bâti ou pas servi — %s : le repli, sans essai perdu",
+    async (_, url) => {
+      const { context, calls } = fakeContext(() => true);
+      await addProcessor(context, new URL(url), () => "");
+      expect(calls).toEqual(["blob:"]);
+    },
+  );
+
+  it("pas bâti, repli refusé (CSP sans blob:) : l'adresse en dernier essai", async () => {
+    const { context, calls } = fakeContext((url) => !url.startsWith("blob:"));
+    await addProcessor(context, "https://app.test/a.processor.ts", () => "");
+    expect(calls).toEqual(["blob:", "https://app.test/a.processor.ts"]);
+  });
+
+  it("sans repli, demande l'adresse telle quelle (Vite sert un .ts en développement)", async () => {
+    const { context, calls } = fakeContext(() => true);
+    await addProcessor(context, "https://app.test/a.processor.ts");
+    expect(calls).toEqual(["https://app.test/a.processor.ts"]);
+  });
+
+  it("sans import.meta.url (script classique) : le repli, chargé une fois par texte", async () => {
+    const { context, calls } = fakeContext(() => true);
+    const url = () => new URL("./a.processor.js");
+    const a = () => "a";
+    const b = () => "b";
+    const first = addProcessor(context, url, a);
+    expect(addProcessor(context, url, a)).toBe(first);
+    await first;
+    await addProcessor(context, url, b);
+    expect(calls).toEqual(["blob:", "blob:"]);
+    await expect(addProcessor(context, url)).rejects.toMatchObject({
+      reason: "processor-refused",
+    });
   });
 
   it("nomme le contexte non sécurisé", async () => {

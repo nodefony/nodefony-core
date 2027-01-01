@@ -30,7 +30,6 @@ import {
   createVoiceActivityNode,
   createVoiceActivityTap,
 } from "../src/web/engine/taps/VoiceActivityTap";
-import { loadWorklet } from "../src/web/engine/worklets/loadWorklet";
 import { sine } from "../src/web/testing/signals";
 
 afterEach(() => {
@@ -840,85 +839,6 @@ describe("ChannelLevels — un analyseur par canal d'une sortie", () => {
   );
 });
 
-describe("chargeur de processeurs", () => {
-  it("un module par contexte et par nom, chargé une fois, son adresse blob: révoquée", async () => {
-    const context = new FakeContext();
-    const revoked: string[] = [];
-    const revoke = vi
-      .spyOn(URL, "revokeObjectURL")
-      .mockImplementation((url) => {
-        revoked.push(url);
-      });
-    let built = 0;
-    const source = () => `/* module ${String(++built)} */`;
-    const first = loadWorklet(context.ctx, "a", source);
-    expect(loadWorklet(context.ctx, "a", source)).toBe(first);
-    await first;
-    await loadWorklet(context.ctx, "b", source);
-    const other = new FakeContext();
-    await loadWorklet(other.ctx, "a", source);
-    revoke.mockRestore();
-    expect(built).toBe(3);
-    expect(context.modules).toHaveLength(2);
-    expect(context.modules.every((u) => u.startsWith("blob:"))).toBe(true);
-    expect(revoked).toEqual([...context.modules, ...other.modules]);
-  });
-
-  it("un échec n'est pas gardé : l'appel suivant retente, et réussit", async () => {
-    const context = new FakeContext();
-    context.refuse = true;
-    await expect(loadWorklet(context.ctx, "a", () => "")).rejects.toThrow(
-      "module refusé",
-    );
-    context.refuse = false;
-    await expect(loadWorklet(context.ctx, "a", () => "")).resolves.toBe(
-      undefined,
-    );
-    expect(context.modules).toHaveLength(2);
-  });
-
-  const BUILT = "https://app.test/assets/a.processor.js";
-
-  it("le fichier bâti d'abord, seul : le texte n'est pas fabriqué", async () => {
-    const context = new FakeContext();
-    let built = 0;
-    const source = () => String(++built);
-    await loadWorklet(context.ctx, "a", source, () => new URL(BUILT));
-    expect(context.modules).toEqual([BUILT]);
-    expect(built).toBe(0);
-  });
-
-  it("fichier refusé ou absent : le texte prend le relais, un seul chargement gardé", async () => {
-    const context = new FakeContext();
-    context.refuse = true;
-    const file = () => new URL(BUILT);
-    const first = loadWorklet(context.ctx, "a", () => "", file);
-    context.refuse = false;
-    await first;
-    expect(context.modules).toEqual([BUILT, expect.stringMatching(/^blob:/)]);
-    expect(loadWorklet(context.ctx, "a", () => "", file)).toBe(first);
-  });
-
-  it.each([
-    ["source recopiée sans être compilée", "https://app.test/a.processor.ts"],
-    ["incorporé en data:", "data:text/javascript;base64,YS5qcw=="],
-    ["module lu du disque (Node)", "file:///lib/a.processor.js"],
-    ["pas d'import.meta.url (script classique)", "./a.processor.js"],
-  ])(
-    "pas bâti ou pas servi — %s : le texte, sans essai perdu",
-    async (_, url) => {
-      const context = new FakeContext();
-      await loadWorklet(
-        context.ctx,
-        "a",
-        () => "",
-        () => new URL(url),
-      );
-      expect(context.modules).toEqual([expect.stringMatching(/^blob:/)]);
-    },
-  );
-});
-
 describe("LoudnessTap — relevés du processeur d'intensité", () => {
   it("nœud sans sortie, deux canaux « speakers » ; chaque relevé met à jour la lecture, daté à l'horloge du contexte", async () => {
     const made = useWorklets();
@@ -1025,7 +945,7 @@ describe("LoudnessTap — relevés du processeur d'intensité", () => {
     const from = new FakeNode();
     context.refuse = true;
     await expect(createLoudnessTap(context.ctx, from.node)).rejects.toThrow(
-      "module refusé",
+      "Processeur audio refusé",
     );
     expect(made).toEqual([]);
     expect(from.links).toEqual([]);
@@ -1126,7 +1046,7 @@ describe("VoiceActivityTap — changements d'état du processeur de parole", () 
     context.refuse = true;
     await expect(
       createVoiceActivityTap(context.ctx, new FakeNode().node),
-    ).rejects.toThrow("module refusé");
+    ).rejects.toThrow("Processeur audio refusé");
     expect(made).toEqual([]);
   });
 });
@@ -1164,7 +1084,9 @@ describe("PeakBank — les vumètres d'une console sur un processeur", () => {
     const made = useWorklets();
     const context = new FakeContext();
     context.refuse = true;
-    await expect(createPeakBank(context.ctx)).rejects.toThrow("module refusé");
+    await expect(createPeakBank(context.ctx)).rejects.toThrow(
+      "Processeur audio refusé",
+    );
     expect(made).toEqual([]);
   });
 

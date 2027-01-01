@@ -119,7 +119,7 @@ est un morceau chargé par `web/sources` ; ni entrée, ni export à déclarer.
 `web/capture/capture.processor.ts`, `web/container/container.processor.ts`.
 La construction du paquet doit bâtir chacun **à part, d'un seul tenant**, et
 réécrire son adresse `new URL("….processor.ts", import.meta.url)` en `.js`.
-Ni export, ni entrée publique. `loadWorklet` prend le fichier s'il est servi en
+Ni export, ni entrée publique. `addProcessor` prend le fichier s'il est servi en
 `.js` par HTTP ; sinon le texte, en `blob:`, comme avant. Prouvé dans Chrome sous
 `script-src 'self'` (`clientMediaProcessorsChrome`), où `blob:` est refusé.
 Le Vite d'une application incorporerait en `data:` un fichier de moins de 4 Ko

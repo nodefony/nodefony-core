@@ -13,7 +13,7 @@ import {
   dynamicsWorkletSource,
 } from "../engine/worklets/dynamics.worklet";
 import type { IDynamicsProcessorOptions } from "../engine/worklets/dynamics.worklet";
-import { loadWorklet } from "../engine/worklets/loadWorklet";
+import { addProcessor } from "../../runtime/processor";
 import type { IInsert, IInsertDriver, IInsertPlace } from "./inserts";
 
 /** Les réglages du compresseur ({@link compressor}). */
@@ -70,11 +70,10 @@ const bound = (
 ): number => (Number.isNaN(v) ? rest : Math.min(max, Math.max(min, v)));
 
 const prepare = (context: BaseAudioContext): Promise<void> => {
-  return loadWorklet(
+  return addProcessor(
     context,
-    COMPRESSOR_PROCESSOR,
-    dynamicsWorkletSource,
     () => new URL("../engine/worklets/dynamics.processor.ts", import.meta.url),
+    dynamicsWorkletSource,
   );
 };
 
