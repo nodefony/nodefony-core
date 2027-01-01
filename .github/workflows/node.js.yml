@@ -809,10 +809,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS gardé sur une PR pour voir tôt un défaut propre à macOS (#1048),
-        # retiré d'une fusion ordinaire dans dev (#1204). Garde :
-        # scripts/ci/macos-on-pr.test.mjs.
-        os: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        # macOS la nuit et à la publication, ni sur une fusion ordinaire dans dev
+        # ni sur une PR (#1204, #1451). Garde : scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         node-version: ["24.x", "26.x"]
     # macOS prend d'habitude 4 à 13,5 min ; un runner lent a franchi 15 min sur
     # une suite VERTE (annulation, donc rouge sans faute). La passe SANS cache du
@@ -1076,10 +1075,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS gardé sur une PR pour voir tôt un défaut propre à macOS (#1048),
-        # retiré d'une fusion ordinaire dans dev (#1204). Garde :
-        # scripts/ci/macos-on-pr.test.mjs.
-        os: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        # macOS la nuit et à la publication, ni sur une fusion ordinaire dans dev
+        # ni sur une PR (#1204, #1451). Garde : scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         node-version: ["26.x"]
         mode: [development, production]
         # Node 24 (le plancher) sur Linux seul, en développement : combinaison

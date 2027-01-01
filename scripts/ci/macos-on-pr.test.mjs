@@ -13,13 +13,13 @@
  *   sur une poussée `release/**` et sur le commit d'estampille
  *   (`chore(release): <version>`) poussé sur `dev` — donc toujours avant une
  *   publication, que la garde `attendre-ci.mjs` juge sur CE commit ;
- * - une fusion ordinaire dans `dev` et une PR ne lancent PAS macOS, sauf les
- *   jobs de `KEEP_MACOS_ON_PR`, gardés sur une PR pour voir tôt un défaut propre
- *   à macOS.
+ * - une fusion ordinaire dans `dev` et une PR ne lancent JAMAIS macOS : un job
+ *   abandonné par GitHub y bloquait la fusion, sans qu'aucun défaut propre à
+ *   macOS n'y soit vu (#1451).
  *
- * Les expressions sont recopiées dans chaque matrice — GitHub n'offre aucune
+ * L'expression est recopiée dans chaque matrice — GitHub n'offre aucune
  * variable partagée entre matrices de workflows différents. Ce test empêche les
- * copies de diverger, et ÉVALUE chaque expression sur les événements réels.
+ * copies de diverger, et ÉVALUE l'expression sur les événements réels.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -41,17 +41,8 @@ const MACOS_RUNS =
 const WITH_MACOS = `'["ubuntu-latest","macos-latest","windows-latest"]'`;
 const WITHOUT_MACOS = `'["ubuntu-latest","windows-latest"]'`;
 
-/** L'expression de toute matrice macOS — la seule forme admise hors exception. */
+/** L'expression de toute matrice macOS — la seule forme admise. */
 export const MACOS_SCHEDULED = `\${{ fromJSON((${MACOS_RUNS}) && ${WITH_MACOS} || ${WITHOUT_MACOS}) }}`;
-
-/** L'expression des jobs de `KEEP_MACOS_ON_PR` : la même, plus les PR. */
-export const MACOS_KEPT_ON_PR = `\${{ fromJSON((github.event_name == 'pull_request' || ${MACOS_RUNS}) && ${WITH_MACOS} || ${WITHOUT_MACOS}) }}`;
-
-/** Jobs qui gardent macOS sur une PR : le minimum pour voir un défaut propre à macOS. */
-const KEEP_MACOS_ON_PR = new Set([
-  "node.js.yml#test-unit",
-  "node.js.yml#test-integration",
-]);
 
 /** Workflows qui portent une matrice macOS : chacun doit avoir sa passe de nuit. */
 const NIGHTLY = [
@@ -63,7 +54,7 @@ const NIGHTLY = [
 
 /**
  * Évalue une expression de matrice pour un événement — le sous-ensemble du
- * langage d'expressions de GitHub que ces deux expressions emploient : `==`,
+ * langage d'expressions de GitHub que cette expression emploie : `==`,
  * `&&`, `||` (mêmes sémantiques qu'en JavaScript, opérande rendu), chaînes entre
  * apostrophes, `startsWith` (insensible à la casse chez GitHub) et `fromJSON`.
  * Une propriété absente vaut `null`, et `startsWith(null, …)` rend faux.
@@ -214,37 +205,19 @@ describe("où macOS tourne dans la CI (#1048, #1204)", () => {
     expect(mentions.length).toBeGreaterThan(5);
   });
 
-  it("toute matrice macOS porte l'expression canonique de SON statut", () => {
+  it("toute matrice macOS porte l'expression canonique", () => {
     const offenders = mentions
-      .filter((m) => {
-        const expected = KEEP_MACOS_ON_PR.has(`${m.file}#${m.job}`)
-          ? MACOS_KEPT_ON_PR
-          : MACOS_SCHEDULED;
-        return m.value !== expected;
-      })
+      .filter((m) => m.value !== MACOS_SCHEDULED)
       .map((m) => `${m.file}:${m.line} (job ${m.job}) : ${m.value}`);
     expect(offenders).toEqual([]);
   });
 
-  it("les jobs gardés sur une PR nomment toujours macOS", () => {
-    const kept = new Set(mentions.map((m) => `${m.file}#${m.job}`));
-    for (const job of KEEP_MACOS_ON_PR) expect(kept, job).toContain(job);
-  });
-
-  it.each(Object.entries(EVENTS))("matrice ordinaire — %s", (name, github) => {
+  it.each(Object.entries(EVENTS))("systèmes lancés — %s", (name, github) => {
     const expected = ["PR vers dev", "fusion ordinaire dans dev"].includes(name)
       ? WITHOUT
       : WITH;
     expect(evaluateMatrix(MACOS_SCHEDULED, github)).toEqual(expected);
   });
-
-  it.each(Object.entries(EVENTS))(
-    "job gardé sur une PR — %s",
-    (name, github) => {
-      const expected = name === "fusion ordinaire dans dev" ? WITHOUT : WITH;
-      expect(evaluateMatrix(MACOS_KEPT_ON_PR, github)).toEqual(expected);
-    },
-  );
 
   it("chaque workflow à matrice macOS a sa passe de nuit", () => {
     const withMacos = new Set(mentions.map((m) => m.file));
