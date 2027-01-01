@@ -756,6 +756,34 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     );
   });
 
+  it("silence après une voix : aucun nombre dénormalisé dans les filtres (jusqu'à 20 fois plus lents)", () => {
+    // Ce que le noyau range dans ses tableaux : la sortie de ses filtres.
+    const tiny: number[] = [];
+    let kept = 0;
+    class Spied {
+      constructor(length: number) {
+        return new Proxy(new Float32Array(length), {
+          set(target, key, value: number) {
+            kept++;
+            if (value !== 0 && Math.abs(value) < 2 ** -1022) tiny.push(value);
+            target[Number(key)] = value;
+            return true;
+          },
+          get: (target, key) => Reflect.get(target, key, target) as unknown,
+        });
+      }
+    }
+    const kernel = vm.runInNewContext(`(${voiceActivityKernel.toString()})()`, {
+      Float32Array: Spied,
+    }) as typeof KERNEL;
+    const detector = kernel.createDetector(SR);
+    const track = concat(voiced(0.2, -20), quiet(3));
+    for (let at = 0; at + QUANTUM <= track.length; at += QUANTUM)
+      detector.process([track.subarray(at, at + QUANTUM)], QUANTUM);
+    expect(kept).toBeGreaterThan(10_000);
+    expect(tiny).toHaveLength(0);
+  });
+
   it("entrée débranchée : la présence reste à zéro sur la longueur de la sortie ; sans sortie non plus, rien ne lève", () => {
     const { scope, processor } = boot();
     const out = new Float32Array(QUANTUM).fill(0.5);
