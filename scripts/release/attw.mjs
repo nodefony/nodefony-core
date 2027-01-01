@@ -95,8 +95,8 @@ function runAttw(tgz, exclude) {
   const args = ["--yes", ATTW, tgz, "--profile", "esm-only", "-f", "json"];
   if (exclude.length > 0) args.push("--exclude-entrypoints", ...exclude);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-attw-"));
-  const out = path.join(dir, "report.json");
-  const fd = fs.openSync(out, "w");
+  // Écrit puis relu par le MÊME descripteur : le chemin n'est jamais rouvert.
+  const fd = fs.openSync(path.join(dir, "report.json"), "w+");
   try {
     // `npx` est un `.cmd` sous Windows : Node exige alors un shell pour le lancer.
     const r = spawnSync("npx", args, {
@@ -104,7 +104,10 @@ function runAttw(tgz, exclude) {
       shell: process.platform === "win32",
       stdio: ["ignore", fd, "pipe"],
     });
-    const text = fs.readFileSync(out, "utf8");
+    const bytes = new Uint8Array(fs.fstatSync(fd).size);
+    for (let at = 0, n = 1; n > 0 && at < bytes.length; at += n)
+      n = fs.readSync(fd, bytes, at, bytes.length - at, at);
+    const text = new TextDecoder().decode(bytes);
     try {
       const { analysis } = JSON.parse(text);
       return { problems: countedProblems(analysis.problems ?? []) };

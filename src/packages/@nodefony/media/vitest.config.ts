@@ -44,6 +44,10 @@ export default defineConfig({
     // et cache de transformation hors de la forge.
     globalSetup: tmpGuard(),
     ...transformCache,
+    // Une limite d'attente n'est là que pour un BLOCAGE. Aucun test de la suite
+    // ne mesure le temps réel, mais beaucoup rendent la main des centaines de
+    // fois par `setTimeout(0)` : ~15 ms chacun sous Windows, contre ~1 ms ailleurs.
+    testTimeout: 60_000,
     // `unit` et `dom` d'abord ; `bench` pilote un vrai Chrome, UN fichier à la
     // fois : lancés ensemble, les bancs temps réel se gênent et ne jugent rien.
     projects: [
