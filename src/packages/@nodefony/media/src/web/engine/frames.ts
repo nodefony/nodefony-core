@@ -71,6 +71,21 @@ export const frameInit = (el: FrameElement): VideoFrameInit => {
 };
 
 /**
+ * L'instant de média (s) d'une image tirée d'une `<video>` : sa date
+ * (`timestamp`, µs), sauf quand le navigateur n'en met pas une vraie —
+ * l'instant du rappel d'image (`shown`, s) en tient lieu.
+ * - Safari 27.2 date à 0 TOUTE image (fichier progressif, mesuré le
+ *   2026-12-13 : 0, 0, 0… quand `mediaTime` dit 0,04, 0,08…) ;
+ * - Firefox 162 y met des SECONDES entières (21, 21… 22, mesuré le
+ *   2026-12-22 sur une `<video>` MSE, le 2027-01-01 sur un fichier) quand la
+ *   norme veut des µs (W3C WebCodecs) : 24 images sur 25 passaient pour la même.
+ *
+ * Une date en µs n'est jamais sous l'instant en s, sauf à 0.
+ */
+export const mediaInstant = (timestamp: number, shown: number): number =>
+  timestamp <= shown ? shown : timestamp / 1e6;
+
+/**
  * Une image prise, passée en arguments (aucun objet alloué par image ; un
  * instant absent vaut `NaN`, un nombre comme les autres) :
  * - `frame` : l'image, que le destinataire FERME ;
@@ -222,15 +237,8 @@ export function watchFrames(
       onFrame(frame, at, NaN, NaN);
       return;
     }
-    // Safari 27.2 date à 0 TOUTE image tirée d'une `<video>` (fichier
-    // progressif, mesuré le 2026-12-13 : 0, 0, 0… quand `mediaTime` dit
-    // 0,04, 0,08…) : l'instant du rappel d'image en tient lieu.
-    // Firefox 162 y met des SECONDES entières (21, 21… 22, mesuré le
-    // 2026-12-22 sur une `<video>` MSE) quand la norme veut des µs (W3C
-    // WebCodecs) : 24 images sur 25 passaient pour la même. Une date en µs
-    // n'est jamais sous l'instant en s, sauf à 0.
     const stamped = frame.timestamp / 1e6;
-    const media = frame.timestamp <= shown ? shown : stamped;
+    const media = mediaInstant(frame.timestamp, shown);
     if (media === lastMedia) {
       // Le même instant : la même image (un rappel en retard avait déjà
       // pris celle-ci) — sauf quand l'instant n'est que celui du RAPPEL

@@ -257,6 +257,24 @@ describe("processeur de crêtes (levels.worklet)", () => {
     expect(stopped).toEqual(Array.from({ length: 12 }, () => false));
   });
 
+  it("« mute » : ni lecture ni envoi ; « live » repart de zéro, sans rien garder d'avant ni de l'entre-deux", () => {
+    const { scope, processor } = boot({ processorOptions: { every: 2 } });
+    const feed = (x: number) => processor.process([[silence().fill(x)]], []);
+    feed(0.75); // un bloc sur deux : pas encore posté
+    scope.port.deliver("mute");
+    for (let b = 0; b < 50; b++) expect(feed(1)).toBe(true);
+    expect(scope.port.posted).toEqual([]);
+    scope.port.deliver("live");
+    feed(0.25);
+    expect(scope.port.posted).toEqual([]);
+    feed(0.125);
+    expect(scope.port.posted).toEqual([new Float32Array([0.25, 0])]);
+    // Arrêté pendant le silence : le nœud est rendu quand même.
+    scope.port.deliver("mute");
+    scope.port.deliver("stop");
+    expect(feed(1)).toBe(false);
+  });
+
   it.each([
     ["absente", {}, 6],
     ["nulle", { processorOptions: null }, 6],
@@ -736,6 +754,34 @@ describe("processeur de détection de parole (voiceActivity.worklet)", () => {
     expect(presence[offAt + Math.round(0.01 * SR) - QUANTUM]).toBeGreaterThan(
       0,
     );
+  });
+
+  it("silence après une voix : aucun nombre dénormalisé dans les filtres (jusqu'à 20 fois plus lents)", () => {
+    // Ce que le noyau range dans ses tableaux : la sortie de ses filtres.
+    const tiny: number[] = [];
+    let kept = 0;
+    class Spied {
+      constructor(length: number) {
+        return new Proxy(new Float32Array(length), {
+          set(target, key, value: number) {
+            kept++;
+            if (value !== 0 && Math.abs(value) < 2 ** -1022) tiny.push(value);
+            target[Number(key)] = value;
+            return true;
+          },
+          get: (target, key) => Reflect.get(target, key, target) as unknown,
+        });
+      }
+    }
+    const kernel = vm.runInNewContext(`(${voiceActivityKernel.toString()})()`, {
+      Float32Array: Spied,
+    }) as typeof KERNEL;
+    const detector = kernel.createDetector(SR);
+    const track = concat(voiced(0.2, -20), quiet(3));
+    for (let at = 0; at + QUANTUM <= track.length; at += QUANTUM)
+      detector.process([track.subarray(at, at + QUANTUM)], QUANTUM);
+    expect(kept).toBeGreaterThan(10_000);
+    expect(tiny).toHaveLength(0);
   });
 
   it("entrée débranchée : la présence reste à zéro sur la longueur de la sortie ; sans sortie non plus, rien ne lève", () => {

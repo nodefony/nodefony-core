@@ -40,6 +40,8 @@ afterAll(() => {
 
 let init = new Uint8Array();
 const fragments: Uint8Array[] = [];
+/** Le même flux en morceaux de 200 ms, coupés au milieu des groupes d'images. */
+const parts: Uint8Array[] = [];
 const OFFSET = 1000;
 
 /** Les images vivantes : tout ce qui est créé doit être fermé. */
@@ -185,22 +187,27 @@ const run = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
 describe.skipIf(!FFMPEG)("openLiveVideo : l'image d'un direct", () => {
   beforeAll(() => {
-    const file = join(TMP, "v.mp4");
-    execFileSync(
-      "ffmpeg",
-      "-hide_banner -loglevel error -y -f lavfi -i testsrc2=size=64x36:rate=25 -t 6 -c:v libx264 -g 25 -bf 2 -sc_threshold 0 -pix_fmt yuv420p -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof"
-        .split(" ")
-        .concat(file),
-    );
-    const bytes = new Uint8Array(readFileSync(file));
-    let moof = -1;
-    for (const b of boxes(viewOf(bytes), 0, bytes.length, 0))
-      if (b.type === "moov") init = bytes.slice(0, b.end);
-      else if (b.type === "moof") moof = b.start;
-      else if (b.type === "mdat" && moof >= 0) {
-        fragments.push(bytes.slice(moof, b.end));
-        moof = -1;
-      }
+    const cut = (name: string, how: string, into: Uint8Array[]): void => {
+      const file = join(TMP, name);
+      execFileSync(
+        "ffmpeg",
+        `-hide_banner -loglevel error -y -f lavfi -i testsrc2=size=64x36:rate=25 -t 6 -c:v libx264 -g 25 -bf 2 -sc_threshold 0 -pix_fmt yuv420p -f mp4 ${how}`
+          .split(" ")
+          .concat(file),
+      );
+      const bytes = new Uint8Array(readFileSync(file));
+      let moof = -1;
+      for (const b of boxes(viewOf(bytes), 0, bytes.length, 0))
+        if (b.type === "moov") init = bytes.slice(0, b.end);
+        else if (b.type === "moof") moof = b.start;
+        else if (b.type === "mdat" && moof >= 0) {
+          into.push(bytes.slice(moof, b.end));
+          moof = -1;
+        }
+    };
+    const flags = "-movflags empty_moov+default_base_moof";
+    cut("parts.mp4", `${flags} -frag_duration 200000`, parts);
+    cut("v.mp4", `${flags}+frag_keyframe`, fragments);
   });
   beforeEach(() => {
     vi.useFakeTimers();
@@ -274,6 +281,29 @@ describe.skipIf(!FFMPEG)("openLiveVideo : l'image d'un direct", () => {
     await run(1000);
     expect(r.video.state).toBe("playing");
     expect(r.got.at(-1)?.ts).toBeGreaterThan(1);
+    r.done();
+    expect(alive).toBe(0);
+  });
+
+  it("des morceaux coupés au milieu d'un groupe d'images (images B) se suivent : un seul décodeur, chaque image décodée une fois", async () => {
+    const r = rig();
+    const falls: number[] = [];
+    r.watchFallback(falls);
+    r.video.append(init);
+    for (const p of parts) {
+      r.video.append(p, OFFSET);
+      await run(150);
+    }
+    await run(1000);
+    expect(parts.length).toBeGreaterThan(20);
+    expect(Decoder.all).toHaveLength(1);
+    const given = Decoder.all[0]?.given ?? [];
+    expect(new Set(given.map((g) => g.timestamp)).size).toBe(given.length);
+    expect(falls).toEqual([]);
+    // Montrées dans l'ordre, sans trou : une image toutes les 40 ms.
+    const seen = r.got.map((x) => x.ts);
+    const steps = seen.slice(1).map((x, i) => x - (seen.at(i) ?? x));
+    expect(Math.max(...steps)).toBeLessThan(0.041);
     r.done();
     expect(alive).toBe(0);
   });

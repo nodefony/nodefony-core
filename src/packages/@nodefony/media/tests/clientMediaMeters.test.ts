@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { bandLayout } from "../src/model/bands";
 import type { BandResolution } from "../src/model/bands";
 import type { IStereoLevel } from "../src/model/types";
+import { createPeakBank } from "../src/web/engine/taps/PeakBank";
 import type { IPeakBank, IPeakReader } from "../src/web/engine/taps/PeakBank";
 import type {
   IMeterOptions,
@@ -109,6 +110,11 @@ function fakeCanvas(context: FakeContext | null, cssW = 0, cssH = 0) {
     context,
     getContext: () => context,
     getBoundingClientRect: () => ({ width: cssW, height: cssH }),
+    /** Écouteurs posés, par nom d'événement. */
+    heard: new Map<string, () => void>(),
+    addEventListener(type: string, fn: () => void) {
+      this.heard.set(type, fn);
+    },
   };
 }
 type FakeCanvas = ReturnType<typeof fakeCanvas>;
@@ -290,6 +296,7 @@ describe("MeterPainter — sans surface où dessiner", () => {
       height: 0,
       getContext: () => main,
       getBoundingClientRect: () => size,
+      addEventListener: () => undefined,
     };
     const painter = createMeterPainter(canvas as unknown as HTMLCanvasElement, {
       layout: bandLayout("octave"),
@@ -410,6 +417,47 @@ describe("MeterPainter — mini-barre-graphe (200 × 100 px, 10 bandes d'octave)
       ["clearRect", 0, 0, 200, 100],
       ["drawImage", m.back, 0, 0],
     ]);
+  });
+
+  it("mêmes pixels que l'image d'avant : le canvas n'est pas touché ; un pixel d'écart, une autre taille, le décor seul ou un contexte rendu : tout est repeint", () => {
+    const m = mount({ w: 200, h: 100, mini: true });
+    m.painter.resize();
+    const f = meterFrame(10);
+    f.bands.fill(-42);
+    f.bandHold.fill(-30);
+    /** Ce que `draw` demande au canvas. */
+    const drawn = (): unknown[][] => {
+      m.main.calls.length = 0;
+      m.painter.draw(f);
+      return m.main.calls.map(styledRow);
+    };
+    const full = drawn();
+    expect(full).toHaveLength(22); // effacer, décor, dix barres et dix traits
+    for (let i = 0; i < 60; i++) expect(drawn()).toEqual([]);
+    f.bands[9] = -42.1; // moins d'un pixel (0,6 dB)
+    expect(drawn()).toEqual([]);
+    f.bands[9] = -43;
+    expect(drawn()).toHaveLength(22);
+    f.bands[9] = -42;
+    expect(drawn()).toEqual(full);
+    f.bandHold[0] = -31;
+    expect(drawn()).toHaveLength(22);
+    f.bandHold[0] = -30;
+    expect(drawn()).toEqual(full);
+    for (const disturb of [
+      () => m.painter.resize(),
+      () => m.painter.clear(),
+      () => m.canvas.heard.get("contextrestored")?.(),
+    ]) {
+      disturb();
+      expect(drawn()).toEqual(full);
+      expect(drawn()).toEqual([]);
+    }
+    // Une autre densité d'écran, à image égale.
+    vi.stubGlobal("window", { devicePixelRatio: 2 });
+    m.painter.resize();
+    expect(drawn()).toHaveLength(22);
+    expect(m.canvas.width).toBe(400);
   });
 
   it("segments de 4 px : des traits percés dans les deux calques, puis le mode de dessin rétabli", () => {
@@ -1532,12 +1580,15 @@ describe("LevelFeed — sur la banque de crêtes", () => {
 
   /** Un `AudioWorkletNode` factice qui retient ses options. */
   const stubWorklet = () => {
-    const built: { every: unknown }[] = [];
+    const built: { every: unknown; posted: unknown[] }[] = [];
     class FakeWorkletNode {
+      readonly posted: unknown[] = [];
       readonly port = {
         addEventListener: () => undefined,
         start: () => undefined,
-        postMessage: () => undefined,
+        postMessage: (m: unknown) => {
+          this.posted.push(m);
+        },
         close: () => undefined,
       };
       constructor(
@@ -1545,7 +1596,10 @@ describe("LevelFeed — sur la banque de crêtes", () => {
         _name: string,
         options: { processorOptions?: { every?: unknown } },
       ) {
-        built.push({ every: options.processorOptions?.every });
+        built.push({
+          every: options.processorOptions?.every,
+          posted: this.posted,
+        });
       }
     }
     vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
@@ -1567,6 +1621,32 @@ describe("LevelFeed — sur la banque de crêtes", () => {
     await createPeakLevelFeed(withWorklet(8000, ok));
     await createPeakLevelFeed(withWorklet(3000, ok), { everyMs: -5 });
     expect(built.map((b) => b.every)).toEqual([6, 30, 1, 1]);
+  });
+
+  it("onglet caché : la banque de `createPeakLevelFeed` se tait sans qu'un câble bouge ; celle de l'appelant, jamais", async () => {
+    const page = fakePage({ hidden: true });
+    const built = stubWorklet();
+    const ok = () => Promise.resolve();
+    const feed = await createPeakLevelFeed(withWorklet(48_000, ok));
+    const node = fakeNode(1, 1);
+    // Posé page cachée : muet d'emblée.
+    const off = feed.watch(asNode(node), () => undefined);
+    expect(built[0]?.posted).toEqual(["mute"]);
+    page.setHidden(false);
+    page.setHidden(true);
+    page.setHidden(false);
+    expect(built[0]?.posted).toEqual(["mute", "live", "mute", "live"]);
+    expect([node.connected, node.disconnected]).toEqual([1, 0]);
+    off();
+    expect(built).toHaveLength(1);
+
+    const shared = await createPeakBank(withWorklet(48_000, ok));
+    createLevelFeed(fakeGraph().ctx, { peaks: shared }).watch(
+      asNode(fakeNode(1, 1)),
+      () => undefined,
+    );
+    page.setHidden(true);
+    expect(built[1]?.posted).toEqual([]);
   });
 
   it("`createPeakLevelFeed` : module refusé (CSP) — repli sur les analyseurs, sans exception", async () => {

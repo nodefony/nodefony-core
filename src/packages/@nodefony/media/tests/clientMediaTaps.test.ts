@@ -9,10 +9,17 @@
  * Aucune horloge réelle : les événements de l'enregistreur factice sont
  * livrés à la main, dans l'ordre où un navigateur les livre.
  */
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createChannelLevels } from "../src/web/engine/taps/ChannelLevels";
 import { createLevelTap, silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
-import { BANK_INPUTS, createPeakBank } from "../src/web/engine/taps/PeakBank";
+import {
+  BANK_INPUTS,
+  createPeakBank,
+  openPeakBank,
+} from "../src/web/engine/taps/PeakBank";
 import {
   createRecorderTap,
   recordingType,
@@ -265,6 +272,29 @@ describe("SpectrumTap — barre-graphe sur un analyseur", () => {
       Array.from({ length: 10 }, () => -Infinity),
     );
   });
+
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : le silence, pas les dernières raies ; hors ligne, elles se lisent",
+    (state) => {
+      const context = new FakeContext();
+      const tap = createSpectrumTap(context.ctx, new FakeNode().node, {
+        resolution: "octave",
+        fftSize: 1024,
+      });
+      for (const a of context.analysers) a.spectrum = () => -40;
+      const read = () => {
+        const out = new Float32Array(10);
+        tap.read(out);
+        return Array.from(out);
+      };
+      const playing = read();
+      expect(playing.every((v) => Number.isFinite(v))).toBe(true);
+      Object.assign(context, { state });
+      expect(read()).toEqual(Array.from({ length: 10 }, () => -Infinity));
+      Object.assign(context, { startRendering: () => undefined });
+      expect(read()).toEqual(playing);
+    },
+  );
 
   it("retiré : seul son câble est défait", () => {
     const context = new FakeContext();
@@ -725,6 +755,27 @@ describe("LevelTap — deux analyseurs derrière un répartiteur", () => {
     expect(peaks[1]).toBeCloseTo(20 * Math.log10(0.5), 4);
   });
 
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : le silence, pas la dernière fenêtre ; hors ligne, elle se lit",
+    (state) => {
+      const context = new FakeContext();
+      const tap = createLevelTap(context.ctx, new FakeNode().node, 256);
+      for (const a of context.analysers) a.wave = new Float32Array(256).fill(1);
+      const out = silentStereo();
+      const peaks = new Float32Array(2);
+      const read = () => {
+        tap.read(out);
+        tap.readPeak(peaks);
+        return [out.left.peak, out.left.rms, out.right.peak, ...peaks];
+      };
+      expect(read()).toEqual([0, 0, 0, 0, 0]);
+      Object.assign(context, { state });
+      expect(read()).toEqual(Array.from({ length: 5 }, () => -Infinity));
+      Object.assign(context, { startRendering: () => undefined });
+      expect(read()).toEqual([0, 0, 0, 0, 0]);
+    },
+  );
+
   it("tampon partagé : la lecture passe par le tampon fourni", () => {
     const context = new FakeContext();
     const shared = new Float32Array(256);
@@ -763,6 +814,30 @@ describe("LevelTap — deux analyseurs derrière un répartiteur", () => {
     expect(() => gone.remove()).not.toThrow();
     expect(context.splitters[1]?.links).toEqual([]);
   });
+});
+
+describe("ChannelLevels — un analyseur par canal d'une sortie", () => {
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : le silence, pas la dernière fenêtre ; hors ligne, elle se lit",
+    (state) => {
+      const context = new FakeContext();
+      const from = new FakeNode().node;
+      const tap = createChannelLevels(context.ctx, from, 6, 256);
+      for (const a of context.analysers) a.wave = new Float32Array(256).fill(1);
+      const read = () => {
+        const peak = new Float32Array(6);
+        const rms = new Float32Array(6);
+        tap.read(peak, rms);
+        return [...peak, ...rms];
+      };
+      const all = (v: number) => Array.from({ length: 12 }, () => v);
+      expect(read()).toEqual(all(0));
+      Object.assign(context, { state });
+      expect(read()).toEqual(all(-Infinity));
+      Object.assign(context, { startRendering: () => undefined });
+      expect(read()).toEqual(all(0));
+    },
+  );
 });
 
 describe("chargeur de processeurs", () => {
@@ -1205,6 +1280,85 @@ describe("PeakBank — les vumètres d'une console sur un processeur", () => {
     reader.readPeak(out);
     expect(Array.from(out)).toEqual([-Infinity, -Infinity]);
   });
+
+  it("`mute` : chaque nœud est prévenu une fois, aucun câble ne bouge ; au retour, la crête d'avant est oubliée", async () => {
+    const made = useWorklets();
+    const peaks = await openPeakBank(new FakeContext().ctx, 6);
+    const sources = Array.from({ length: 33 }, () => new FakeNode());
+    const readers = sources.slice(0, 32).map((s) => peaks.attach(s.node));
+    made[0]?.port.deliver(posted({ 0: 1, 1: 1 }));
+    peaks.mute(true);
+    peaks.mute(true);
+    expect(made[0]?.port.posted).toEqual(["mute"]);
+    expect(sources[0]?.links).toEqual([[made[0], 0, 0]]);
+    // Un nœud ouvert pendant ce temps naît muet.
+    const last = sources[32];
+    if (last === undefined) throw new Error("source absente");
+    peaks.attach(last.node);
+    expect(made[1]?.port.posted).toEqual(["mute"]);
+    peaks.mute(false);
+    expect(made.map((n) => n.port.posted)).toEqual([
+      ["mute", "live"],
+      ["mute", "live"],
+    ]);
+    const out = new Float32Array(2);
+    readers[0]?.readPeak(out);
+    expect(Array.from(out)).toEqual([-Infinity, -Infinity]);
+  });
+
+  it.each(["suspended", "interrupted"])(
+    "contexte « %s » : la dernière crête ne reste pas ; à la reprise, rien d'avant ne revient",
+    async (state) => {
+      const { made, context, peaks } = await bank();
+      const reader = peaks.attach(new FakeNode().node);
+      const out = new Float32Array(2);
+      const read = () => {
+        reader.readPeak(out);
+        return Array.from(out);
+      };
+      made[0]?.port.deliver(posted({ 0: 1, 1: 1 }));
+      expect(read()).toEqual([0, 0]);
+      expect(read()).toEqual([0, 0]); // pas de nouvel envoi : la même
+      Object.assign(context, { state });
+      expect(read()).toEqual([-Infinity, -Infinity]);
+      Object.assign(context, { state: "running" });
+      expect(read()).toEqual([-Infinity, -Infinity]);
+      made[0]?.port.deliver(posted({ 0: 1, 1: 0 }));
+      expect(read()).toEqual([0, -Infinity]);
+      // Hors ligne, on suspend pour lire : la crête reste.
+      const offline = new FakeContext();
+      Object.assign(offline, { state, startRendering: () => undefined });
+      const still = (await createPeakBank(offline.ctx)).attach(
+        new FakeNode().node,
+      );
+      made[1]?.port.deliver(posted({ 0: 1, 1: 1 }));
+      still.readPeak(out);
+      expect(Array.from(out)).toEqual([0, 0]);
+    },
+  );
+
+  it("banque oubliée sans un point : son nœud est rendu ; avec un point, il reste", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const made = useWorklets();
+    await createPeakBank(new FakeContext().ctx);
+    const used = new FakeNode();
+    const reader = (await createPeakBank(new FakeContext().ctx)).attach(
+      used.node,
+    );
+    await vi.waitFor(() => {
+      gc();
+      expect(made[0]?.port.closed).toBe(true);
+    }, 10_000);
+    expect(made[0]?.port.posted).toEqual(["stop"]);
+    for (let i = 0; i < 5; i++) {
+      gc();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(made[1]?.port.closed).toBe(false);
+    reader.remove();
+    expect(made[1]?.port.closed).toBe(true);
+  }, 20_000);
 
   it("tout retiré : le dernier nœud est fermé ; un nouveau point en rouvre un", async () => {
     const { made, peaks } = await bank();

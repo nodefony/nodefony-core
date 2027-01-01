@@ -187,14 +187,15 @@ export function createRenderer(
   const place: [number, number, number, number] = [0, 0, 0, 0];
   const whole = new Float32Array(4);
 
-  const compile = (type: number, source: string): WebGLShader => {
+  /** Le shader entre dans `made` dès sa création : refusé, il est supprimé aussi. */
+  const compile = (made: WebGLShader[], type: number, source: string): void => {
     const s = gl.createShader(type);
     if (s === null) throw new Error("shader");
+    made.push(s);
     gl.shaderSource(s, source);
     gl.compileShader(s);
     if (gl.getShaderParameter(s, gl.COMPILE_STATUS) !== true)
       throw new Error(`shader : ${gl.getShaderInfoLog(s) ?? ""}`);
-    return s;
   };
   const newTexture = (): WebGLTexture => {
     const t = gl.createTexture();
@@ -232,8 +233,8 @@ export function createRenderer(
     const p = gl.createProgram();
     const shaders: WebGLShader[] = [];
     try {
-      shaders.push(compile(gl.VERTEX_SHADER, VERTEX));
-      shaders.push(compile(gl.FRAGMENT_SHADER, fragment(blend)));
+      compile(shaders, gl.VERTEX_SHADER, VERTEX);
+      compile(shaders, gl.FRAGMENT_SHADER, fragment(blend));
       for (const s of shaders) gl.attachShader(p, s);
       // Le même rang partout : la géométrie se déclare une fois pour tous.
       gl.bindAttribLocation(p, 0, "p");

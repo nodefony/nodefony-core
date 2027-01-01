@@ -212,7 +212,7 @@
     {
       "subpath": "@nodefony/media/web/mixer (Worker)",
       "file": "src/packages/@nodefony/media/dist/client/web/mixer/mixer.worker.js",
-      "budgetKB": 10,
+      "budgetKB": 11,
       "referenceKB": 9.95
     }
   ]

@@ -340,6 +340,24 @@ export function openLiveVideo(options: ILiveVideoOptions): ILiveVideo {
       await reader.close();
     }
   };
+  /**
+   * `first` continue le groupe d'images en cours : pas une image clé, décodée
+   * après la dernière reçue. Coupé là (un « part » LL-HLS, RFC 8216bis
+   * §4.4.4.9), ses images B s'affichent avant la fin de ce qui précède : ce
+   * n'est pas un recouvrement.
+   */
+  const follows = (first: IWaiting | undefined, shift: number): boolean => {
+    const last = queue.at(-1);
+    return (
+      first !== undefined &&
+      last !== undefined &&
+      !first.sample.key &&
+      first.track === last.track &&
+      first.sample.dts !== null &&
+      last.sample.dts !== null &&
+      first.sample.dts + shift > last.sample.dts
+    );
+  };
   const take = async (
     bytes: Uint8Array,
     offsetS: number,
@@ -369,10 +387,11 @@ export function openLiveVideo(options: ILiveVideoOptions): ILiveVideo {
     // Un ajout écrase ce qu'il recouvre (W3C MSE, « Coded Frame Processing »).
     // Ici, tout ce qui le suit aussi : le lecteur le redonne à la suite.
     const tail = Math.max(laneEnd, queue.at(-1)?.end ?? -Infinity);
-    if (from < tail - EPS_S) forget(from, Infinity);
+    const shift = Math.round((offsetS - base) * track.timescale);
+    if (from < tail - EPS_S && !follows(fresh.at(0), shift))
+      forget(from, Infinity);
     for (const x of fresh) {
       const { sample } = x;
-      const shift = Math.round((offsetS - base) * x.track.timescale);
       queue.push({
         ...x,
         sample: {

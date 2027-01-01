@@ -363,7 +363,12 @@ function speakersRenderer(
     output = sum;
   }
   const pan = bs === null ? vbapPanner(layout) : null;
-  const gains = new Float64Array(count);
+  // Les gains de chaque canal source à la dernière géométrie écrite : tant
+  // qu'elle ne change pas (la part diffuse seule glisse, une place répétée,
+  // le premier point d'un glissement), ils ne se recalculent pas — avec une
+  // étendue, c'est une somme sur la sphère de la BS.2127 (§7.3.8).
+  const held = Array.from(offsets, () => new Float64Array(count));
+  const geometry = new Float64Array(5).fill(Number.NaN);
   const channelOf = Int32Array.from(speakers, (s) => s.channel);
   const params: AudioParam[] = [];
   // Les gains directs d'abord (`c · n + k`), puis les diffus (`(C + c) · n + k`).
@@ -384,15 +389,33 @@ function speakersRenderer(
     params,
     write(az, el, d, w, h, f, out, i) {
       const g = distanceGain(d);
+      const moved =
+        geometry[0] !== az ||
+        geometry[1] !== el ||
+        geometry[2] !== d ||
+        geometry[3] !== w ||
+        geometry[4] !== h;
+      if (moved) {
+        geometry[0] = az;
+        geometry[1] = el;
+        geometry[2] = d;
+        geometry[3] = w;
+        geometry[4] = h;
+      }
       // La distance de l'ADM : 1 aux enceintes, ici la distance de référence.
       const r = admDistance(d);
       const ce = Math.cos(el * RAD) * r;
       const z = Math.sin(el * RAD) * r;
       for (let c = 0; c < offsets.length; c++) {
-        const a = (az + (offsets[c] ?? 0)) * RAD;
-        if (bs !== null)
-          bs.extent(Math.sin(a) * ce, Math.cos(a) * ce, z, w, h, gains);
-        else pan?.(az + (offsets[c] ?? 0), gains);
+        // `at`, comme dans `glide` (options du compilateur).
+        const gains = held.at(c);
+        if (gains === undefined) continue;
+        if (moved) {
+          const a = (az + (offsets[c] ?? 0)) * RAD;
+          if (bs !== null)
+            bs.extent(Math.sin(a) * ce, Math.cos(a) * ce, z, w, h, gains);
+          else pan?.(az + (offsets[c] ?? 0), gains);
+        }
         if (!diffuse) {
           for (let k = 0; k < n; k++)
             out[(c * n + k) * MAX_POINTS + i] =

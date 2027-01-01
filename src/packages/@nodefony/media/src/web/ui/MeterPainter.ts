@@ -5,7 +5,8 @@
  * segments éteints) et les barres ALLUMÉES sont peints une fois, hors écran,
  * à chaque changement de taille. Une image n'est ensuite que des copies de
  * rectangles (`drawImage`) et quelques `fillRect` — aucun texte, aucun
- * dégradé, aucun objet créé.
+ * dégradé, aucun objet créé. Une image qui tomberait sur les mêmes pixels que
+ * la précédente (silence, son stable) ne touche pas au canvas.
  */
 import type { IBandLayout } from "../../model/bands";
 import {
@@ -73,7 +74,8 @@ export interface IMeterPainter {
   /** À rappeler quand la taille CSS du canvas change. Rend `false` si le canvas est sans surface. */
   resize(): boolean;
   /**
-   * Peint une image. Sans effet tant que `resize` n'a pas trouvé de surface.
+   * Peint une image. Sans effet tant que `resize` n'a pas trouvé de surface,
+   * ni quand elle donnerait les mêmes pixels que la précédente.
    */
   draw(frame: IMeterFrame): void;
   /** Décor seul (rien ne joue). */
@@ -117,6 +119,17 @@ export function createMeterPainter(
   const { layout, theme } = options;
   const mini = options.mini === true;
   let geo: IGeometry | null = null;
+  /**
+   * Les ordonnées peintes : valeur efficace, crête et maintien de G puis D,
+   * puis niveau et maintien de chaque bande. Tout le dessin en découle.
+   */
+  const painted = new Int32Array(6 + 2 * layout.count);
+  /** Le canvas ne porte pas `painted` (taille changée, décor seul) : tout repeindre. */
+  let stale = true;
+  // Contexte perdu puis rendu par le navigateur : le canvas revient vide.
+  canvas.addEventListener("contextrestored", () => {
+    stale = true;
+  });
 
   const layoutGeometry = (w: number, h: number, dpr: number): IGeometry => {
     const px = (v: number) => Math.round(v * dpr);
@@ -260,6 +273,40 @@ export function createMeterPainter(
       );
   };
 
+  /** Note l'ordonnée `i` ; `true` si elle a bougé. */
+  const moved = (i: number, y: number): boolean => {
+    if (painted[i] === y) return false;
+    painted[i] = y;
+    return true;
+  };
+  /** Place l'image dans `painted` ; `false` : aucun pixel ne changerait. */
+  const place = (geom: IGeometry, frame: IMeterFrame): boolean => {
+    let changed = stale;
+    stale = false;
+    if (geom.meterW > 0)
+      for (let c = 0; c < 2; c++) {
+        const rms = frame.rms[c] ?? -Infinity;
+        const peak = frame.peak[c] ?? -Infinity;
+        const hold = frame.peakHold[c] ?? -Infinity;
+        const at = 3 * c;
+        if (moved(at, yOf(geom, rms, METER_FLOOR_DBFS, 0))) changed = true;
+        if (moved(at + 1, yOf(geom, peak, METER_FLOOR_DBFS, 0))) changed = true;
+        if (moved(at + 2, yOf(geom, hold, METER_FLOOR_DBFS, 0))) changed = true;
+      }
+    for (let b = 0; b < layout.count; b++) {
+      const level = frame.bands[b] ?? -Infinity;
+      // Une bande non mesurée n'a pas de maintien non plus.
+      const hold =
+        b < frame.bands.length ? (frame.bandHold[b] ?? -Infinity) : -Infinity;
+      const at = 6 + 2 * b;
+      if (moved(at, yOf(geom, level, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB)))
+        changed = true;
+      if (moved(at + 1, yOf(geom, hold, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB)))
+        changed = true;
+    }
+    return changed;
+  };
+
   /** Copie la part allumée d'une barre, du bas jusqu'au niveau. */
   const bar = (geom: IGeometry, x: number, w: number, y: number) => {
     const bottom = geom.top + geom.plotH;
@@ -277,81 +324,42 @@ export function createMeterPainter(
       }
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       geo = layoutGeometry(rect.width, rect.height, dpr);
+      stale = true;
       paintStatic(geo, dpr);
       g.drawImage(back, 0, 0);
       return true;
     },
     clear() {
       if (geo === null) return;
+      stale = true;
       g.clearRect(0, 0, geo.w, geo.h);
       g.drawImage(back, 0, 0);
     },
     draw(frame) {
       const geom = geo;
-      if (geom === null) return;
+      if (geom === null || !place(geom, frame)) return;
       g.clearRect(0, 0, geom.w, geom.h);
       g.drawImage(back, 0, 0);
       g.fillStyle = theme.hold;
-      if (geom.meterW > 0) {
+      const bottom = geom.top + geom.plotH;
+      const { meterW, holdH } = geom;
+      if (meterW > 0) {
         for (let i = 0; i < 2; i++) {
           const x = geom.meterX[i] ?? 0;
           // Barre pleine = valeur efficace ; trait fin = crête ; trait clair = crête maintenue.
-          bar(
-            geom,
-            x,
-            geom.meterW,
-            yOf(geom, frame.rms[i] ?? -Infinity, METER_FLOOR_DBFS, 0),
-          );
-          const yPeak = yOf(
-            geom,
-            frame.peak[i] ?? -Infinity,
-            METER_FLOOR_DBFS,
-            0,
-          );
-          if (yPeak < geom.top + geom.plotH)
-            g.drawImage(
-              lit,
-              x,
-              yPeak,
-              geom.meterW,
-              geom.holdH,
-              x,
-              yPeak,
-              geom.meterW,
-              geom.holdH,
-            );
-          const yHold = yOf(
-            geom,
-            frame.peakHold[i] ?? -Infinity,
-            METER_FLOOR_DBFS,
-            0,
-          );
-          if (yHold < geom.top + geom.plotH)
-            g.fillRect(x, yHold, geom.meterW, geom.holdH);
+          bar(geom, x, meterW, painted[3 * i] ?? bottom);
+          const yPeak = painted[3 * i + 1] ?? bottom;
+          if (yPeak < bottom)
+            g.drawImage(lit, x, yPeak, meterW, holdH, x, yPeak, meterW, holdH);
+          const yHold = painted[3 * i + 2] ?? bottom;
+          if (yHold < bottom) g.fillRect(x, yHold, meterW, holdH);
         }
       }
-      const n = Math.min(layout.count, frame.bands.length);
-      for (let b = 0; b < n; b++) {
+      for (let b = 0; b < layout.count; b++) {
         const x = Math.round(geom.bandX + b * geom.bandStep);
-        bar(
-          geom,
-          x,
-          geom.bandW,
-          yOf(
-            geom,
-            frame.bands[b] ?? -Infinity,
-            SPECTRUM_FLOOR_DB,
-            SPECTRUM_TOP_DB,
-          ),
-        );
-        const yHold = yOf(
-          geom,
-          frame.bandHold[b] ?? -Infinity,
-          SPECTRUM_FLOOR_DB,
-          SPECTRUM_TOP_DB,
-        );
-        if (yHold < geom.top + geom.plotH)
-          g.fillRect(x, yHold, geom.bandW, geom.holdH);
+        bar(geom, x, geom.bandW, painted[6 + 2 * b] ?? bottom);
+        const yHold = painted[7 + 2 * b] ?? bottom;
+        if (yHold < bottom) g.fillRect(x, yHold, geom.bandW, holdH);
       }
     },
   };

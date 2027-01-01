@@ -9,6 +9,8 @@
  * chaque échantillon est vu une fois, ce qu'aucune fenêtre d'analyseur lue à
  * 60 Hz ne garantit. Tout au silence : un dernier envoi à zéro, puis plus
  * rien tant que le silence dure (une console à l'arrêt ne poste rien).
+ * « mute » (page cachée) : ni lecture ni envoi, jusqu'à « live », qui repart
+ * de zéro.
  *
  * Comme `loudness.worklet.ts` : pas de fichier servi à part, le module est le
  * TEXTE de {@link levelsWorkletMain}, chargé par une adresse `blob:`. La
@@ -52,6 +54,8 @@ export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
     every: number;
     count: number;
     alive: boolean;
+    /** Personne ne lit (page cachée) : ne rien mesurer. */
+    muted: boolean;
     /** Le dernier envoi portait au moins une crête non nulle. */
     loud: boolean;
     constructor(options: { processorOptions?: unknown }) {
@@ -68,15 +72,23 @@ export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
       this.peaks = new Float32Array(0);
       this.count = 0;
       this.alive = true;
+      this.muted = false;
       this.loud = true;
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
       // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         // « stop » : `process` rend `false`, le nœud peut être libéré.
         if (e.data === "stop") this.alive = false;
+        else if (e.data === "mute") this.muted = true;
+        else if (e.data === "live") {
+          this.muted = false;
+          this.peaks.fill(0);
+          this.count = 0;
+        }
       };
     }
     process(inputs: Float32Array[][]): boolean {
+      if (this.muted) return this.alive;
       const width = inputs.length * 2;
       // Une seule allocation, au premier bloc : le nombre d'entrées est fixe.
       if (this.peaks.length !== width) this.peaks = new Float32Array(width);

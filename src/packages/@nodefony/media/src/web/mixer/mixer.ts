@@ -38,6 +38,7 @@ import type {
 import type { IFrameFeed } from "../engine/frames";
 import type { Fault } from "../../switcher/watchdog";
 import type { IMixerCoreOptions } from "./core";
+import type { IGeneratedImage } from "./generated";
 import type { IEngineIo, IEngineLink } from "./link";
 import { tagged } from "./protocol";
 import type { FromMixer, IMixerStats, ToMixer } from "./protocol";
@@ -306,6 +307,8 @@ const workerLink = async (
   webgl1: boolean,
   shown: boolean,
   io: IEngineIo,
+  /** Un contexte WebGL perdu est revenu, sans ses textures. */
+  restored: () => void,
 ): Promise<IEngineLink | null> => {
   let worker: Worker;
   try {
@@ -365,7 +368,15 @@ const workerLink = async (
           previewing.shift()?.(m.ok);
           return;
         case "output":
-          io.output(m.frame, page(m.at), m.repeat);
+          // L'accusé part même si un abonné échoue : sans lui, plus d'image.
+          try {
+            io.output(m.frame, page(m.at), m.repeat);
+          } finally {
+            tell({ t: "got" });
+          }
+          return;
+        case "restored":
+          restored();
           return;
         case "took":
           inFlight.set(m.id, Math.max(0, (inFlight.get(m.id) ?? 0) - 1));
@@ -410,18 +421,24 @@ const workerLink = async (
         frame.close();
         return;
       }
+      try {
+        tell(
+          {
+            t: "frame",
+            id,
+            frame,
+            at: epoch(at),
+            sent: epoch(performance.now()),
+            when,
+          },
+          [frame],
+        );
+      } catch (e) {
+        // Pas partie : elle est à fermer ici, et aucun accusé ne viendra.
+        frame.close();
+        throw e;
+      }
       inFlight.set(id, flying + 1);
-      tell(
-        {
-          t: "frame",
-          id,
-          frame,
-          at: epoch(at),
-          sent: epoch(performance.now()),
-          when,
-        },
-        [frame],
-      );
     },
     want: (on, repeats, joined) =>
       tell({ t: "want", on, repeats, joined: joined === true }),
@@ -586,6 +603,44 @@ export async function createMixer(
     },
   };
 
+  /** L'image générée d'une source : le cœur la fait. */
+  const generate = (id: string, g: IGeneratedImage): void => {
+    if (g.type !== "countdown") {
+      engine.generate(id, g);
+      return;
+    }
+    // L'amorce : la cadence, et l'instant du 0 sur l'horloge du cœur —
+    // pour PRÉPARER ses images à temps (leur case, elle, vient de `zeroS`).
+    const t = performance.now();
+    engine.generate(id, {
+      ...g,
+      fps: options.fps ?? 25,
+      zeroAtMs: (engine.inWorker ? epoch(t) : t) + (g.zeroS - now()) * 1000,
+    });
+  };
+  /**
+   * Un contexte WebGL revenu n'a plus ses textures : une source immobile (une
+   * `<video>` en pause, une mire) ne redonne rien d'elle-même, et l'antenne
+   * restait noire (Chrome 159, mesuré le 2027-01-01).
+   */
+  const restored = (): void => {
+    if (closed) return;
+    for (const [id, { generated: g }] of sources)
+      // Une amorce LANCÉE donne son chiffre suivant ; refaite, elle montrerait « 10 ».
+      if (
+        g !== undefined &&
+        !(g.type === "countdown" && !Number.isNaN(g.zeroS))
+      )
+        generate(id, g);
+    awaken(true);
+  };
+  /** Cesse d'écouter les canvas de la page (le cœur sur place). */
+  const watching = new AbortController();
+  const watchContext = (canvas: HTMLCanvasElement | OffscreenCanvas): void =>
+    canvas.addEventListener("webglcontextrestored", restored, {
+      signal: watching.signal,
+    });
+
   const display = options.canvas;
   if (display !== undefined) {
     display.width = width;
@@ -604,7 +659,14 @@ export async function createMixer(
       display === undefined
         ? new OffscreenCanvas(width, height)
         : display.transferControlToOffscreen();
-    link = await workerLink(target, core, webgl1, display !== undefined, io);
+    link = await workerLink(
+      target,
+      core,
+      webgl1,
+      display !== undefined,
+      io,
+      restored,
+    );
     // Un canvas de la page déjà transféré ne revient pas : sans Worker, rien
     // ne le montrera — le mélangeur reprend sur un canvas à lui.
   }
@@ -617,6 +679,7 @@ export async function createMixer(
           : Object.assign(document.createElement("canvas"), { width, height });
     const { localLink } = await import("./local");
     link = localLink(own, core, webgl1, own === display, io);
+    watchContext(own);
   }
   const engine = link;
 
@@ -708,16 +771,7 @@ export async function createMixer(
       // Une image générée : le cœur la fait ; une source qui en remplace une
       // ne la fait plus (avant ses images, sur le même fil de messages).
       const g = source.generated;
-      if (g?.type === "countdown") {
-        // L'amorce : la cadence, et l'instant du 0 sur l'horloge du cœur —
-        // pour PRÉPARER ses images à temps (leur case, elle, vient de `zeroS`).
-        const t = performance.now();
-        engine.generate(id, {
-          ...g,
-          fps: options.fps ?? 25,
-          zeroAtMs: (engine.inWorker ? epoch(t) : t) + (g.zeroS - now()) * 1000,
-        });
-      } else if (g !== undefined) engine.generate(id, g);
+      if (g !== undefined) generate(id, g);
       else if (previous?.generated !== undefined) engine.generate(id, null);
       // Une source qui dit sa santé (un écran partagé) : son défaut vient
       // d'elle, pas du rythme de ses images.
@@ -809,6 +863,7 @@ export async function createMixer(
     async showPreview(canvas) {
       if (closed) throw new MixerError("state");
       const ok = await engine.preview(canvas);
+      if (canvas !== null && !engine.inWorker) watchContext(canvas);
       const shown = ok && canvas !== null;
       if (shown && !previewShown) awaken(true);
       previewShown = shown;
@@ -824,6 +879,7 @@ export async function createMixer(
     close() {
       if (closed) return;
       closed = true;
+      watching.abort();
       for (const s of sources.values()) s.stop();
       sources.clear();
       for (const off of health.values()) off();

@@ -8,6 +8,10 @@
  * point est une dérivation, qui ne change pas un échantillon : une entrée de
  * la banque de crêtes (un processeur du fil audio pour tous les points, voir
  * {@link createPeakLevelFeed}) ou, à défaut, un `LevelTap` (deux analyseurs).
+ *
+ * Onglet caché, la banque de {@link createPeakLevelFeed} se tait : elle
+ * posterait 62 fois par seconde à une page qui ne lit pas, et le maximum
+ * cumulé s'afficherait au retour, voyant d'écrêtage compris.
  */
 import { holdInto, settleInto } from "../../model/ballistics";
 import type { IStereoLevel } from "../../model/types";
@@ -17,7 +21,7 @@ import { CLIP_DBFS, METER_FLOOR_DBFS } from "../../model/units";
 const CLIP_DBFS_F32 = Math.fround(CLIP_DBFS);
 import { createLevelTap, silentStereo } from "../engine/taps/LevelTap";
 import type { ILevelTap } from "../engine/taps/LevelTap";
-import { createPeakBank } from "../engine/taps/PeakBank";
+import { openPeakBank } from "../engine/taps/PeakBank";
 import type { IPeakBank, IPeakReader } from "../engine/taps/PeakBank";
 
 /** Ce qu'un vumètre affiche. Les tableaux sont RÉUTILISÉS d'une image à l'autre. */
@@ -89,6 +93,18 @@ export function createLevelFeed(
   ctx: BaseAudioContext,
   options: ILevelFeedOptions = {},
 ): ILevelFeed {
+  return openLevelFeed(ctx, options);
+}
+
+/**
+ * {@link createLevelFeed} ; `mute` fait taire la banque page cachée. Jamais
+ * celle de l'appelant (`options.peaks`) : d'autres que nous peuvent la lire.
+ */
+function openLevelFeed(
+  ctx: BaseAudioContext,
+  options: ILevelFeedOptions,
+  mute?: (on: boolean) => void,
+): ILevelFeed {
   const everyMs = Math.max(0, options.everyMs ?? 0);
   const bank = options.peaks ?? null;
   const withRms = bank === null && (options.rms ?? true);
@@ -136,6 +152,7 @@ export function createLevelFeed(
     handle = 0;
   };
   const onVisibility = () => {
+    mute?.(document.hidden);
     if (document.hidden) stop();
     else start();
   };
@@ -169,6 +186,7 @@ export function createLevelFeed(
       if (!watching) {
         watching = true;
         document.addEventListener("visibilitychange", onVisibility);
+        mute?.(document.hidden);
       }
       start();
       return () => {
@@ -200,8 +218,10 @@ export async function createPeakLevelFeed(
     Math.round((ctx.sampleRate * Math.max(16, everyMs)) / 1000 / 128),
   );
   try {
-    const peaks = await createPeakBank(ctx, every);
-    return createLevelFeed(ctx, { ...options, rms: false, peaks });
+    const peaks = await openPeakBank(ctx, every);
+    return openLevelFeed(ctx, { ...options, rms: false, peaks }, (on) => {
+      peaks.mute(on);
+    });
   } catch {
     return createLevelFeed(ctx, { ...options, rms: false });
   }

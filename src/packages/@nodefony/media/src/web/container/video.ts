@@ -150,6 +150,8 @@ export interface IVideoLaneOptions {
   readonly decoder?: (init: VideoDecoderInit) => IVideoDecoderLike;
 }
 
+/** Images qu'un décodeur garde au plus pour les réordonner : 16 en H.264 comme en HEVC [NV : UIT-T H.264 et H.265, annexe A, non relues ici]. */
+const KEPT_MAX = 16;
 /** À l'arrêt : regarder si le mélangeur veut l'image (une touche PRÊT, une sortie). */
 const IDLE_MS = 250;
 /** En lecture, sans image décodée encore : le décodeur réveille avant. */
@@ -219,10 +221,11 @@ export function videoLane(
       : c.codedWidth;
 
   // L'anneau des images décodées, dans l'ordre d'affichage (WebCodecs les rend
-  // ainsi) ; deux fois `max` de place : un décodeur qui réordonne (images B)
-  // peut rendre d'un coup ce qu'il tenait. On ne lui DONNE à décoder que
-  // tant que `count + inside − hold < max`.
-  const cap = max * 2;
+  // ainsi). On ne DONNE au décodeur que tant que `count + inside − hold < max` ;
+  // il reste la place de ce qu'il garde et rend d'un coup, à la fin du fichier
+  // surtout. À deux fois `max`, les plus anciennes étaient jetées : Firefox
+  // 162 y perdait de 1 à 5 images par fichier (mesuré le 2027-01-01).
+  const cap = max + KEPT_MAX;
   const ring: (VideoFrame | null)[] = Array.from(
     { length: cap },
     (): VideoFrame | null => null,
@@ -230,7 +233,9 @@ export function videoLane(
   let head = 0;
   let count = 0;
   // Les échantillons en attente de décodage, lus dans l'ordre ; compactés par paquets.
-  const waiting: ISample[] = [];
+  // Donné au décodeur, un échantillon n'est plus retenu : il tient la fenêtre
+  // de lecture du fichier (256 Kio) d'où il vient.
+  const waiting: (ISample | null)[] = [];
   let read = 0;
   /** Le dernier instant (µs) mis en attente : de quoi dire si l'on a assez d'avance. */
   let lastUs = -Infinity;
@@ -386,8 +391,9 @@ export function videoLane(
     if (d?.state !== "configured" || closed) return;
     while (read < waiting.length && count + inside - hold < max) {
       // `at` : `undefined` possible sous les deux configurations (paquet, appli).
-      const s = waiting.at(read++);
-      if (s === undefined) break;
+      const s = waiting.at(read);
+      if (s === undefined || s === null) break;
+      waiting[read++] = null;
       if (needKey && !s.key) continue;
       needKey = false;
       const pts = s.pts ?? s.dts ?? 0;
@@ -447,7 +453,10 @@ export function videoLane(
       }
     }
     armed = true;
-    wake.set(delay);
+    // Un minuteur compte en millisecondes ENTIÈRES (WHATWG HTML §8.7, `long
+    // timeout`) : 39,6 sonnait à 39, avant l'échéance, et se reposait à 0,6
+    // — soit 0 — jusqu'à elle.
+    wake.set(Math.ceil(delay));
   }
   const rearm = (): void => {
     armed = false;
@@ -490,6 +499,9 @@ export function videoLane(
         if (closed || mine !== epoch) return;
         failed = e instanceof Error ? e : new Error("video decoder");
         clearRing();
+        // Plus rien ne sera décodé : ce qui attendait ne sert plus.
+        waiting.length = 0;
+        read = 0;
       },
     });
     d.addEventListener("dequeue", onDequeue);

@@ -141,6 +141,35 @@ describe("source de console — le processeur, sur un faux contexte", () => {
     }
   });
 
+  it("un compteur du contexte qui BÉGAIE (Chrome, des nœuds posés ou retirés : un bloc relit la trame du précédent, le suivant rattrape) : le départ daté reste à l'échantillon, les positions aussi", () => {
+    const at = 128 * 6 + 37;
+    const { p, scope, posted, send } = processor([
+      { channels: 1, sampleRate: RATE, capacity: RATE },
+    ]);
+    send({
+      t: "data",
+      k: 0,
+      at: 0,
+      d: new Float32Array(20_000).fill(1),
+      e: 0,
+    });
+    send({ t: "play", at });
+    const out: number[] = [];
+    for (let b = 0; b < 40; b++) {
+      // Les blocs 6 (celui du départ) et 15 relisent la trame d'avant.
+      scope.currentFrame = 128 * (b === 6 || b === 15 ? b - 1 : b);
+      const block = new Float32Array(128);
+      p.process([], [[block]]);
+      out.push(...block);
+    }
+    expect(out.findIndex((x) => x !== 0)).toBe(at);
+    const running = posted.filter((m) => m.t === "pos" && m.run === true);
+    expect(running.length).toBeGreaterThan(3);
+    expect(new Set(running.map((m) => Number(m.at) - Number(m.n)))).toEqual(
+      new Set([at]),
+    );
+  });
+
   it("UN compteur commun : quatre pistes à 48 / 44,1 / 96 / 22,05 kHz, une impulsion au même instant de chacune → la même trame de sortie", () => {
     const rates = [48_000, 44_100, 96_000, 22_050];
     const b = processor(

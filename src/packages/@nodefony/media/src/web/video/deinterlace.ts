@@ -1021,6 +1021,15 @@ const BLACK_AFTER_S = 5;
 const STALL_AFTER_S = 2;
 /** Premières images d'une source dont on relit le code d'erreur et la taille. */
 const CHECKS = 10;
+/** Ce qui peut changer l'image ou la lecture d'une vidéo en pause. */
+const WAKE_EVENTS = [
+  "play",
+  "playing",
+  "seeked",
+  "loadeddata",
+  "emptied",
+  "resize",
+] as const;
 /** Fenêtre de mesure du repli adaptatif. */
 const WINDOW_MS = 3000;
 
@@ -1083,8 +1092,15 @@ export function deinterlace(
   let silent = 0;
   let silentCalls = 0;
   let silentTime = -1;
-  /** rVFC s'est tu en cours de route : on reste sur les pixels. */
+  /** rVFC s'est tu en cours de route : on reste sur les pixels, pour cette source. */
   let mute = false;
+  /**
+   * Nouvelle source alors que rVFC était écarté : on reste sur l'horloge de
+   * repli, et on compte ses annonces ; suivies, il reprend la main.
+   */
+  let recheck = false;
+  let recheckCalls = 0;
+  let recheckPresented = 0;
   /** Mode demi-image, et parité de la trame fraîche des deux dernières images. */
   let halfFrame = false;
   let parityNew: 0 | 1 | null = null;
@@ -1093,6 +1109,8 @@ export function deinterlace(
   /** Demi-image : images annoncées, et images manquées parmi elles (fenêtre de 100). */
   let seen = 0;
   let missed = 0;
+  /** La boucle a été suspendue (page cachée, onglet masqué) : ce qui a passé entre-temps n'est pas un manque de rVFC. */
+  let suspended = false;
 
   // ── Sorties ──
   /** Instant (horloge de `requestAnimationFrame`) d'arrivée de la dernière image, et sortie montrée. */
@@ -1136,6 +1154,7 @@ export function deinterlace(
     presented = meta.presentedFrames;
     presentedTime = meta.mediaTime;
     if (!stopped) vfc = video.requestVideoFrameCallback(onFrame);
+    wake();
   };
 
   /** Dessine la sortie voulue de l'image voulue, et relit quelques pixels tant que rien d'allumé n'est sorti. */
@@ -1169,6 +1188,7 @@ export function deinterlace(
     } else {
       windowStart = now;
       windowTicks = 0;
+      suspended = true;
     }
     if (
       adaptive &&
@@ -1284,8 +1304,10 @@ export function deinterlace(
             // Demi-image : chaque image manquée est une trame perdue. Constaté :
             // le rappel de Chrome ne suit pas 50 images/s (une sur deux à trois
             // lui échappe) ; les pixels, relus à chaque rafraîchissement, si.
-            seen += step;
-            missed += step - 1;
+            if (!suspended) {
+              seen += step;
+              missed += step - 1;
+            }
             if (seen >= 100) {
               if (missed > seen / 4) mute = true;
               seen = 0;
@@ -1296,6 +1318,7 @@ export function deinterlace(
           alone = seeded;
           seeded = !announced;
           if (announced) {
+            suspended = false;
             if (isDiscontinuity(mediaTime, presentedTime, period)) alone = true;
             else if (step === 1 && mediaTime >= 0) {
               const delta = presentedTime - mediaTime;
@@ -1322,6 +1345,24 @@ export function deinterlace(
           freshClock = time;
         }
         lastTime = time;
+      }
+
+      if (recheck) {
+        const images = presented - recheckPresented;
+        // Même règle que pour l'écarter : au plus un quart d'images manquées sur 100.
+        if (images >= 100 && rvfcCalls - recheckCalls >= 0.75 * images) {
+          recheck = false;
+          mute = false;
+          blind = false;
+          // L'image courante vient d'être prise par l'horloge de repli.
+          taken = presented;
+          mediaTime = presentedTime;
+          seen = 0;
+          missed = 0;
+        } else if (images >= 100 || images < 0) {
+          recheckCalls = rvfcCalls;
+          recheckPresented = presented;
+        }
       }
 
       const rate = video.playbackRate > 0 ? video.playbackRate : 1;
@@ -1438,6 +1479,27 @@ export function deinterlace(
       }
     }
     if (stale <= 1) probeAt = 0;
+
+    // Vidéo en pause, tout est montré : la boucle s'arrête jusqu'au prochain
+    // signal (`wake`). Seulement si rVFC annonce les images, et si aucune
+    // n'est attendue (Safari en livre de vides, à redemander).
+    const shown = lookahead
+      ? flushed
+      : field === 1 || level.outputsPerFrame === 1;
+    if (
+      video.paused &&
+      shown &&
+      clock === "rvfc" &&
+      !blind &&
+      rvfcCalls > 0 &&
+      sized &&
+      r.depth > 0 &&
+      presented === taken &&
+      raf !== null
+    ) {
+      cancelAnimationFrame(raf);
+      raf = null;
+    }
   };
 
   const start = () => {
@@ -1450,6 +1512,11 @@ export function deinterlace(
     if (vfc !== null) video.cancelVideoFrameCallback(vfc);
     raf = null;
     vfc = null;
+  };
+
+  /** Relance la boucle arrêtée en pause ; sans effet si elle tourne. */
+  const wake = () => {
+    if (!document.hidden && renderer !== null) start();
   };
 
   // Page cachée : rien à dessiner. Au retour, l'image d'avant n'est plus la voisine.
@@ -1490,11 +1557,15 @@ export function deinterlace(
   const onEmptied = () => {
     sourceWidth = 0;
     sourceHeight = 0;
+    recheck = (mute || blind) && options.clock === undefined;
+    recheckCalls = rvfcCalls;
+    recheckPresented = presented;
   };
   canvas.addEventListener("webglcontextlost", onLost);
   canvas.addEventListener("webglcontextrestored", onRestored);
   document.addEventListener("visibilitychange", onVisibility);
   video.addEventListener("emptied", onEmptied);
+  for (const type of WAKE_EVENTS) video.addEventListener(type, wake);
   if (!document.hidden) start();
 
   return {
@@ -1505,6 +1576,7 @@ export function deinterlace(
       canvas.removeEventListener("webglcontextrestored", onRestored);
       document.removeEventListener("visibilitychange", onVisibility);
       video.removeEventListener("emptied", onEmptied);
+      for (const type of WAKE_EVENTS) video.removeEventListener(type, wake);
       renderer?.dispose();
       renderer = null;
     },

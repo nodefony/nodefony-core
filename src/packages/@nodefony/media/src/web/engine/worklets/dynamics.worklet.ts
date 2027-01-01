@@ -123,8 +123,6 @@ export function dynamicsKernel(): IDynamicsKernel {
     let filled = 0;
     let held = 0;
     let crest = 0;
-    let level = 0;
-    let target = 0;
     let now = 0;
     let deepest = 0;
     let makeup = Number.NaN;
@@ -151,13 +149,24 @@ export function dynamicsKernel(): IDynamicsKernel {
         const from = Number.isNaN(makeup) ? wanted : makeup;
         const step = (wanted - from) / frames;
         makeup = wanted;
+        // L'état en variables locales le temps du bloc : écrit dans la
+        // fermeture à chaque échantillon, chaque nombre est alloué sur le tas.
+        let slot = at;
+        let count = filled;
+        /* oxlint-disable typescript/no-unnecessary-type-conversion -- le `+` dit à V8 que c'est un nombre : sans lui, il l'alloue encore à chaque échantillon */
+        let rising = +crest;
+        let kept = +held;
+        let cut = +now;
+        let worst = +deepest;
+        /* oxlint-enable typescript/no-unnecessary-type-conversion */
         // Les réglages ont pu changer : la courbe est relue à chaque bloc,
         // puis seulement quand la crête tenue change.
-        level = -1;
+        let level = -1;
+        let target = 0;
         for (let i = 0; i < frames; i++) {
           const a = link[i] ?? 0;
-          if (a > crest) crest = a;
-          const top = crest > held ? crest : held;
+          if (a > rising) rising = a;
+          const top = rising > kept ? rising : kept;
           if (top !== level) {
             level = top;
             target =
@@ -170,25 +179,31 @@ export function dynamicsKernel(): IDynamicsKernel {
                   )
                 : 0;
           }
-          if (now !== target) {
-            now = target + (now - target) * (target > now ? up : down);
-            if (target === 0 && now < REST) now = 0;
-            if (now > deepest) deepest = now;
+          if (cut !== target) {
+            cut = target + (cut - target) * (target > cut ? up : down);
+            if (target === 0 && cut < REST) cut = 0;
+            if (cut > worst) worst = cut;
           }
-          const g = now === 0 ? 1 : Math.exp(-now * NEPER);
+          const g = cut === 0 ? 1 : Math.exp(-cut * NEPER);
           gains[i] = step === 0 ? g * wanted : g * (from + step * (i + 1));
-          if (++filled === CHUNK) {
-            crests[at] = crest;
-            at = (at + 1) % crests.length;
-            filled = 0;
-            crest = 0;
-            held = 0;
+          if (++count === CHUNK) {
+            crests[slot] = rising;
+            slot = (slot + 1) % crests.length;
+            count = 0;
+            rising = 0;
+            kept = 0;
             for (let k = 0; k < crests.length; k++) {
               const v = crests[k] ?? 0;
-              if (v > held) held = v;
+              if (v > kept) kept = v;
             }
           }
         }
+        at = slot;
+        filled = count;
+        crest = rising;
+        held = kept;
+        now = cut;
+        deepest = worst;
         for (let c = 0; c < channels; c++) {
           const x = input[c] ?? NONE;
           const y = output[c] ?? NONE;
@@ -307,7 +322,8 @@ export function dynamicsKernel(): IDynamicsKernel {
       work.set(tail);
       if (x.length === frames) work.set(x, BACK);
       else work.fill(0, BACK);
-      tail.set(work.subarray(frames));
+      // Pas de `subarray` : une vue allouée par canal et par bloc.
+      for (let i = 0; i < BACK; i++) tail[i] = work[frames + i] ?? 0;
       let top = 0;
       for (let i = 0; i < work.length; i++) {
         const a = Math.abs(work[i] ?? 0);
@@ -358,37 +374,56 @@ export function dynamicsKernel(): IDynamicsKernel {
         const active = loud || size > 0 || env > 0 || sumB > 0;
         if (active) {
           const fall = Math.exp(-1 / (release * sampleRate));
+          // L'état en variables locales, lu par `+` : voir le compresseur.
+          let front = first;
+          let length = size;
+          let slot = box;
+          /* oxlint-disable typescript/no-unnecessary-type-conversion -- même raison */
+          let tick = +clock;
+          let level = +env;
+          let a = +sumA;
+          let b = +sumB;
+          let least = +lowest;
+          /* oxlint-enable typescript/no-unnecessary-type-conversion */
           for (let i = 0; i < frames; i++) {
             const p = peaks[i] ?? 0;
             const cut = p > limit ? Math.ceil((1 - limit / p) * ONE) : 0;
-            clock++;
-            if (size > 0 && (stamps[first] ?? 0) <= clock - hold) {
-              first = (first + 1) % queue.length;
-              size--;
+            tick++;
+            if (length > 0 && (stamps[front] ?? 0) <= tick - hold) {
+              front = (front + 1) % queue.length;
+              length--;
             }
             if (cut > 0) {
               while (
-                size > 0 &&
-                (queue[(first + size - 1) % queue.length] ?? 0) <= cut
+                length > 0 &&
+                (queue[(front + length - 1) % queue.length] ?? 0) <= cut
               )
-                size--;
-              const slot = (first + size) % queue.length;
-              queue[slot] = cut;
-              stamps[slot] = clock;
-              size++;
+                length--;
+              const last = (front + length) % queue.length;
+              queue[last] = cut;
+              stamps[last] = tick;
+              length++;
             }
-            const held = size > 0 ? (queue[first] ?? 0) : 0;
-            env = Math.floor(env * fall);
-            if (held > env) env = held;
-            sumA += env - (boxA[box] ?? 0);
-            boxA[box] = env;
-            sumB += sumA - (boxB[box] ?? 0);
-            boxB[box] = sumA;
-            if (++box === half) box = 0;
-            const g = 1 - sumB * scale;
+            const held = length > 0 ? (queue[front] ?? 0) : 0;
+            level = Math.floor(level * fall);
+            if (held > level) level = held;
+            a += level - (boxA[slot] ?? 0);
+            boxA[slot] = level;
+            b += a - (boxB[slot] ?? 0);
+            boxB[slot] = a;
+            if (++slot === half) slot = 0;
+            const g = 1 - b * scale;
             gains[i] = g;
-            if (g < lowest) lowest = g;
+            if (g < least) least = g;
           }
+          clock = tick;
+          first = front;
+          size = length;
+          env = level;
+          box = slot;
+          sumA = a;
+          sumB = b;
+          lowest = least;
         }
         let next = head;
         for (let c = 0; c < channels; c++) {

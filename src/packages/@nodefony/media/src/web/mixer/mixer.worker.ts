@@ -5,9 +5,10 @@
  * tient 25 i/s à 3 ms près (p95), contre 23 ms dans la page.
  */
 import { createRenderer } from "./gl";
+import type { IRenderer } from "./gl";
 import { browserCore } from "./host";
 import type { IBrowserCore } from "./host";
-import { createOutlets } from "./outlets";
+import { createOutlets, pageSender } from "./outlets";
 import { tagged } from "./protocol";
 import type { FromMixer, ToMixer } from "./protocol";
 
@@ -19,9 +20,24 @@ const post = (message: FromMixer, transfer: Transferable[] = []): void => {
 const now = (): number => performance.timeOrigin + performance.now();
 
 let mixer: IBrowserCore | null = null;
+/** Un rendu ; son contexte perdu puis revenu, la page redonne les images. */
+const makeRenderer = (
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  webgl1: boolean,
+): IRenderer | null => {
+  const renderer = createRenderer(canvas, { webgl1 });
+  canvas.addEventListener("webglcontextrestored", () =>
+    post({ t: "restored" }),
+  );
+  return renderer;
+};
+/** Les sorties vers la page, bornées par ses accusés. */
+const toPage = pageSender((frame, at, repeat) =>
+  post({ t: "output", frame, at, repeat }, [frame]),
+);
 /** Les sorties : la page, et les canaux directs (le Worker d'encodage d'une prise). */
 const outlets = createOutlets(
-  (frame, at, repeat) => post({ t: "output", frame, at, repeat }, [frame]),
+  toPage.send,
   // L'horloge du Worker EST celle des canaux (l'époque).
   (at) => at,
   (on, repeats, joined) => mixer?.want(on, repeats, joined),
@@ -33,7 +49,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
   switch (m.t) {
     case "start": {
       try {
-        const renderer = createRenderer(m.canvas, { webgl1: m.webgl1 });
+        const renderer = makeRenderer(m.canvas, m.webgl1);
         if (renderer === null) {
           post({ t: "refused", reason: "webgl" });
           return;
@@ -52,7 +68,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
             armed: (end) => post({ t: "armed", e: end }),
             fault: (id, fault) => post({ t: "fault", id, fault }),
           },
-          (canvas) => createRenderer(canvas, { webgl1 }),
+          (canvas) => makeRenderer(canvas, webgl1),
         );
         post({ t: "ready", api: renderer.api });
       } catch (err) {
@@ -63,9 +79,16 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
     case "add":
       mixer?.core.add(m.id, m.watched);
       return;
-    case "preview":
-      post({ t: "previewed", ok: mixer?.preview(m.canvas) ?? false });
+    case "preview": {
+      // Une réponse toujours : la page attend la sienne, dans l'ordre.
+      let ok = false;
+      try {
+        ok = mixer?.preview(m.canvas) ?? false;
+      } finally {
+        post({ t: "previewed", ok });
+      }
       return;
+    }
     case "remove":
       mixer?.core.remove(m.id);
       return;
@@ -73,9 +96,14 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       mixer?.generate(m.id, m.image);
       return;
     case "frame":
-      if (mixer === null) m.frame.close();
-      else mixer.frame(m.id, m.frame, m.at, m.sent, m.when);
-      post({ t: "took", id: m.id });
+      // L'accusé part même si l'image est refusée : deux perdus, et la page
+      // n'envoyait plus rien de cette source.
+      try {
+        if (mixer === null) m.frame.close();
+        else mixer.frame(m.id, m.frame, m.at, m.sent, m.when);
+      } finally {
+        post({ t: "took", id: m.id });
+      }
       return;
     case "want":
       outlets.setPage(m.on, m.repeats, m.joined === true);
@@ -113,8 +141,12 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
           stats: { ...mixer.stats(), pipeDropped: outlets.dropped },
         });
       return;
+    case "got":
+      toPage.got();
+      return;
     case "stop":
       outlets.close();
+      toPage.close();
       mixer?.stop();
       mixer = null;
       self.close();

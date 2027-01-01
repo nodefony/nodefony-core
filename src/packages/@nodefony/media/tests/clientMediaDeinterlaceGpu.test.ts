@@ -975,6 +975,173 @@ async function pagePipeline(job: IPipelineJob): Promise<IPipelineResult> {
   return { outputs, status };
 }
 
+/** Ce que le pilote a fait pendant une fenêtre de mesure. */
+interface IDriverCost {
+  /** Images montrées par la source pendant la fenêtre. */
+  shown: number;
+  uploads: number;
+  reads: number;
+  /** Tours de boucle demandés (`requestAnimationFrame`) par le pilote. */
+  ticks: number;
+  before: IDeinterlaceStatus;
+  after: IDeinterlaceStatus;
+}
+
+/**
+ * Ce que COÛTE le pilote, en appels (jamais en temps) : envois au GPU,
+ * relectures synchrones, tours de boucle.
+ * - `hidden` : demi-images, page cachée 300 ms pendant que 500 images passent ;
+ * - `zap` : demi-images dont le rappel manque une sur trois, puis `emptied` et
+ *   une source à 25 images/s saine ;
+ * - `zapSilent` : la même, mais la nouvelle source manque aussi des images ;
+ * - `pause` : vidéo en pause, puis déplacement en pause et reprise.
+ */
+async function pageCost(
+  scenario: "hidden" | "zap" | "zapSilent" | "pause",
+): Promise<IDriverCost> {
+  const lib = (globalThis as unknown as { NodefonyDeinterlace: TLib })
+    .NodefonyDeinterlace;
+  const source = document.createElement("canvas");
+  source.width = 64;
+  source.height = 32;
+  const ctx = source.getContext("2d");
+  if (ctx === null) throw new Error("pas de contexte 2D");
+  let announce: VideoFrameRequestCallback | null = null;
+  let time = 0;
+  let presented = 0;
+  let paused = false;
+  Object.defineProperties(source, {
+    videoWidth: { value: 64 },
+    videoHeight: { value: 32 },
+    readyState: { value: 4 },
+    playbackRate: { value: 1 },
+    paused: { get: () => paused },
+    currentTime: { get: () => time },
+    requestVideoFrameCallback: {
+      value: (callback: VideoFrameRequestCallback) => {
+        announce = callback;
+        return 1;
+      },
+    },
+    cancelVideoFrameCallback: {
+      value: () => {
+        announce = null;
+      },
+    },
+  });
+  let shown = 0;
+  /** Une image neuve, annoncée ; `step` images ont passé depuis la précédente. */
+  const show = (period: number, step: number) => {
+    shown++;
+    ctx.fillStyle = `rgb(${100 + ((shown * 37) % 150)}, 90, 200)`;
+    ctx.fillRect(0, 0, 64, 32);
+    time += period * step;
+    presented += step;
+    const callback = announce;
+    announce = null;
+    callback?.(performance.now(), {
+      presentedFrames: presented,
+      mediaTime: time,
+    } as VideoFrameCallbackMetadata);
+  };
+  const refresh = () =>
+    new Promise<void>((resolve) => {
+      nativeRaf.call(window, () => resolve());
+    });
+  /** L'horloge de la vidéo avance aussi entre deux images, comme dans un navigateur. */
+  const play = async (
+    images: number,
+    period: number,
+    step: (i: number) => number,
+  ) => {
+    for (let i = 0; i < images; i++) {
+      show(period, step(i));
+      await refresh();
+      time += 0.001;
+      await refresh();
+    }
+  };
+  const setHidden = (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", {
+      value: hidden,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const nativeRaf = window.requestAnimationFrame;
+  let ticks = 0;
+  window.requestAnimationFrame = (callback) => {
+    ticks++;
+    return nativeRaf.call(window, callback);
+  };
+  const target = document.createElement("canvas");
+  const handle = lib.deinterlace(
+    source as unknown as HTMLVideoElement,
+    target,
+    { adaptive: false },
+  );
+  const gl = target.getContext("webgl2");
+  if (handle === null || gl === null) throw new Error("pas de WebGL");
+  let uploads = 0;
+  let reads = 0;
+  const upload = gl.texImage2D.bind(gl) as (...args: unknown[]) => void;
+  const read = gl.readPixels.bind(gl) as (...args: unknown[]) => void;
+  Object.assign(gl, {
+    texImage2D: (...args: unknown[]) => {
+      uploads++;
+      upload(...args);
+    },
+    readPixels: (...args: unknown[]) => {
+      reads++;
+      read(...args);
+    },
+  });
+  const each = () => 1;
+  const missing = (i: number) => 1 + (i % 2);
+  try {
+    let before: IDeinterlaceStatus;
+    if (scenario === "pause") {
+      await play(15, 0.04, each);
+      paused = true;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      before = handle.status();
+    } else if (scenario === "hidden") {
+      await play(40, 0.02, each);
+      before = handle.status();
+      setHidden(true);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      show(0.02, 500);
+      setHidden(false);
+      await play(20, 0.02, each);
+    } else {
+      await play(15, 0.02, each);
+      await play(90, 0.02, missing);
+      before = handle.status();
+      source.dispatchEvent(new Event("emptied"));
+      await play(130, 0.04, scenario === "zap" ? each : missing);
+    }
+    shown = uploads = reads = ticks = 0;
+    if (scenario === "pause") for (let i = 0; i < 30; i++) await refresh();
+    else await play(50, scenario === "hidden" ? 0.02 : 0.04, each);
+    const cost = { shown, uploads, reads, ticks };
+    if (scenario === "pause") {
+      // Un déplacement en pause est montré, et la lecture repart.
+      show(0.04, 1);
+      await refresh();
+      await refresh();
+      paused = false;
+      source.dispatchEvent(new Event("play"));
+      await play(5, 0.04, each);
+    }
+    return { ...cost, before, after: handle.status() };
+  } finally {
+    window.requestAnimationFrame = nativeRaf;
+    Reflect.deleteProperty(document, "hidden");
+    handle.stop();
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}
+
 // ─────────────────────────────── La suite ───────────────────────────────
 
 const lookup = findChrome();
@@ -1502,6 +1669,36 @@ describe.skipIf(lookup.path === null)(
           seen.length,
           "aucune comparaison n'a vu le défaut",
         ).toBeGreaterThan(0);
+      });
+    });
+
+    describe("coût du pilote (appels comptés, jamais des durées)", () => {
+      it("page cachée : les images passées pendant ce temps ne font pas abandonner rVFC", async () => {
+        const r = await inPage(pageCost, "hidden");
+        expect(r.before).toMatchObject({ clock: "rvfc", half: true });
+        expect(r.after).toMatchObject({ clock: "rvfc", half: true });
+        expect([r.shown, r.uploads, r.reads]).toEqual([50, 50, 50]);
+      });
+
+      it("zap d'une source mal annoncée vers une saine : retour à rVFC, un envoi par image et aucune relecture", async () => {
+        const r = await inPage(pageCost, "zap");
+        expect(r.before).toMatchObject({ clock: "pixels", half: true });
+        expect(r.after).toMatchObject({ clock: "rvfc", half: false });
+        expect([r.shown, r.uploads, r.reads]).toEqual([50, 50, 0]);
+      });
+
+      it("vidéo en pause : la boucle s'arrête ; un déplacement et la reprise la relancent", async () => {
+        const r = await inPage(pageCost, "pause");
+        expect([r.ticks, r.uploads, r.reads]).toEqual([0, 0, 0]);
+        // Le déplacement fait en pause, puis cinq images de lecture.
+        expect(r.after.frames - r.before.frames).toBe(6);
+        expect(r.after.clock).toBe("rvfc");
+      });
+
+      it("zap vers une source elle aussi mal annoncée : les pixels restent l'horloge (contrôle)", async () => {
+        const r = await inPage(pageCost, "zapSilent");
+        expect(r.before.clock).toBe("pixels");
+        expect(r.after.clock).toBe("pixels");
       });
     });
 

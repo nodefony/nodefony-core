@@ -163,6 +163,9 @@ export function voiceActivityKernel(): IVoiceActivityKernel {
     };
   };
 
+  /** −600 dB : plus rien d'audible ni de mesurable. */
+  const settle = (v: number): number => (v > -1e-30 && v < 1e-30 ? 0 : v);
+
   const clear = (f: IBiquad): void => {
     f.x1 = 0;
     f.x2 = 0;
@@ -350,18 +353,20 @@ export function voiceActivityKernel(): IVoiceActivityKernel {
               envelope[i] = pres;
             }
           }
-          hp.x1 = hx1;
-          hp.x2 = hx2;
-          hp.y1 = hy1;
-          hp.y2 = hy2;
-          lp1.x1 = ax1;
-          lp1.x2 = ax2;
-          lp1.y1 = ay1;
-          lp1.y2 = ay2;
-          lp2.x1 = bx1;
-          lp2.x2 = bx2;
-          lp2.y1 = by1;
-          lp2.y2 = by2;
+          // Sur un silence, les états s'éteignent jusqu'aux nombres
+          // dénormalisés, lents à calculer : remis à zéro bien avant.
+          hp.x1 = settle(hx1);
+          hp.x2 = settle(hx2);
+          hp.y1 = settle(hy1);
+          hp.y2 = settle(hy2);
+          lp1.x1 = settle(ax1);
+          lp1.x2 = settle(ax2);
+          lp1.y1 = settle(ay1);
+          lp1.y2 = settle(ay2);
+          lp2.x1 = settle(bx1);
+          lp2.x2 = settle(bx2);
+          lp2.y1 = settle(by1);
+          lp2.y2 = settle(by2);
           phase = ph;
           presence = pres;
           samples += frames;

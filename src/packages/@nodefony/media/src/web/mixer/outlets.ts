@@ -6,7 +6,7 @@
  * au dernier — et chacune part TRANSFÉRÉE. Personne : l'image est fermée, et
  * le mélangeur n'en tire plus (`onWant(false)`).
  */
-import { pipeSender } from "../engine/frames";
+import { PIPE_IN_FLIGHT, pipeSender } from "../engine/frames";
 import type { IPipeSender } from "../engine/frames";
 
 export interface IOutlets {
@@ -20,6 +20,56 @@ export interface IOutlets {
   /** Images fermées faute de place dans un canal (le fil d'en face en retard). */
   readonly dropped: number;
   close(): void;
+}
+
+type Post = (frame: VideoFrame, at: number, repeat: boolean) => void;
+
+/** L'envoi des sorties à la page, d'un Worker : borné par ses accusés. */
+export interface IPageSender {
+  /** Envoie l'image, ou la garde : page en retard, seule la plus récente attend. */
+  readonly send: Post;
+  /** La page a reçu une image. */
+  got(): void;
+  /** Ferme l'image qui attendait. */
+  close(): void;
+}
+
+/**
+ * Au-delà de {@link PIPE_IN_FLIGHT} images sans accusé, la page est bloquée :
+ * la dernière image attend ici, les sautées sont fermées — une page bloquée
+ * quatre secondes en recevait cent (Chrome 159, 2027-01-01).
+ */
+export function pageSender(post: Post): IPageSender {
+  let flying = 0;
+  let held: VideoFrame | null = null;
+  let heldAt = 0;
+  let heldRepeat = false;
+  const flush = (): void => {
+    if (held === null || flying >= PIPE_IN_FLIGHT) return;
+    const frame = held;
+    held = null;
+    flying++;
+    post(frame, heldAt, heldRepeat);
+  };
+  return {
+    send(frame, at, repeat) {
+      if (held !== null && repeat && !heldRepeat) {
+        // La même image que celle qui attend, neuve : elle doit aller à TOUS.
+        frame.close();
+        return;
+      }
+      held?.close();
+      held = frame;
+      heldAt = at;
+      heldRepeat = repeat;
+      flush();
+    },
+    got() {
+      flying--;
+      flush();
+    },
+    close: () => held?.close(),
+  };
 }
 
 export function createOutlets(

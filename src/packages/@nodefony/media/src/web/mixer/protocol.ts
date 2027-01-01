@@ -94,6 +94,8 @@ export type ToMixer =
       readonly repeats: boolean;
     }
   | { readonly t: "unpipe"; readonly n: number }
+  /** La page a reçu une image de sortie (le Worker en tient le compte en route). */
+  | { readonly t: "got" }
   | { readonly t: "stop" };
 
 export type FromMixer =
@@ -123,6 +125,8 @@ export type FromMixer =
   | { readonly t: "fault"; readonly id: string; readonly fault: Fault }
   /** Une transition ajoutée (`null`), ou la raison de son refus — dans l'ordre des demandes. */
   | { readonly t: "defined"; readonly refusal: string | null }
+  /** Un contexte WebGL perdu est revenu, sans ses textures : redonner les images. */
+  | { readonly t: "restored" }
   /** L'écran PRÊT a-t-il pu être branché ? */
   | { readonly t: "previewed"; readonly ok: boolean };
 

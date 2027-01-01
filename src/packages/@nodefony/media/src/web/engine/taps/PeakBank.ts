@@ -15,6 +15,7 @@ import {
   levelsWorkletSource,
 } from "../worklets/levels.worklet";
 import type { ILevelsProcessorOptions } from "../worklets/levels.worklet";
+import { isHalted } from "./Tap";
 import type { ITap } from "./Tap";
 
 /** Entrées par nœud de la banque. */
@@ -37,6 +38,17 @@ export interface IPeakBank {
   readonly size: number;
 }
 
+/** La banque vue de la boucle qui la possède ; hors de l'API publique. */
+export interface IMutablePeakBank extends IPeakBank {
+  /**
+   * `true` : le processeur ne lit ni ne poste plus rien ; `false` : il repart
+   * de zéro. Le graphe ne bouge pas : débrancher puis rebrancher les points
+   * ferait sauter des blocs aux AUTRES processeurs (le compte de
+   * `currentFrame` y a des trous ; la sortie, elle, n'en montre pas).
+   */
+  mute(on: boolean): void;
+}
+
 interface IBlock {
   node: AudioWorkletNode;
   /**
@@ -56,10 +68,29 @@ interface IBlock {
  * @throws si `AudioWorklet` manque (page non sécurisée : HTTP hors
  *   `localhost`) ou si le module est refusé : l'appelant garde les analyseurs.
  */
-export async function createPeakBank(
+export function createPeakBank(
   ctx: BaseAudioContext,
   every = 6,
 ): Promise<IPeakBank> {
+  return openPeakBank(ctx, every);
+}
+
+/**
+ * Une banque que plus personne ne tient : ses nœuds SANS point sont rendus. Le
+ * premier s'ouvre avant tout `attach` ; jamais employé, rien d'autre ne
+ * l'arrêterait avant la fin du contexte.
+ */
+const forgotten = /* @__PURE__ */ new FinalizationRegistry<() => void>(
+  (closeIdle) => {
+    closeIdle();
+  },
+);
+
+/** {@link createPeakBank}, pour la boucle qui la fait taire page cachée. */
+export async function openPeakBank(
+  ctx: BaseAudioContext,
+  every: number,
+): Promise<IMutablePeakBank> {
   if (typeof AudioWorkletNode === "undefined" || !("audioWorklet" in ctx))
     throw new Error("AudioWorklet indisponible (contexte non sécurisé ?)");
   await loadWorklet(
@@ -70,6 +101,13 @@ export async function createPeakBank(
   );
   const blocks: IBlock[] = [];
   let size = 0;
+  let muted = false;
+
+  const tell = (block: IBlock) => {
+    // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
+    block.node.port.postMessage(muted ? "mute" : "live");
+  };
 
   const open = (): IBlock => {
     const processorOptions: ILevelsProcessorOptions = { every };
@@ -109,6 +147,7 @@ export async function createPeakBank(
     });
     node.port.start();
     blocks.push(block);
+    if (muted) tell(block);
     return block;
   };
 
@@ -126,9 +165,19 @@ export async function createPeakBank(
   // et garde les analyseurs, au lieu d'un vumètre cassé au premier `attach`.
   open();
 
-  return {
+  // Jamais citée par une fonction d'ici : elles la retiendraient.
+  const bank: IMutablePeakBank = {
     get size() {
       return size;
+    },
+    mute(on) {
+      if (on === muted) return;
+      muted = on;
+      for (const block of blocks) {
+        tell(block);
+        // Les crêtes d'avant le silence ne s'affichent pas au retour.
+        if (!on) block.latest.fill(0);
+      }
     },
     attach(from) {
       const block = blocks.find((b) => b.free.length > 0) ?? open();
@@ -140,6 +189,11 @@ export async function createPeakBank(
       let attached = true;
       return {
         readPeak(out) {
+          // Sinon la dernière crête, et son écrêtage, s'afficheraient sans fin.
+          if (isHalted(ctx)) {
+            block.latest[2 * slot] = 0;
+            block.latest[2 * slot + 1] = 0;
+          }
           out[0] = gainToDb(block.latest[2 * slot] ?? 0);
           out[1] = gainToDb(block.latest[2 * slot + 1] ?? 0);
           block.consumed = true;
@@ -161,4 +215,9 @@ export async function createPeakBank(
       };
     },
   };
+  forgotten.register(bank, () => {
+    for (const block of blocks.filter((b) => b.free.length === BANK_INPUTS))
+      close(block);
+  });
+  return bank;
 }

@@ -8,6 +8,7 @@
  * paie rien. Les poids de la sonie d'une disposition viennent avec lui.
  */
 import { gainToDb } from "../../../model/units";
+import { isHalted } from "./Tap";
 import type { ITap } from "./Tap";
 
 export { loudnessWeights } from "../../../model/spatial";
@@ -51,7 +52,9 @@ export function createChannelLevels(
     count,
     read(peak, rms) {
       for (let c = 0; c < count; c++) {
-        taps[c]?.getFloatTimeDomainData(buffer);
+        // Contexte arrêté : le silence, pas la dernière fenêtre.
+        if (isHalted(ctx)) buffer.fill(0);
+        else taps[c]?.getFloatTimeDomainData(buffer);
         let top = 0;
         let sum = 0;
         for (let i = 0; i < fftSize; i++) {

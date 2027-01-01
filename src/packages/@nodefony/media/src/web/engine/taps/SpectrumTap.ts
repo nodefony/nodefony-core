@@ -9,6 +9,7 @@
  */
 import { bandLayout, binsToBands, mapBins } from "../../../model/bands";
 import type { BandResolution, IBandLayout } from "../../../model/bands";
+import { isHalted } from "./Tap";
 import type { ITap } from "./Tap";
 
 /** Un barre-graphe spectral posé sur un nœud. À lire à chaque image d'écran. */
@@ -51,7 +52,9 @@ export function createSpectrumTap(
   return {
     layout,
     read(out) {
-      analyser.getFloatFrequencyData(bins);
+      // Contexte arrêté : le silence, pas les dernières raies.
+      if (isHalted(ctx)) bins.fill(-Infinity);
+      else analyser.getFloatFrequencyData(bins);
       binsToBands(bins, map, out);
     },
     remove() {

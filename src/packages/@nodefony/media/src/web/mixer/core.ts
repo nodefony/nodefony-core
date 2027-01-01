@@ -497,16 +497,29 @@ export function createMixerCore<F extends ICoreImage>(
     origin = at - (lastCell + (tooSoon(at) ? 0 : 1)) * period;
   };
 
+  /** Une image part à un rendu ; refusée, elle est fermée avant que l'erreur ne remonte. */
+  const send = (
+    to: Pick<ICorePreview<F>, "upload">,
+    id: string,
+    image: F,
+  ): void => {
+    try {
+      to.upload(id, image, image.displayWidth, image.displayHeight);
+    } catch (e) {
+      image.close();
+      throw e;
+    }
+  };
   /** L'image gardée d'une source part au GPU, puis est fermée. */
   const upload = (id: string | null): void => {
     if (id === null) return;
     const slot = slots.get(id);
     const img = slot === undefined ? null : slot.pending;
     if (slot === undefined || img === null) return;
-    host.renderer.upload(id, img, img.displayWidth, img.displayHeight);
-    img.close();
     slot.pending = null;
     slot.out = false;
+    send(host.renderer, id, img);
+    img.close();
   };
   const uploadAll = (layers: readonly ILayer[]): void => {
     for (const l of layers) upload(l.source);
@@ -700,10 +713,10 @@ export function createMixerCore<F extends ICoreImage>(
   const accept = (id: string, slot: ISlot<F>, image: F, at: number): void => {
     watchdog.frame(id, sec(at));
     const ready = screen !== null && shows(sw, sw.preview, id);
-    if (ready) {
+    if (screen !== null && ready) {
       // L'écran PRÊT la montre à chaque image (pendant une transition aussi :
       // il montre l'entrante, comme un moniteur PRÊT de régie).
-      screen?.upload(id, image, image.displayWidth, image.displayHeight);
+      send(screen, id, image);
       if (id === sw.preview) showPreview();
       else screenStale = true;
     }
@@ -718,7 +731,7 @@ export function createMixerCore<F extends ICoreImage>(
         return;
       }
       slot.warmAt = at;
-      host.renderer.upload(id, image, image.displayWidth, image.displayHeight);
+      send(host.renderer, id, image);
       image.close();
       warmed++;
       // Sortie de l'antenne en passage direct, sa dernière image y était
@@ -768,11 +781,29 @@ export function createMixerCore<F extends ICoreImage>(
     if (render(at)) led++;
   };
 
+  /**
+   * Le réveil : le tic de la case, ou — avant lui — l'instant d'une image
+   * gardée (une source qui mène hors des cases de la régie sort à SA date).
+   */
   const tick = (): void => {
     if (stopped) return;
-    // Aucun minuteur posé tant que le tic court : `arm` le repose à la fin.
+    // Aucun minuteur posé tant que le tic court : `arm` le repose à la fin —
+    // même après une erreur, sinon l'horloge ne repartait jamais.
     timer = -1;
-    const now = host.now();
+    const now = (ripeAt = host.now());
+    const early = now < next - 0.5;
+    try {
+      if (early) slots.forEach(ripen);
+      else serve(now);
+    } finally {
+      ticking = false;
+      if (!early) plan(now);
+      arm(now);
+    }
+  };
+
+  /** Ce qu'un tic fait de sa case : l'état avance, les images venues, un dessin au plus. */
+  function serve(now: number): void {
     const late = now - next > period / 2;
     if (late) lateTicks++;
     // L'instant de la case (battu par la régie), sauf tic très en retard.
@@ -785,7 +816,6 @@ export function createMixerCore<F extends ICoreImage>(
     sw.tick(caseS);
     ticking = false;
     // Les images gardées dont la case est venue, avant tout dessin.
-    ripeAt = now;
     slots.forEach(ripen);
     // Le mouvement n'est plus annoncé à chaque image (ADR D18, critère 7) :
     // tant qu'il dure, chaque tic redessine.
@@ -827,23 +857,8 @@ export function createMixerCore<F extends ICoreImage>(
         fill(c - 1, passable());
       }
     }
-    plan(now);
-    arm(now);
-  };
+  }
 
-  /**
-   * Le réveil : le tic de la case, ou — avant lui — l'instant d'une image
-   * gardée (une source qui mène hors des cases de la régie sort à SA date).
-   */
-  const beat = (): void => {
-    if (stopped) return;
-    const now = host.now();
-    if (now < next - 0.5) {
-      ripeAt = now;
-      slots.forEach(ripen);
-      arm(now);
-    } else tick();
-  };
   /** Le minuteur, UN seul : au prochain tic, ou à la première image gardée si elle vient avant. */
   let soon = 0;
   const sooner = (slot: ISlot<F>): void => {
@@ -851,9 +866,10 @@ export function createMixerCore<F extends ICoreImage>(
     if (a !== undefined && a < soon) soon = a;
   };
   function arm(now: number): void {
+    if (stopped) return;
     soon = next;
     slots.forEach(sooner);
-    timer = host.later(beat, Math.max(0, soon - now));
+    timer = host.later(tick, Math.max(0, soon - now));
   }
 
   const close = (slot: ISlot<F>): void => {
@@ -908,7 +924,12 @@ export function createMixerCore<F extends ICoreImage>(
       // transition ou le fondu en cours restait gelé. L'image bat le tic dû.
       if (timer !== -1 && seen - next > period / 2) {
         host.cancel(timer);
-        tick();
+        try {
+          tick();
+        } catch (e) {
+          image.close();
+          throw e;
+        }
       }
       if (when === undefined) {
         accept(id, slot, image, at - seen > FUTURE_MS ? seen : at);

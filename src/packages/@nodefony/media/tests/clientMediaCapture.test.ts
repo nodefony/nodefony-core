@@ -215,7 +215,7 @@ class FakeVideoFrame {
     this.timestamp =
       init?.timestamp ??
       ("mediaTime" in source
-        ? Math.round(source.mediaTime * 1e6)
+        ? Math.round(source.stamp?.(source.mediaTime) ?? source.mediaTime * 1e6)
         : "timestamp" in source
           ? source.timestamp
           : 0);
@@ -448,6 +448,8 @@ interface IFakeVideo {
   empty: boolean;
   /** L'instant de média (s) de l'image à la position de lecture. */
   mediaTime: number;
+  /** Ce que le navigateur met en `timestamp` d'une image, si ce n'est pas `mediaTime` en µs. */
+  stamp?: (mediaTime: number) => number;
   callbacks: Map<
     number,
     (
@@ -786,6 +788,29 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     ]);
     expect(auditIso(f.bytes)).toEqual([]);
   });
+
+  it.each([
+    ["Firefox 162 : des secondes entières", Math.trunc],
+    ["Safari 27.2 : toujours 0", () => 0],
+  ])(
+    "%s en `timestamp` d'une image de `<video>` (mesuré) : chaque image est prise, à l'instant que dit le rappel",
+    async (_, stamp) => {
+      const video = fakeVideo();
+      video.stamp = stamp;
+      const r = rig({ video: as<HTMLVideoElement>(video) });
+      const capture = createMp4Capture(r.options);
+      await capture.start();
+      node().port.deliver(packet(ORIGIN_FRAME));
+      for (let i = 1; i <= 30; i++) video.show(1000 + i * 40);
+      advance(1.3);
+      await capture.stop();
+      expect(
+        (FakeVideoEncoder.instances[0]?.frames ?? []).map(
+          (f) => f.frame.timestamp,
+        ),
+      ).toEqual(Array.from({ length: 31 }, (_v, i) => i * 40_000));
+    },
+  );
 
   it("l'écart entre deux images est celui de leurs instants de média (40 ms), non la cadence de l'affichage (33/50 ms à 60 Hz) ; l'ancrage suit l'horloge observée par petites touches, et repart d'elle sur un saut (changement de chaîne, rattrapage du direct)", async () => {
     const video = fakeVideo();

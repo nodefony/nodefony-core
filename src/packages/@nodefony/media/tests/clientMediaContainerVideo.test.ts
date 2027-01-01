@@ -18,6 +18,8 @@
  *   veuille ou non ; rien sans abonné ; tout fermé.
  * Le vrai décodeur et la vraie horloge : banc Chrome.
  */
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ISample, IVideoTrack } from "../src/format/core/index";
 import { AHEAD_MAX_MS, videoLane } from "../src/web/container/video";
@@ -132,6 +134,12 @@ class GreedyDecoder extends FakeDecoder {
       const ts = this.queue.shift() ?? 0;
       this.init.output(as<VideoFrame>(this.frames.make(ts)));
     }
+  }
+  /** La fin du fichier : il rend d'un coup tout ce qu'il gardait. */
+  override flush(): Promise<void> {
+    this.keep = 0;
+    this.emit();
+    return Promise.resolve();
   }
 }
 
@@ -335,6 +343,25 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
     expect(r.frames.alive).toBe(0);
   });
 
+  it("un décodeur qui garde neuf images et les rend d'un coup à la fin (Firefox) : les dernières images du fichier, toutes", () => {
+    const r = rig({ greedy: true });
+    const d = r.dec() as GreedyDecoder;
+    d.keep = 9;
+    for (const s of samples(50)) r.lane.submit(s);
+    r.lane.end();
+    d.emit();
+    r.play();
+    for (let i = 0; i < 300; i++) {
+      d.emit();
+      vi.advanceTimersByTime(10);
+    }
+    expect(r.pushed.map((p) => Math.round(p.ts / 40_000))).toEqual(
+      Array.from({ length: 50 }, (_, i) => i),
+    );
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+
   it("mémoire : au plus maxFrames décodées d'avance, et TOUTES fermées à la fermeture", () => {
     const r = rig({ maxFrames: 4 });
     for (const s of samples(200)) r.lane.submit(s);
@@ -448,6 +475,84 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
     expect(r.lane.failed).toBeInstanceOf(DOMException);
     r.lane.close();
     expect(r.frames.alive).toBe(0);
+  });
+});
+
+describe("l'image d'un fichier — ce qu'elle garde, quand elle se réveille", () => {
+  /** Le ramasse-miettes, à la demande (`--expose-gc`, posé pour ce seul usage). */
+  const collect = async (): Promise<void> => {
+    setFlagsFromString("--expose-gc");
+    const gc = as<() => void>(runInNewContext("gc") as object);
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      gc();
+    }
+  };
+  /** Donne `n` échantillons et n'en garde que des références faibles. */
+  const give = (r: ReturnType<typeof rig>, n: number): WeakRef<object>[] =>
+    samples(n).map((s) => {
+      r.lane.submit(s);
+      return new WeakRef(s);
+    });
+  const held = (refs: readonly WeakRef<object>[]): number =>
+    refs.filter((w) => w.deref() !== undefined).length;
+
+  it("un échantillon donné au décodeur n'est plus retenu", async () => {
+    const r = rig();
+    const refs = give(r, 60);
+    r.dec().emit();
+    r.play();
+    for (let i = 0; i < 200; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+    }
+    const given = r.dec().decoded.length;
+    expect(given).toBeGreaterThan(50);
+    await collect();
+    expect(held(refs.slice(0, given))).toBe(0);
+    // Ceux qui attendent encore le sont, eux.
+    expect(held(refs.slice(given))).toBe(60 - given);
+    r.lane.close();
+  });
+
+  it("après une erreur du décodeur, aucun échantillon en attente n'est retenu", async () => {
+    const r = rig();
+    const refs = give(r, 60);
+    r.dec().init.error(new DOMException("décodeur", "EncodingError"));
+    await collect();
+    expect(held(refs)).toBe(0);
+    r.lane.close();
+  });
+
+  it("un minuteur compte en millisecondes ENTIÈRES (WHATWG HTML, `long timeout`) : la voie ne se réveille pas avant l'échéance", () => {
+    const real = globalThis.setTimeout;
+    let fired = 0;
+    vi.stubGlobal("setTimeout", (f: () => void, ms: number) =>
+      real(() => {
+        fired++;
+        f();
+      }, Math.trunc(ms)),
+    );
+    const r = rig();
+    for (const s of samples(100)) r.lane.submit(s);
+    r.dec().emit();
+    // Les échéances tombent entre deux millisecondes : 39,6 puis 40 ms…
+    r.at(0.0004);
+    r.play();
+    const shown: number[] = [];
+    r.lane.feed.subscribe((f) => {
+      shown.push(f.timestamp);
+      f.close();
+    });
+    fired = 0;
+    for (let i = 0; i < 280; i++) {
+      vi.advanceTimersByTime(7);
+      r.dec().emit();
+    }
+    expect(shown.length).toBeGreaterThan(45);
+    // Un réveil par image montrée, et rien de plus.
+    expect(fired).toBeLessThanOrEqual(shown.length + 2);
+    r.lane.close();
   });
 });
 
