@@ -660,6 +660,11 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       } catch {
         // Le nœud a déjà quitté le graphe.
       }
+      // Le Worker d'encodage le dit aussi au processeur, mais une prise qui
+      // échoue arrête ce Worker : Safari 27.2 perd alors son message, et le
+      // processeur tournait jusqu'à la fin du contexte (mesuré le 2027-01-01).
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
+      node.port.postMessage("end");
       node.port.close();
       node = null;
     }
