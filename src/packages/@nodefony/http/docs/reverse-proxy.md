@@ -414,7 +414,9 @@ Les échecs, dans l'ordre où ils peuvent survenir (`forwardRequest()`, `forward
   réétiqueté livrerait à l'amont un corps compressé qu'il croirait en clair (`bodyFramingOf()`,
   `forward.ts#bodyFramingOf`) ;
 - **504** — connexion non établie sous `connectTimeoutMs`, ou amont muet au-delà de `timeoutMs` ;
-- **502** — amont injoignable, ou réponse que la sortie refuse (en-tête interdit en HTTP/2) ;
+- **502** — amont injoignable, ou réponse que la sortie refuse (en-tête interdit en HTTP/2). Un `GET`
+  ou un `HEAD` sans corps tombé sur une connexion gardée que l'amont vient de fermer est d'abord
+  rejoué, une fois, sur une connexion neuve ; une écriture ne l'est jamais (RFC 9110 §9.2.2) ;
 - **coupure** — si l'amont tombe APRÈS avoir commencé à répondre, la réponse au client est
   interrompue : un statut ne se rattrape pas une fois envoyé.
 
