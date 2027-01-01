@@ -2,6 +2,10 @@
  * Règles pures de la reprise et de la clôture — chaque cas porte le défaut
  * réel qu'il empêche de revenir.
  */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   ciVerdict,
@@ -229,19 +233,71 @@ describe("sessionLogArgs — une révision se résout, elle ne se devine pas", (
     null;
 
   it("`sha^` et `HEAD~3` sont des révisions, pas des dates", () => {
-    expect(sessionLogArgs("abc1234^", resolve).args).toEqual(["0f0f0f0..HEAD"]);
-    expect(sessionLogArgs("HEAD~3", resolve).args).toEqual(["1e1e1e1..HEAD"]);
+    expect(sessionLogArgs("abc1234^", resolve).args).toEqual([
+      "--first-parent",
+      "0f0f0f0..HEAD",
+    ]);
+    expect(sessionLogArgs("HEAD~3", resolve).args).toEqual([
+      "--first-parent",
+      "1e1e1e1..HEAD",
+    ]);
   });
   it("une date reste une date", () => {
     expect(sessionLogArgs("2026-09-24T20:15:57+02:00", resolve).args).toEqual([
+      "--first-parent",
       "--since=2026-09-24T20:15:57+02:00",
     ]);
   });
   it("sans ancre, le repli est ANNONCÉ", () => {
     expect(sessionLogArgs(null, resolve)).toEqual({
-      args: ["-20"],
+      args: ["--first-parent", "-20"],
       anchored: false,
     });
+  });
+  it("un historique étranger importé compte pour son seul commit de fusion", () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "nf-session-range-"));
+    try {
+      const git = (...a) =>
+        execFileSync(
+          "git",
+          ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a],
+          { cwd: repo, encoding: "utf8", stdio: "pipe" },
+        ).trim();
+      const commit = (m) => git("commit", "-q", "--allow-empty", "-m", m);
+      git("init", "-q", "-b", "dev");
+      git("config", "commit.gpgsign", "false");
+      commit("chore: avant la session");
+      const opening = git("rev-parse", "HEAD");
+      git("switch", "-q", "--orphan", "etranger");
+      commit("feat(media): racine étrangère");
+      commit("fix(media): suite étrangère");
+      git("switch", "-q", "dev");
+      git(
+        "merge",
+        "-q",
+        "--no-ff",
+        "--allow-unrelated-histories",
+        "-m",
+        "feat(media): importer",
+        "etranger",
+      );
+      commit("fix(http): après l'import");
+      const subjects = (since) =>
+        git(
+          "log",
+          ...sessionLogArgs(since, (rev) => (rev === opening ? rev : null))
+            .args,
+          "--format=%s",
+        ).split("\n");
+      const own = ["fix(http): après l'import", "feat(media): importer"];
+      expect(subjects(opening)).toEqual(own);
+      expect(subjects("2000-01-01")).toEqual([
+        ...own,
+        "chore: avant la session",
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

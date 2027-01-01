@@ -11927,6 +11927,10 @@
                 "help": ""
               },
               {
+                "flag": "--first-parent",
+                "help": ""
+              },
+              {
                 "flag": "--format",
                 "help": ""
               },
