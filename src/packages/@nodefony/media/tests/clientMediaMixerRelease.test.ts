@@ -9,6 +9,7 @@ import type { ICoreImage } from "../src/web/mixer/core";
 import { createRenderer } from "../src/web/mixer/gl";
 import { createMixer } from "../src/web/mixer/mixer";
 import type { FromMixer, ToMixer } from "../src/web/mixer/protocol";
+import type { IImageSource } from "../src/web/mixer/sources";
 import { PIPE_IN_FLIGHT } from "../src/web/engine/frames";
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- le type visé est le seul sens de l'appel
@@ -512,5 +513,42 @@ describe("mélangeur — la page et son Worker", () => {
     expect(output).toThrow("abonné");
     expect(b.count("got")).toBe(2);
     b.mixer.close();
+  });
+
+  it("le contexte WebGL revenu : la source visible redonne son image, l'image générée est refaite — pas une amorce lancée", async () => {
+    const b = await facing();
+    let refreshed = 0;
+    const still = (more: Partial<IImageSource>): IImageSource => ({
+      kind: "video",
+      start: () => undefined,
+      stop: () => undefined,
+      ...more,
+    });
+    const leader = (zeroS: number): NonNullable<IImageSource["generated"]> => ({
+      type: "countdown",
+      zeroS,
+      zeroAtMs: Number.NaN,
+      fps: 0,
+      ident: "",
+    });
+    b.mixer.add("video", still({ refresh: () => refreshed++ }));
+    b.mixer.add("bars", still({ generated: { type: "pluge" } }));
+    b.mixer.add("ready", still({ generated: leader(Number.NaN) }));
+    b.mixer.add("running", still({ generated: leader(1e9) }));
+    b.say({
+      t: "state",
+      state: { ...b.mixer.state, program: "video", preview: "bars" },
+    });
+    b.heard.length = 0;
+    const before = refreshed;
+    b.say({ t: "restored" });
+    expect(refreshed).toBe(before + 1);
+    expect(b.heard.map((m) => (m.t === "generate" ? m.id : m.t))).toEqual([
+      "bars",
+      "ready",
+    ]);
+    b.mixer.close();
+    b.say({ t: "restored" });
+    expect(refreshed).toBe(before + 1);
   });
 });

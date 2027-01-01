@@ -5,6 +5,7 @@
  * tient 25 i/s à 3 ms près (p95), contre 23 ms dans la page.
  */
 import { createRenderer } from "./gl";
+import type { IRenderer } from "./gl";
 import { browserCore } from "./host";
 import type { IBrowserCore } from "./host";
 import { createOutlets, pageSender } from "./outlets";
@@ -19,6 +20,17 @@ const post = (message: FromMixer, transfer: Transferable[] = []): void => {
 const now = (): number => performance.timeOrigin + performance.now();
 
 let mixer: IBrowserCore | null = null;
+/** Un rendu ; son contexte perdu puis revenu, la page redonne les images. */
+const makeRenderer = (
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  webgl1: boolean,
+): IRenderer | null => {
+  const renderer = createRenderer(canvas, { webgl1 });
+  canvas.addEventListener("webglcontextrestored", () =>
+    post({ t: "restored" }),
+  );
+  return renderer;
+};
 /** Les sorties vers la page, bornées par ses accusés. */
 const toPage = pageSender((frame, at, repeat) =>
   post({ t: "output", frame, at, repeat }, [frame]),
@@ -37,7 +49,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
   switch (m.t) {
     case "start": {
       try {
-        const renderer = createRenderer(m.canvas, { webgl1: m.webgl1 });
+        const renderer = makeRenderer(m.canvas, m.webgl1);
         if (renderer === null) {
           post({ t: "refused", reason: "webgl" });
           return;
@@ -56,7 +68,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
             armed: (end) => post({ t: "armed", e: end }),
             fault: (id, fault) => post({ t: "fault", id, fault }),
           },
-          (canvas) => createRenderer(canvas, { webgl1 }),
+          (canvas) => makeRenderer(canvas, webgl1),
         );
         post({ t: "ready", api: renderer.api });
       } catch (err) {
