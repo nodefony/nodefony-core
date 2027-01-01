@@ -257,6 +257,24 @@ describe("processeur de crêtes (levels.worklet)", () => {
     expect(stopped).toEqual(Array.from({ length: 12 }, () => false));
   });
 
+  it("« mute » : ni lecture ni envoi ; « live » repart de zéro, sans rien garder d'avant ni de l'entre-deux", () => {
+    const { scope, processor } = boot({ processorOptions: { every: 2 } });
+    const feed = (x: number) => processor.process([[silence().fill(x)]], []);
+    feed(0.75); // un bloc sur deux : pas encore posté
+    scope.port.deliver("mute");
+    for (let b = 0; b < 50; b++) expect(feed(1)).toBe(true);
+    expect(scope.port.posted).toEqual([]);
+    scope.port.deliver("live");
+    feed(0.25);
+    expect(scope.port.posted).toEqual([]);
+    feed(0.125);
+    expect(scope.port.posted).toEqual([new Float32Array([0.25, 0])]);
+    // Arrêté pendant le silence : le nœud est rendu quand même.
+    scope.port.deliver("mute");
+    scope.port.deliver("stop");
+    expect(feed(1)).toBe(false);
+  });
+
   it.each([
     ["absente", {}, 6],
     ["nulle", { processorOptions: null }, 6],

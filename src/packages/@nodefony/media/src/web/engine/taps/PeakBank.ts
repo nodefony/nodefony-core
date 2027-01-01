@@ -37,6 +37,16 @@ export interface IPeakBank {
   readonly size: number;
 }
 
+/** La banque vue de la boucle qui la possède ; hors de l'API publique. */
+export interface IMutablePeakBank extends IPeakBank {
+  /**
+   * `true` : le processeur ne lit ni ne poste plus rien ; `false` : il repart
+   * de zéro. Le graphe ne bouge pas : débrancher puis rebrancher les points
+   * ferait sauter des blocs au rendu, donc au son et à une prise en cours.
+   */
+  mute(on: boolean): void;
+}
+
 interface IBlock {
   node: AudioWorkletNode;
   /**
@@ -56,10 +66,18 @@ interface IBlock {
  * @throws si `AudioWorklet` manque (page non sécurisée : HTTP hors
  *   `localhost`) ou si le module est refusé : l'appelant garde les analyseurs.
  */
-export async function createPeakBank(
+export function createPeakBank(
   ctx: BaseAudioContext,
   every = 6,
 ): Promise<IPeakBank> {
+  return openPeakBank(ctx, every);
+}
+
+/** {@link createPeakBank}, pour la boucle qui la fait taire page cachée. */
+export async function openPeakBank(
+  ctx: BaseAudioContext,
+  every: number,
+): Promise<IMutablePeakBank> {
   if (typeof AudioWorkletNode === "undefined" || !("audioWorklet" in ctx))
     throw new Error("AudioWorklet indisponible (contexte non sécurisé ?)");
   await loadWorklet(
@@ -70,6 +88,13 @@ export async function createPeakBank(
   );
   const blocks: IBlock[] = [];
   let size = 0;
+  let muted = false;
+
+  const tell = (block: IBlock) => {
+    // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
+    block.node.port.postMessage(muted ? "mute" : "live");
+  };
 
   const open = (): IBlock => {
     const processorOptions: ILevelsProcessorOptions = { every };
@@ -109,6 +134,7 @@ export async function createPeakBank(
     });
     node.port.start();
     blocks.push(block);
+    if (muted) tell(block);
     return block;
   };
 
@@ -129,6 +155,15 @@ export async function createPeakBank(
   return {
     get size() {
       return size;
+    },
+    mute(on) {
+      if (on === muted) return;
+      muted = on;
+      for (const block of blocks) {
+        tell(block);
+        // Les crêtes d'avant le silence ne s'affichent pas au retour.
+        if (!on) block.latest.fill(0);
+      }
     },
     attach(from) {
       const block = blocks.find((b) => b.free.length > 0) ?? open();

@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { bandLayout } from "../src/model/bands";
 import type { BandResolution } from "../src/model/bands";
 import type { IStereoLevel } from "../src/model/types";
+import { createPeakBank } from "../src/web/engine/taps/PeakBank";
 import type { IPeakBank, IPeakReader } from "../src/web/engine/taps/PeakBank";
 import type {
   IMeterOptions,
@@ -1532,12 +1533,15 @@ describe("LevelFeed — sur la banque de crêtes", () => {
 
   /** Un `AudioWorkletNode` factice qui retient ses options. */
   const stubWorklet = () => {
-    const built: { every: unknown }[] = [];
+    const built: { every: unknown; posted: unknown[] }[] = [];
     class FakeWorkletNode {
+      readonly posted: unknown[] = [];
       readonly port = {
         addEventListener: () => undefined,
         start: () => undefined,
-        postMessage: () => undefined,
+        postMessage: (m: unknown) => {
+          this.posted.push(m);
+        },
         close: () => undefined,
       };
       constructor(
@@ -1545,7 +1549,10 @@ describe("LevelFeed — sur la banque de crêtes", () => {
         _name: string,
         options: { processorOptions?: { every?: unknown } },
       ) {
-        built.push({ every: options.processorOptions?.every });
+        built.push({
+          every: options.processorOptions?.every,
+          posted: this.posted,
+        });
       }
     }
     vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
@@ -1567,6 +1574,32 @@ describe("LevelFeed — sur la banque de crêtes", () => {
     await createPeakLevelFeed(withWorklet(8000, ok));
     await createPeakLevelFeed(withWorklet(3000, ok), { everyMs: -5 });
     expect(built.map((b) => b.every)).toEqual([6, 30, 1, 1]);
+  });
+
+  it("onglet caché : la banque de `createPeakLevelFeed` se tait sans qu'un câble bouge ; celle de l'appelant, jamais", async () => {
+    const page = fakePage({ hidden: true });
+    const built = stubWorklet();
+    const ok = () => Promise.resolve();
+    const feed = await createPeakLevelFeed(withWorklet(48_000, ok));
+    const node = fakeNode(1, 1);
+    // Posé page cachée : muet d'emblée.
+    const off = feed.watch(asNode(node), () => undefined);
+    expect(built[0]?.posted).toEqual(["mute"]);
+    page.setHidden(false);
+    page.setHidden(true);
+    page.setHidden(false);
+    expect(built[0]?.posted).toEqual(["mute", "live", "mute", "live"]);
+    expect([node.connected, node.disconnected]).toEqual([1, 0]);
+    off();
+    expect(built).toHaveLength(1);
+
+    const shared = await createPeakBank(withWorklet(48_000, ok));
+    createLevelFeed(fakeGraph().ctx, { peaks: shared }).watch(
+      asNode(fakeNode(1, 1)),
+      () => undefined,
+    );
+    page.setHidden(true);
+    expect(built[1]?.posted).toEqual([]);
   });
 
   it("`createPeakLevelFeed` : module refusé (CSP) — repli sur les analyseurs, sans exception", async () => {

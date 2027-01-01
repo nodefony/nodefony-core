@@ -12,7 +12,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLevelTap, silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
-import { BANK_INPUTS, createPeakBank } from "../src/web/engine/taps/PeakBank";
+import {
+  BANK_INPUTS,
+  createPeakBank,
+  openPeakBank,
+} from "../src/web/engine/taps/PeakBank";
 import {
   createRecorderTap,
   recordingType,
@@ -1203,6 +1207,31 @@ describe("PeakBank — les vumètres d'une console sur un processeur", () => {
     expect(made).toHaveLength(2);
     const out = new Float32Array(2).fill(1);
     reader.readPeak(out);
+    expect(Array.from(out)).toEqual([-Infinity, -Infinity]);
+  });
+
+  it("`mute` : chaque nœud est prévenu une fois, aucun câble ne bouge ; au retour, la crête d'avant est oubliée", async () => {
+    const made = useWorklets();
+    const peaks = await openPeakBank(new FakeContext().ctx, 6);
+    const sources = Array.from({ length: 33 }, () => new FakeNode());
+    const readers = sources.slice(0, 32).map((s) => peaks.attach(s.node));
+    made[0]?.port.deliver(posted({ 0: 1, 1: 1 }));
+    peaks.mute(true);
+    peaks.mute(true);
+    expect(made[0]?.port.posted).toEqual(["mute"]);
+    expect(sources[0]?.links).toEqual([[made[0], 0, 0]]);
+    // Un nœud ouvert pendant ce temps naît muet.
+    const last = sources[32];
+    if (last === undefined) throw new Error("source absente");
+    peaks.attach(last.node);
+    expect(made[1]?.port.posted).toEqual(["mute"]);
+    peaks.mute(false);
+    expect(made.map((n) => n.port.posted)).toEqual([
+      ["mute", "live"],
+      ["mute", "live"],
+    ]);
+    const out = new Float32Array(2);
+    readers[0]?.readPeak(out);
     expect(Array.from(out)).toEqual([-Infinity, -Infinity]);
   });
 
