@@ -123,20 +123,6 @@ interface ITexture {
   readonly rect: Float32Array;
 }
 
-/** Le rectangle d'une image posée entière, écrit dans `into` (sans allouer). */
-const fitInto = (
-  into: Float32Array,
-  w: number,
-  h: number,
-  W: number,
-  H: number,
-): void => {
-  const r = fitRect(w, h, W, H);
-  into[0] = r[0];
-  into[1] = r[1];
-  into[2] = r[2];
-  into[3] = r[3];
-};
 const FULL = new Float32Array([0, 0, 1, 1]);
 /** Une texture DESSINÉE a sa première ligne en bas : lue à l'envers. */
 const FLIP = new Float32Array([0, 1, 1, 0]);
@@ -429,7 +415,7 @@ export function createRenderer(
       if (t.width !== width || t.height !== height) {
         t.width = width;
         t.height = height;
-        fitInto(t.rect, width, height, canvas.width, canvas.height);
+        t.rect.set(fitRect(width, height, canvas.width, canvas.height));
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
@@ -507,15 +493,20 @@ export function createRenderer(
       canvas.removeEventListener("webglcontextrestored", onRestored);
       if (!lost) {
         for (const t of textures.values()) gl.deleteTexture(t.tex);
-        if (black !== null) gl.deleteTexture(black);
-        if (quad !== null) gl.deleteBuffer(quad);
-        if (target !== null) gl.deleteFramebuffer(target);
+        // `null` (jamais créé) : sans effet (WebGL §5.14).
+        gl.deleteTexture(black);
+        gl.deleteBuffer(quad);
+        gl.deleteFramebuffer(target);
         for (const u of programs.values()) gl.deleteProgram(u.program);
+        // Rendu tout de suite, pas au ramasse-miettes : Chrome 159 garde
+        // QUATRE contextes par Worker et perd le plus ancien — l'antenne,
+        // après quatre écrans PRÊT branchés (mesuré le 2027-01-01). Un canvas
+        // de la PAGE garde le sien : rebranché, il le retrouverait perdu.
+        if (!("style" in canvas))
+          gl.getExtension("WEBGL_lose_context")?.loseContext();
       }
-      textures.clear();
-      black = null;
-      quad = null;
-      programs.clear();
+      // Plus rien ne s'envoie ni ne se dessine.
+      lost = true;
     },
   };
 }
