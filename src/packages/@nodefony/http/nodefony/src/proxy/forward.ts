@@ -483,6 +483,15 @@ function armConnectTimeout(
 }
 
 /**
+ * Les méthodes rejouées quand l'amont ferme une connexion GARDÉE au moment où
+ * la requête y part : il n'a rien répondu, et le client n'y est pour rien. Une
+ * seule fois, sur une connexion neuve ; jamais une requête non idempotente
+ * (RFC 9110 §9.2.2). Bornées aux lectures sans corps : un corps déjà parti ne
+ * se relit pas.
+ */
+const REPLAYABLE: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
+/**
  * Relaie une requête HTTP vers l'amont et renvoie sa réponse au client.
  *
  * Le corps est transmis avec un cadrage cohérent ({@link bodyFramingOf}). Un
@@ -492,7 +501,8 @@ function armConnectTimeout(
  * connexion non établie à temps ou un amont muet rendent 504 — à condition
  * que rien n'ait encore été envoyé, sinon la réponse est interrompue (un
  * statut ne se rattrape pas). Un amont coupé en plein corps interrompt la
- * réponse au client au lieu de la laisser pendre.
+ * réponse au client au lieu de la laisser pendre. Une lecture tombée sur une
+ * connexion gardée que l'amont vient de fermer est rejouée, une fois ({@link REPLAYABLE}).
  *
  * @returns une promesse résolue à la fermeture de la réponse — jamais rejetée
  */
@@ -570,66 +580,83 @@ export function forwardRequest(
     }
     options.headers = headers;
     if (mount.timeoutMs !== undefined) options.timeout = mount.timeoutMs;
-    const request = requestFn(target)(options);
-    upstream = request;
-    let timedOut = false;
-    const giveUp = (): void => {
-      timedOut = true;
-      fail(504, GATEWAY_TIMEOUT);
-      request.destroy();
-    };
-    armConnectTimeout(request, relay.connectTimeoutMs, giveUp);
-    request.on("timeout", giveUp);
-    request.on("error", () => {
-      if (!timedOut) fail(502, BAD_GATEWAY);
-    });
     const hop = viaEntry(from.httpVersion, relay.pseudonym);
-    request.on("response", (answer) => {
-      if (closed || failed) {
-        answer.resume();
-        return;
-      }
-      // Une réponse que la sortie refuse (en-tête interdit en HTTP/2, valeur
-      // invalide) lèverait dans un écouteur — donc hors de toute promesse :
-      // le processus entier tomberait. Elle devient un 502.
-      try {
-        out.writeHead(
-          answer.statusCode ?? 502,
-          responseHeadersFor(answer.headers, mount, target, hop),
-        );
-      } catch {
-        answer.resume();
+    const send = (): void => {
+      const request = requestFn(target)(options);
+      upstream = request;
+      let answered = false;
+      let timedOut = false;
+      const giveUp = (): void => {
+        timedOut = true;
+        fail(504, GATEWAY_TIMEOUT);
+        request.destroy();
+      };
+      armConnectTimeout(request, relay.connectTimeoutMs, giveUp);
+      request.on("timeout", giveUp);
+      request.on("error", () => {
+        if (timedOut) return;
+        if (
+          request.reusedSocket &&
+          !answered &&
+          !closed &&
+          framing === "none" &&
+          REPLAYABLE.has(method)
+        ) {
+          options.agent = false;
+          send();
+          return;
+        }
         fail(502, BAD_GATEWAY);
+      });
+      request.on("response", (answer) => {
+        answered = true;
+        if (closed || failed) {
+          answer.resume();
+          return;
+        }
+        // Une réponse que la sortie refuse (en-tête interdit en HTTP/2, valeur
+        // invalide) lèverait dans un écouteur — donc hors de toute promesse :
+        // le processus entier tomberait. Elle devient un 502.
+        try {
+          out.writeHead(
+            answer.statusCode ?? 502,
+            responseHeadersFor(answer.headers, mount, target, hop),
+          );
+        } catch {
+          answer.resume();
+          fail(502, BAD_GATEWAY);
+          return;
+        }
+        // Amont coupé avant la fin : `pipe` ne termine pas la sortie, et la
+        // réponse au client pendrait. (Pas d'écouteur `error` : sans écouteur,
+        // Node n'émet pas l'« aborted » d'un `IncomingMessage` — vérifié à
+        // l'exécution, contrairement à ce que laisse lire la doc de
+        // `http.request`.)
+        answer.once("close", () => {
+          if (!answer.complete) out.destroy();
+        });
+        answer.pipe(out);
+      });
+      if (framing === "none") {
+        request.end();
         return;
       }
-      // Amont coupé avant la fin : `pipe` ne termine pas la sortie, et la
-      // réponse au client pendrait. (Pas d'écouteur `error` : sans écouteur,
-      // Node n'émet pas l'« aborted » d'un `IncomingMessage` — vérifié à
-      // l'exécution, contrairement à ce que laisse lire la doc de
-      // `http.request`.)
-      answer.once("close", () => {
-        if (!answer.complete) out.destroy();
+      // Corps transmis tel qu'il arrive. Pas `stream.pipeline` : sur échec amont
+      // il détruirait la requête du CLIENT, et le 502 ne lui parviendrait plus.
+      const body = req as http.IncomingMessage;
+      const onClientError = (): void => {
+        request.destroy();
+      };
+      body.once("error", onClientError);
+      request.once("close", () => {
+        body.removeListener("error", onClientError);
+        body.unpipe(request);
+        // Corps non lu (amont tombé) : le vider, pour que la réponse puisse partir.
+        if (!body.readableEnded) body.resume();
       });
-      answer.pipe(out);
-    });
-    if (framing === "none") {
-      request.end();
-      return;
-    }
-    // Corps transmis tel qu'il arrive. Pas `stream.pipeline` : sur échec amont
-    // il détruirait la requête du CLIENT, et le 502 ne lui parviendrait plus.
-    const body = req as http.IncomingMessage;
-    const onClientError = (): void => {
-      request.destroy();
+      body.pipe(request);
     };
-    body.once("error", onClientError);
-    request.once("close", () => {
-      body.removeListener("error", onClientError);
-      body.unpipe(request);
-      // Corps non lu (amont tombé) : le vider, pour que la réponse puisse partir.
-      if (!body.readableEnded) body.resume();
-    });
-    body.pipe(request);
+    send();
   });
 }
 

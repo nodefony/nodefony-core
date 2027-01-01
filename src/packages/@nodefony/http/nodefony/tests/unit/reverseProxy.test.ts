@@ -527,6 +527,72 @@ describe("ReverseProxy — requêtes HTTP/1.1", () => {
     expect((await get(p2, "/svc/")).body).toBe("deux");
   });
 
+  /**
+   * Amont qui sert la première requête de chaque connexion, puis ferme la
+   * connexion à la suivante, sans répondre ; `served` note ce qu'il a servi,
+   * `dropped` ce qu'il a laissé tomber. `serve: 0` : il ne sert jamais rien.
+   */
+  const droppingUpstream = async (serve = 1) => {
+    const served: string[] = [];
+    const dropped: string[] = [];
+    const server = net.createServer((socket) => {
+      let count = 0;
+      socket.on("error", () => undefined);
+      socket.on("data", (data) => {
+        const method = data.toString("latin1").split(" ", 1)[0] ?? "";
+        if (count++ >= serve) {
+          dropped.push(method);
+          socket.destroy();
+          return;
+        }
+        served.push(method);
+        socket.write(
+          `HTTP/1.1 200 OK\r\ncontent-length: ${method === "HEAD" ? 0 : 5}\r\n\r\n${method === "HEAD" ? "" : "amont"}`,
+        );
+      });
+    });
+    const port = await listen(server);
+    return { origin: `http://127.0.0.1:${port}`, served, dropped };
+  };
+
+  it.each(["GET", "HEAD"])(
+    "connexion gardée que l'amont ferme à la réutilisation : %s est rejoué une fois, sur une connexion neuve (RFC 9110 §9.2.2)",
+    async (method) => {
+      const up = await droppingUpstream();
+      const port = await front(proxyWith({ "/svc/": { target: up.origin } }));
+      expect((await get(port, "/svc/")).status).toBe(200);
+      const again = await get(port, "/svc/", { method });
+      expect(again.status).toBe(200);
+      expect(again.body).toBe(method === "HEAD" ? "" : "amont");
+      // Précondition : la connexion gardée a bien été réutilisée, puis perdue.
+      expect(up.dropped).toEqual([method]);
+      expect(up.served).toEqual(["GET", method]);
+    },
+  );
+
+  it.each([
+    ["POST avec un corps", { method: "POST", body: "commande" }],
+    ["POST sans corps", { method: "POST" }],
+    ["GET avec un corps", { body: "filtre", headers: { "content-length": 6 } }],
+  ])(
+    "même coupure, %s : jamais rejoué, 502 — l'amont a pu le traiter",
+    async (_name, options) => {
+      const up = await droppingUpstream();
+      const port = await front(proxyWith({ "/svc/": { target: up.origin } }));
+      expect((await get(port, "/svc/")).status).toBe(200);
+      expect((await get(port, "/svc/", options)).status).toBe(502);
+      expect(up.dropped).toHaveLength(1);
+      expect(up.served).toEqual(["GET"]);
+    },
+  );
+
+  it("une connexion NEUVE que l'amont ferme sans répondre : 502, un seul essai", async () => {
+    const up = await droppingUpstream(0);
+    const port = await front(proxyWith({ "/svc/": { target: up.origin } }));
+    expect((await get(port, "/svc/")).status).toBe(502);
+    expect(up.dropped).toEqual(["GET"]);
+  });
+
   it("un socket amont gardé en pool ne retient pas la requête du client qui l'a ouvert", async () => {
     // Le délai d'ÉTABLISSEMENT s'arme sur un socket neuf par `once("connect")`
     // + `once("close")`. Si le second survit à la connexion, il reste sur le
