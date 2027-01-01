@@ -27,6 +27,7 @@ import type {
 import { textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import { graphTimeAt, resampleClock } from "../engine/clock";
+import { mediaInstant } from "../engine/frames";
 import type { IFrameFeed } from "../engine/frames";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
 import {
@@ -419,16 +420,11 @@ interface IEngine {
 
 /** Le cœur sur place : les mêmes appels, sans passage de fil. */
 const localEngine = (core: IEncoderCore): IEngine => ({
+  ...core,
   inWorker: false,
   port: null,
   pipe: null,
   pageDropped: 0,
-  origin: (frame) => core.origin(frame),
-  frame: (frame, timestamp) => core.frame(frame, timestamp),
-  packet: (data) => core.packet(data),
-  cue: (text, at, maxS) => core.cue(text, at, maxS),
-  stop: (end, running) => core.stop(end, running),
-  abort: () => core.abort(),
 });
 
 /**
@@ -766,7 +762,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       }
     let at = seconds;
     if (isVideo(el)) {
-      const media = givenMedia ?? frame.timestamp / 1e6;
+      const media = givenMedia ?? mediaInstant(frame.timestamp, shown ?? NaN);
       if (media === lastMedia) {
         frame.close();
         return;
