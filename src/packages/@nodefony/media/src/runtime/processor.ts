@@ -18,7 +18,7 @@ const loaded = new WeakMap<
  * disque. Le repli passe alors d'abord ; l'adresse reste le dernier essai (Vite
  * sert un `.ts` compilé en développement).
  */
-const NOT_BUILT = /^(?:data|file):|\.ts(?:[?#]|$)/;
+const NOT_BUILT = /^(?:data:|file:|[^?#]*\.ts(?:[?#]|$))/;
 
 async function addFromText(
   worklet: AudioWorklet,
