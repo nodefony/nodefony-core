@@ -1021,6 +1021,15 @@ const BLACK_AFTER_S = 5;
 const STALL_AFTER_S = 2;
 /** Premières images d'une source dont on relit le code d'erreur et la taille. */
 const CHECKS = 10;
+/** Ce qui peut changer l'image ou la lecture d'une vidéo en pause. */
+const WAKE_EVENTS = [
+  "play",
+  "playing",
+  "seeked",
+  "loadeddata",
+  "emptied",
+  "resize",
+] as const;
 /** Fenêtre de mesure du repli adaptatif. */
 const WINDOW_MS = 3000;
 
@@ -1145,6 +1154,7 @@ export function deinterlace(
     presented = meta.presentedFrames;
     presentedTime = meta.mediaTime;
     if (!stopped) vfc = video.requestVideoFrameCallback(onFrame);
+    wake();
   };
 
   /** Dessine la sortie voulue de l'image voulue, et relit quelques pixels tant que rien d'allumé n'est sorti. */
@@ -1469,6 +1479,27 @@ export function deinterlace(
       }
     }
     if (stale <= 1) probeAt = 0;
+
+    // Vidéo en pause, tout est montré : la boucle s'arrête jusqu'au prochain
+    // signal (`wake`). Seulement si rVFC annonce les images, et si aucune
+    // n'est attendue (Safari en livre de vides, à redemander).
+    const shown = lookahead
+      ? flushed
+      : field === 1 || level.outputsPerFrame === 1;
+    if (
+      video.paused &&
+      shown &&
+      clock === "rvfc" &&
+      !blind &&
+      rvfcCalls > 0 &&
+      sized &&
+      r.depth > 0 &&
+      presented === taken &&
+      raf !== null
+    ) {
+      cancelAnimationFrame(raf);
+      raf = null;
+    }
   };
 
   const start = () => {
@@ -1481,6 +1512,11 @@ export function deinterlace(
     if (vfc !== null) video.cancelVideoFrameCallback(vfc);
     raf = null;
     vfc = null;
+  };
+
+  /** Relance la boucle arrêtée en pause ; sans effet si elle tourne. */
+  const wake = () => {
+    if (!document.hidden && renderer !== null) start();
   };
 
   // Page cachée : rien à dessiner. Au retour, l'image d'avant n'est plus la voisine.
@@ -1529,6 +1565,7 @@ export function deinterlace(
   canvas.addEventListener("webglcontextrestored", onRestored);
   document.addEventListener("visibilitychange", onVisibility);
   video.addEventListener("emptied", onEmptied);
+  for (const type of WAKE_EVENTS) video.addEventListener(type, wake);
   if (!document.hidden) start();
 
   return {
@@ -1539,6 +1576,7 @@ export function deinterlace(
       canvas.removeEventListener("webglcontextrestored", onRestored);
       document.removeEventListener("visibilitychange", onVisibility);
       video.removeEventListener("emptied", onEmptied);
+      for (const type of WAKE_EVENTS) video.removeEventListener(type, wake);
       renderer?.dispose();
       renderer = null;
     },

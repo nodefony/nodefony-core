@@ -1687,6 +1687,14 @@ describe.skipIf(lookup.path === null)(
         expect([r.shown, r.uploads, r.reads]).toEqual([50, 50, 0]);
       });
 
+      it("vidéo en pause : la boucle s'arrête ; un déplacement et la reprise la relancent", async () => {
+        const r = await inPage(pageCost, "pause");
+        expect([r.ticks, r.uploads, r.reads]).toEqual([0, 0, 0]);
+        // Le déplacement fait en pause, puis cinq images de lecture.
+        expect(r.after.frames - r.before.frames).toBe(6);
+        expect(r.after.clock).toBe("rvfc");
+      });
+
       it("zap vers une source elle aussi mal annoncée : les pixels restent l'horloge (contrôle)", async () => {
         const r = await inPage(pageCost, "zapSilent");
         expect(r.before.clock).toBe("pixels");
