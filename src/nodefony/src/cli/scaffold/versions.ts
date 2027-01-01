@@ -126,8 +126,8 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Le chat de la démo : coloration du code (BSD-3) et formules (MIT), chargées
   // par `import()` au premier bloc qui en a besoin.
   "highlight.js": "^11.13.0",
-  katex: "^0.19.6",
-  vue: "^3.5.48",
+  katex: "^0.19.8",
+  vue: "^3.5.49",
   "@vitejs/plugin-vue": "^6.1.2",
   svelte: "^5.64.0",
   "@sveltejs/vite-plugin-svelte": "^7.4.0",

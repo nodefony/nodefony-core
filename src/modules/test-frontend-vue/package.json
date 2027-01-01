@@ -22,7 +22,7 @@
     "vite"
   ],
   "dependencies": {
-    "vue": "3.5.48"
+    "vue": "3.5.49"
   },
   "peerDependencies": {
     "@nodefony/framework": "*",

@@ -112,7 +112,7 @@
     "echarts": "6.1.0",
     "highlight.js": "11.13.0",
     "jsdom": "31.3.0",
-    "katex": "0.19.6",
+    "katex": "0.19.8",
     "lighthouse": "13.9.1",
     "lint-staged": "17.7.1",
     "markdown-it": "15.3.0",
