@@ -1093,6 +1093,8 @@ export function deinterlace(
   /** Demi-image : images annoncées, et images manquées parmi elles (fenêtre de 100). */
   let seen = 0;
   let missed = 0;
+  /** La boucle a été suspendue (page cachée, onglet masqué) : ce qui a passé entre-temps n'est pas un manque de rVFC. */
+  let suspended = false;
 
   // ── Sorties ──
   /** Instant (horloge de `requestAnimationFrame`) d'arrivée de la dernière image, et sortie montrée. */
@@ -1169,6 +1171,7 @@ export function deinterlace(
     } else {
       windowStart = now;
       windowTicks = 0;
+      suspended = true;
     }
     if (
       adaptive &&
@@ -1284,8 +1287,10 @@ export function deinterlace(
             // Demi-image : chaque image manquée est une trame perdue. Constaté :
             // le rappel de Chrome ne suit pas 50 images/s (une sur deux à trois
             // lui échappe) ; les pixels, relus à chaque rafraîchissement, si.
-            seen += step;
-            missed += step - 1;
+            if (!suspended) {
+              seen += step;
+              missed += step - 1;
+            }
             if (seen >= 100) {
               if (missed > seen / 4) mute = true;
               seen = 0;
@@ -1296,6 +1301,7 @@ export function deinterlace(
           alone = seeded;
           seeded = !announced;
           if (announced) {
+            suspended = false;
             if (isDiscontinuity(mediaTime, presentedTime, period)) alone = true;
             else if (step === 1 && mediaTime >= 0) {
               const delta = presentedTime - mediaTime;
