@@ -18,6 +18,8 @@
  *   veuille ou non ; rien sans abonné ; tout fermé.
  * Le vrai décodeur et la vraie horloge : banc Chrome.
  */
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ISample, IVideoTrack } from "../src/format/core/index";
 import { AHEAD_MAX_MS, videoLane } from "../src/web/container/video";
@@ -448,6 +450,53 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
     expect(r.lane.failed).toBeInstanceOf(DOMException);
     r.lane.close();
     expect(r.frames.alive).toBe(0);
+  });
+});
+
+describe("l'image d'un fichier — ce qu'elle garde, quand elle se réveille", () => {
+  /** Le ramasse-miettes, à la demande (`--expose-gc`, posé pour ce seul usage). */
+  const collect = async (): Promise<void> => {
+    setFlagsFromString("--expose-gc");
+    const gc = as<() => void>(runInNewContext("gc") as object);
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      gc();
+    }
+  };
+  /** Donne `n` échantillons et n'en garde que des références faibles. */
+  const give = (r: ReturnType<typeof rig>, n: number): WeakRef<object>[] =>
+    samples(n).map((s) => {
+      r.lane.submit(s);
+      return new WeakRef(s);
+    });
+  const held = (refs: readonly WeakRef<object>[]): number =>
+    refs.filter((w) => w.deref() !== undefined).length;
+
+  it("un échantillon donné au décodeur n'est plus retenu", async () => {
+    const r = rig();
+    const refs = give(r, 60);
+    r.dec().emit();
+    r.play();
+    for (let i = 0; i < 200; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+    }
+    const given = r.dec().decoded.length;
+    expect(given).toBeGreaterThan(50);
+    await collect();
+    expect(held(refs.slice(0, given))).toBe(0);
+    // Ceux qui attendent encore le sont, eux.
+    expect(held(refs.slice(given))).toBe(60 - given);
+    r.lane.close();
+  });
+
+  it("après une erreur du décodeur, aucun échantillon en attente n'est retenu", async () => {
+    const r = rig();
+    const refs = give(r, 60);
+    r.dec().init.error(new DOMException("décodeur", "EncodingError"));
+    await collect();
+    expect(held(refs)).toBe(0);
+    r.lane.close();
   });
 });
 

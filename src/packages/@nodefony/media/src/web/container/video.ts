@@ -230,7 +230,9 @@ export function videoLane(
   let head = 0;
   let count = 0;
   // Les échantillons en attente de décodage, lus dans l'ordre ; compactés par paquets.
-  const waiting: ISample[] = [];
+  // Donné au décodeur, un échantillon n'est plus retenu : il tient la fenêtre
+  // de lecture du fichier (256 Kio) d'où il vient.
+  const waiting: (ISample | null)[] = [];
   let read = 0;
   /** Le dernier instant (µs) mis en attente : de quoi dire si l'on a assez d'avance. */
   let lastUs = -Infinity;
@@ -386,8 +388,9 @@ export function videoLane(
     if (d?.state !== "configured" || closed) return;
     while (read < waiting.length && count + inside - hold < max) {
       // `at` : `undefined` possible sous les deux configurations (paquet, appli).
-      const s = waiting.at(read++);
-      if (s === undefined) break;
+      const s = waiting.at(read);
+      if (s === undefined || s === null) break;
+      waiting[read++] = null;
       if (needKey && !s.key) continue;
       needKey = false;
       const pts = s.pts ?? s.dts ?? 0;
@@ -490,6 +493,9 @@ export function videoLane(
         if (closed || mine !== epoch) return;
         failed = e instanceof Error ? e : new Error("video decoder");
         clearRing();
+        // Plus rien ne sera décodé : ce qui attendait ne sert plus.
+        waiting.length = 0;
+        read = 0;
       },
     });
     d.addEventListener("dequeue", onDequeue);
