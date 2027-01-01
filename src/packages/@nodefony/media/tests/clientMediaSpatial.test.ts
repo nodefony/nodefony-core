@@ -14,6 +14,7 @@
  */
 import { OfflineAudioContext } from "node-web-audio-api";
 import { describe, expect, it, vi } from "vitest";
+import { bs2127Panner } from "../src/model/bs2127";
 import { MediaPolicyError, allows } from "../src/model/policy";
 import {
   FRONT,
@@ -1355,6 +1356,28 @@ describe("spatialisation — limites du rendu", () => {
       Math.min(...worn),
       `usée ${worn.map((x) => x.toFixed(1)).join(" ")} ms de processeur ; neuve ${control.map((x) => x.toFixed(1)).join(" ")}`,
     ).toBeLessThan(Math.min(...control) * 3);
+  });
+
+  it("la part diffuse seule glisse, ou une place répétée : l'étendue (BS.2127 §7.3.8) ne se recalcule pas", () => {
+    const panner = bs2127Panner("7.1");
+    if (panner === null) throw new Error("le 7.1 fait le tour");
+    const ctx = offline(0.1);
+    const s = createSpatializer(ctx, "music", SEVEN_ONE, {
+      channels: 2,
+      diffuse: true,
+      position: { azimuth: 20, width: 90, height: 45, diffuse: 0 },
+    });
+    const extent = vi.spyOn(panner, "extent");
+    try {
+      for (let i = 1; i <= 10; i++) s.place({ diffuse: i / 10 });
+      s.place({});
+      expect(extent).not.toHaveBeenCalled();
+      // La géométrie bouge : elle se recalcule, pour les deux canaux.
+      s.place({ azimuth: 40 });
+      expect(extent.mock.calls.length).toBeGreaterThanOrEqual(20);
+    } finally {
+      extent.mockRestore();
+    }
   });
 
   it("un pas de 2° ne reprogramme que les gains qui bougent", () => {
