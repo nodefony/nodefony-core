@@ -7,7 +7,7 @@
 import { createRenderer } from "./gl";
 import { browserCore } from "./host";
 import type { IBrowserCore } from "./host";
-import { createOutlets } from "./outlets";
+import { createOutlets, pageSender } from "./outlets";
 import { tagged } from "./protocol";
 import type { FromMixer, ToMixer } from "./protocol";
 
@@ -19,9 +19,13 @@ const post = (message: FromMixer, transfer: Transferable[] = []): void => {
 const now = (): number => performance.timeOrigin + performance.now();
 
 let mixer: IBrowserCore | null = null;
+/** Les sorties vers la page, bornées par ses accusés. */
+const toPage = pageSender((frame, at, repeat) =>
+  post({ t: "output", frame, at, repeat }, [frame]),
+);
 /** Les sorties : la page, et les canaux directs (le Worker d'encodage d'une prise). */
 const outlets = createOutlets(
-  (frame, at, repeat) => post({ t: "output", frame, at, repeat }, [frame]),
+  toPage.send,
   // L'horloge du Worker EST celle des canaux (l'époque).
   (at) => at,
   (on, repeats, joined) => mixer?.want(on, repeats, joined),
@@ -125,8 +129,12 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
           stats: { ...mixer.stats(), pipeDropped: outlets.dropped },
         });
       return;
+    case "got":
+      toPage.got();
+      return;
     case "stop":
       outlets.close();
+      toPage.close();
       mixer?.stop();
       mixer = null;
       self.close();

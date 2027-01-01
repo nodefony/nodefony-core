@@ -365,7 +365,12 @@ const workerLink = async (
           previewing.shift()?.(m.ok);
           return;
         case "output":
-          io.output(m.frame, page(m.at), m.repeat);
+          // L'accusé part même si un abonné échoue : sans lui, plus d'image.
+          try {
+            io.output(m.frame, page(m.at), m.repeat);
+          } finally {
+            tell({ t: "got" });
+          }
           return;
         case "took":
           inFlight.set(m.id, Math.max(0, (inFlight.get(m.id) ?? 0) - 1));

@@ -94,6 +94,8 @@ export type ToMixer =
       readonly repeats: boolean;
     }
   | { readonly t: "unpipe"; readonly n: number }
+  /** La page a reçu une image de sortie (le Worker en tient le compte en route). */
+  | { readonly t: "got" }
   | { readonly t: "stop" };
 
 export type FromMixer =
