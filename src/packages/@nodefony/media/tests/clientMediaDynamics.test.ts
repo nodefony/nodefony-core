@@ -6,6 +6,7 @@
  * par son texte, dans un autre fil). La mesure de crête vraie, la courbe et le
  * retard attendus sont recalculés ICI, sans le code testé.
  */
+import v8 from "node:v8";
 import vm from "node:vm";
 import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -285,6 +286,48 @@ describe("compresseur — la courbe, la liaison, le gain", () => {
     const c = compressor({ threshold: -20, ratio: 20, knee: 0 });
     const [y = new Float32Array(0)] = through(c, [x]);
     expect(y.subarray(5 * SR, 287_000)).toEqual(x.subarray(5 * SR, 287_000));
+  });
+});
+
+describe("le ramasse-miettes du fil audio n'a rien à prendre", () => {
+  const BLOCKS = 200;
+  const cut = (x: Float32Array): Float32Array[] =>
+    Array.from({ length: BLOCKS }, (_, b) =>
+      x.subarray(b * QUANTUM, (b + 1) * QUANTUM),
+    );
+  const loud = cut(noise(1.5, 1, SR, 31));
+  const y = [new Float32Array(QUANTUM), new Float32Array(QUANTUM)];
+  const blocks = loud.map((x) => [x, x]);
+
+  it.each([
+    ["compresseur", compressor({ threshold: -20, ratio: 4, knee: 6 }, 2)],
+    ["limiteur", limiter(2)],
+  ])(
+    "%s au travail : moins d'un nombre alloué par échantillon",
+    (_, core: ICore) => {
+      // Un nombre sur le tas par échantillon ferait 128 × 12 octets par bloc, au
+      // moins ; mesuré avant correction : 2 572 et 4 321 octets. Relu jusqu'à ce
+      // que le compilateur ait fini, et qu'aucun ramassage ne tombe dedans.
+      let least = Number.POSITIVE_INFINITY;
+      for (let pass = 0; pass < 400 && least > 400; pass++) {
+        for (let r = 0; r < 10; r++) for (const x of blocks) core.process(x, y);
+        const before = v8.getHeapStatistics().used_heap_size;
+        for (const x of blocks) core.process(x, y);
+        const grown = v8.getHeapStatistics().used_heap_size - before;
+        if (grown >= 0) least = Math.min(least, grown / BLOCKS);
+      }
+      expect(least).toBeLessThan(400);
+    },
+  );
+
+  it("limiteur : aucune vue créée par bloc", () => {
+    const core = limiter(2);
+    for (const x of blocks) core.process(x, y);
+    const view = vi.spyOn(Float32Array.prototype, "subarray");
+    for (const x of blocks) core.process(x, y);
+    const made = view.mock.calls.length;
+    view.mockRestore();
+    expect(made).toBe(0);
   });
 });
 
