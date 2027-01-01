@@ -110,6 +110,11 @@ function fakeCanvas(context: FakeContext | null, cssW = 0, cssH = 0) {
     context,
     getContext: () => context,
     getBoundingClientRect: () => ({ width: cssW, height: cssH }),
+    /** Écouteurs posés, par nom d'événement. */
+    heard: new Map<string, () => void>(),
+    addEventListener(type: string, fn: () => void) {
+      this.heard.set(type, fn);
+    },
   };
 }
 type FakeCanvas = ReturnType<typeof fakeCanvas>;
@@ -291,6 +296,7 @@ describe("MeterPainter — sans surface où dessiner", () => {
       height: 0,
       getContext: () => main,
       getBoundingClientRect: () => size,
+      addEventListener: () => undefined,
     };
     const painter = createMeterPainter(canvas as unknown as HTMLCanvasElement, {
       layout: bandLayout("octave"),
@@ -411,6 +417,47 @@ describe("MeterPainter — mini-barre-graphe (200 × 100 px, 10 bandes d'octave)
       ["clearRect", 0, 0, 200, 100],
       ["drawImage", m.back, 0, 0],
     ]);
+  });
+
+  it("mêmes pixels que l'image d'avant : le canvas n'est pas touché ; un pixel d'écart, une autre taille, le décor seul ou un contexte rendu : tout est repeint", () => {
+    const m = mount({ w: 200, h: 100, mini: true });
+    m.painter.resize();
+    const f = meterFrame(10);
+    f.bands.fill(-42);
+    f.bandHold.fill(-30);
+    /** Ce que `draw` demande au canvas. */
+    const drawn = (): unknown[][] => {
+      m.main.calls.length = 0;
+      m.painter.draw(f);
+      return m.main.calls.map(styledRow);
+    };
+    const full = drawn();
+    expect(full).toHaveLength(22); // effacer, décor, dix barres et dix traits
+    for (let i = 0; i < 60; i++) expect(drawn()).toEqual([]);
+    f.bands[9] = -42.1; // moins d'un pixel (0,6 dB)
+    expect(drawn()).toEqual([]);
+    f.bands[9] = -43;
+    expect(drawn()).toHaveLength(22);
+    f.bands[9] = -42;
+    expect(drawn()).toEqual(full);
+    f.bandHold[0] = -31;
+    expect(drawn()).toHaveLength(22);
+    f.bandHold[0] = -30;
+    expect(drawn()).toEqual(full);
+    for (const disturb of [
+      () => m.painter.resize(),
+      () => m.painter.clear(),
+      () => m.canvas.heard.get("contextrestored")?.(),
+    ]) {
+      disturb();
+      expect(drawn()).toEqual(full);
+      expect(drawn()).toEqual([]);
+    }
+    // Une autre densité d'écran, à image égale.
+    vi.stubGlobal("window", { devicePixelRatio: 2 });
+    m.painter.resize();
+    expect(drawn()).toHaveLength(22);
+    expect(m.canvas.width).toBe(400);
   });
 
   it("segments de 4 px : des traits percés dans les deux calques, puis le mode de dessin rétabli", () => {
