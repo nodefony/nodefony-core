@@ -564,6 +564,37 @@ describe("UserAdminApi — CRUD + audit", () => {
     assert.equal(status, 404);
   });
 
+  it("changement de rôle audité avec les rôles d'AVANT et d'APRÈS", async () => {
+    const events: Array<AuditEvent & { metadata?: unknown }> = [];
+    const target = member("7", "bob");
+    const before = [...target.roles];
+    const api = createUserAdminApi(
+      container(makeUsers([admin("1", "root"), target]), {
+        record: (e) => events.push(e),
+      }),
+    );
+    await call(api, "PATCH", "users/{id}", {
+      params: { id: "7" },
+      user: { id: "1", identifier: "root" },
+      body: { roles: ["ROLE_EDITOR"] },
+    });
+    await call(api, "PATCH", "users/{id}", {
+      params: { id: "7" },
+      user: { id: "1", identifier: "root" },
+      body: { locked: true },
+    });
+    assert.deepEqual(events[0]!.metadata, {
+      fields: ["roles"],
+      roles: { from: before, to: ["ROLE_EDITOR"] },
+      viaAdmin: true,
+    });
+    // Un autre champ modifié : pas de rôles dans l'événement.
+    assert.deepEqual(events[1]!.metadata, {
+      fields: ["locked"],
+      viaAdmin: true,
+    });
+  });
+
   it("mutation auditée (acteur + action)", async () => {
     const events: AuditEvent[] = [];
     const api = createUserAdminApi(

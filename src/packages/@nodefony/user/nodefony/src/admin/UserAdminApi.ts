@@ -621,6 +621,8 @@ export function createUserAdminApi(container: Container): IAdminApi {
             },
           };
         }
+        // Copiés AVANT l'écriture : l'annuaire en mémoire modifie `target` en place.
+        const previousRoles = patch.roles && [...target.roles];
         const updated = (await users.updateOne(
           { id: target.id },
           patch,
@@ -628,6 +630,9 @@ export function createUserAdminApi(container: Container): IAdminApi {
         if (!updated) return { status: 404, body: { error: "not found" } };
         audit(container, "user.updated", actor.label, target.id, {
           fields: Object.keys(patch),
+          ...(previousRoles && {
+            roles: { from: previousRoles, to: patch.roles },
+          }),
         });
         // Désactivation/verrouillage : `UserService.updateOne` émet la
         // révocation et en attend la cascade (sessions, jetons).

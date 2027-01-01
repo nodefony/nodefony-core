@@ -27,6 +27,10 @@ import {
 } from "../src/accountBinding";
 import { recordAudit } from "../src/audit/recordAudit";
 import {
+  auditedIdentity,
+  type AuditedIdentity,
+} from "../src/audit/auditedIdentity";
+import {
   readAuditContext,
   type AuditContextInfo,
 } from "../src/audit/readAuditContext";
@@ -166,7 +170,7 @@ class AuthFlow extends Service {
   ): Promise<ILoginOutcome> {
     const info = readAuditContext(context);
     const who = typeof identifier === "string" ? identifier : null;
-    this.#assertTransport(context, "login", who, info);
+    await this.#assertTransport(context, "login", who, info);
     if (
       typeof identifier !== "string" ||
       identifier.length === 0 ||
@@ -177,7 +181,7 @@ class AuthFlow extends Service {
         category: "auth",
         action: "login.failure",
         outcome: "failure",
-        actor: who,
+        ...(await this.#auditedIdentity(who)),
         reason: "invalid_credentials",
         ...info,
       });
@@ -191,7 +195,7 @@ class AuthFlow extends Service {
           category: "auth",
           action: "login.throttled",
           outcome: "failure",
-          actor: identifier,
+          ...(await this.#auditedIdentity(identifier)),
           reason: "throttled",
           ...info,
         });
@@ -205,7 +209,7 @@ class AuthFlow extends Service {
         category: "auth",
         action: "login.failure",
         outcome: "failure",
-        actor: identifier,
+        ...(await this.#auditedIdentity(identifier)),
         reason: "invalid_credentials",
         ...info,
       });
@@ -310,7 +314,7 @@ class AuthFlow extends Service {
   ): Promise<ISafeUser> {
     const info = readAuditContext(context);
     const pending = context.session?.get(PENDING_MFA_KEY);
-    this.#assertTransport(
+    await this.#assertTransport(
       context,
       "login/totp",
       typeof pending === "string" && pending.length > 0 ? pending : null,
@@ -625,12 +629,12 @@ class AuthFlow extends Service {
   // Refus d'un secret reçu en clair (politique posée par le firewall au boot).
   // Résolue à chaque appel TANT qu'elle est absente : figer un `null` lu avant
   // le boot du firewall rendrait la garde muette pour la vie du process.
-  #assertTransport(
+  async #assertTransport(
     context: ContextType,
     door: string,
-    actor: string | null,
+    identifier: string | null,
     info: AuditContextInfo,
-  ): void {
+  ): Promise<void> {
     this.#transport ??=
       this.get<CredentialTransportPolicy>("credentialTransport") ?? null;
     if (this.#transport === null) return;
@@ -642,13 +646,22 @@ class AuthFlow extends Service {
           category: "auth",
           action: "login.failure",
           outcome: "failure",
-          actor,
+          ...(await this.#auditedIdentity(identifier)),
           reason: "insecure_transport",
           ...info,
         });
       }
       throw error;
     }
+  }
+
+  /** Acteur d'un échec : un identifiant saisi n'est nommé que s'il existe. */
+  #auditedIdentity(identifier: string | null): Promise<AuditedIdentity> {
+    return auditedIdentity(
+      this.container,
+      () => this.#resolveUsers(),
+      identifier,
+    );
   }
 
   #resolveThrottler(): LoginThrottler | null {

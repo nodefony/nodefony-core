@@ -88,7 +88,10 @@ type LoginArgs = Parameters<AuthFlow["login"]>;
 // ════════════════════════════════════════════════════════════════════════════
 describe("AuthFlow — émission audit", () => {
   it("login.failure sur identifiants malformés (mot de passe vide)", async () => {
-    const { audit, emitter } = setup(AuthFlow);
+    const { container, audit, emitter } = setup(AuthFlow);
+    container.set("users", {
+      loadUserByIdentifier: async () => ({ identifier: "alice" }),
+    });
     const ctx = fakeContext() as unknown as LoginArgs[0];
     await assert.rejects(() => emitter.login(ctx, "alice", ""));
     const { items: events, total } = await audit.listPage({ limit: 100 });
@@ -103,14 +106,20 @@ describe("AuthFlow — émission audit", () => {
     assert.equal(events[0]!.flags?.hasCookie, true);
   });
 
-  it("login.failure sur identité inconnue", async () => {
+  it("login.failure sur identité inconnue — jamais recopiée", async () => {
     const { container, audit, emitter } = setup(AuthFlow);
-    container.set("users", { authenticate: async () => null });
+    container.set("users", {
+      authenticate: async () => null,
+      loadUserByIdentifier: async () => {
+        throw new Error("inconnu");
+      },
+    });
     const ctx = fakeContext() as unknown as LoginArgs[0];
     await assert.rejects(() => emitter.login(ctx, "ghost", "pw"));
     const { items: events } = await audit.listPage({ limit: 100 });
     assert.equal(events[0]!.action, "login.failure");
-    assert.equal(events[0]!.actor, "ghost");
+    assert.equal(events[0]!.actor, null);
+    assert.equal(events[0]!.metadata?.identityUnresolved, true);
   });
 
   it("login.success émet avec l'identité résolue", async () => {

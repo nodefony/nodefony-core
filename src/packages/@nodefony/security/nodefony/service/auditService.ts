@@ -3,6 +3,7 @@ import {
   Module,
   Container,
   GcScheduler,
+  RequestContext,
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
@@ -24,6 +25,7 @@ import {
   listAuditStores,
 } from "../src/audit/auditStoreRegistry";
 import { AuditRefusalAggregator } from "../src/audit/AuditRefusalAggregator";
+import { readAuditContext } from "../src/audit/readAuditContext";
 import type { IAuditEvent, IAuditEventDraft } from "../contracts/IAuditEvent";
 import type {
   IAuditListQuery,
@@ -33,6 +35,26 @@ import type {
 
 const serviceName = "auditService";
 const GC_INTERVAL_MS = 3_600_000; // 1 h
+
+/**
+ * Complète la provenance (IP, agent, id de requête, drapeaux) d'un événement émis
+ * pendant une requête par un émetteur qui ne la connaît pas : mutations
+ * d'administration, services. Ce que l'émetteur a fourni n'est jamais écrasé ;
+ * hors requête, le brouillon repart tel quel, sans allocation.
+ */
+function withProvenance(draft: IAuditEventDraft): IAuditEventDraft {
+  if (draft.ip !== undefined && draft.requestId !== undefined) return draft;
+  const context = RequestContext.get()?.context;
+  if (context === undefined || context === null) return draft;
+  const origin = readAuditContext(context);
+  return {
+    ...draft,
+    ip: draft.ip ?? origin.ip,
+    userAgent: draft.userAgent ?? origin.userAgent,
+    requestId: draft.requestId ?? origin.requestId,
+    flags: draft.flags ?? origin.flags,
+  };
+}
 
 /**
  * Journal d'audit de sécurité (P6.14) — collecte les **événements** de sécurité
@@ -216,11 +238,12 @@ class AuditService extends Service implements IAuditSink {
 
   // ── IAuditSink ───────────────────────────────────────────────────────────────
 
-  record(draft: IAuditEventDraft): void {
+  record(event: IAuditEventDraft): void {
     // Coût NUL si désactivé : aucune allocation, aucun appel système d'horloge.
     if (!this.#enabled || this.#store === null) {
       return;
     }
+    const draft = withProvenance(event);
     const now = Date.now();
     // Refus d'une source déjà bavarde : compté dans la synthèse de sa fenêtre,
     // ni écrit ni diffusé. Les succès ne passent jamais par l'agrégateur.
