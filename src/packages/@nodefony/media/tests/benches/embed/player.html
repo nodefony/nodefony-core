@@ -1,0 +1,91 @@
+<!doctype html>
+<!--
+  Faux lecteur d'un autre site, pour le banc `embed` : une image et un son connus.
+  Image : un aplat (`color`), une barre qui avance (l'onglet capturé ne rend une
+  image que si quelque chose change), un flash blanc de 100 ms chaque seconde.
+  Son (somme <= 0,01, soit -40 dBFS) : six fréquences sur les deux canaux
+  (0,001 chacune), 440 Hz à gauche seule, 660 Hz à droite seule, et un bip
+  (0,003, 40 ms) lancé dans la même image que le flash.
+-->
+<meta charset="utf-8" />
+<title>embed-player</title>
+<body style="margin: 0; overflow: hidden">
+  <canvas id="c" style="display: block; width: 100vw; height: 100vh"></canvas>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const color = "#" + (q.get("color") ?? "103050");
+    const main = Number(q.get("main") ?? 1000);
+    const beepHz = Number(q.get("beep") ?? 2000);
+    const TONE = 0.001;
+    const BEEP = 0.003;
+    const ctx = new AudioContext();
+    const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+    merger.connect(ctx.destination);
+    const tone = (hz, gain, inputs) => {
+      const osc = new OscillatorNode(ctx, { frequency: hz });
+      const g = new GainNode(ctx, { gain });
+      osc.connect(g);
+      for (const i of inputs) g.connect(merger, 0, i);
+      osc.start();
+      return g;
+    };
+    for (const hz of [100, main, 5000, 10000, 15000, 19000])
+      tone(hz, TONE, [0, 1]);
+    tone(440, TONE, [0]);
+    tone(660, TONE, [1]);
+    const beep = tone(beepHz, 0, [0, 1]);
+    void ctx.resume();
+
+    const canvas = document.getElementById("c");
+    const c2 = canvas.getContext("2d");
+    const size = () => {
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+    };
+    size();
+    addEventListener("resize", size);
+    let last = -1;
+    let flashUntil = 0;
+    let n = 0;
+    const draw = (now) => {
+      const second = Math.floor(now / 1000);
+      if (second !== last) {
+        last = second;
+        flashUntil = now + 100;
+        const t = ctx.currentTime;
+        beep.gain.setValueAtTime(BEEP, t);
+        beep.gain.setValueAtTime(0, t + 0.04);
+        parent.postMessage(
+          {
+            type: "flash",
+            main,
+            n: second,
+            at: performance.timeOrigin + performance.now(),
+            outputLatency: ctx.outputLatency,
+            baseLatency: ctx.baseLatency,
+            audioState: ctx.state,
+          },
+          "*",
+        );
+      }
+      c2.fillStyle = now < flashUntil ? "#fff" : color;
+      c2.fillRect(0, 0, canvas.width, canvas.height);
+      c2.fillStyle = "#888";
+      c2.fillRect((n++ * 4) % canvas.width, 10, 12, 10);
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+
+    // Les ordres de la page hôte (fournisseur d'essai du pilote `embed`) : lecture, pause.
+    addEventListener("message", (e) => {
+      const cmd = e.data?.cmd;
+      if (cmd !== "play" && cmd !== "pause") return;
+      void (cmd === "play" ? ctx.resume() : ctx.suspend()).then(() => {
+        parent.postMessage(
+          { type: "state", playing: ctx.state === "running" },
+          "*",
+        );
+      });
+    });
+  </script>
+</body>

@@ -2,8 +2,8 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-31",
-  "count": 46,
+  "generatedAt": "2027-01-01",
+  "count": 47,
   "repoScripts": [
     {
       "path": "scripts/lib/conformance-verdict.mjs",
@@ -1427,6 +1427,7 @@
         "src/packages/@nodefony/http/vitest.exclusive.config.ts",
         "src/packages/@nodefony/http/vitest.integration.config.ts",
         "src/packages/@nodefony/http/vitest.proxy.config.ts",
+        "src/packages/@nodefony/media/vitest.config.ts",
         "src/packages/@nodefony/mongoose/vitest.config.ts",
         "src/packages/@nodefony/notification/vitest.config.ts",
         "src/packages/@nodefony/orm-core/vitest.config.ts",
@@ -1477,6 +1478,7 @@
         "src/packages/@nodefony/http/vitest.integration.config.ts",
         "src/packages/@nodefony/http/vitest.load.config.ts",
         "src/packages/@nodefony/http/vitest.proxy.config.ts",
+        "src/packages/@nodefony/media/vitest.config.ts",
         "src/packages/@nodefony/mongoose/vitest.config.ts",
         "src/packages/@nodefony/notification/vitest.config.ts",
         "src/packages/@nodefony/orm-core/vitest.config.ts",
@@ -2971,6 +2973,7 @@
       "output": "",
       "calledBy": [
         "e2e-autonomes.yml",
+        "media.yml",
         "memory.yml",
         "node.js.yml",
         "orm.yml",
@@ -3209,6 +3212,21 @@
       "calledBy": [
         "scaffold.yml",
         "scripts/release/smoke-docker.sh"
+      ],
+      "testedBy": [
+        "scripts/release/attw.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/release/attw.test.mjs",
+      "test": true,
+      "purpose": "",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:release"
       ],
       "testedBy": []
     },
@@ -3736,7 +3754,7 @@
       "testedBy": []
     }
   ],
-  "conformant": 46,
+  "conformant": 47,
   "skills": [
     {
       "name": "nodefony-browser",
@@ -12208,6 +12226,17 @@
             ],
             "output": "",
             "selfDocumented": false
+          },
+          {
+            "path": "lib/skill-dirs.mjs",
+            "purpose": "Où vivent les skills de ce dépôt — la SEULE liste, lue par la fiche (`skills-doc.mjs`) et par le banc de déclenchement (`trigger-bench.mjs`).",
+            "usage": [
+              "import { packagedSkillDirs, skillRoots, findSkill } from \"../lib/skill-dirs.mjs\""
+            ],
+            "options": [],
+            "env": [],
+            "output": "",
+            "selfDocumented": true
           }
         ]
       },
@@ -14757,8 +14786,8 @@
       ],
       "description": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche. Les gestes spécialisés ont leur propre skill (ressource REST, service, canal temps réel, garde de route, migration de schéma, écran vu au navigateur) ; celui-ci porte la conduite commune, les pièges du serveur et du front, et dit lequel prendre. Déclencheurs : \"je veux ajouter une fonctionnalité\", \"comment on code dans ce framework\", \"par où je commence\", \"où est la doc de ça\", \"comment ça marche ici\", \"avant de coder\", \"est-ce que j'écris ça à la main\", \"comment vérifier que c'est bon\", \"mon changement est-il fini\", \"je ne trouve rien sur ce sujet\", \"ce n'est pas documenté\", \"je touche au frontend\", \"mon composant charge des données\", \"mon écran n'affiche rien\".",
       "cost": {
-        "bodyLines": 549,
-        "approxTokens": 9761
+        "bodyLines": 550,
+        "approxTokens": 9789
       },
       "requires": [],
       "resources": {
@@ -14870,7 +14899,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": false,
-            "detail": "549",
+            "detail": "550",
             "advisory": true
           }
         ]
@@ -15801,6 +15830,380 @@
       "links": {
         "source": "src/packages/@nodefony/devkit/skills/nodefony-upgrade/SKILL.md",
         "doc": "docs/skills/nodefony-upgrade.md"
+      }
+    },
+    {
+      "name": "nodefony-media",
+      "summary": "Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par `@nodefony/media` plutôt qu'hls.js, un AudioContext, un relais HLS ou un MP4 écrits à la main.",
+      "family": "Autres",
+      "version": "1.0.0",
+      "keywords": [
+        "@nodefony/media",
+        "MediaLiveService",
+        "MediaRecordingsService"
+      ],
+      "triggers": [
+        "pas de son",
+        "vumètre",
+        "langue audio",
+        "console de mixage",
+        "mix-minus",
+        "lecteur vidéo",
+        "nodefony-player",
+        "hls.js",
+        "servir un direct",
+        "compter les spectateurs",
+        "relire un enregistrement",
+        "la vidéo ne se lit pas",
+        "zap lent",
+        "PAFF",
+        "AudioContext",
+        "binaural",
+        "conteneur MP4",
+        "sous-titres",
+        "codec audio",
+        "prise MP4",
+        "second écran",
+        "multiview",
+        "mélangeur d'images",
+        "RTSP",
+        "clé TNT"
+      ],
+      "description": "Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par `@nodefony/media` plutôt qu'hls.js, un AudioContext, un relais HLS ou un MP4 écrits à la main. À charger AVANT de brancher un son, un lecteur, une console ou une piste, avant de servir un direct ou un enregistrement (services `MediaLiveService`, `MediaRecordingsService`), avant d'enregistrer une prise, d'envoyer l'image vers un écran ou de recevoir la télévision. Mène par BESOIN à la bonne façade, donne des recettes compilées, ce qui rate sans un message (geste, autoplay, CORS, CSP, PAFF) et l'outil qui le prouve. Déclencheurs : \"pas de son\", \"vumètre\", \"langue audio\", \"console de mixage\", \"mix-minus\", \"lecteur vidéo\", \"nodefony-player\", \"hls.js\", \"servir un direct\", \"compter les spectateurs\", \"relire un enregistrement\", \"la vidéo ne se lit pas\", \"zap lent\", \"PAFF\", \"AudioContext\", \"binaural\", \"conteneur MP4\", \"sous-titres\", \"codec audio\", \"prise MP4\", \"second écran\", \"multiview\", \"mélangeur d'images\", \"RTSP\", \"clé TNT\".",
+      "cost": {
+        "bodyLines": 348,
+        "approxTokens": 10513
+      },
+      "requires": [
+        "ffmpeg et ffprobe (PATH",
+        "ou variables ci-dessus)",
+        "Node 18 ou plus ; ni ffmpeg ni ffprobe",
+        "un navigateur qui a `requestVideoFrameCallback` et WebCodecs (`VideoFrame`)",
+        "Node 18 ou plus (fetch) ; ni ffmpeg ni ffprobe",
+        "ffmpeg (PATH",
+        "ou variable ci-dessus)",
+        "un navigateur qui a `requestVideoFrameCallback` ; `long-animation-frame` : Chrome 123 ou plus",
+        "Node 18 ou plus ; la source joignable en TCP (RTSP) et en UDP (RTP) ; ni ffmpeg ni ffprobe",
+        "un navigateur qui a `requestVideoFrameCallback` et `longtask` (Chrome)"
+      ],
+      "resources": {
+        "references": [
+          "api.md",
+          "bs2127.md",
+          "ffmpeg.md",
+          "gstreamer.md",
+          "lecteur.md",
+          "mesures.md",
+          "normes.md",
+          "outils.md",
+          "pieges.md",
+          "reception.md",
+          "recettes.md",
+          "video.md",
+          "webassembly.md"
+        ],
+        "referenceFilesTotal": 84,
+        "scripts": [
+          {
+            "path": "scripts/decode-check.mjs",
+            "purpose": "Décode un fichier ou des segments ENTIERS et dit si le décodeur s'en plaint — la question que pose un navigateur, qui refuse en bloc ce qu'ffmpeg signale (Chrome : `PIPELINE_ERROR_DECODE`, hls.js : `fragParsingError`).",
+            "usage": [
+              "node scripts/decode-check.mjs segment_00042.ts",
+              "node scripts/decode-check.mjs entree.ts suite.ts --strict",
+              "node scripts/decode-check.mjs seg_00042.m4s --init init.mp4",
+              "node scripts/decode-check.mjs https://exemple.test/live/index.m3u8 --duration 10"
+            ],
+            "options": [
+              {
+                "flag": "--strict",
+                "help": "s'arrête à la première erreur (seuil d'un segment d'entrée)"
+              },
+              {
+                "flag": "--video",
+                "help": "décode la vidéo seule (`-map 0:v:0`)"
+              },
+              {
+                "flag": "--audio",
+                "help": "décode le son seul (`-map 0:a`)"
+              },
+              {
+                "flag": "--init",
+                "help": "segment d'initialisation d'un MP4 fragmenté (`init.mp4`), lu devant chaque fichier"
+              },
+              {
+                "flag": "--duration",
+                "help": "ne décode que les N premières secondes (indispensable sur un direct)"
+              },
+              {
+                "flag": "--timeout",
+                "help": "délai accordé à ffmpeg par fichier, en secondes (défaut 120)"
+              }
+            ],
+            "env": [
+              {
+                "name": "NF_FFMPEG_PATH",
+                "help": "chemin d'ffmpeg s'il n'est pas dans le PATH (à défaut : FFMPEG_PATH)"
+              },
+              {
+                "name": "NF_FFPROBE_PATH",
+                "help": "chemin d'ffprobe s'il n'est pas dans le PATH (à défaut : FFPROBE_PATH)"
+              }
+            ],
+            "output": "JSON par fichier : `ok`, `exit`, `errors` (message → nombre), `ignored`, `hints` ; code 1 si un fichier échoue, 2 si l'usage ou l'outil est en cause",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/fragment-dates.mjs",
+            "purpose": "Dates des images d'un direct HLS en fMP4, segment par segment : deux images à la même date, et leur rang dans le segment. Un lecteur natif saccade dessus ; hls.js, servi en TS, n'a rien (le muxeur HLS fMP4 de ffmpeg 9.0.1 donne à la première image d'un segment le décalage d'affichage de la première du flux ; remède : `repairFirstDate`, `@nodefony/media/format`).",
+            "usage": [
+              "node scripts/fragment-dates.mjs seg_00001.m4s seg_00002.m4s …"
+            ],
+            "options": [
+              {
+                "flag": "--track",
+                "help": "numéro de piste de l'image (défaut 1)"
+              },
+              {
+                "flag": "--timescale",
+                "help": "unités par seconde de la piste (défaut 90000)"
+              }
+            ],
+            "env": [],
+            "output": "texte : le nombre d'images et de dates en double, puis une ligne par date en double (instant, fichier et rang de chaque image) ; code 1 s'il y en a, 2 pour un mauvais usage",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/frame-clocks.js",
+            "purpose": "À COLLER dans la console du navigateur (outils de développement), page ouverte, vidéo en lecture — ce n'est pas un script Node.",
+            "usage": [
+              "coller dans la console du navigateur, vidéo en lecture"
+            ],
+            "options": [],
+            "env": [],
+            "output": "JSON dans la console, après 20 s : `frames`, `first`, `last` (`t`, `mediaTime`, `frameTime`, `currentTime`, en s), `gapMin`, `gapMax` (`frameTime − mediaTime`), `jumps` (les 15 premiers sauts de cet écart de plus de 20 ms), `jumpCount`",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/hls-check.mjs",
+            "purpose": "Vérifie un manifeste HLS contre les règles de la RFC 8216 qu'un lecteur fait payer — en silence ou par un arrêt : durée cible, fin de liste, rendus audio, disponibilité des segments, et, en direct, stabilité entre deux relectures. Suit un manifeste principal jusqu'à ses listes de médias.",
+            "usage": [
+              "node scripts/hls-check.mjs https://exemple.test/live/index.m3u8",
+              "node scripts/hls-check.mjs https://exemple.test/live/index.m3u8 --live 2",
+              "node scripts/hls-check.mjs https://media.exemple.test/index.m3u8 --origin https://app.exemple.test",
+              "node scripts/hls-check.mjs ./sortie/index.m3u8"
+            ],
+            "options": [
+              {
+                "flag": "--live",
+                "help": "relit chaque liste de médias N fois, une durée cible d'écart (direct)"
+              },
+              {
+                "flag": "--segments",
+                "help": "`off` : n'essaie pas de charger le premier et le dernier segment"
+              },
+              {
+                "flag": "--origin",
+                "help": "origine de la page qui lira le flux : vérifie que manifestes et segments l'autorisent (CORS)"
+              },
+              {
+                "flag": "--timeout",
+                "help": "délai d'une requête, en secondes (défaut 10)"
+              }
+            ],
+            "env": [],
+            "output": "JSON : `playlists` (une par manifeste lu), `findings` (`level`, `rule`, `where`, `message`) ; code 1 si une `error`, 2 si le manifeste de départ est illisible",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/levels.mjs",
+            "purpose": "Mesure de référence d'un fichier son, par ffmpeg : crête et efficace (RMS) par canal (`astats`), intensité intégrée, plage et crête vraie selon ITU-R BS.1770 / EBU R128 (`ebur128`). Sert d'ÉTALON pour vérifier un vumètre ou un relevé LUFS du navigateur sur le même fichier.",
+            "usage": [
+              "node scripts/levels.mjs voix.wav",
+              "node scripts/levels.mjs emission.ts --start 30 --duration 20",
+              "node scripts/levels.mjs emission.ts --stream 0:a:m:language:fra"
+            ],
+            "options": [
+              {
+                "flag": "--start",
+                "help": "début de la fenêtre, en secondes"
+              },
+              {
+                "flag": "--duration",
+                "help": "durée de la fenêtre, en secondes (indispensable sur un direct)"
+              },
+              {
+                "flag": "--stream",
+                "help": "piste son à mesurer, en spécificateur ffmpeg (défaut `0:a:0`)"
+              },
+              {
+                "flag": "--timeout",
+                "help": "délai accordé à ffmpeg, en secondes (défaut 120)"
+              }
+            ],
+            "env": [
+              {
+                "name": "NF_FFMPEG_PATH",
+                "help": "chemin d'ffmpeg s'il n'est pas dans le PATH (à défaut : FFMPEG_PATH)"
+              }
+            ],
+            "output": "JSON : `channels` (crête et RMS en dBFS), `overall`, `loudness` (I en LUFS, LRA en LU, crête vraie en dBTP) ; `\"-inf\"` pour le silence ; code 2 si l'entrée, la piste ou l'outil manque",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/page-frames.js",
+            "purpose": "À COLLER dans la console du navigateur (outils de développement), page ouverte, vidéo en lecture — ce n'est pas un script Node.",
+            "usage": [
+              "coller dans la console du navigateur, vidéo en lecture, puis agir sur la page pendant 90 s"
+            ],
+            "options": [],
+            "env": [],
+            "output": "dans la console, après 91 s : deux tables (images manquées, blocages de plus de 80 ms) puis un JSON : `callbacks`, `missed`, `tabs`, `longFrames`, `totalBlockedMs`, `worst` (les 8 blocages les plus longs : `at`, `ms`, `blocking`, `scripts`)",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/probe.mjs",
+            "purpose": "Dit ce qu'un fichier ou un flux média va poser comme problème à un NAVIGATEUR, avant de le servir : pistes son (codec, profil, langue, rôle), codecs qu'aucun navigateur ne garantit, vidéo entrelacée, images codées par trame (PAFF), images clés IDR ou non, paramètres SPS/PPS absents du début, écart de départ entre le son et l'image.",
+            "usage": [
+              "node scripts/probe.mjs enregistrement.ts",
+              "node scripts/probe.mjs https://exemple.test/live/index.m3u8 --frames 500"
+            ],
+            "options": [
+              {
+                "flag": "--frames",
+                "help": "images vidéo analysées (défaut 250, ≈ 10 s à 25 images/s)"
+              },
+              {
+                "flag": "--timeout",
+                "help": "délai accordé à ffprobe puis à ffmpeg, en secondes (défaut 120)"
+              }
+            ],
+            "env": [
+              {
+                "name": "NF_FFMPEG_PATH",
+                "help": "chemin d'ffmpeg s'il n'est pas dans le PATH (à défaut : FFMPEG_PATH)"
+              },
+              {
+                "name": "NF_FFPROBE_PATH",
+                "help": "chemin d'ffprobe s'il n'est pas dans le PATH (à défaut : FFPROBE_PATH)"
+              }
+            ],
+            "output": "JSON : `streams` (une entrée par piste), `video` (comptes H.264 de l'échantillon), `warnings` (ce qui cassera, et le geste) ; code 2 si l'entrée ou l'outil manque",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/rtsp-probe.mjs",
+            "purpose": "Écoute un direct RTSP SANS ffmpeg (RFC 2326, transport RTP sur UDP) : ce que la source annonce (pistes, délai de session), ce qu'elle répond aux signes de vie, quand les paquets s'arrêtent et reprennent, combien se perdent, et si elle dit au revoir (RTCP BYE, RFC 3550 §6.6). Répond à « la source coupe-t-elle la session, au bout de combien, et le dit-elle ? » — ce qu'ffmpeg ne montre pas : il s'arrête, ou se tait.",
+            "usage": [
+              "node scripts/rtsp-probe.mjs rtsp://source.exemple.test/flux",
+              "node scripts/rtsp-probe.mjs rtsp://source.exemple.test/flux --duration 180 --keepalive 0",
+              "node scripts/rtsp-probe.mjs rtsp://source.exemple.test/flux --duration 20 --dump extrait.ts"
+            ],
+            "options": [
+              {
+                "flag": "--duration",
+                "help": "durée de l'écoute, en secondes (défaut 60, au plus 3600)"
+              },
+              {
+                "flag": "--keepalive",
+                "help": "un signe de vie (`GET_PARAMETER`) toutes les N secondes (défaut 20) ; 0 : jamais, pour mesurer le délai de la source"
+              },
+              {
+                "flag": "--dump",
+                "help": "fichier où garder la charge RTP reçue"
+              },
+              {
+                "flag": "--timeout",
+                "help": "délai d'une réponse RTSP, en secondes (défaut 10)"
+              }
+            ],
+            "env": [],
+            "output": "JSON : `describe`, `media`, `setup` (`status`, `transport`, `sessionTimeoutS`), `play`, `packets`, `lost`, `rtcpReports`, `bye`, `silences` (`atS`, `ms`), `keepalives` (`sent`, `refused`), `alive`, `findings` ; code 1 si la source refuse, se tait ou dit au revoir, 2 si l'usage est en cause ou si elle ne répond pas",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/take-steps.js",
+            "purpose": "À COLLER dans la console du navigateur (outils de développement), page de la console ouverte, source vidéo branchée, AVANT d'appuyer sur REC — ce n'est pas un script Node.",
+            "usage": [
+              "coller dans la console du navigateur AVANT de lancer la prise (`createMp4Capture`, Worker d'encodage) ; `window.stopTakeSteps()` l'arrête"
+            ],
+            "options": [],
+            "env": [],
+            "output": "une ligne dans la console toutes les 5 s : images montrées par la vidéo, tâches longues, images envoyées au Worker et accusées (médiane et pire, ms), durée des écritures (ms), compteurs du cœur (`frames`, `dropped`, `repeated`, `restarts`)",
+            "selfDocumented": true
+          }
+        ]
+      },
+      "related": [
+        "nodefony-browser"
+      ],
+      "conformance": {
+        "ok": true,
+        "checks": [
+          {
+            "key": "name conforme et égal au dossier",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "en-tête analysable par un vrai parseur YAML",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "description de 1 à 1024 caractères",
+            "ok": true,
+            "detail": "1020",
+            "advisory": false
+          },
+          {
+            "key": "aucun champ hors standard",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "compatibility ≤ 500 caractères (si présent)",
+            "ok": true,
+            "detail": "absent",
+            "advisory": false
+          },
+          {
+            "key": "dossier de ressources nommé `references/`",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers un skill inexistant",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers une ressource inexistante",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun numéro de ticket dans la prose",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "corps < 500 lignes",
+            "ok": true,
+            "detail": "348",
+            "advisory": true
+          }
+        ]
+      },
+      "links": {
+        "source": "src/packages/@nodefony/media/skills/nodefony-media/SKILL.md",
+        "doc": "docs/skills/nodefony-media.md"
       }
     }
   ]

@@ -81,6 +81,7 @@ sans un mot.
 | Paquet               | Pourquoi il est expérimental                                         |
 | -------------------- | -------------------------------------------------------------------- |
 | `@nodefony/ai`       | il suit la spécification MCP, qui change de forme à chaque révision  |
+| `@nodefony/media`    | nouveau en 10.1 : sa surface n'a encore servi qu'à une application   |
 | `@nodefony/mongoose` | c'est le second ORM du framework, derrière Drizzle, l'ORM par défaut |
 
 Vous le reconnaissez à trois endroits :

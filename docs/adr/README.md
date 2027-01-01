@@ -49,3 +49,6 @@ status: stable
 | [0031](0031-messages-sortants.md)                             | Messages sortants — courriel, SMS, poussée et application, par un module complet                | proposed | 2026-11-29 |
 | [0032](0032-modules-charges-selon-le-profil.md)               | Modules chargés selon le profil d'exécution — un module qui ne sert que le trafic se déclare    | accepted | 2026-12-11 |
 | [0033](0033-hote-d-agents-normes-comme-frontieres.md)         | Héberger des agents de moteurs tiers — les normes comme frontières, une voie d'outils gouvernée | accepted | 2026-12-21 |
+| [0034](0034-media-contrat.md)                                 | Média — le contrat du modèle partagé et du moteur audio du navigateur                           | accepted | 2026-11-29 |
+| [0035](0035-media-lecteur-generique.md)                       | Média — un lecteur de streaming générique, sans framework, et son Web Component                 | accepted | 2026-12-06 |
+| [0036](0036-media-console-performance-pi.md)                  | Média — console multipiste sur Pi 3 B+ : où part le fil audio, ce qu'on en décide               | accepted | 2026-12-05 |

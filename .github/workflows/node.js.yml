@@ -860,6 +860,38 @@ jobs:
       - name: Build workspaces
         run: node scripts/ci/run-watched.mjs npm run build
 
+      # Rendu audio réel du module média (#1258) : `node-web-audio-api` est un
+      # binaire lié à PipeWire et ALSA, absents de l'image Linux du runner (macOS
+      # et Windows portent leur pile son). Même geste que ffmpeg plus bas :
+      # paquets en cache, clé sur l'image, étape bornée.
+      - name: Cache des bibliothèques son
+        if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/audio-debs
+          key: audio-debs-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}
+
+      - name: Installer les bibliothèques son
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          DEBS="$HOME/.cache/audio-debs"
+          if ! compgen -G "$DEBS/*.deb" >/dev/null; then
+            APT=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
+            mkdir -p "$DEBS/partial"
+            sudo apt-get update -q "${APT[@]}"
+            sudo apt-get install -y -q --no-install-recommends --download-only \
+              "${APT[@]}" -o Dir::Cache::archives="$DEBS" libpipewire-0.3-0t64 libasound2t64
+            sudo rm -rf "$DEBS/partial" "$DEBS/lock"
+            sudo chown -R "$(id -u):$(id -g)" "$DEBS"
+          fi
+          if compgen -G "$DEBS/*.deb" >/dev/null; then
+            sudo dpkg -i "$DEBS"/*.deb > /dev/null
+          fi
+          # Un FAIT, pas une installation supposée : le binaire se charge.
+          cd src/packages/@nodefony/media && node --input-type=module -e 'await import("node-web-audio-api")'
+
       # Mailpit (#87) — le serveur SMTP RÉEL du canal courriel : le banc
       # `notification/tests/mailpit.test.ts` envoie, puis relit ce qui est
       # ARRIVÉ par l'API. Linux seulement : les runners macOS n'ont pas Docker,

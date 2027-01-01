@@ -70,3 +70,8 @@ src/nodefony/src/service/babel/**
 # PROPRE `npm run verify` dès la création — sur le seul fichier qu'elle porte
 # en disant « ne pas l'éditer à la main ».
 THIRD-PARTY-NOTICES.md
+
+# Copies de normes livrées par le skill média (W3C, conformité MPEG) : leur licence
+# n'autorise que des copies NON modifiées, et le formateur en est une.
+src/packages/@nodefony/media/skills/nodefony-media/references/w3c/**
+src/packages/@nodefony/media/skills/nodefony-media/references/mpeg/**

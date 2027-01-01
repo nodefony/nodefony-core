@@ -1,0 +1,159 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>
+  cancelAndHoldAtTime + setValueCurveAtTime: overlap error and
+  frozen-then-jumping curve
+</title>
+<p>
+  Serve over http://localhost (AudioWorklet needs a secure context), open in
+  Chrome, click a button.
+</p>
+<button id="overlap">Test 1: NotSupportedError (3 s)</button>
+<button id="freeze">Test 2: rendered value (20 trials, ~10 s)</button>
+<pre id="out"></pre>
+<script>
+  const out = (s) => {
+    document.getElementById("out").textContent += s + "\n";
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Yields to the event loop without setTimeout's clamping, so that calls can
+  // happen while the render thread is in the middle of a burst of quanta.
+  const channel = new MessageChannel();
+  const yieldNow = () =>
+    new Promise((r) => {
+      channel.port1.onmessage = r;
+      channel.port2.postMessage(0);
+    });
+  // Waits for the next change of currentTime (polling) and returns it.
+  async function nextTick(ctx) {
+    const t = ctx.currentTime;
+    while (ctx.currentTime === t) await yieldNow();
+    return ctx.currentTime;
+  }
+
+  // Test 1. On every change of currentTime: hold the running curve and start a
+  // new 50 ms curve at that same time. Allowed by §1.6.2.
+  async function overlapTest() {
+    const ctx = new AudioContext({ latencyHint: "playback" });
+    const src = new ConstantSourceNode(ctx);
+    const panner = new PannerNode(ctx, { panningModel: "HRTF" });
+    src.connect(panner).connect(ctx.destination);
+    src.start();
+    await sleep(300);
+    let calls = 0,
+      errors = 0,
+      first = "",
+      v = 0;
+    const end = performance.now() + 3000;
+    while (performance.now() < end) {
+      const t = await nextTick(ctx);
+      const next = v === 0 ? 1 : 0;
+      const curve = new Float32Array(11).map(
+        (_, i) => v + ((next - v) * i) / 10,
+      );
+      try {
+        panner.positionX.cancelAndHoldAtTime(t);
+        panner.positionX.setValueCurveAtTime(curve, t, 0.05);
+      } catch (e) {
+        errors++;
+        first ||= String(e);
+      }
+      calls++;
+      v = next;
+    }
+    await ctx.close();
+    const res = `Test 1 (${ctx.sampleRate} Hz, latencyHint playback, baseLatency ${ctx.baseLatency}): ${calls} calls, ${errors} NotSupportedError\n${first}`;
+    out(res);
+    return res;
+  }
+
+  // Test 2. Per trial, on a GainNode fed by 1.0 (its output IS the gain value):
+  //   t0: setValueCurveAtTime(0 → 1, t0, 0.2)
+  //   t1 ≈ t0 + 0.1, at the next change of currentTime:
+  //       cancelAndHoldAtTime(t1); setValueCurveAtTime(v(t1) → 0, t1, 0.05)
+  // Per §1.6.2 the output rises to v(t1) ≈ 0.5, then falls to 0 within 50 ms:
+  // no step larger than one sample of a 50 ms ramp (~0.0005). An AudioWorklet
+  // records the output. HRTF panners downstream make each render quantum long.
+  const RECORDER = `registerProcessor("rec", class extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(sampleRate * 1); this.n = 0; this.on = false;
+    this.port.onmessage = (e) => { if (e.data === "start") { this.n = 0; this.on = true; this.t0 = currentFrame; }
+      else { this.on = false; this.port.postMessage({ t0: this.t0, y: this.buf.slice(0, this.n) }); } }; }
+  process(inputs) { const x = inputs[0][0]; if (this.on && x) { const k = Math.min(x.length, this.buf.length - this.n); this.buf.set(x.subarray(0, k), this.n); this.n += k; } return true; }
+});`;
+  async function freezeTest() {
+    const ctx = new AudioContext({ latencyHint: "playback" });
+    await ctx.audioWorklet.addModule(
+      URL.createObjectURL(new Blob([RECORDER], { type: "text/javascript" })),
+    );
+    const src = new ConstantSourceNode(ctx);
+    const g = new GainNode(ctx, { gain: 0 });
+    const rec = new AudioWorkletNode(ctx, "rec");
+    src.connect(g).connect(rec).connect(ctx.destination);
+    for (let k = 0; k < 8; k++)
+      g.connect(
+        new PannerNode(ctx, { panningModel: "HRTF", positionX: k - 4 }),
+      ).connect(ctx.destination);
+    src.start();
+    await sleep(300);
+    const rows = [];
+    let bad = 0;
+    for (let trial = 0; trial < 20; trial++) {
+      g.gain.cancelScheduledValues(0);
+      g.gain.value = 0;
+      await sleep(60);
+      rec.port.postMessage("start");
+      const t0 = await nextTick(ctx);
+      const up = new Float32Array(11).map((_, i) => i / 10);
+      g.gain.setValueCurveAtTime(up, t0, 0.2);
+      while (ctx.currentTime < t0 + 0.1) await yieldNow();
+      const t1 = await nextTick(ctx);
+      const v1 = Math.min(1, (t1 - t0) / 0.2); // the value of the linear curve at t1
+      const down = new Float32Array(11).map((_, i) => v1 * (1 - i / 10));
+      g.gain.cancelAndHoldAtTime(t1);
+      g.gain.setValueCurveAtTime(down, t1, 0.05);
+      await sleep(300);
+      const { t0: f0, y } = await new Promise((r) => {
+        rec.port.onmessage = (e) => r(e.data);
+        rec.port.postMessage("stop");
+      });
+      // Largest step between two consecutive samples, and the longest run of
+      // equal values after t1 while the output is above 0.01 (it should be falling).
+      let step = 0,
+        at = 0;
+      for (let i = 1; i < y.length; i++) {
+        const d = Math.abs(y[i] - y[i - 1]);
+        if (d > step) {
+          step = d;
+          at = i;
+        }
+      }
+      const i1 = Math.round(t1 * ctx.sampleRate) - f0;
+      let flat = 0,
+        run = 0;
+      for (let i = Math.max(1, i1); i < y.length; i++) {
+        if (y[i] === y[i - 1] && y[i] > 0.01) {
+          run++;
+          flat = Math.max(flat, run);
+        } else run = 0;
+      }
+      const t = (i) => ((f0 + i) / ctx.sampleRate - t1) * 1000;
+      const wrong = step > 0.05;
+      if (wrong) bad++;
+      rows.push(
+        `trial ${String(trial).padStart(2)}: v(t1)=${v1.toFixed(3)}  largest step ${step.toFixed(4)} at t1${t(at) >= 0 ? "+" : ""}${t(at).toFixed(1)} ms  (${y[at - 1].toFixed(4)} -> ${y[at].toFixed(4)}), longest flat run after t1 ${((flat / ctx.sampleRate) * 1000).toFixed(1)} ms${wrong ? "   <-- WRONG" : ""}`,
+      );
+    }
+    await ctx.close();
+    const res =
+      `Test 2 (${ctx.sampleRate} Hz, latencyHint playback): ${bad}/20 trials with a step > 0.05\n` +
+      rows.join("\n");
+    out(res);
+    return res;
+  }
+  document.getElementById("overlap").onclick = () => {
+    window.__res1 = overlapTest();
+  };
+  document.getElementById("freeze").onclick = () => {
+    window.__res2 = freezeTest();
+  };
+</script>

@@ -85,6 +85,12 @@ Types publiés — « Are The Types Wrong? » sur CHAQUE tarball de release/tarb
 
 - **Usage** : `node scripts/release/attw.mjs`
 - **Appelé par** : `scaffold.yml` · `release/smoke-docker.sh`
+- **Testé par** : `release/attw.test.mjs`
+
+## [`attw.test.mjs`](attw.test.mjs)
+
+- **Lancé par** : `npm run test:release`
+- **Utilise** : `release/attw.mjs`
 
 ## [`compat.mjs`](compat.mjs)
 

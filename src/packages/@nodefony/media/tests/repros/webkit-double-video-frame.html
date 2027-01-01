@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>
+  VideoFrame re-wrapped with a new timestamp, then encoded: WebContent crash
+</title>
+<!-- test.mp4: ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=25 -t 4 -c:v libx264 -pix_fmt yuv420p -movflags +faststart test.mp4 -->
+<video id="v" src="test.mp4" muted loop playsinline></video>
+<p>
+  <button id="crash">Encode frames wrapped twice (different timestamps)</button>
+  <button id="ok">Control: same timestamp</button>
+</p>
+<pre id="log"></pre>
+<script type="module">
+  const v = document.getElementById("v");
+  const log = (s) => (document.getElementById("log").textContent += s + "\n");
+  async function run(sameTimestamp) {
+    await v.play();
+    const encoder = new VideoEncoder({
+      output: () => {},
+      error: (e) => log("error " + e),
+    });
+    encoder.configure({
+      codec: "avc1.42001f",
+      width: v.videoWidth,
+      height: v.videoHeight,
+      bitrate: 2_000_000,
+    });
+    let n = 0;
+    const step = () => {
+      if (++n > 50) return log("done: 50 frames encoded, no crash");
+      const original = new VideoFrame(v);
+      const once = new VideoFrame(original, { timestamp: n * 40_000 });
+      original.close();
+      // Wrapping again with a DIFFERENT timestamp (even +1 µs) is enough.
+      const twice = new VideoFrame(once, {
+        timestamp: n * 40_000 + (sameTimestamp ? 0 : 1),
+      });
+      once.close();
+      encoder.encode(twice); // the WebContent process crashes here
+      twice.close();
+      v.requestVideoFrameCallback(step);
+    };
+    v.requestVideoFrameCallback(step);
+  }
+  document.getElementById("crash").onclick = () => run(false);
+  document.getElementById("ok").onclick = () => run(true);
+</script>

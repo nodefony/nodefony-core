@@ -1087,6 +1087,15 @@ describe("scanRepo — sur un dépôt fabriqué", () => {
       partial.exceptions.unused.map((e) => e.reason),
       ["vise un fichier balayé"],
     );
+    // Une exception de DOSSIER vise aussi des fichiers voisins, non lus ici.
+    const folder = scanRepo({
+      root,
+      paths: ["src/a/x.ts"],
+      exceptions: [
+        { path: "src/a/", identifier: "controlesSautes", reason: "dossier" },
+      ],
+    });
+    assert.deepEqual(folder.exceptions.unused, []);
     // Le balayage complet, lui, les juge toutes — défauts compris.
     const full = scanRepo({ root, exceptions });
     assert.equal(

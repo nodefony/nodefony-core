@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8" /><title>ownDecode</title>
+<video id="v" muted playsinline style="width: 480px"></video>
+<script>
+  const w = new Worker("ownDecode.worker.js");
+  let answer = null;
+  w.onmessage = (e) => {
+    if (e.data.t === "support") window.support = e.data.v;
+    else answer?.(e.data);
+  };
+  window.read = () =>
+    new Promise((r) => {
+      answer = r;
+      w.postMessage({ t: "read" });
+    });
+  window.reset = () => {
+    w.postMessage({ t: "reset" });
+    return 1;
+  };
+  // Comme la console : un AudioContext qui joue (très bas), page cachée comprise.
+  const sound = async () => {
+    const c = new AudioContext(),
+      o = c.createOscillator(),
+      k = c.createGain();
+    k.gain.value = 0.0005;
+    o.connect(k).connect(c.destination);
+    o.start();
+    await c.resume();
+  };
+  window.start = async (name, mode, hw) => {
+    void sound();
+    const meta = await (await fetch(name + ".json")).json();
+    const url = new URL(name + ".mp4", location.href).href;
+    if (mode === "own") return void w.postMessage({ t: "own", url, meta, hw });
+    const ms = new MediaSource();
+    v.src = URL.createObjectURL(ms);
+    v.onerror = () => (window.videoError = v.error.message);
+    await new Promise((r) => (ms.onsourceopen = r));
+    const sb = ms.addSourceBuffer(
+      'video/mp4; codecs="' + meta.codec + ',mp4a.40.2"',
+    );
+    sb.appendBuffer(await (await fetch(url)).arrayBuffer());
+    await new Promise((r) => (sb.onupdateend = r));
+    v.currentTime = meta.packets[meta.start][0] / 90000 + 0.02;
+    const take = () => {
+      v.requestVideoFrameCallback(take);
+      const frame = new VideoFrame(v, { timestamp: 0 });
+      w.postMessage({ t: "frame", frame }, [frame]);
+    };
+    v.requestVideoFrameCallback(take);
+    await v.play();
+  };
+</script>

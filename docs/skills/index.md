@@ -20,7 +20,7 @@ source: "docs/skills/index.md"
 
 📍 [Documentation](../index.md) › [Outillage agents](../outillage-agents.md) › **Fiches des skills**
 
-**42 skills** · **42/42 conformes** au standard · régénérer : `node .claude/skills/nodefony-skill/scripts/skills-doc.mjs`
+**43 skills** · **43/43 conformes** au standard · régénérer : `node .claude/skills/nodefony-skill/scripts/skills-doc.mjs`
 
 ## 🧭 Par où commencer
 
@@ -42,7 +42,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.1.0 · ⚙️ 17 scripts · 📎 1 réf" },
   { "icon": "🧩", "title": "skill", "href": "nodefony-skill.md",
     "desc": "Créer, éditer, fusionner, retirer ou auditer un skill du dépôt Nodefony. Dérive de `skill-creator` (qui porte la mécanique générique) et ajoute ce que Nodefony exige en propre : nommage `nodefony-*`, description calibrée pour se DÉCLENCHER (formulations de besoin, pas de noms d'outils),…",
-    "meta": "🟢 conforme v1.2.0 · ⚙️ 5 scripts" }
+    "meta": "🟢 conforme v1.2.0 · ⚙️ 6 scripts" }
 ]
 ```
 
@@ -201,7 +201,10 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script" },
   { "icon": "🔧", "title": "upgrade", "href": "nodefony-upgrade.md",
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
-    "meta": "🟢 conforme v1.4.0" }
+    "meta": "🟢 conforme v1.4.0" },
+  { "icon": "🔧", "title": "media", "href": "nodefony-media.md",
+    "desc": "Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par `@nodefony/media` plutôt qu'hls.js, un AudioContext, un relais HLS ou un MP4 écrits à la main.",
+    "meta": "🟢 conforme v1.0.0 · ⚙️ 9 scripts · 📎 13 réf" }
 ]
 ```
 
@@ -232,7 +235,7 @@ source: "docs/skills/index.md"
 | [`nodefony-roadmap`](nodefony-roadmap.md) | 2.1.0 | 122 | 0 | 0 | ✅ |
 | [`nodefony-security-review`](nodefony-security-review.md) | — | 402 | 0 | 0 | ✅ |
 | [`nodefony-session`](nodefony-session.md) | 1.1.0 | 214 | 1 | 17 | ✅ |
-| [`nodefony-skill`](nodefony-skill.md) | 1.2.0 | 298 | 0 | 5 | ✅ |
+| [`nodefony-skill`](nodefony-skill.md) | 1.2.0 | 298 | 0 | 6 | ✅ |
 | [`nodefony-start-server`](nodefony-start-server.md) | — | 271 | 0 | 2 | ✅ |
 | [`nodefony-studio-dev`](nodefony-studio-dev.md) | 2.1.0 | 145 | 6 | 0 | ✅ |
 | [`nodefony-tail-error-logs`](nodefony-tail-error-logs.md) | — | 84 | 0 | 0 | ✅ |
@@ -246,11 +249,12 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
 | [`nodefony-client`](nodefony-client.md) | 1.4.0 | 375 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 549 | 2 | 1 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 550 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 369 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 159 | 0 | 0 | ✅ |
+| [`nodefony-media`](nodefony-media.md) | 1.0.0 | 348 | 13 | 9 | ✅ |
 
 ## 🔗 Pour aller plus loin
 

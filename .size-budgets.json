@@ -44,6 +44,176 @@
       "file": "src/nodefony/dist/login/login.js",
       "budgetKB": 6,
       "referenceKB": 4
+    },
+    {
+      "subpath": "@nodefony/media/model",
+      "file": "src/packages/@nodefony/media/dist/client/index.js",
+      "budgetKB": 6,
+      "referenceKB": 5.81
+    },
+    {
+      "subpath": "@nodefony/media/web",
+      "file": "src/packages/@nodefony/media/dist/client/web/index.js",
+      "base": "nodefony/client",
+      "budgetKB": 35,
+      "referenceKB": 32.99
+    },
+    {
+      "subpath": "@nodefony/media/format",
+      "file": "src/packages/@nodefony/media/dist/client/format/index.js",
+      "budgetKB": 9,
+      "referenceKB": 8.92
+    },
+    {
+      "subpath": "@nodefony/media/format/core",
+      "file": "src/packages/@nodefony/media/dist/client/format/core/index.js",
+      "budgetKB": 3.5,
+      "referenceKB": 3.37
+    },
+    {
+      "subpath": "@nodefony/media/format/mp4/demux",
+      "file": "src/packages/@nodefony/media/dist/client/format/mp4/demux.js",
+      "base": "@nodefony/media/format/core",
+      "budgetKB": 9,
+      "referenceKB": 8.7
+    },
+    {
+      "subpath": "@nodefony/media/format/mp4/mux",
+      "file": "src/packages/@nodefony/media/dist/client/format/mp4/mux.js",
+      "base": "@nodefony/media/format/core",
+      "budgetKB": 5,
+      "referenceKB": 4.57
+    },
+    {
+      "subpath": "@nodefony/media/web/video",
+      "file": "src/packages/@nodefony/media/dist/client/web/video/index.js",
+      "budgetKB": 7,
+      "referenceKB": 6.47
+    },
+    {
+      "subpath": "@nodefony/media/web/spatial",
+      "file": "src/packages/@nodefony/media/dist/client/web/spatial/index.js",
+      "budgetKB": 12,
+      "referenceKB": 11.55
+    },
+    {
+      "subpath": "@nodefony/media/web/spatial/ui",
+      "file": "src/packages/@nodefony/media/dist/client/web/spatial/ui/index.js",
+      "budgetKB": 12,
+      "referenceKB": 11.1
+    },
+    {
+      "subpath": "@nodefony/media/web/spatial/ku100",
+      "file": "src/packages/@nodefony/media/dist/client/web/spatial/ku100.js",
+      "budgetKB": 17.5,
+      "referenceKB": 15.33
+    },
+    {
+      "subpath": "@nodefony/media/testing",
+      "file": "src/packages/@nodefony/media/dist/client/web/testing/index.js",
+      "budgetKB": 1,
+      "referenceKB": 0.4
+    },
+    {
+      "subpath": "@nodefony/media/web/player",
+      "file": "src/packages/@nodefony/media/dist/client/web/player/index.js",
+      "budgetKB": 10,
+      "referenceKB": 7.51
+    },
+    {
+      "subpath": "@nodefony/media/web/player/element",
+      "file": "src/packages/@nodefony/media/dist/client/web/player/element/index.js",
+      "base": "@nodefony/media/web/player",
+      "budgetKB": 10,
+      "referenceKB": 8.87
+    },
+    {
+      "subpath": "@nodefony/media/web/capture",
+      "file": "src/packages/@nodefony/media/dist/client/web/capture/index.js",
+      "base": "@nodefony/media/format/mp4/mux",
+      "budgetKB": 7.5,
+      "referenceKB": 7.46
+    },
+    {
+      "subpath": "@nodefony/media/web/capture (Worker)",
+      "file": "src/packages/@nodefony/media/dist/client/web/capture/encode.worker.js",
+      "base": "@nodefony/media/format/mp4/mux",
+      "budgetKB": 3.5,
+      "referenceKB": 3.42
+    },
+    {
+      "subpath": "@nodefony/media/web/container",
+      "file": "src/packages/@nodefony/media/dist/client/web/container/index.js",
+      "base": "@nodefony/media/format/mp4/demux",
+      "budgetKB": 6,
+      "referenceKB": 5.51
+    },
+    {
+      "subpath": "@nodefony/media/record",
+      "file": "src/packages/@nodefony/media/dist/client/record/index.js",
+      "budgetKB": 2,
+      "referenceKB": 1.66
+    },
+    {
+      "subpath": "@nodefony/media/server",
+      "file": "src/packages/@nodefony/media/dist/client/server/index.js",
+      "budgetKB": 16,
+      "referenceKB": 15.33
+    },
+    {
+      "subpath": "@nodefony/media/web/container/live",
+      "file": "src/packages/@nodefony/media/dist/client/web/container/live.js",
+      "base": "@nodefony/media/web/container",
+      "budgetKB": 3,
+      "referenceKB": 2.74
+    },
+    {
+      "subpath": "@nodefony/media/web/container/waveform",
+      "file": "src/packages/@nodefony/media/dist/client/web/container/waveform.js",
+      "budgetKB": 1,
+      "referenceKB": 0.12
+    },
+    {
+      "subpath": "@nodefony/media/switcher",
+      "file": "src/packages/@nodefony/media/dist/client/switcher/index.js",
+      "budgetKB": 4,
+      "referenceKB": 3.93
+    },
+    {
+      "subpath": "@nodefony/media/generate",
+      "file": "src/packages/@nodefony/media/dist/client/generate/index.js",
+      "budgetKB": 4.5,
+      "referenceKB": 4.49
+    },
+    {
+      "subpath": "@nodefony/media/web/clock",
+      "file": "src/packages/@nodefony/media/dist/client/web/clock/index.js",
+      "budgetKB": 2.5,
+      "referenceKB": 2.34
+    },
+    {
+      "subpath": "@nodefony/media/web/screens",
+      "file": "src/packages/@nodefony/media/dist/client/web/screens/index.js",
+      "budgetKB": 5,
+      "referenceKB": 4.57
+    },
+    {
+      "subpath": "@nodefony/media/web/sources",
+      "file": "src/packages/@nodefony/media/dist/client/web/sources/index.js",
+      "budgetKB": 6,
+      "referenceKB": 5.64
+    },
+    {
+      "subpath": "@nodefony/media/web/mixer",
+      "file": "src/packages/@nodefony/media/dist/client/web/mixer/index.js",
+      "budgetKB": 10,
+      "referenceKB": 7.92
+    },
+    {
+      "subpath": "@nodefony/media/web/mixer (Worker)",
+      "file": "src/packages/@nodefony/media/dist/client/web/mixer/mixer.worker.js",
+      "budgetKB": 10,
+      "referenceKB": 9.95
     }
   ]
 }

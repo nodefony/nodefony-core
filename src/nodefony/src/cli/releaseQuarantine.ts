@@ -42,6 +42,7 @@ export const NODEFONY_PUBLISHED_PACKAGES: readonly string[] = [
   "@nodefony/framework",
   "@nodefony/frontend",
   "@nodefony/http",
+  "@nodefony/media",
   "@nodefony/mongoose",
   "@nodefony/notification",
   "@nodefony/orm-core",

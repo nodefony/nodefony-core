@@ -70,6 +70,7 @@ export type { IAiConfigInput } from "@nodefony/ai";
 export type { ILangchainConfigInput } from "@nodefony/langchain";
 export type { INotificationConfigInput } from "@nodefony/notification";
 export type { ISmsFreeMobileConfigInput } from "sms-free-mobile";
+export type { IMediaConfigInput } from "@nodefony/media";
 
 /** Type du catalogue d'env → `ctx.env` typé + auto-complété dans la fonction de config. */
 type Env = typeof env;
@@ -283,5 +284,8 @@ export default defineConfig<Env>((ctx) => ({
     // ligne de l'abonné Free Mobile. S'inscrit auprès de notification à
     // onKernelBoot — ordre libre, les services naissent avant. Inerte sans NF_SMS_FREE_MOBILE_USER / _KEY / _OWNER.
     use("sms-free-mobile", {}),
+
+    // Média du navigateur : sa moitié serveur (autorise `media-src blob:`).
+    use("@nodefony/media", {}),
   ],
 }));

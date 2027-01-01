@@ -1,0 +1,78 @@
+<svg role="img" aria-label="niveau reçu (dB), zéro : source devant" aria-description="oreille droite (D), oreille gauche (G)" width="380" height="380" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 380 380">
+<rect width="380" height="380" x="0" y="0" fill="none"></rect>
+<path d="M190 187A0 0 0 1 1 190 187A0 0 0 0 1 190 187M218.4 187A28.4 28.4 0 1 1 218.3 184.2A28.4 28.4 0 0 1 218.4 187M246.8 187A56.8 56.8 0 1 1 246.5 181.3A56.8 56.8 0 0 1 246.8 187M275.2 187A85.2 85.2 0 1 1 274.8 178.5A85.2 85.2 0 0 1 275.2 187M303.6 187A113.6 113.6 0 1 1 303 175.7A113.6 113.6 0 0 1 303.6 187M332 187A142 142 0 1 1 331.3 172.8A142 142 0 0 1 332 187" fill="none" pointer-events="visible" stroke="#343a42" stroke-width="0.5" class="zr13-cls-914"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="190" y="30" fill="#9aa3ad">0°</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="265" y="50.0961894323342" fill="#9aa3ad">30°</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="319.9038105676658" y="105.00000000000001" fill="#9aa3ad">60°</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="340" y="187" fill="#9aa3ad">90°</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="319.9038105676658" y="269" fill="#9aa3ad">120°</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="265" y="323.9038105676658" fill="#9aa3ad">150°</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="190" y="344" fill="#9aa3ad">180°</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="115.00000000000003" y="323.9038105676658" fill="#9aa3ad">−150°</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="60.0961894323342" y="269" fill="#9aa3ad">−120°</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="40" y="187.00000000000003" fill="#9aa3ad">−90°</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="60.0961894323342" y="104.99999999999999" fill="#9aa3ad">−60°</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" x="114.99999999999993" y="50.09618943233423" fill="#9aa3ad">−30°</text>
+<path d="M190 41L190 45M263 60.6L261 64M316.4 114L313 116M336 187L332 187M316.4 260L313 258M263 313.4L261 310M190 333L190 329M117 313.4L119 310M63.6 260L67 258M44 187L48 187M63.6 114L67 116M117 60.6L119 64" fill="#000" stroke="#4a5158" stroke-width="0.5" class="zr13-cls-915"></path>
+<path d="M202.6 43.5L202.4 45.5M215 45.2L214.7 47.2M227.3 47.9L226.8 49.8M239.3 51.7L238.6 53.6M250.9 56.5L250 58.3M272.6 69L271.4 70.7M282.6 76.7L281.3 78.2M291.8 85.2L290.4 86.6M300.3 94.4L298.8 95.7M308 104.4L306.3 105.6M320.5 126.1L318.7 127M325.3 137.7L323.4 138.4M329.1 149.7L327.2 150.2M331.8 162L329.8 162.3M333.5 174.4L331.5 174.6M333.5 199.6L331.5 199.4M331.8 212L329.8 211.7M329.1 224.3L327.2 223.8M325.3 236.3L323.4 235.6M320.5 247.9L318.7 247M308 269.6L306.3 268.4M300.3 279.6L298.8 278.3M291.8 288.8L290.4 287.4M282.6 297.3L281.3 295.8M272.6 305L271.4 303.3M250.9 317.5L250 315.7M239.3 322.3L238.6 320.4M227.3 326.1L226.8 324.2M215 328.8L214.7 326.8M202.6 330.5L202.4 328.5M177.4 330.5L177.6 328.5M165 328.8L165.3 326.8M152.7 326.1L153.2 324.2M140.7 322.3L141.4 320.4M129.1 317.5L130 315.7M107.4 305L108.6 303.3M97.4 297.3L98.7 295.8M88.2 288.8L89.6 287.4M79.7 279.6L81.2 278.3M72 269.6L73.7 268.4M59.5 247.9L61.3 247M54.7 236.3L56.6 235.6M50.9 224.3L52.8 223.8M48.2 212L50.2 211.7M46.5 199.6L48.5 199.4M46.5 174.4L48.5 174.6M48.2 162L50.2 162.3M50.9 149.7L52.8 150.2M54.7 137.7L56.6 138.4M59.5 126.1L61.3 127M72 104.4L73.7 105.6M79.7 94.4L81.2 95.7M88.2 85.2L89.6 86.6M97.4 76.7L98.7 78.2M107.4 69L108.6 70.7M129.1 56.5L130 58.3M140.7 51.7L141.4 53.6M152.7 47.9L153.2 49.8M165 45.2L165.3 47.2M177.4 43.5L177.6 45.5" fill="#000" stroke="#4a5158" stroke-width="0.5" class="zr13-cls-915"></path>
+<path d="M190 45L190 187M261 64L190 187M313 116L190 187M332 187L190 187M313 258L190 187M261 310L190 187M190 329L190 187M119 310L190 187M67 258L190 187M48 187L190 187M67 116L190 187M119 64L190 187" fill="#000" stroke="#343a42" stroke-width="0.5" class="zr13-cls-914"></path>
+<circle cx="190" cy="187" r="142" fill="none" pointer-events="visible" stroke="#4a5158" stroke-width="0.75" class="zr13-cls-914"></circle>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" transform="translate(186 187)" fill="#9aa3ad">−20</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" transform="translate(186 130.2)" fill="#9aa3ad">−10</text>
+<g clip-path="url(#zr13-c0)">
+<path d="M190 71.7L200.5 67L211.8 63.4L223.5 61.9L235.3 62.6L247.1 64.5L258.4 68.5L269.2 73.9L279.5 80.4L288.4 88.6L296.6 97.5L304 107.2L310 117.7L315.6 128.4L319.7 139.8L322.8 151.4L324.8 163.2L325.8 175.1L325.8 187L324.1 198.7L321.5 210.2L317.8 221.3L312.2 231.5L305.8 241L298.7 249.8L290.5 257.4L281.8 264L272.3 269.3L262.3 273.2L252.2 275.9L242.3 277.5L232.5 278.1L222.8 277.2L213.5 274.8L205 272L197.2 269L190 265.4L183.5 261.7L177.5 258L171.9 254.5L166.9 250.5L162.4 246.2L159 240.6L157.1 234L156.8 226.6L157.9 219.1L159.5 212.6L160.7 207.5L158.5 205.2L153.5 204L147.3 202.5L141.2 200.1L136.9 196.4L134 191.9L133.2 187L134 182.1L136.9 177.6L140.6 173.8L144.6 170.5L148.3 167.6L150.6 164.3L151.4 160L151.7 154.9L151.8 148.8L152 141.7L152.5 133.5L154.2 125L156.6 115.4L160.3 105.3L165.6 95.9L172.3 86.9L180.5 78.4L190 71.7" fill="none" pointer-events="visible" stroke="#6ab0e6" stroke-width="1.5" stroke-linejoin="bevel" class="zr13-cls-916"></path>
+</g>
+<g clip-path="url(#zr13-c1)">
+<path d="M190 75.1L199.2 81.8L207.2 89.7L213.5 99.2L218 110.1L221 120.6L222.7 130.4L223.9 138.6L225 145.2L226.5 150.5L228.3 154.9L229.5 159.3L230.8 163.4L232.2 167.3L234.8 170.7L237.7 174.2L240.9 178L243.8 182.3L245.1 187L244.9 191.8L242.6 196.3L238.3 199.9L232.7 202.5L226 203.8L220.5 204.6L218.4 206.9L220 212.2L222.9 219.9L225 228.8L224.9 236.8L222.9 244.1L219.5 250.3L214.9 255.3L209.4 259.4L203.3 262.5L196.9 266.2L190 269.9L182.4 273.6L174.1 277.1L165 280.3L155.4 282L145.4 282.7L134.9 282.4L124.8 280.1L114.8 276.6L104.9 272.1L95.6 266.2L86.7 259.3L78.8 251.2L72.1 242L65.6 232.3L61.1 221.5L56.9 210.5L54.8 198.8L53.7 187L54.2 175.1L55.8 163.3L58.9 151.9L63 140.8L68 130.1L73.9 120L80.7 110.4L88.2 101.6L96.4 93.4L105.3 86.1L114.7 79.5L124.7 73.9L135.3 69.6L146.5 67.4L157.7 66.3L168.9 67.3L179.8 70.4L190 75.1" fill="none" pointer-events="visible" stroke="#4fc0ab" stroke-width="1.5" stroke-dasharray="6,3" stroke-linejoin="bevel" class="zr13-cls-916"></path>
+</g>
+<path d="M-5 -5l307.3 0l0 24l-307.3 0Z" transform="translate(41.37 361)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#b7b9be" stroke-width="0" class="zr13-cls-914"></path>
+<path d="M0 4.5L30 4.5" transform="translate(42.37 363.5)" fill="#000" stroke="#6ab0e6" stroke-width="2" stroke-linecap="butt" stroke-miterlimit="10" class="zr13-cls-914"></path>
+<path d="M18.6 4.5A3.6 3.6 0 1 1 18.6 4.1A3.6 3.6 0 0 1 18.6 4.5" transform="translate(42.37 363.5)" fill="#6ab0e6" class="zr13-cls-914"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" xml:space="preserve" x="35" y="4.5" transform="translate(42.37 363.5)" fill="#9aa3ad">oreille droite (D)</text>
+<path d="M-1 -2.5l135.7 0l0 14l-135.7 0Z" transform="translate(42.37 363.5)" fill="none" pointer-events="visible" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="legend" class="zr13-cls-917"></path>
+<path d="M0 4.5L30 4.5" transform="translate(192.05 363.5)" fill="#000" stroke="#4fc0ab" stroke-width="2" stroke-dasharray="6,3" stroke-linecap="butt" stroke-miterlimit="10" class="zr13-cls-914"></path>
+<path d="M18.6 4.5A3.6 3.6 0 1 1 18.6 4.1A3.6 3.6 0 0 1 18.6 4.5" transform="translate(192.05 363.5)" fill="#4fc0ab" class="zr13-cls-914"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" xml:space="preserve" x="35" y="4.5" transform="translate(192.05 363.5)" fill="#9aa3ad">oreille gauche (G)</text>
+<path d="M-1 -2.5l147.6 0l0 14l-147.6 0Z" transform="translate(192.05 363.5)" fill="none" pointer-events="visible" ecmeta_series_index="1" ecmeta_data_index="1" ecmeta_ssr_type="legend" class="zr13-cls-917"></path>
+<path d="M1 0A1 1 0 1 1 1 -0.1A1 1 0 0 1 1 0" transform="matrix(3.5,0,0,3.5,310.0242,117.704)" fill="#6ab0e6" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="zr13-cls-918"></path>
+<path d="M0 -1L1 0L0 1L-1 0Z" transform="matrix(4,0,0,4,230.8279,163.428)" fill="#4fc0ab" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="zr13-cls-919"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" xml:space="preserve" transform="translate(300.5242 117.704)" fill="#6ab0e6" stroke="#0f1319" stroke-width="3" paint-order="stroke" stroke-miterlimit="2">4,4 dB</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:600;" xml:space="preserve" transform="translate(221.8279 163.428)" fill="#4fc0ab" stroke="#0f1319" stroke-width="3" paint-order="stroke" stroke-miterlimit="2">−11,7 dB</text>
+<path d="M-130.7 -5l261.4 0l0 24l-261.4 0Z" transform="translate(190 5)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#3c3c41" stroke-width="0" class="zr13-cls-914"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:14px;font-family:ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-weight:400;" xml:space="preserve" y="7" transform="translate(190 5)" fill="#9aa3ad">niveau reçu (dB), zéro : source devant</text>
+<defs >
+<clipPath id="zr13-c0">
+<path d="M190 45A142 142 0 1 1 175.8 45.7A142 142 0 0 1 190 45Z" fill="#000" class="zr13-cls-915"></path>
+</clipPath>
+<clipPath id="zr13-c1">
+<path d="M190 45A142 142 0 1 1 175.8 45.7A142 142 0 0 1 190 45Z" fill="#000" class="zr13-cls-915"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.zr13-cls-914:hover {
+pointer-events:none;
+}
+.zr13-cls-915:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.zr13-cls-916:hover {
+cursor:pointer;
+}
+.zr13-cls-917:hover {
+cursor:pointer;
+fill:rgba(0,0,0,0);
+}
+.zr13-cls-918:hover {
+cursor:pointer;
+fill:rgba(116,193,253,1);
+}
+.zr13-cls-919:hover {
+cursor:pointer;
+fill:rgba(86,211,188,1);
+}
+
+]]>
+
+</style>
+</svg>

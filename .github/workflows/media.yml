@@ -1,0 +1,96 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MEDIA — ce que Node ne peut pas prouver de `@nodefony/media`.
+#
+# Un AudioWorklet, un Worker et la compilation de WebAssembly n'existent que
+# dans un navigateur, et c'est la politique de contenu qui décide s'ils
+# marchent : le banc ouvre de vrais navigateurs sous la vraie politique.
+#
+# Le .wasm est versionné : le premier job le rebâtit et le compare, sinon un
+# binaire sans source correspondante partirait un jour sur npm.
+#
+# Safari n'est PAS ici : le banc ouvre un onglet du Safari de l'utilisateur. Il se
+# joue sur un poste avant toute publication (`npm run test:browsers -- safari`).
+# ─────────────────────────────────────────────────────────────────────────────
+name: Media
+
+on:
+  push:
+    # Pas `main` : elle ne reçoit que des commits déjà poussés sur dev ou release/**.
+    branches: [dev, "release/**"]
+    paths:
+      - "src/packages/@nodefony/media/**"
+      # La politique de contenu et la règle des ressources sont celles du produit.
+      - "src/packages/@nodefony/security/nodefony/**"
+      - "src/packages/@nodefony/frontend/nodefony/src/presets/**"
+      - ".github/workflows/media.yml"
+  pull_request:
+    paths:
+      - "src/packages/@nodefony/media/**"
+      # La politique de contenu et la règle des ressources sont celles du produit.
+      - "src/packages/@nodefony/security/nodefony/**"
+      - "src/packages/@nodefony/frontend/nodefony/src/presets/**"
+      - ".github/workflows/media.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un push n'en annule jamais un autre : seule une pull request se remplace.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    name: Noyaux Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: src/packages/@nodefony/media/native
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # La version, les composants et la cible viennent de rust-toolchain.toml.
+      - name: Installer la version figée de Rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Format, lint et tests du calcul
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+          cargo clippy --locked --release --target wasm32-unknown-unknown -- -D warnings
+          cargo test --locked -p gain-core
+
+      - name: Le .wasm versionné vient bien de ces sources
+        run: node build.mjs --check
+
+  browsers:
+    name: Chrome et Firefox réels
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: "npm"
+
+      - name: Install dependencies
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
+
+      - name: Bâtir ce que le banc utilise
+        run: npx turbo run build --filter=@nodefony/media --filter=@nodefony/security --filter=@nodefony/frontend
+
+      - name: Worker, AudioWorklet, WebAssembly et blob sous la vraie politique
+        run: npm run test:browsers --workspace=@nodefony/media

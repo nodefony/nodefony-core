@@ -33,6 +33,7 @@
 *.gz binary
 *.tgz binary
 *.db binary
+*.wasm binary
 
 # Artefacts GÉNÉRÉS, comparés octet pour octet par un gate : le LF y est une
 # CONDITION de correction, pas une convention. Redit explicitement pour que

@@ -139,6 +139,12 @@ deux hubs temps réel qui ne se parlent pas.
 Avec une base (`drizzle` ou `mongoose`), un message en attente est rangé AVANT l'envoi et repris
 après un redémarrage ; sans base, il attend en mémoire, et toute perte est comptée.
 
+## Son et image du navigateur
+
+| Paquet            | Prends-le quand…                                                                                                                                                                                       | Ne le prends pas si…                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `@nodefony/media` | ta page joue, mesure, mélange ou enregistre du son et de l'image (lecteur HLS, console, prise MP4), ton serveur sert un direct ou des enregistrements, ou tu charges un AudioWorklet ou du WebAssembly | tu attends un codec ou une façade de conférence : le navigateur décode, ffmpeg reste à toi, et la conférence n'est pas livrée |
+
 ## Intelligence artificielle
 
 | Paquet         | Prends-le quand…                                                                                                                                      | Ne le prends pas si…                 |
@@ -181,7 +187,9 @@ dossier.
   { "icon": "🧰", "title": "@nodefony/devkit", "href": "../../packages/@nodefony/devkit/docs/index.md",
     "desc": "Carte de visite de l'application, portes de découverte pour un agent.", "meta": "développement" },
   { "icon": "📨", "title": "@nodefony/notification", "href": "../../packages/@nodefony/notification/docs/index.md",
-    "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" }
+    "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" },
+  { "icon": "🎧", "title": "@nodefony/media", "href": "../../packages/@nodefony/media/docs/index.md",
+    "desc": "Lecteur HLS, console audio, mélangeur d'images, prise MP4, et les services d'un direct.", "meta": "expérimental" }
 ]
 ```
 
