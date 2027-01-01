@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-31
+updated: 2027-01-01
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "src/packages/@nodefony/media/skills/nodefony-media/SKILL.md"
 ---
@@ -84,7 +84,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | `references/mesures.md` | Mesures — ce que coûte le son du navigateur, et comment le mesurer | 409 |
 | `references/normes.md` | Normes — ce qui fait foi pour le son et la vidéo du navigateur | 188 |
 | `references/outils.md` | Outils — la question, la commande, ce qu'on lit | 264 |
-| `references/pieges.md` | Pièges par domaine | 838 |
+| `references/pieges.md` | Pièges par domaine | 845 |
 | `references/reception.md` | Recevoir la télévision — box, clé TNT, IPTV — et la servir sans encodeur | 150 |
 | `references/recettes.md` | Recettes — compilées, à copier | 197 |
 | `references/video.md` | Vidéo dans le navigateur — ce qui casse, et le geste | 207 |

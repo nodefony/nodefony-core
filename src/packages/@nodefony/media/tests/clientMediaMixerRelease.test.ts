@@ -283,6 +283,87 @@ describe("mélangeur — ce que le rendu WebGL rend", () => {
   });
 });
 
+describe("mélangeur — une image en plans (I420) que le navigateur lit mal", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  /** Un rendu, dans un navigateur qui lit les plans ou les rend noirs (Safari). */
+  const reading = async (planes: boolean) => {
+    const b = countedGl();
+    const sent: unknown[] = [];
+    const canvas = b.canvas();
+    Object.assign(as<object>(canvas.getContext("webgl2")), {
+      texImage2D: (...args: readonly unknown[]) => {
+        if (args.length === 6) sent.push(args[5]);
+      },
+    });
+    const drawn: unknown[] = [];
+    const probes: string[] = [];
+    /** Le contexte de l'essai. */
+    const probe = {
+      createTexture: () => ({}),
+      bindTexture: () => undefined,
+      texImage2D: () => undefined,
+      createFramebuffer: () => ({}),
+      bindFramebuffer: () => undefined,
+      framebufferTexture2D: () => undefined,
+      readPixels: (...args: readonly unknown[]) => {
+        probes.push("read");
+        as<Uint8Array>(args[6]).fill(planes ? 255 : 0);
+      },
+      isContextLost: () => false,
+      getExtension: () => ({ loseContext: () => probes.push("lost") }),
+    };
+    class Flat {
+      constructor(
+        readonly width: number,
+        readonly height: number,
+      ) {}
+      getContext(id: string) {
+        return id === "webgl"
+          ? probe
+          : { canvas: this, drawImage: (i: unknown) => drawn.push(i) };
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", Flat);
+    const made = countedFrames();
+    vi.resetModules();
+    const fresh = await import("../src/web/mixer/gl");
+    const r = fresh.createRenderer(canvas);
+    // Un deuxième écran : l'essai n'est pas refait.
+    fresh.createRenderer(b.canvas());
+    return { r, sent, probes, drawn, made, Flat };
+  };
+  const image = (format: string) =>
+    as<VideoFrame>(Object.assign(new CountedImage(), { format }));
+
+  it("mal lue : elle passe par un canvas, à sa taille ; les autres formats vont droit ; un seul essai, son image fermée et son contexte rendu", async () => {
+    const { r, sent, probes, drawn, made, Flat } = await reading(false);
+    expect(probes).toEqual(["read", "lost"]);
+    expect(made.map((f) => f.closes)).toEqual([1]);
+    const decoded = image("NV12");
+    r?.upload("a", decoded, 640, 360);
+    const bars = image("I420");
+    r?.upload("b", bars, 640, 360);
+    r?.upload("b", bars, 640, 360);
+    expect(drawn).toEqual([bars, bars]);
+    expect(sent[0]).toBe(decoded);
+    expect(sent[1]).toBeInstanceOf(Flat);
+    expect(sent[1]).toMatchObject({ width: 640, height: 360 });
+    expect(sent[2]).toBe(sent[1]);
+  });
+
+  it("bien lue (Chrome, Firefox) : aucun détour", async () => {
+    const { r, sent, drawn } = await reading(true);
+    const bars = image("I420");
+    r?.upload("b", bars, 640, 360);
+    expect(sent).toEqual([bars]);
+    expect(drawn).toEqual([]);
+  });
+});
+
 describe("mélangeur — le Worker répond toujours", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -385,6 +466,8 @@ describe("mélangeur — la page bloquée ne laisse pas les sorties s'empiler", 
       webgl1: false,
       shown: true,
     });
+    // L'image de l'essai du rendu n'est pas une sortie.
+    made.length = 0;
     tell({ t: "add", id: "a", watched: false });
     tell({ t: "add", id: "b", watched: false });
     vi.advanceTimersByTime(200);

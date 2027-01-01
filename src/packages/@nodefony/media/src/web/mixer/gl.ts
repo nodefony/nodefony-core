@@ -165,6 +165,48 @@ const getGl = (canvas: GlCanvas, webgl1: boolean): TGl | null => {
   return gl1 instanceof WebGLRenderingContext ? gl1 : null;
 };
 
+/** Ce navigateur envoie-t-il bien une image en plans ? Une fois par fil ; `null` : pas encore essayé. */
+let readsPlanes: boolean | null = null;
+/**
+ * Une `VideoFrame` I420 faite d'octets (la mire, l'amorce) : Safari 27.2 en
+ * envoie des plans à zéro, soit un vert sombre (0, 77, 0), sans erreur GL
+ * (mesuré le 2027-01-01 ; NV12 fait d'octets aussi, RGBA non). L'essai : un
+ * blanc de 2 × 2, relu dans un contexte à part, rendu aussitôt. À part : relire
+ * un point du canvas d'un écran empêche Firefox 162 de montrer ce qui vient
+ * d'y être dessiné. Avant le premier rendu : Chrome n'en garde que quatre par
+ * Worker, un cinquième perdrait l'antenne.
+ */
+const checkPlanes = (): boolean => {
+  try {
+    const gl = new OffscreenCanvas(2, 2).getContext("webgl");
+    if (gl === null) return true;
+    const white = new VideoFrame(
+      new Uint8Array([235, 235, 235, 235, 128, 128]),
+      { format: "I420", codedWidth: 2, codedHeight: 2, timestamp: 0 },
+    );
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, white);
+    white.close();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      t,
+      0,
+    );
+    const point = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, point);
+    const read = gl.isContextLost() || !point.includes(0);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return read;
+  } catch {
+    // Ni `VideoFrame` ni `OffscreenCanvas` : aucune image en plans à envoyer.
+    return true;
+  }
+};
+
 /**
  * Le rendu sur un canvas (`OffscreenCanvas` dans un Worker, ou celui de la
  * page) ; `null` si le navigateur n'y donne pas WebGL.
@@ -173,6 +215,7 @@ export function createRenderer(
   canvas: GlCanvas,
   options: { readonly webgl1?: boolean } = {},
 ): IRenderer | null {
+  readsPlanes ??= checkPlanes();
   const gl = getGl(canvas, options.webgl1 === true);
   if (gl === null) return null;
   const api = gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl1";
@@ -186,6 +229,8 @@ export function createRenderer(
   /** La place d'un calque et le rectangle de son image, réécrits à chaque dessin. */
   const place: [number, number, number, number] = [0, 0, 0, 0];
   const whole = new Float32Array(4);
+  /** Le détour d'une image en plans mal lue, fait au premier besoin. */
+  let flat: OffscreenCanvasRenderingContext2D | null = null;
 
   /** Le shader entre dans `made` dès sa création : refusé, il est supprimé aussi. */
   const compile = (made: WebGLShader[], type: number, source: string): void => {
@@ -369,6 +414,15 @@ export function createRenderer(
     }
   };
 
+  /** L'image en RGB, par un canvas 2D : Safari y lit bien les plans. */
+  const flatten = (image: VideoFrame): TexImageSource => {
+    const { displayWidth: width, displayHeight: height } = image;
+    if (flat?.canvas.width !== width || flat.canvas.height !== height)
+      flat = new OffscreenCanvas(width, height).getContext("2d");
+    flat?.drawImage(image, 0, 0);
+    return flat?.canvas ?? image;
+  };
+
   /** Dessine une composition dans la texture `key`, faite au premier besoin. */
   const bake = (
     mix: IProgram,
@@ -442,6 +496,12 @@ export function createRenderer(
           });
       }
       try {
+        if (
+          "format" in points &&
+          points.format === "I420" &&
+          readsPlanes === false
+        )
+          points = flatten(points);
         gl.texImage2D(
           gl.TEXTURE_2D,
           0,
