@@ -11,6 +11,7 @@ import { JSONObject } from "../types/globals";
 import Service, { DefaultOptionsService } from "../Service";
 import Command from "../command/Command";
 import Injector from "./injector/injector";
+import { DeclaredServices } from "./injector/declaredServices";
 import { BootConfigurationError } from "./BootConfigurationError";
 import Container from "../Container";
 import * as fs from "node:fs/promises";
@@ -88,6 +89,8 @@ class Module<TConfig = Record<string, unknown>>
   package?: PackageJson;
   path: string = "";
   isApp: boolean = false;
+  /** Constructions posées par `@services` ; `null` pour un module sans service. */
+  #servicesHooks: (() => Promise<void>)[] | null = null;
   /**
    * Ce que l'APPLICATION a posé sur ce module par `use(name, config)` — et rien
    * d'autre. `null` tant qu'elle n'a rien posé (le cas de la plupart des modules :
@@ -444,6 +447,33 @@ class Module<TConfig = Record<string, unknown>>
   }
 
   /**
+   * Pose la construction des services de `@services([...])` à `onPreBoot`.
+   *
+   * @param listener - la construction ; elle hérite du nom et de la criticité du module.
+   * @internal
+   */
+  hookServices(listener: () => Promise<void>): void {
+    (this.#servicesHooks ??= []).push(listener);
+    this.hookKernel("onPreBoot", listener);
+  }
+
+  /**
+   * Replace la construction des services de ce module à la FIN de `onPreBoot`.
+   *
+   * Appelée par le Kernel sur le module de l'application : construit avant de
+   * charger les siens, il inscrit son hook le premier, et ses services
+   * passaient donc avant ceux dont ils se servent.
+   *
+   * @internal
+   */
+  moveServicesLast(): void {
+    for (const listener of this.#servicesHooks ?? []) {
+      this.kernel?.removeListener("onPreBoot", listener);
+      this.hookKernel("onPreBoot", listener);
+    }
+  }
+
+  /**
    * Instancie un service via l'{@link Injector} et l'enregistre dans le container du module.
    *
    * Si le service expose une méthode `init(module)`, elle est appelée après
@@ -587,6 +617,11 @@ class Module<TConfig = Record<string, unknown>>
     const res = (await import(toImportSpecifier(service))) as {
       default: ServiceConstructor;
     };
+    // Sa classe n'était pas connue avant cet import : ce que `@services` prépare
+    // pour une classe déclarée se fait ici.
+    if (this.kernel) {
+      await DeclaredServices.of(this.kernel).prepare(res.default);
+    }
     return this.addService(res.default, ...args);
   }
 

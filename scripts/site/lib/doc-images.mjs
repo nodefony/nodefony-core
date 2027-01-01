@@ -22,8 +22,12 @@
 /** Poids au-delà duquel une image est refusée, en octets. */
 export const MAX_IMAGE_BYTES = 150 * 1024;
 
-/** Une image Markdown, légende facultative. */
-const MARKDOWN_IMAGE = /!\[([^\]\n]*)\]\(\s*([^)\s]+)(?:\s+"([^"\n]*)")?\s*\)/g;
+/** Une image Markdown, légende facultative ; un guillemet ou un crochet échappé ne ferme rien. */
+const MARKDOWN_IMAGE =
+  /(?<!\\)!\[((?:\\.|[^\]\\\n])*)\]\(\s*([^)\s]+)(?:\s+"((?:\\.|[^"\\\n])*)")?\s*\)/g;
+
+/** Ce qui commence comme une image. */
+const IMAGE_START = /(?<!\\)!\[[^\n]*/g;
 
 /** "nom-1600.light.webp" → base, largeur, thème. */
 const PHOTO_NAME = /^(.*\/)?([a-z0-9][a-z0-9-]*)-(\d+)(\.light|\.dark)?\.webp$/;
@@ -184,6 +188,12 @@ export function inspectDocImages(markdown, read) {
   /** @type {string[]} */
   const defects = [];
   const text = blankCode(markdown);
+  // Une image que la règle ne reconnaît pas disparaîtrait de la page sans un mot.
+  const leftover = text.replace(MARKDOWN_IMAGE, "");
+  for (const [start] of leftover.matchAll(IMAGE_START))
+    defects.push(
+      `image non reconnue, attendu ![description](fichier "légende") : ${start.slice(0, 120)}`,
+    );
   for (const m of text.matchAll(MARKDOWN_IMAGE)) {
     const [whole, alt = "", target = ""] = m;
     const fail = (/** @type {string} */ why) =>

@@ -365,7 +365,7 @@ Deux chemins, un seul recommandé.
 | `Module.getServiceNames()`   | `Module.ts#Module.getServiceNames` | Introspection — ce que **ce** module a posé au container.   |
 
 L'ordre écrit dans `@services([…])` n'a **pas** d'importance : il est recalculé depuis les
-dépendances déclarées. Détail du tri et des portées :
+dépendances déclarées, y compris vers le service d'un autre module. Détail du tri et des portées :
 [Injection & portées](../../../docs/architecture/injection-portees.md).
 
 `addService()` fait plus que construire : il initialise le service **sous garde** —

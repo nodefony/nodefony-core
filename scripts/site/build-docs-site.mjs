@@ -93,6 +93,7 @@ try {
   process.exit(1);
 }
 const {
+  orderPages,
   scanDocsDir,
   pathToSlug,
   rewriteInternalLinks,
@@ -110,6 +111,7 @@ import {
 import { mapRelativeLinks, resolveRepoTarget } from "../lib/doc-links.mjs";
 import { schema } from "../../.claude/skills/nodefony-html-report/lib/schemas.mjs";
 import { NODEFONY_BRAND } from "../../.claude/skills/nodefony-html-report/lib/brand.mjs";
+import { frenchSpacing, frenchSpacingPlugin } from "./lib/french-spacing.mjs";
 import { anchorHeadings } from "./lib/html-text.mjs";
 import {
   DOC_IMAGE_CSS,
@@ -119,6 +121,7 @@ import {
 } from "./lib/doc-images.mjs";
 import { sansCommentaires, stripLeadingTitle } from "./lib/markdown-source.mjs";
 import { prepareOutDir } from "./lib/out-dir.mjs";
+import { chromeOf, languageSwitch } from "./lib/page-chrome.mjs";
 import { versionSwitchScript } from "./lib/site-versions.mjs";
 import { ADMONITION_CSS, decorateAdmonitions } from "./lib/admonitions.mjs";
 import { extractApiModel, renderApiPages } from "./lib/api-reference.mjs";
@@ -220,15 +223,19 @@ const BADGE = IS_NEXT ? `${PUBLISHED} + dev` : PUBLISHED;
  * remonte d'un cran — `next/` vit sous la racine, qui porte la version publiée.
  *
  * @param {string} rootRel - chemin relatif de la page vers la racine de SA version.
+ * @param {ReturnType<typeof chromeOf>} t - les textes de la langue de la page.
  * @returns {string} le bandeau, vide hors de `next`.
  */
-function nextBanner(rootRel) {
+function nextBanner(rootRel, t) {
   if (!IS_NEXT) return "";
   return (
-    `<div class="nf-next-banner" role="note"><strong>En développement — pas encore publié.</strong> ` +
-    `Cette page décrit la branche <code>dev</code> (<a href="${REPO_URL}/commit/${esc(COMMIT)}"><code>${esc(COMMIT)}</code></a>) : ` +
-    `ce qu'elle annonce n'est pas encore dans <code>nodefony@${esc(PUBLISHED)}</code>. ` +
-    `<a href="${rootRel}../">Lire la documentation de la version publiée</a>.</div>`
+    `<div class="nf-next-banner" role="note">` +
+    t.next({
+      commit: `<a href="${REPO_URL}/commit/${esc(COMMIT)}"><code>${esc(COMMIT)}</code></a>`,
+      version: esc(PUBLISHED),
+      publishedHref: `${rootRel}../`,
+    }) +
+    `</div>`
   );
 }
 const BUILT_AT = new Date().toISOString().slice(0, 10);
@@ -566,6 +573,7 @@ const md = new MarkdownIt({
   typographer: true,
   highlight,
 });
+md.use(frenchSpacingPlugin);
 md.use(docImagesPlugin);
 
 /**
@@ -675,9 +683,9 @@ md.renderer.rules.fence = (tokens, idx, opts, env, self) => {
 };
 
 /** Enrichissements que markdown-it ne fait pas — tous purement visuels. */
-function decorate(html) {
+function decorate(html, t) {
   // Admonitions GitHub (`> [!NOTE]`) — règle partagée avec l'accueil.
-  let out = decorateAdmonitions(html);
+  let out = decorateAdmonitions(html, t.admonitions);
   // Cards de catalogue : `### \`nom\` — titre` devient une brique visuelle. L'`id`
   // du titre passe à la brique : le jeter rendait mortes toutes les ancres qui
   // visaient ces sections — sommaire de la page compris.
@@ -784,6 +792,7 @@ const MODULE_FAMILIES = [
     modules: ["security", "user"],
   },
   { key: "temps-reel", label: "Temps réel", icon: "📡", modules: ["realtime"] },
+  { key: "media", label: "Média", icon: "🎬", modules: ["media"] },
   {
     key: "outils",
     label: "Outils",
@@ -806,7 +815,13 @@ const esc4 = (s) => esc(String(s));
  * du contenu.
  */
 function buildNav(pages, current) {
-  const home = pages.find((p) => p.url === `${MOUNT}/`);
+  const lang = pageLanguage(current.meta);
+  const t = chromeOf(lang);
+  // Une langue sans page d'accueil mène à celle du corpus, et le DIT.
+  const ownHome =
+    lang === SOURCE_LANGUAGE ? `${MOUNT}/` : translationPath(`${MOUNT}/`, lang);
+  const home = pages.find((p) => p.url === ownHome);
+  const homeUrl = home?.url ?? `${MOUNT}/`;
   const rootPage = (file) =>
     pages.find((p) => p.source.kind === "root" && p.relPath === file);
 
@@ -821,53 +836,36 @@ function buildNav(pages, current) {
         }${p.navTitle !== p.title ? ` title="${esc4(p.title)}"` : ""}>${esc4(p.navTitle)}</a></li>`
       : "";
 
-  /**
-   * Le HUB d'une section passe DEVANT ses pages.
-   *
-   * Un accueil de section s'appelle `index.md` ou `README.md`, et son URL est
-   * celle du dossier lui-même. Trié comme les autres — sur son titre — il
-   * atterrit au milieu de ses propres pages : « Tous les guides » tombait entre
-   * « Publier une release » et « Session storage ». La porte d'entrée d'une
-   * section devenait invisible, alors que c'est la page à lire en premier.
-   *
-   * Le portail d'administration applique déjà cette règle
-   * (`DocumentationService.#orderPages`) ; le site ne l'appliquait pas, et les
-   * deux ne montraient donc pas la même chose du même corpus.
-   */
-  const hubDevant = (items) => {
-    const estHub = (p) =>
-      /(^|\/)(index|README)$/.test(p.relPath.replace(/\.md$/i, ""));
-    return [...items].sort((a, b) => (estHub(b) ? 1 : 0) - (estHub(a) ? 1 : 0));
-  };
-
+  // L'ordre d'un groupe — accueil, `order:`, libellé — est celui du portail
+  // d'administration : la même fonction (`orderPages`) range les deux.
   const group = (label, icon, items, open, cls = "", ordered = false) =>
     items.length
       ? `<details${open ? " open" : ""}${cls ? ` class="${cls}"` : ""}>` +
         `<summary><span aria-hidden="true">${icon}</span> ${esc4(label)} ` +
         `<span class="n">${items.length}</span></summary>` +
-        `<ul>${(ordered ? items : hubDevant(items)).map(li).join("")}</ul></details>`
+        `<ul>${(ordered ? items : orderPages(items)).map(li).join("")}</ul></details>`
       : "";
 
   const parts = [];
   if (MOUNT)
     parts.push(
-      `<a class="nav-up" href="${rel(current.url, "/")}">← Accueil Nodefony</a>`,
+      `<a class="nav-up" href="${rel(current.url, "/")}">← ${esc4(t.siteHome)}</a>`,
     );
   parts.push(
-    `<a class="nav-home${current.url === `${MOUNT}/` ? " on" : ""}" href="${rel(
+    `<a class="nav-home${current.url === homeUrl ? " on" : ""}" href="${rel(
       current.url,
-      `${MOUNT}/`,
-    )}">${esc4(home?.title ?? "Documentation")}</a>`,
+      homeUrl,
+    )}"${home ? "" : ` hreflang="${SOURCE_LANGUAGE}"`}>${esc4(home?.title ?? t.sourceDocs)}</a>`,
   );
   parts.push(
-    `<div class="nav-find"><input type="search" id="nav-q" placeholder="Rechercher dans la doc…" ` +
-      `aria-label="Rechercher dans la documentation" autocomplete="off" ` +
+    `<div class="nav-find"><input type="search" id="nav-q" placeholder="${esc4(t.searchPlaceholder)}" ` +
+      `aria-label="${esc4(t.searchLabel)}" autocomplete="off" ` +
       `aria-controls="nav-res">` +
-      `<div id="nav-res" class="nav-res" role="region" aria-label="Résultats de recherche" ` +
+      `<div id="nav-res" class="nav-res" role="region" aria-label="${esc4(t.results)}" data-lang="${lang}" ` +
       `data-index="${relFile(current.url, `${MOUNT}/search-index.json`)}" ` +
       `data-base="${rel(current.url, `${MOUNT}/`)}" hidden>` +
       `<p class="nav-res-h" role="status" aria-live="polite"></p><div class="nav-res-l"></div></div></div>` +
-      `<p class="nav-empty" hidden>Aucune page ne correspond.</p>`,
+      `<p class="nav-empty" hidden>${esc4(t.menuEmpty)}</p>`,
   );
 
   const flat = ["demarrer.md", "lexique.md"].map(rootPage).filter(Boolean);
@@ -876,8 +874,8 @@ function buildNav(pages, current) {
   // la doc n'a aucun chemin vers elles (le dossier `performance/` est écarté
   // du corpus, donc d'aucun groupe).
   const siblings = [
-    ["/performance/", "📊 Performance"],
-    ["/qualite/", "🧪 Qualité"],
+    ["/performance/", `📊 ${t.performance}`],
+    ["/qualite/", `🧪 ${t.quality}`],
   ]
     .map(
       ([url, label]) =>
@@ -893,7 +891,7 @@ function buildNav(pages, current) {
     const open =
       current.source.kind === "root" &&
       current.relPath.startsWith(`${sec.dir}/`);
-    parts.push(group(sec.label, sec.icon, items, open));
+    parts.push(group(t.sections[sec.dir] ?? sec.label, sec.icon, items, open));
   }
   // Les ADR, dans l'ordre de leur numéro : c'est celui où les décisions se lisent.
   const isAdr = (p) =>
@@ -957,7 +955,7 @@ function buildNav(pages, current) {
     if (blocks.length)
       familyBlocks.push(
         `<details${openFam ? " open" : ""} class="nav-fam"><summary>` +
-          `<span aria-hidden="true">${fam.icon}</span> ${esc4(fam.label)} ` +
+          `<span aria-hidden="true">${fam.icon}</span> ${esc4(t.families[fam.key] ?? fam.label)} ` +
           `<span class="n">${count}</span></summary><div>${blocks.join("")}</div></details>`,
       );
   }
@@ -974,13 +972,13 @@ function buildNav(pages, current) {
     );
     familyBlocks.push(
       `<details${others.includes(current.moduleKey) ? " open" : ""} class="nav-fam">` +
-        `<summary><span aria-hidden="true">📦</span> Autres <span class="n">${others.length}</span>` +
+        `<summary><span aria-hidden="true">📦</span> ${esc4(t.others)} <span class="n">${others.length}</span>` +
         `</summary><div>${blocks.join("")}</div></details>`,
     );
   }
   parts.push(`<div class="nav-mods">${familyBlocks.join("")}</div>`);
   parts.push(SEARCH_ENGINE_JS);
-  parts.push(NAV_FILTER_JS);
+  parts.push(navFilterJs(t.search));
   // Les outils WebMCP de la page (`lib/webmcp-tools.mjs`) : ils appellent le
   // moteur et l'index ci-dessus, d'où leur place APRÈS eux.
   parts.push(WEBMCP_TOOLS_JS);
@@ -1004,8 +1002,10 @@ function buildNav(pages, current) {
  * Le portail et le site partagent donc la fonction, pas seulement l'intention —
  * deux copies auraient fini par classer différemment sans que rien ne le dise.
  */
-const NAV_FILTER_JS = `<script>
+const navFilterJs = (texts) => `<script>
 (function(){
+  var T=${JSON.stringify(texts)};
+  function dire(t,v){return t.replace(/\\{(\\w)\\}/g,function(m,k){return k in v?v[k]:m;});}
   var q=document.getElementById("nav-q"); if(!q) return;
   var nav=q.closest(".site-nav"), empty=nav.querySelector(".nav-empty");
   var items=[].slice.call(nav.querySelectorAll("li[data-t]"));
@@ -1052,12 +1052,12 @@ const NAV_FILTER_JS = `<script>
 
   function rendre(r){
     if(!r.hits.length){
-      head.textContent="Aucune page ne contient « "+r.query+" ».";
+      head.textContent=dire(T.none,{q:r.query});
       list.innerHTML=""; return;
     }
-    head.textContent=(r.correctedQuery?"Résultats pour « "+r.correctedQuery+" » — aucun pour « "+r.query+" ». ":"")+
-      r.matched+" page"+(r.matched>1?"s":"")+
-      " sur "+r.scanned+(r.matched>r.hits.length?" — "+r.hits.length+" affichées":"");
+    head.textContent=(r.correctedQuery?dire(T.corrected,{c:r.correctedQuery,q:r.query}):"")+
+      dire(r.matched>1?T.many:T.one,{n:r.matched,t:r.scanned})+
+      (r.matched>r.hits.length?dire(T.shown,{s:r.hits.length}):"");
     if(r.correctedQuery && !empty.hidden) apply(r.correctedQuery);
     list.innerHTML=r.hits.map(function(h){
       var ex=h.excerpts.map(function(e){
@@ -1073,17 +1073,19 @@ const NAV_FILTER_JS = `<script>
   function chercher(v){
     var mien=++jeton;
     if(!idx){
-      head.textContent="Chargement de l'index…"; list.innerHTML="";
+      head.textContent=T.loading; list.innerHTML="";
       ouvrir();
       chargement=chargement||fetch(INDEX_URL).then(function(r){return r.json();});
       chargement.then(function(data){
-        idx=data.docs;
+        // Chaque page cherche dans SA langue : l'index les porte toutes.
+        var lang=res.getAttribute("data-lang");
+        idx=data.docs.filter(function(d){return d.lang===lang;});
         parSlug={}; idx.forEach(function(d){parSlug[d.slug]=d.path;});
         if(mien===jeton){ rendre(window.__nfSearch(idx,v,20)); placer(); }
       }).catch(function(){
         // Un index injoignable ne doit pas laisser croire que la doc est vide :
         // le filtre du menu, lui, fonctionne toujours.
-        if(mien===jeton){ head.textContent="Recherche indisponible — le filtre du menu reste actif."; list.innerHTML=""; }
+        if(mien===jeton){ head.textContent=T.down; list.innerHTML=""; }
       });
       return;
     }
@@ -1144,9 +1146,9 @@ const NAV_FILTER_JS = `<script>
  */
 const SEARCH_ENGINE_JS = `<script>window.__nfSearch=${searchDocs.toString()};</script>`;
 
-const buildToc = (toc) =>
+const buildToc = (toc, texts) =>
   toc.length
-    ? `<p class="toc-l">Sur cette page</p><ul>${toc
+    ? `<p class="toc-l">${esc(texts.tocTitle)}</p><ul>${toc
         .map(
           (t) =>
             `<li class="l${t.lvl}"><a href="#${t.id}">${esc(t.text)}</a></li>`,
@@ -1162,6 +1164,11 @@ const SITE_CSS = `
 .nf-next-banner { margin:0 0 22px; padding:10px 14px; border:1px solid var(--warn-fg);
   border-left-width:4px; border-radius:6px; background:var(--warn-bg); color:var(--warn-fg); font-size:14px; }
 .nf-next-banner a { color:inherit; text-decoration:underline; }
+.head-actions { display:flex; align-items:center; gap:8px; }
+.lang-switch { display:inline-flex; align-items:center; gap:6px; padding:5px 10px;
+  border:1px solid var(--line); border-radius:7px; color:var(--dim); font-size:13px;
+  text-decoration:none; white-space:nowrap; }
+.lang-switch:hover, .lang-switch:focus-visible { color:var(--accent); border-color:var(--accent); }
 .site-nav summary { cursor:pointer; padding:4px 0; font-weight:600; color:var(--fg);
   list-style:none; }
 .site-nav summary::-webkit-details-marker { display:none; }
@@ -1262,7 +1269,8 @@ main th { background:var(--card); }
 /* Assombris pour tenir 4,5:1 sur fond clair — les valeurs précédentes
    (#2e9e5b, #b58100) sortaient à 3,41 et 3,9, mesurées par axe-core. */
 .badge.ok { color:#1a7040; border-color:#1a7040; }
-.badge.warn { color:#8a6200; border-color:#8a6200; }
+/* Marge et taille reprises : la classe warn seule est aussi un encadré de la page. */
+.badge.warn { color:#8a6200; border-color:#8a6200; margin:0; font-size:11.5px; }
 .nf-cards { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
   margin:18px 0; }
 .nf-card { display:flex; flex-direction:column; gap:4px; padding:13px 15px; border-radius:9px;
@@ -1389,7 +1397,9 @@ function writeSearchIndex(published) {
       // base (`data-base`) — c'est la même règle que pour tous les liens du site.
       path: d.url.startsWith(`${MOUNT}/`)
         ? d.url.slice(MOUNT.length + 1)
-        : d.url,
+        : // Une traduction vit HORS du montage (`/en/docs/…`) : même règle, le
+          // chemin part de la base.
+          rel(`${MOUNT}/`, d.url),
       lang: pageLanguage(d.meta),
       title: d.title,
       navTitle: d.navTitle ?? d.title,
@@ -1540,9 +1550,15 @@ function renderPage(d, published, index, publishedPaths) {
   for (const image of images.byTarget.values())
     docImages.set(image.light.large, image);
 
+  const lang = pageLanguage(d.meta);
+  const t = chromeOf(lang);
   const toc = [];
   const html = decorate(
-    anchorHeadings(md.render(linked, { docImages }), { toc, selfLink: true }),
+    anchorHeadings(md.render(linked, { docImages, lang }), {
+      toc,
+      selfLink: true,
+    }),
+    t,
   );
 
   const meta = d.meta ?? {};
@@ -1552,7 +1568,7 @@ function renderPage(d, published, index, publishedPaths) {
       : "",
     d.moduleLabel ? `<span class="badge">${esc(d.moduleLabel)}</span>` : "",
     meta.updated
-      ? `<span class="badge">mis à jour ${esc(String(meta.updated))}</span>`
+      ? `<span class="badge">${esc(t.updated)} ${esc(String(meta.updated))}</span>`
       : "",
   ]
     .filter(Boolean)
@@ -1567,16 +1583,20 @@ function renderPage(d, published, index, publishedPaths) {
 
   const canonical = `${SITE_URL}${d.url}`;
   const updated = metaString(d.meta, "updated");
-  const lang = pageLanguage(d.meta);
   const page = doc({
-    title: d.title,
+    title: lang === "fr" ? frenchSpacing(d.title) : d.title,
     lang,
     // L'onglet — et le lien bleu d'un résultat de recherche — porte la marque ;
     // le h1 reste le titre éditorial de la page.
     documentTitle: tabTitle(d.title),
     // La marque en tête ramène à l'accueil du site — le premier geste d'un
     // lecteur perdu, avant même de chercher un menu.
-    brand: { ...NODEFONY_BRAND, href: rel(d.url, "/"), version: BADGE },
+    brand: {
+      ...NODEFONY_BRAND,
+      tagline: t.tagline ?? NODEFONY_BRAND.tagline,
+      href: rel(d.url, "/"),
+      version: BADGE,
+    },
     head:
       // Description, canonique, aperçu de partage et données structurées :
       // une seule brique pour toutes les pages du site (`lib/seo-head.mjs`),
@@ -1620,18 +1640,31 @@ function renderPage(d, published, index, publishedPaths) {
       // La norme dit de même (llms.txt v2 : lire le plan, puis suivre les liens).
       `<link rel="alternate" type="text/markdown" href="index.md">`,
     subtitle: badges ? `<span class="badges">${badges}</span>` : "",
-    sections: [nextBanner(rel(d.url, "/")), html],
-    nav: buildNav(sourcePages, d),
-    aside: buildToc(toc),
+    sections: [nextBanner(rel(d.url, "/"), t), html],
+    // Le menu d'une traduction liste les pages de SA langue : un clic n'en sort
+    // que par un lien qui le dit.
+    nav: buildNav(
+      lang === SOURCE_LANGUAGE
+        ? sourcePages
+        : published.filter((p) => pageLanguage(p.meta) === lang),
+      d,
+    ),
+    aside: buildToc(toc, t),
+    actions: languageSwitch(d.alternates ?? [], lang, (url) =>
+      rel(d.url, url.slice(SITE_URL.length)),
+    ),
+    labels: t,
     style: SITE_CSS,
-    footer:
-      `Documentation de <strong>Nodefony ${esc(VERSION)}</strong> — page générée depuis ` +
+    footer: t.footer({
+      version: esc(IS_NEXT ? t.versionNext(PUBLISHED) : VERSION),
       // Une page de la référence d'API n'a pas de fichier : la lier vers GitHub
       // serait un lien mort. Elle dit d'où elle vient.
-      (d.generated
-        ? "les déclarations de types publiées "
-        : `<a href="${REPO_URL}/blob/${BRANCH}/${esc(d.repoRel)}"><code>${esc(d.repoRel)}</code></a> `) +
-      `(<code>${esc(COMMIT)}</code>, ${BUILT_AT}).`,
+      source: d.generated
+        ? undefined
+        : `<a href="${REPO_URL}/blob/${BRANCH}/${esc(d.repoRel)}"><code>${esc(d.repoRel)}</code></a>`,
+      commit: esc(COMMIT),
+      date: BUILT_AT,
+    }),
   });
 
   const dir = path.join(OUT, d.url.replace(/^\//, ""));
@@ -1673,7 +1706,7 @@ if (ONLY) {
 const published = docs.filter((d) => d.verdict.ok);
 // Les pages dans la langue du corpus : elles font le menu et l'index de
 // recherche. Une traduction est publiée (adresse, hreflang) sans apparaître
-// dans le menu français — le menu par langue viendra avec la première langue.
+// dans le menu français : elle a le sien (`renderPage`).
 const sourcePages = published.filter(
   (d) => pageLanguage(d.meta) === SOURCE_LANGUAGE,
 );
@@ -1824,7 +1857,7 @@ if (m) {
   );
 }
 
-const searchBytes = writeSearchIndex(sourcePages);
+const searchBytes = writeSearchIndex(published);
 
 let bytes = 0;
 let diagrams = 0;

@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { minimalAppDependencies } from "./lib/app-template-deps.mjs";
 import { llmsPlan } from "./lib/llms-plan.mjs";
+import { searchDisagreement } from "./lib/search-agreement.mjs";
 import { readSeoHead } from "./lib/seo-check.mjs";
 import { modifiedDate, sitemapXml } from "./lib/sitemap.mjs";
 import { REPO_ROOT } from "../lib/repo-root.mjs";
@@ -119,35 +120,23 @@ if (!fs.existsSync(path.join(out, "index.html"))) {
 const pages = renderedPages(out);
 
 /**
- * Le plan et l'index de recherche doivent décrire le MÊME corpus.
- *
- * Ce sont deux sorties du même générateur, produites par deux chemins différents :
- * l'index vient du scan des sources, le plan du balayage de l'artefact. Une page
- * écartée d'un côté et pas de l'autre est un défaut de périmètre qui ne se voit
- * nulle part — la page reste trouvable par la recherche et absente du plan, ou
- * l'inverse. On le constate ici, là où les deux existent côte à côte.
+ * Refuse un plan et un index de recherche qui divergent (`lib/search-agreement.mjs`).
  */
 function checkSearchIndexAgreement(rendered, root) {
   const indexPath = path.join(root, "docs", "search-index.json");
   if (!fs.existsSync(indexPath))
     return "index de recherche absent — non comparé";
-  const indexed = new Set(
+  const { planOnly, indexOnly, count } = searchDisagreement(
+    rendered.map((p) => p.urlPath),
     JSON.parse(fs.readFileSync(indexPath, "utf8")).docs.map((d) => d.path),
   );
-  const planned = new Set(
-    rendered
-      .filter((p) => p.segment === "docs")
-      .map((p) => p.urlPath.replace(/^docs\//, "")),
-  );
-  const missing = [...planned].filter((p) => !indexed.has(p));
-  const extra = [...indexed].filter((p) => !planned.has(p));
-  if (missing.length || extra.length)
+  if (planOnly.length || indexOnly.length)
     throw new Error(
       `le plan et l'index de recherche divergent — ` +
-        `dans le plan seul : ${missing.join(", ") || "aucune"} · ` +
-        `dans l'index seul : ${extra.join(", ") || "aucune"}`,
+        `dans le plan seul : ${planOnly.join(", ") || "aucune"} · ` +
+        `dans l'index seul : ${indexOnly.join(", ") || "aucune"}`,
     );
-  return `${indexed.size} pages de documentation, plan et recherche d'accord`;
+  return `${count} pages de documentation, plan et recherche d'accord`;
 }
 
 const agreement = checkSearchIndexAgreement(pages, out);

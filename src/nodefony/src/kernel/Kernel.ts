@@ -1317,6 +1317,7 @@ class Kernel extends Service implements IKernel {
     // GARDÉ (Phase 3) — c'est ICI que bootent les @services + les hooks
     // onKernelBoot (ex. realtime/redis) : le cas vécu « backplane qui pend gèle
     // le boot » est borné par le timeout par-listener de fireLifecycle.
+    this.app?.moveServicesLast();
     await this.fireLifecycle("onPreBoot", this);
     if (this.setCommandComplete(Events.onPreBoot)) {
       return this.finishOrPark(0);

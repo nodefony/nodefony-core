@@ -600,6 +600,8 @@ déplacer une classe de trois lignes suffisait à casser le serveur au runtime. 
 **calcule** — `orderServicesByDependencies()` (`serviceOrder.ts#orderServicesByDependencies`), appelé par le décorateur
 (`kernelDecorator.ts#services`), fait un tri topologique **stable** depuis les dépendances déclarées
 (les noms `@Inject("nom")` ; le type d'un paramètre n'en crée aucune). Une liste déjà correcte ressort inchangée.
+Un service réclamé à un **autre** module est lui aussi construit d'abord, par le sien
+(`declaredServices.ts#DeclaredServices`).
 
 ```typescript ignore
 @services([Consumer, Dependency]) // ✅ l'ordre écrit n'a plus d'importance

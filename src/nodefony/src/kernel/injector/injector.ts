@@ -310,9 +310,9 @@ class Injector extends Service {
             `: it is @injectable but absent from the kernel container, so it was ` +
             `constructed without arguments — and its constructor threw ` +
             `(${error instanceof Error ? error.message : String(error)}). ` +
-            `If "${serviceName}" is declared in @services([...]), list it BEFORE ` +
-            `its consumers: services are instantiated in order, and a service ` +
-            `must be in the container before anyone injects it.`,
+            `Declare "${serviceName}" in the @services([...]) of its module, and ` +
+            `that module in the application's \`modules\`: declared services are ` +
+            `built before their consumers, whatever the order.`,
           { cause: error },
         );
       }

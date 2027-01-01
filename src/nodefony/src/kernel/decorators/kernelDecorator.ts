@@ -17,6 +17,7 @@ import {
   registeredNameOf,
   type ServiceEntry,
 } from "../injector/serviceOrder";
+import { DeclaredServices } from "../injector/declaredServices";
 import { BootConfigurationError } from "../BootConfigurationError";
 // import nodefony from "nodefony";
 
@@ -38,7 +39,9 @@ type Injectable<T = { service: Service }> = new (...args: any[]) => T;
  * Décorateur de **classe de module**. Les services sont instanciés au hook
  * `onPreBoot`, et **l'ordre écrit ici n'a aucune importance** : il est recalculé
  * depuis les dépendances déclarées (`@Inject`), de sorte qu'un service réclamé
- * soit présent avant son consommateur. Le hook est tagué au nom du module : un
+ * soit présent avant son consommateur — y compris quand il appartient à un autre
+ * module. À dépendances égales, les services de l'application viennent après ceux
+ * des modules. Le hook est tagué au nom du module : un
  * service qui échoue suit la politique de criticité de SON module — fatal en
  * production, dégradation annoncée ailleurs — au lieu de faire tomber le boot
  * anonymement.
@@ -65,16 +68,43 @@ function services(
         // Tagué au nom du module (`hookKernel`) : un module optionnel dont un
         // service échoue à l'instanciation doit rester fail-soft, y compris en
         // production. Un `kernel.once` nu n'aurait porté aucune criticité.
-        this.hookKernel("onPreBoot", async () => {
-          return this.initDecoratorServices();
-        });
+        const builds = this.declareDecoratorServices();
+        this.hookServices(async () => this.initDecoratorServices(builds));
+      }
+      // Déclarés dès la construction du module, donc tous connus à `onPreBoot` :
+      // un service réclamé par un AUTRE module est construit à temps, par le
+      // sien. Les portées `request` et `transient` n'ont rien à construire.
+      private declareDecoratorServices(): Map<
+        ServiceConstructor,
+        () => Promise<void>
+      > {
+        const builds = new Map<ServiceConstructor, () => Promise<void>>();
+        const kernel = this.kernel;
+        if (!kernel) return builds;
+        const registry = DeclaredServices.of(kernel);
+        const entries = Array.isArray(nameOrPath) ? nameOrPath : [nameOrPath];
+        for (const entry of entries) {
+          if (typeof entry === "string" || builds.has(entry)) continue;
+          if (Injector.scopeOf(entry) !== "singleton") continue;
+          builds.set(
+            entry,
+            registry.declare(entry, async () => {
+              await this.addService(entry).catch((e: unknown) => {
+                this.handleServiceBootError(e, entry);
+              });
+            }),
+          );
+        }
+        return builds;
       }
       // Un service qui échoue passe par `handleServiceBootError` (Module) → la
       // politique de criticité du boot : fatal en production, fail-soft ANNONCÉ
       // (BootReport) ailleurs. Un simple `log(e, "ERROR")` — ce qui se faisait
       // ici — n'atteignait NI la politique (jamais fatal, même en prod) NI le
       // BootReport : un boot amputé d'un service critique se déclarait « UP ».
-      private async initDecoratorServices(): Promise<void> {
+      private async initDecoratorServices(
+        builds: Map<ServiceConstructor, () => Promise<void>>,
+      ): Promise<void> {
         // L'ordre d'instanciation se CALCULE depuis les dépendances déclarées
         // (@Inject("nom")) — il ne se lit plus dans la liste. Un
         // service réclamé doit être au container avant son consommateur ;
@@ -92,9 +122,7 @@ function services(
           } else {
             const scope = Injector.scopeOf(entry);
             if (scope === "singleton") {
-              await this.addService(entry).catch((e: unknown) => {
-                this.handleServiceBootError(e, entry);
-              });
+              await builds.get(entry)?.();
               continue;
             }
             // Portée `request` ou `transient` : la DÉCLARER suffit

@@ -118,6 +118,11 @@ export {
   type Frontmatter,
   type ParsedDoc,
 } from "./nodefony/src/frontmatter";
+export {
+  orderPages,
+  sectionHubs,
+  type OrderablePage,
+} from "./nodefony/src/pageOrder";
 export { scanDocsDir, type ScannedDoc } from "./nodefony/src/docScanner";
 export { isSafeSlug, pathToSlug, type DocSource } from "./nodefony/src/slug";
 export {

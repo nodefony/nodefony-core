@@ -418,8 +418,9 @@ lien interne.
 Un tri purement alphabétique enterre `index.md` au milieu de ses propres pages : pour la
 sécurité, entre `headers` et `lexique`. Le point d'entrée devient invisible.
 
-`#orderPages()` (`DocumentationService.ts#DocumentationService.#orderPages`) trie donc en deux temps : le hub d'abord, le
-reste par titre. Un hub est reconnu à son nom de fichier — `index.md`, à n'importe quelle
+`#orderPages()` (`DocumentationService.ts#DocumentationService.#orderPages`) trie donc en trois temps : le hub d'abord, puis le
+rang `order:` du frontmatter (100 s'il est absent), puis le libellé affiché. La règle vit dans
+`pageOrder.ts#orderPages`, que le site public appelle aussi : les deux menus ne peuvent pas diverger. Un hub est reconnu à son nom de fichier — `index.md`, à n'importe quelle
 profondeur — et le drapeau `isHub` (`IDocPageRef`, `IDocumentation.ts#IDocPageRef`) remonte jusqu'à
 l'interface, où le portail s'en sert pour choisir la page d'atterrissage d'une section.
 

@@ -711,10 +711,16 @@ Comme les dépendances sont déjà déclarées, l'ordre se **calcule**
 - les entrées `string` (chemins à charger) et les classes hors registre **gardent leur position** ;
 - un cycle lève une erreur **nommant le cycle**.
 
+**Et d'un module à l'autre ?** Même règle. Un service peut injecter celui de **n'importe quel module
+chargé**, application comprise : s'il n'est pas encore construit, il l'est d'abord, par **son** module
+— avec son argument, son `init()` et sa politique d'échec (`declaredServices.ts#DeclaredServices`).
+Sans dépendance entre eux, les modules gardent l'ordre du manifeste, et les services de l'application
+viennent en dernier. Deux modules qui se réclament l'un l'autre sont refusés, le cycle nommé.
+
 > [!NOTE]
-> Le tri couvre les dépendances **déclarées dans la même liste**. Le message d'erreur de l'injecteur
-> reste le filet pour ce que le tri ne voit pas : une dépendance vers un autre module, ou une
-> résolution à l'exécution.
+> Une limite : un service déclaré par son **chemin** (`@services(["./x.js"])`) n'est connu qu'une fois
+> son fichier chargé. Il reçoit bien les services des autres, mais personne ne peut le réclamer avant
+> le tour de son module. Déclarer la **classe** lève la limite.
 
 ## ⚡ Performance & mémoire
 

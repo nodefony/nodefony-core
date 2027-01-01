@@ -25,13 +25,14 @@ export const ADMONITIONS = {
  * encarts typés.
  *
  * @param html - HTML rendu par markdown-it.
+ * @param titles - titres dans une autre langue, par type ; à défaut, le français.
  * @returns le même HTML, encarts décorés.
  */
-export function decorateAdmonitions(html) {
+export function decorateAdmonitions(html, titles = {}) {
   return html.replace(
     /<blockquote>\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/g,
     (_, t) =>
-      `<blockquote class="adm adm-${ADMONITIONS[t][0]}"><p class="adm-title">${ADMONITIONS[t][1]}</p><p>`,
+      `<blockquote class="adm adm-${ADMONITIONS[t][0]}"><p class="adm-title">${titles[t] ?? ADMONITIONS[t][1]}</p><p>`,
   );
 }
 

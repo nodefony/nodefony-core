@@ -34,11 +34,15 @@ const ROOTS = [
   path.join(REPO_ROOT, "src", "packages", "@nodefony"),
 ];
 
-/** Dossiers dont le contenu n'est jamais du code de ce dépôt. */
-const PRUNED = new Set(["node_modules", "dist", ".git", ".turbo", "coverage"]);
-
-/** Ce fichier cite le motif pour l'expliquer : il s'exclut lui-même. */
-const SELF = path.resolve(import.meta.filename);
+/** Dossiers dont le contenu n'est jamais publié : généré, ou tests. */
+const PRUNED = new Set([
+  "node_modules",
+  "dist",
+  ".git",
+  ".turbo",
+  "coverage",
+  "tests",
+]);
 
 /**
  * Collecte les sources TypeScript sous une racine.
@@ -55,7 +59,8 @@ function collectSources(dir: string, out: string[] = []): string[] {
     const stat = lstatSync(full);
     if (stat.isSymbolicLink()) continue;
     if (stat.isDirectory()) collectSources(full, out);
-    else if (/\.(c|m)?tsx?$/.test(entry) && full !== SELF) out.push(full);
+    else if (/\.(c|m)?tsx?$/.test(entry) && !entry.includes(".test."))
+      out.push(full);
   }
   return out;
 }

@@ -393,7 +393,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `modern-tar` | 0.8.7 | MIT |
 | `mongodb` | 7.10.1 | Apache-2.0 |
 | `mongodb-connection-string-url` | 7.0.2 | Apache-2.0 |
-| `mongoose` | 9.14.1 | MIT |
+| `mongoose` | 9.14.2 | MIT |
 | `mpath` | 0.9.0 | MIT |
 | `mquery` | 6.0.1 | MIT |
 | `mrmime` | 2.0.1 | MIT |
@@ -509,7 +509,7 @@ texte de leur licence : npm les installe avec chaque paquet, sous `node_modules`
 | `stubborn-fs` | 2.0.0 | MIT |
 | `stubborn-utils` | 1.0.2 | MIT |
 | `supports-color` | 8.1.1 | MIT |
-| `svelte` | 5.63.1 | MIT |
+| `svelte` | 5.64.0 | MIT |
 | `sync-child-process` | 1.0.2 | MIT |
 | `sync-message-port` | 1.2.0 | MIT |
 | `tagged-tag` | 1.0.0 | MIT |
