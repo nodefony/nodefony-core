@@ -469,6 +469,11 @@ passe faux (`authFlow.ts#AuthFlow.login`),
 Un seul événement, mais c'est le plus parlant : `access.denied`, émis par le jury de voters
 (`authorization.ts#Authorization.#auditDeny`). `resource` porte l'attribut refusé, `reason` le motif de la décision.
 
+L'administration des comptes écrit dans la même catégorie. Un changement de rôle est un `user.updated` dont
+`metadata.roles` donne les rôles d'avant et d'après (`{ from, to }`) : c'est la ligne à surveiller pour une
+élévation de privilège. L'IP et le `requestId` y sont complétés depuis la requête en cours
+(`auditService.ts#AuditService.record`).
+
 ### `token` — la vie et la mort des jetons longue durée
 
 - `token.issued` — un couple access/refresh vient d'être émis, donc une surface d'attaque vient
