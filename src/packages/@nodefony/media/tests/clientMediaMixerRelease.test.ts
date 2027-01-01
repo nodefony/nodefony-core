@@ -1,108 +1,167 @@
 /**
- * Ce que le rendu WebGL du mélangeur d'images REND une fois détruit : chaque
- * objet supprimé, le contexte aussi. Sans navigateur : un WebGL factice. Le
- * vrai Chrome est dans `clientMediaMixerContextChrome.test.ts`.
+ * Ce que le mélangeur d'images REND quand quelque chose échoue : chaque image
+ * fermée une fois, le minuteur toujours posé, l'accusé toujours envoyé, chaque
+ * objet WebGL supprimé. Sans navigateur : rendu, Worker et WebGL factices.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRenderer } from "../src/web/mixer/gl";
+import { describe, expect, it } from "vitest";
+import { createMixerCore } from "../src/web/mixer/core";
+import type { ICoreImage } from "../src/web/mixer/core";
 
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- le type visé est le seul sens de l'appel
-const as = <T>(v: unknown): T => v as T;
-
-/** Un WebGL 2 factice : il compte ce qui est créé, supprimé, perdu. */
-function countedGl() {
-  const count = { shaders: 0, programs: 0, textures: 0, buffers: 0, lost: 0 };
-  const flags = { compiles: true, throws: false };
-  class Gl {
-    readonly COMPILE_STATUS = 1;
-    readonly LINK_STATUS = 2;
-    createShader() {
-      count.shaders++;
-      return {};
-    }
-    deleteShader() {
-      count.shaders--;
-    }
-    createProgram() {
-      count.programs++;
-      return {};
-    }
-    deleteProgram() {
-      count.programs--;
-    }
-    createTexture() {
-      count.textures++;
-      return {};
-    }
-    deleteTexture() {
-      count.textures--;
-    }
-    createBuffer() {
-      count.buffers++;
-      return {};
-    }
-    deleteBuffer() {
-      count.buffers--;
-    }
-    getShaderParameter() {
-      return flags.compiles;
-    }
-    getProgramParameter() {
-      return true;
-    }
-    getShaderInfoLog() {
-      return "refusé";
-    }
-    getExtension() {
-      return { loseContext: () => count.lost++ };
-    }
-    texImage2D(...args: readonly unknown[]) {
-      // Six arguments : l'image d'une source (neuf : des points).
-      if (flags.throws && args.length === 6) throw new Error("envoi refusé");
-    }
+class CountedImage implements ICoreImage {
+  closes = 0;
+  readonly displayWidth = 640;
+  readonly displayHeight = 360;
+  close(): void {
+    this.closes++;
   }
-  const quiet = [
-    "shaderSource compileShader attachShader bindAttribLocation linkProgram",
-    "useProgram getUniformLocation uniform1i uniform1f uniform2f uniform4fv",
-    "bindBuffer bufferData enableVertexAttribArray vertexAttribPointer",
-    "blendFunc viewport bindTexture texParameteri activeTexture drawArrays deleteFramebuffer",
-  ].flatMap((l) => l.split(" "));
-  for (const name of quiet)
-    Object.defineProperty(Gl.prototype, name, { value: () => null });
-  class Canvas extends EventTarget {
-    readonly width = 1920;
-    readonly height = 1080;
-    readonly #gl = new Gl();
-    getContext() {
-      return this.#gl;
-    }
-  }
-  vi.stubGlobal("WebGL2RenderingContext", Gl);
-  vi.stubGlobal("OffscreenCanvas", Canvas);
-  return { count, flags, canvas: () => as<OffscreenCanvas>(new Canvas()) };
 }
 
-describe("mélangeur — ce que le rendu WebGL rend", () => {
-  afterEach(() => vi.unstubAllGlobals());
+/** Un cœur dont le rendu, l'écran PRÊT ou l'écouteur d'état échouent sur demande. */
+function failingCore() {
+  let now = 0;
+  let timer: (() => void) | null = null;
+  const fail = { upload: false, screen: false, state: false };
+  const draws: number[] = [];
+  const refuse = (on: boolean): void => {
+    if (on) throw new Error("refus");
+  };
+  const core = createMixerCore<CountedImage>({
+    renderer: {
+      width: 1920,
+      height: 1080,
+      shown: true,
+      upload: () => refuse(fail.upload),
+      forget: () => undefined,
+      define: () => null,
+      draw: () => draws.push(now),
+    },
+    now: () => now,
+    later(fn) {
+      timer = fn;
+      return 1;
+    },
+    cancel() {
+      timer = null;
+    },
+    output: () => undefined,
+    state: () => refuse(fail.state),
+    take: () => undefined,
+    fault: () => undefined,
+  });
+  return {
+    core,
+    fail,
+    draws,
+    armed: () => timer !== null,
+    screen: () =>
+      core.preview({
+        upload: () => refuse(fail.screen),
+        show: () => undefined,
+        forget: () => undefined,
+      }),
+    /** Joue le minuteur posé, `ms` plus tard. */
+    beat(ms = 40) {
+      now += ms;
+      const fn = timer;
+      timer = null;
+      fn?.();
+    },
+  };
+}
 
-  it("détruit : tout est supprimé, et le contexte rendu sans attendre le ramasse-miettes", () => {
-    const b = countedGl();
-    const r = createRenderer(b.canvas());
-    r?.upload("a", as<VideoFrame>({}), 640, 360);
-    r?.destroy();
-    expect(b.count).toEqual({
-      shaders: 0,
-      programs: 0,
-      textures: 0,
-      buffers: 0,
-      lost: 1,
-    });
+describe("mélangeur — un envoi au GPU refusé", () => {
+  it("à l'antenne : l'image est fermée une fois, la suivante est dessinée", () => {
+    const b = failingCore();
+    b.core.add("a");
+    b.beat();
+    b.beat();
+    b.fail.upload = true;
+    const refused = new CountedImage();
+    expect(() => b.core.frame("a", refused, 80)).toThrow("refus");
+    expect(refused.closes).toBe(1);
+    b.fail.upload = false;
+    b.beat();
+    const before = b.draws.length;
+    b.beat();
+    const next = new CountedImage();
+    b.core.frame("a", next, 160);
+    expect(b.draws.length).toBeGreaterThan(before);
+    expect(next.closes).toBe(1);
+    expect(refused.closes).toBe(1);
   });
 
-  it("un canvas de la page garde son contexte : rebranché, il sert encore", () => {
-    const b = countedGl();
-    const canvas = Object.assign(b.canvas(), { style: {} });
-    createRenderer(canvas)?.destroy();
-    expect(b.count.lost).toBe(0);
+  it("hors de l'antenne, et vers l'écran PRÊT : fermée une fois", () => {
+    const b = failingCore();
+    b.core.add("a");
+    b.core.add("b");
+    b.fail.upload = true;
+    const warm = new CountedImage();
+    expect(() => b.core.frame("b", warm, 0)).toThrow("refus");
+    expect(warm.closes).toBe(1);
+    b.fail.upload = false;
+    b.screen();
+    b.fail.screen = true;
+    const shown = new CountedImage();
+    expect(() => b.core.frame("b", shown, 0)).toThrow("refus");
+    expect(shown.closes).toBe(1);
+  });
+
+  it("pendant un tic : le minuteur est reposé, la transition va au bout", () => {
+    const b = failingCore();
+    b.core.add("a");
+    b.core.add("b");
+    b.beat();
+    b.core.gesture({ g: "auto" });
+    const entering = new CountedImage();
+    b.core.frame("b", entering, 40);
+    b.fail.upload = true;
+    expect(() => b.beat()).toThrow("refus");
+    expect(entering.closes).toBe(1);
+    b.fail.upload = false;
+    expect(b.armed()).toBe(true);
+    for (let i = 0; i < 30; i++) b.beat();
+    expect(b.core.state.program).toBe("b");
+  });
+
+  it("une image gardée d'avance, refusée à son instant : le minuteur est reposé", () => {
+    const b = failingCore();
+    b.core.add("a");
+    b.beat();
+    b.beat();
+    const ahead = new CountedImage();
+    b.core.frame("a", ahead, 90, Number.NaN);
+    b.fail.upload = true;
+    expect(() => b.beat(12)).toThrow("refus");
+    expect(ahead.closes).toBe(1);
+    expect(b.armed()).toBe(true);
+  });
+
+  it("le tic battu par une image échoue : cette image est fermée", () => {
+    const b = failingCore();
+    b.core.add("a");
+    b.core.add("b");
+    b.beat();
+    b.core.gesture({ g: "cut" });
+    b.core.frame("b", new CountedImage(), 40);
+    b.core.gesture({ g: "ftb" });
+    b.core.frame("b", new CountedImage(), 40);
+    b.fail.upload = true;
+    const late = new CountedImage();
+    expect(() => b.core.frame("b", late, 200, undefined, 200)).toThrow("refus");
+    expect(late.closes).toBe(1);
+    expect(b.armed()).toBe(true);
+  });
+
+  it("l'écouteur de l'état échoue pendant un tic (sur place, celui de la page) : le minuteur est reposé", () => {
+    const b = failingCore();
+    b.core.add("a");
+    b.core.add("b");
+    b.beat();
+    b.core.gesture({ g: "duration", s: 0.04 });
+    b.core.gesture({ g: "auto" });
+    b.fail.state = true;
+    expect(() => b.beat(80)).toThrow("refus");
+    b.fail.state = false;
+    expect(b.armed()).toBe(true);
   });
 });
