@@ -145,7 +145,8 @@ export interface IEncoderIo {
   fail(error: Error): void;
   /**
    * Dit au processeur de son de rendre son paquet entamé puis de se taire :
-   * APRÈS que le cœur a fixé la fin (ce qui la suit n'est pas pris).
+   * APRÈS que le cœur a fixé la fin (ce qui la suit n'est pas pris), ou
+   * quand la prise échoue.
    */
   endAudio(): void;
 }
@@ -333,6 +334,9 @@ export function createEncoderCore(
     failed = error;
     teardown();
     ended();
+    // Avant l'annonce : la page ferme alors le port du processeur, qui
+    // tournerait (et posterait ses paquets) jusqu'à la fin du contexte.
+    io.endAudio();
     io.fail(error);
   };
 

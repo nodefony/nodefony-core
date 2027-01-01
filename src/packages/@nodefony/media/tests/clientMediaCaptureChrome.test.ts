@@ -1595,6 +1595,63 @@ describe.skipIf(!runnable)(
       }
     });
 
+    it("une prise qui ÉCHOUE (cible pleine), sur place et dans le Worker : son processeur s'arrête — il tournait, et postait ses paquets, jusqu'à la fin du contexte", async () => {
+      const r = await run<{ state: string; during: number; after: number }[]>(`
+        ${PRELUDE}
+        // Chaque appel de \`process\` du processeur de prise, compté dans le fil du son.
+        const counting = async (c) => {
+          const text = \`
+            const real = registerProcessor;
+            let calls = 0;
+            globalThis.registerProcessor = (name, P) =>
+              real(name, class extends P { process(i, o, p) { calls++; return super.process(i, o, p); } });
+            real("bench-calls", class extends AudioWorkletProcessor {
+              constructor() { super(); this.port.onmessage = () => this.port.postMessage(calls); }
+              process() { return true; }
+            });\`;
+          const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+          await c.audioWorklet.addModule(url);
+          URL.revokeObjectURL(url);
+          const probe = new AudioWorkletNode(c, "bench-calls");
+          return () => new Promise((ok) => {
+            probe.port.onmessage = (e) => ok(e.data);
+            probe.port.postMessage("calls");
+          });
+        };
+        const out = [];
+        for (const worker of [false, true]) {
+          const c = new AudioContext({ sampleRate: 48000 });
+          await c.resume();
+          const calls = await counting(c);
+          const tone = c.createOscillator();
+          tone.start();
+          for (let i = 0; i < 3; i++) {
+            const capture = Capture.createMp4Capture({
+              sink: Capture.memorySink({ maxBytes: 2000 }),
+              audio: { node: tone, context: c },
+              worker,
+            });
+            await capture.start();
+            await until(() => capture.state === "error", ${WAIT_MS}, "échec de la prise");
+            if (i < 2) continue;
+            await sleep(300);
+            const before = await calls();
+            await sleep(1000);
+            out.push({ state: capture.state, during: before, after: (await calls()) - before });
+          }
+          await c.close();
+        }
+        return out;
+      `);
+      measures.push(
+        `3 prises tombées : ${r.map((x) => x.after).join(" puis ")} appels du processeur dans la seconde d'après (sur place, Worker)`,
+      );
+      for (const x of r) {
+        expect(x.during).toBeGreaterThan(0);
+        expect(x.after).toBe(0);
+      }
+    });
+
     it("un `OffscreenCanvas` ; une source non « origin-clean » : `CaptureError` `origin`", async () => {
       const r = await run<{
         offscreen: { frames: number; b64: string };
