@@ -9,6 +9,8 @@
  * Aucune horloge réelle : les événements de l'enregistreur factice sont
  * livrés à la main, dans l'ordre où un navigateur les livre.
  */
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLevelTap, silentStereo } from "../src/web/engine/taps/LevelTap";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
@@ -1265,6 +1267,29 @@ describe("PeakBank — les vumètres d'une console sur un processeur", () => {
       expect(Array.from(out)).toEqual([0, 0]);
     },
   );
+
+  it("banque oubliée sans un point : son nœud est rendu ; avec un point, il reste", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const made = useWorklets();
+    await createPeakBank(new FakeContext().ctx);
+    const used = new FakeNode();
+    const reader = (await createPeakBank(new FakeContext().ctx)).attach(
+      used.node,
+    );
+    await vi.waitFor(() => {
+      gc();
+      expect(made[0]?.port.closed).toBe(true);
+    }, 10_000);
+    expect(made[0]?.port.posted).toEqual(["stop"]);
+    for (let i = 0; i < 5; i++) {
+      gc();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(made[1]?.port.closed).toBe(false);
+    reader.remove();
+    expect(made[1]?.port.closed).toBe(true);
+  }, 20_000);
 
   it("tout retiré : le dernier nœud est fermé ; un nouveau point en rouvre un", async () => {
     const { made, peaks } = await bank();

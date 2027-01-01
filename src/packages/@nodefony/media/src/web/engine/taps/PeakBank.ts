@@ -74,6 +74,17 @@ export function createPeakBank(
   return openPeakBank(ctx, every);
 }
 
+/**
+ * Une banque que plus personne ne tient : ses nœuds SANS point sont rendus. Le
+ * premier s'ouvre avant tout `attach` ; jamais employé, rien d'autre ne
+ * l'arrêterait avant la fin du contexte.
+ */
+const forgotten = /* @__PURE__ */ new FinalizationRegistry<() => void>(
+  (closeIdle) => {
+    closeIdle();
+  },
+);
+
 /** {@link createPeakBank}, pour la boucle qui la fait taire page cachée. */
 export async function openPeakBank(
   ctx: BaseAudioContext,
@@ -161,7 +172,8 @@ export async function openPeakBank(
   // et garde les analyseurs, au lieu d'un vumètre cassé au premier `attach`.
   open();
 
-  return {
+  // Jamais citée par une fonction d'ici : elles la retiendraient.
+  const bank: IMutablePeakBank = {
     get size() {
       return size;
     },
@@ -210,4 +222,9 @@ export async function openPeakBank(
       };
     },
   };
+  forgotten.register(bank, () => {
+    for (const block of blocks.filter((b) => b.free.length === BANK_INPUTS))
+      close(block);
+  });
+  return bank;
 }
