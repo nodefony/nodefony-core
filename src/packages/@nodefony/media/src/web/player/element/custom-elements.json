@@ -1,0 +1,422 @@
+{
+  "schemaVersion": "2.1.0",
+  "readme": "ADR 0035-media-lecteur-generique.md, D2 — <nodefony-player>, le Web Component du moteur de lecture @nodefony/media/web/player.",
+  "modules": [
+    {
+      "kind": "javascript-module",
+      "path": "web/player/element/index.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "customElement": true,
+          "name": "NodefonyPlayerElement",
+          "tagName": "nodefony-player",
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "description": "Lecteur de streaming (HLS en direct et en VOD, flux diffusés) au contrat HTMLVideoElement. Déclaré par defineNodefonyPlayer(tag?), jamais à l'import. Sans commandes (attribut controls ou slot), c'est une surface : ni focus, ni clavier, ni clic.",
+          "attributes": [
+            {
+              "name": "src",
+              "fieldName": "src",
+              "type": {
+                "text": "string"
+              },
+              "description": "URL du manifeste HLS ou du fichier (MP4)."
+            },
+            {
+              "name": "type",
+              "fieldName": "type",
+              "type": {
+                "text": "string"
+              },
+              "description": "Type MIME de la source, comme `<source type>` : `application/vnd.apple.mpegurl` → HLS ; `video/mp4`, `audio/mp4` → fichier (moteur `file`). Absent : un chemin en `.m3u8` ou `.m3u` est du HLS (RFC 8216 §4), tout autre un fichier."
+            },
+            {
+              "name": "live",
+              "fieldName": "live",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Direct (sinon VOD)."
+            },
+            {
+              "name": "entry",
+              "fieldName": "entry",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Le serveur répare le segment d'arrivée (entry=1&at=<ms>) : un déplacement repart d'un lecteur neuf."
+            },
+            {
+              "name": "paff",
+              "fieldName": "paff",
+              "type": {
+                "text": "'native' | 'merged' | 'software' | 'none' | ''"
+              },
+              "description": "Capacité PAFF déclarée au serveur (probePaff)."
+            },
+            {
+              "name": "autoplay",
+              "fieldName": "autoplay",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Lancer la lecture au chargement."
+            },
+            {
+              "name": "muted",
+              "fieldName": "muted",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Son coupé au départ."
+            },
+            {
+              "name": "controls",
+              "fieldName": "controls",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Montrer la barre de commandes de secours."
+            },
+            {
+              "name": "audio-lang",
+              "fieldName": "audioLang",
+              "type": {
+                "text": "string"
+              },
+              "description": "Langue son préférée (fr, qaa, qad…), prise dès le départ."
+            },
+            {
+              "name": "keep-frame",
+              "fieldName": "keepFrame",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Garder la dernière image quand la vidéo se vide (zap, reprise, déplacement réparé), jusqu'à l'image suivante ; noir en erreur définitive. Sans lui : noir, comme une <video>."
+            },
+            {
+              "name": "no-rotate",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Tourner le téléphone ne met pas la vidéo en plein écran."
+            },
+            {
+              "name": "no-idle",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Les commandes ne s'effacent plus d'elles-mêmes : l'application décide quand les montrer."
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "options",
+              "type": {
+                "text": "INodefonyPlayerOptions"
+              },
+              "description": "Réglages du moteur (retries, firstFrameMs, stallMs, hlsConfig, attach, loadHls) ; les changer relance la lecture."
+            },
+            {
+              "kind": "field",
+              "name": "labels",
+              "type": {
+                "text": "Partial<INodefonyPlayerLabels>"
+              },
+              "description": "Libellés posés par-dessus ceux de la langue de la page (lang) : français et anglais fournis, NODEFONY_PLAYER_LANGUAGES pour en ajouter."
+            },
+            {
+              "kind": "field",
+              "name": "canvasRenderer",
+              "type": {
+                "text": "NodefonyCanvasRenderer | null"
+              },
+              "description": "Ce qui dessine dans le canvas (le désentrelaceur) ; le canvas n'est montré que s'il rend une poignée."
+            },
+            {
+              "kind": "field",
+              "name": "player",
+              "type": {
+                "text": "IPlayer | null"
+              },
+              "readonly": true,
+              "description": "Le moteur en service."
+            },
+            {
+              "kind": "field",
+              "name": "state",
+              "type": {
+                "text": "IPlayerState | null"
+              },
+              "readonly": true,
+              "description": "L'état du moteur."
+            },
+            {
+              "kind": "field",
+              "name": "video",
+              "type": {
+                "text": "HTMLVideoElement"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "canvas",
+              "type": {
+                "text": "HTMLCanvasElement"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "setAudioTrack",
+              "parameters": [
+                {
+                  "name": "idOrLang",
+                  "type": {
+                    "text": "string"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "setTextTrack",
+              "description": "Sous-titres montrés, par `id` ou par langue ; `null` : aucun.",
+              "parameters": [
+                {
+                  "name": "idOrLang",
+                  "type": {
+                    "text": "string | null"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "name": "textTracks",
+              "type": {
+                "text": "TextTrackList"
+              },
+              "readonly": true,
+              "description": "Les pistes de texte de la `<video>` : les sous-titres d'un fichier y sont posés."
+            },
+            {
+              "kind": "method",
+              "name": "seekToLive"
+            },
+            {
+              "kind": "method",
+              "name": "suspend",
+              "description": "En direct, pause longue : cesse de charger, la dernière image reste ; reload() reprend."
+            },
+            {
+              "kind": "method",
+              "name": "reload"
+            },
+            {
+              "kind": "field",
+              "name": "fullscreen",
+              "readonly": true,
+              "type": {
+                "text": "boolean"
+              },
+              "description": "L'élément remplit l'écran, par le navigateur ou par lui-même (attribut data-fill)."
+            },
+            {
+              "kind": "method",
+              "name": "toggleFullscreen",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "name": "fullscreenHost",
+              "type": {
+                "text": "INodefonyFullscreenHost | null"
+              },
+              "description": "Le cadre de l'application qui passe en plein écran à la place de l'élément ({ active, toggle }) : bouton, touche f et double toucher y mènent. À reposer quand active change."
+            }
+          ],
+          "events": [
+            {
+              "name": "statechange",
+              "type": {
+                "text": "CustomEvent<IPlayerState>"
+              },
+              "description": "L'état a changé (bubbles, composed)."
+            },
+            {
+              "name": "retry",
+              "type": {
+                "text": "CustomEvent<{ attempt: number; delayMs: number; cause: PlayerError }>"
+              },
+              "description": "Une relance est programmée (bubbles, composed)."
+            },
+            {
+              "name": "firstframe",
+              "type": {
+                "text": "CustomEvent<{ ms: number; timeline: IPlayerTimeline }>"
+              },
+              "description": "Première image d'un chargement et sa chronologie : manifeste, premier segment, tampon, image, en ms (bubbles, composed)."
+            },
+            {
+              "name": "error",
+              "type": {
+                "text": "CustomEvent<PlayerError>"
+              },
+              "description": "Erreur définitive, sans bulle comme celle d'une <video> ; detail.reason est le code stable."
+            }
+          ],
+          "slots": [
+            {
+              "name": "start",
+              "description": "Boutons de l'application dans la barre, après la lecture."
+            },
+            {
+              "name": "end",
+              "description": "Boutons de l'application dans la barre, avant l'image dans l'image et le plein écran."
+            },
+            {
+              "name": "overlay",
+              "description": "Ce que l'application pose entre l'image et la barre (titre, attente, panneau)."
+            },
+            {
+              "name": "controls",
+              "description": "Remplace la barre de commandes de secours par celle de l'application."
+            }
+          ],
+          "cssProperties": [
+            {
+              "name": "--nodefony-player-aspect",
+              "syntax": "<number>",
+              "description": "Format d'affichage du canvas (largeur / hauteur). Par défaut videoWidth / videoHeight ; à forcer (1.7778) quand le navigateur ignore les pixels non carrés."
+            }
+          ],
+          "cssParts": [
+            {
+              "name": "screen",
+              "description": "La surface de l'image."
+            },
+            {
+              "name": "video",
+              "description": "La <video>."
+            },
+            {
+              "name": "canvas",
+              "description": "Le canvas du désentrelaceur."
+            },
+            {
+              "name": "still",
+              "description": "La dernière image, gardée pendant que la vidéo se vide (keep-frame)."
+            },
+            {
+              "name": "spinner",
+              "description": "L'indicateur d'attente (après 300 ms)."
+            },
+            {
+              "name": "message",
+              "description": "Le message d'erreur."
+            },
+            {
+              "name": "retry",
+              "description": "Le bouton « Réessayer »."
+            },
+            {
+              "name": "controls",
+              "description": "La barre de commandes de secours."
+            },
+            {
+              "name": "play",
+              "description": "Lecture / pause."
+            },
+            {
+              "name": "seek",
+              "description": "La barre de position (VOD)."
+            },
+            {
+              "name": "time",
+              "description": "Position et durée (VOD)."
+            },
+            {
+              "name": "live",
+              "description": "Revenir au direct."
+            },
+            {
+              "name": "mute",
+              "description": "Couper / rétablir le son."
+            },
+            {
+              "name": "volume",
+              "description": "Volume (caché en petite largeur, et sur iOS qui le refuse)."
+            },
+            {
+              "name": "rate",
+              "description": "Vitesse de lecture (VOD, caché en petite largeur)."
+            },
+            {
+              "name": "text",
+              "description": "Sous-titres suivants, puis aucun (une piste ou plus)."
+            },
+            {
+              "name": "audio",
+              "description": "Langue suivante (deux pistes ou plus)."
+            },
+            {
+              "name": "pip",
+              "description": "Image dans l'image (où le navigateur l'a)."
+            },
+            {
+              "name": "fullscreen",
+              "description": "Plein écran."
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "defineNodefonyPlayer",
+          "parameters": [
+            {
+              "name": "tag",
+              "optional": true,
+              "type": {
+                "text": "string"
+              },
+              "default": "\"nodefony-player\""
+            }
+          ],
+          "return": {
+            "type": {
+              "text": "CustomElementConstructor"
+            }
+          },
+          "description": "Déclare l'élément sous ce nom (idempotent) et rend sa classe."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "nodefony-player",
+          "declaration": {
+            "name": "NodefonyPlayerElement",
+            "module": "web/player/element/index.js"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "defineNodefonyPlayer",
+          "declaration": {
+            "name": "defineNodefonyPlayer",
+            "module": "web/player/element/index.js"
+          }
+        }
+      ]
+    }
+  ]
+}

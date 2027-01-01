@@ -348,6 +348,187 @@ export const BENCH_DECOR: Record<string, IEnvDeclaration> = {
       "Le banc saute (skip, donc vert) : `npm test` ne fait jamais sonner le téléphone de l'abonné. La non-régression passe par le faux serveur Free du même module.",
     group: "banc SMS sur compte réel",
   },
+  NF_BINAURAL_BENCH: {
+    what: "Allume le banc du rendu binaural (`media/tests/clientMediaBinauralBench.test.ts`), qui lit les mesures de tête SADIE II.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent:
+      "Le banc est SAUTÉ, donc vert : le retard entre les deux oreilles n'a pas été remesuré.",
+    group: "média — banc binaural",
+  },
+  NF_BINAURAL_LISTEN: {
+    what: "Fait écrire au banc binaural des fichiers à écouter au casque (macOS, voix de synthèse du système).",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Aucun fichier d'écoute n'est écrit ; les mesures ne changent pas.",
+    group: "média — banc binaural",
+  },
+  NF_BINAURAL_WRITE: {
+    what: "Fait régénérer par le banc binaural les filtres publiés `src/web/spatial/ku100.ts`.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Le fichier publié n'est pas réécrit.",
+    group: "média — banc binaural",
+  },
+  NF_BS2127_BENCH: {
+    what: "Allume la mesure du coût du rendu ITU-R BS.2127 sous Node.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Le banc est SAUTÉ, donc vert : aucun coût n'a été mesuré.",
+    group: "média — banc du rendu BS.2127",
+  },
+  NF_BS2127_DUMP: {
+    what: "Fichier où le banc écrit les gains d'une grille de cas, pour les comparer plus tard.",
+    values: "chemin d'un fichier JSON",
+    absent: "Rien n'est écrit.",
+    group: "média — banc du rendu BS.2127",
+  },
+  NF_BS2127_COMPARE: {
+    what: "Grille de gains écrite auparavant, à laquelle le banc se compare.",
+    values: "chemin d'un fichier JSON écrit par `NF_BS2127_DUMP`",
+    absent:
+      "Aucune comparaison : un écart de calcul avec la version d'avant ne se voit pas.",
+    group: "média — banc du rendu BS.2127",
+  },
+  NF_CHROME: {
+    what: "Chemin du navigateur que lancent les bancs Chrome du module média.",
+    values: "chemin d'un exécutable",
+    absent:
+      "Chrome est cherché aux emplacements usuels ; introuvable, les bancs sont SAUTÉS, donc verts.",
+    group: "média — bancs dans Chrome",
+  },
+  NF_CHROME_AUDIO: {
+    what: "Laisse sortir le son de Chrome sur la machine, pour mesurer une latence réelle.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Chrome est muet ; l'outil `airplayLatency.ts` refuse de démarrer.",
+    group: "média — bancs dans Chrome",
+  },
+  NF_GPU_REPORT: {
+    what: "Affiche les écarts mesurés par le banc de désentrelacement sur la carte graphique.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent:
+      "Le banc juge de la même façon, sans afficher le détail des écarts.",
+    group: "média — bancs dans Chrome",
+  },
+  NF_KEEP_BENCH: {
+    what: "Garde les enregistrements produits par le banc de capture, pour les relire à la main.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Les enregistrements sont supprimés à la fin du banc.",
+    group: "média — bancs dans Chrome",
+  },
+  NF_REC_MP4: {
+    what: "Enregistrement MP4 réel que le banc des conteneurs relit, sans y écrire.",
+    values: "chemin d'un fichier MP4",
+    absent:
+      "Le banc cherche un enregistrement au chemin fixé dans `clientMediaContainerChrome.test.ts` ; s'il n'existe pas, la prise réelle n'est pas éprouvée.",
+    group: "média — bancs dans Chrome",
+  },
+  NF_STREAM_SAMPLE: {
+    what: "Adresse d'une vraie station de radio que le banc des sources doit faire entendre.",
+    values: "URL d'un flux audio",
+    absent:
+      "Le cas est SAUTÉ, donc vert : seules les stations simulées ont été écoutées.",
+    group: "média — bancs dans Chrome",
+  },
+  NF_DOC_REALTIME: {
+    what: "Exécute les exemples serveur de la documentation à vitesse réelle, avec les réglages affichés dans la page.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent:
+      "Les exemples s'exécutent en accéléré, avec des réglages raccourcis.",
+    group: "média — tests Node à la demande",
+  },
+  NF_MP4_BENCH: {
+    what: "Allume la mesure du MP4 : débit, ouverture d'un long fichier, coût d'un saut (demande ffmpeg).",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Le banc est SAUTÉ, donc vert : aucun débit n'a été mesuré.",
+    group: "média — tests Node à la demande",
+  },
+  NF_MP4_FIXTURES: {
+    what: "Refabrique les fichiers MP4 de test avec ffmpeg avant de jouer `clientMediaMp4.test.ts`.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Les fichiers versionnés sont utilisés tels quels.",
+    group: "média — tests Node à la demande",
+  },
+  NF_FOR: {
+    what: "Durée pendant laquelle `chromeDecodeErrors.mjs` guette les erreurs de décodage.",
+    values: "secondes — défaut 440",
+    absent: "L'outil guette 440 secondes.",
+    group: "média — outils lancés à la main",
+  },
+  NF_PAGE: {
+    what: "Page que `chromeDecodeErrors.mjs` ouvre pour guetter les erreurs de décodage.",
+    values: "URL",
+    absent: "L'outil refuse de démarrer et rappelle son usage.",
+    group: "média — outils lancés à la main",
+  },
+  NF_OUT: {
+    what: "Dossier où `chromeDecodeErrors.mjs` range les segments en cause.",
+    values: "chemin d'un dossier",
+    absent: "L'outil refuse de démarrer et rappelle son usage.",
+    group: "média — outils lancés à la main",
+  },
+  NF_HLS: {
+    what: "Autre version de hls.js à essayer avec `entryKeys.mjs`.",
+    values: "chemin du module hls.js",
+    absent: "La version installée avec le module est utilisée.",
+    group: "média — outils lancés à la main",
+  },
+  NF_MEDIA: {
+    what: "Autre copie des sources de la bibliothèque, pour comparer deux versions avec `entryKeys.mjs` ou `liveEntry.mjs`.",
+    values: "chemin d'un dossier de sources",
+    absent: "Les sources du module sont utilisées.",
+    group: "média — outils lancés à la main",
+  },
+  NF_IMAGES: {
+    what: "Fait décoder par ffmpeg, sans navigateur, chaque segment réparé par `entryKeys.mjs`, et compare les images.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "`entryKeys.mjs` passe par Chrome.",
+    group: "média — outils lancés à la main",
+  },
+  NF_TWICE: {
+    what: "Fait relire par ffmpeg, sans navigateur, l'image clé et la suivante, puis toute l'entrée (`entryKeys.mjs`).",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "`entryKeys.mjs` passe par Chrome.",
+    group: "média — outils lancés à la main",
+  },
+  NF_LANES: {
+    what: "Nombre de lectures que `entryKeys.mjs` mène ensemble.",
+    values: "entier — défaut 6",
+    absent: "Six lectures ensemble.",
+    group: "média — outils lancés à la main",
+  },
+  NF_LOG: {
+    what: "Affiche le journal interne des décodeurs de Chrome dans `entryKeys.mjs`.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Seul le verdict par image clé est affiché.",
+    group: "média — outils lancés à la main",
+  },
+  NF_NO_HW: {
+    what: "Coupe le décodage matériel de Chrome dans les outils de lecture, pour savoir si un refus vient de la puce.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Chrome choisit : décodage matériel quand il existe.",
+    group: "média — outils lancés à la main",
+  },
+  NF_ONLY: {
+    what: "Images clés à éprouver avec `entryKeys.mjs`, à l'exclusion des autres.",
+    values: "rangs séparés par des virgules",
+    absent: "Toutes les images clés sont éprouvées.",
+    group: "média — outils lancés à la main",
+  },
+  NF_RAW: {
+    what: "Joue les segments sans la réparation de la bibliothèque dans `entryKeys.mjs` : le témoin.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "Les segments sont réparés avant d'être joués.",
+    group: "média — outils lancés à la main",
+  },
+  NF_REPEAT: {
+    what: "Nombre d'essais par image clé dans `entryKeys.mjs`, pour un refus intermittent.",
+    values: "entier — défaut 1",
+    absent: "Un seul essai : un refus intermittent peut passer inaperçu.",
+    group: "média — outils lancés à la main",
+  },
+  NF_SEEKS: {
+    what: "Fait sauter `liveEntry.mjs` vers les images clés déjà chargées, au lieu d'ouvrir le direct.",
+    values: "`1` — toute autre valeur la laisse éteinte",
+    absent: "L'outil mesure des ouvertures, pas des sauts.",
+    group: "média — outils lancés à la main",
+  },
   NF_WS_RUPTURE_STEP: {
     what: "Pas d'augmentation des connexions entre deux paliers de la sonde de rupture.",
     values: "entier — défaut 1000",

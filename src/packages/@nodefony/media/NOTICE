@@ -1,0 +1,42 @@
+Lib média de Nodefony
+Copyright Christophe Camensuli et les contributeurs de Nodefony.
+Sous licence Apache 2.0.
+
+Cette lib contient des données dérivées d'une œuvre tierce :
+
+web/spatial/ku100.ts — le décodeur binaural de la tête Neumann KU 100 (ADR
+0034-media-contrat.md, D22). Il est CALCULÉ depuis les réponses (HRIR) du sujet
+D1 de :
+
+  SADIE II Database, version 2-2, 18 juin 2024.
+  AudioLab, University of York ; Gavin Kearney.
+  Mesures : Cal Armstrong, Lewis Thresh, Gavin Kearney.
+  https://doi.org/10.5281/zenodo.12092466
+  Licence : Apache License 2.0
+  https://www.apache.org/licenses/LICENSE-2.0
+
+  Article associé : Cal Armstrong, Lewis Thresh, Damian Murphy, Gavin Kearney,
+  « A Perceptual Evaluation of Individual and Non-Individual HRTFs: A Case
+  Study of the SADIE II Database », Applied Sciences 8(11), 2029, 2018.
+  https://doi.org/10.3390/app8112029
+
+Aucune HRIR n'est redistribuée. Les modifications (Apache 2.0, § 4 b) sont
+décrites en tête de web/spatial/ku100.ts.
+
+La tête artificielle KU 100 est un produit de Georg Neumann GmbH, Berlin :
+https://www.neumann.com/en/products/microphones/ku-100/
+« Neumann » et « KU 100 » appartiennent à leur propriétaire et ne servent ici
+qu'à nommer la tête mesurée. Cette lib n'est ni un produit de Neumann ni de
+l'University of York, et n'est approuvée par aucun des deux.
+
+Images de la documentation (docs/images/) :
+
+- les captures montrent la console construite avec cette lib, prises le
+  31 décembre 2026 ; l'image « Caméra 1 » est calculée ;
+- « Caméra 2 » : « Snow and sunset at Isolation Lake », Sergei Akulich,
+  Wikimedia Commons, CC0 1.0
+  https://commons.wikimedia.org/wiki/File:Snow_and_sunset_at_Isolation_Lake_(Unsplash).jpg
+- « Caméra 3 » : « Le Badaboum Paris concert stage », Shawndeney,
+  Wikimedia Commons, CC0 1.0
+  https://commons.wikimedia.org/wiki/File:Le_Badaboum_Paris_concert_stage.jpg
+- les schémas et les courbes sont calculés par scripts/figures/.

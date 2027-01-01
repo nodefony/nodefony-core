@@ -1,0 +1,203 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>
+  WebCodecs H.264 hardware encoder: I420 frames encoded after an RGB frame lose
+  their below-black codes
+</title>
+<style>
+  body {
+    font: 14px system-ui;
+    margin: 2em;
+  }
+  table {
+    border-collapse: collapse;
+  }
+  td,
+  th {
+    border: 1px solid #999;
+    padding: 4px 8px;
+    text-align: left;
+  }
+  .bad {
+    background: #fdd;
+  }
+  .ok {
+    background: #dfd;
+  }
+</style>
+<h1>I420 after RGB: below-black clipped by the hardware H.264 encoder</h1>
+<p>
+  Each run encodes, with one <code>VideoEncoder</code>, a sequence of segments
+  of 10 frames each: <b>I</b> = an I420 frame (BT.709, limited range) whose luma
+  holds three bars: Y 12 (below black), Y 20, Y 235 (white); <b>R</b> = an RGB
+  frame (grey) drawn on an <code>OffscreenCanvas</code> (<i>canvas</i>) or built
+  from a BGRX buffer (<i>buffer</i>). <b>|</b> = a new
+  <code>VideoEncoder</code>. The stream is decoded back with
+  <code>VideoDecoder</code> and the luma of the last frame of the last I segment
+  is read with <code>copyTo()</code>. Expected: <b>12 / 20 / 235</b>.
+</p>
+<button id="go">Run</button>
+<pre id="log"></pre>
+<table id="out"></table>
+<script type="module">
+  const W = 640,
+    H = 360,
+    N = 10;
+  const BARS = [12, 20, 235];
+  const yuv = new Uint8Array((W * H * 3) / 2).fill(128);
+  for (let y = 0; y < H; y++)
+    for (let b = 0; b < 3; b++)
+      yuv.fill(BARS[b], y * W + (b * W) / 3, y * W + ((b + 1) * W) / 3);
+  const canvas = new OffscreenCanvas(W, H);
+  const g = canvas.getContext("2d");
+  g.fillStyle = "rgb(40, 40, 40)";
+  g.fillRect(0, 0, W, H);
+  const bgrx = new Uint8Array(W * H * 4).fill(40);
+
+  const frame = (kind, rgb, ts) =>
+    kind === "I"
+      ? new VideoFrame(yuv, {
+          format: "I420",
+          codedWidth: W,
+          codedHeight: H,
+          timestamp: ts,
+          colorSpace: {
+            primaries: "bt709",
+            transfer: "bt709",
+            matrix: "bt709",
+            fullRange: false,
+          },
+        })
+      : rgb === "canvas"
+        ? new VideoFrame(canvas, { timestamp: ts })
+        : new VideoFrame(bgrx, {
+            format: "BGRX",
+            codedWidth: W,
+            codedHeight: H,
+            timestamp: ts,
+          });
+
+  async function encode(seq, accel, rgb) {
+    const chunks = [];
+    let i = 0;
+    for (const segment of seq.split("|")) {
+      const encoder = new VideoEncoder({
+        output: (chunk, meta) =>
+          chunks.push({ chunk, config: meta?.decoderConfig }),
+        error: (e) => {
+          throw e;
+        },
+      });
+      encoder.configure({
+        codec: "avc1.640028",
+        width: W,
+        height: H,
+        bitrate: 4_000_000,
+        framerate: 25,
+        hardwareAcceleration: accel,
+        avc: { format: "avc" },
+      });
+      let first = true;
+      for (const kind of segment)
+        for (let k = 0; k < N; k++, i++) {
+          const f = frame(kind, rgb, i * 40_000);
+          encoder.encode(f, { keyFrame: first });
+          first = false;
+          f.close();
+        }
+      await encoder.flush();
+      encoder.close();
+    }
+    return chunks;
+  }
+
+  async function decodeLastLuma(chunks) {
+    let last = null;
+    const decoder = new VideoDecoder({
+      output: (f) => {
+        last?.close();
+        last = f;
+      },
+      error: (e) => {
+        throw e;
+      },
+    });
+    const descriptions = new Set();
+    for (const { chunk, config } of chunks) {
+      if (config !== undefined) {
+        // A new decoder configuration (a new SPS/PPS): the decoder follows it.
+        descriptions.add(
+          Array.from(
+            new Uint8Array(config.description ?? new ArrayBuffer(0)),
+          ).join(","),
+        );
+        if (decoder.state === "configured") await decoder.flush();
+        decoder.configure(config);
+      }
+      decoder.decode(chunk);
+    }
+    await decoder.flush();
+    decoder.close();
+    const buf = new Uint8Array(last.allocationSize());
+    const layout = await last.copyTo(buf);
+    const y = (x) => buf[layout[0].offset + (H / 2) * layout[0].stride + x];
+    const lumas = BARS.map((_, b) => y(Math.round(((b + 0.5) * W) / 3)));
+    const range = last.colorSpace.fullRange;
+    last.close();
+    return { lumas, descriptions: descriptions.size, decodedFullRange: range };
+  }
+
+  const CASES = [
+    ["I", "prefer-hardware", "-"],
+    ["RI", "prefer-hardware", "canvas"],
+    ["IRI", "prefer-hardware", "canvas"],
+    ["RI", "prefer-hardware", "buffer"],
+    ["IRI", "prefer-hardware", "buffer"],
+    ["IR|I", "prefer-hardware", "canvas"],
+    ["I", "prefer-software", "-"],
+    ["RI", "prefer-software", "canvas"],
+    ["IRI", "prefer-software", "canvas"],
+    ["RI", "prefer-software", "buffer"],
+    ["IRI", "prefer-software", "buffer"],
+  ];
+
+  window.runAll = async () => {
+    const rows = [];
+    for (const [seq, accel, rgb] of CASES) {
+      const supported = (
+        await VideoEncoder.isConfigSupported({
+          codec: "avc1.640028",
+          width: W,
+          height: H,
+          hardwareAcceleration: accel,
+        })
+      ).supported;
+      if (!supported) {
+        rows.push({ seq, accel, rgb, result: "not supported" });
+        continue;
+      }
+      const r = await decodeLastLuma(await encode(seq, accel, rgb));
+      rows.push({
+        seq,
+        accel,
+        rgb,
+        ...r,
+        ok: r.lumas.every((v, i) => Math.abs(v - BARS[i]) <= 1),
+      });
+    }
+    return { userAgent: navigator.userAgent, rows };
+  };
+
+  document.getElementById("go").onclick = async () => {
+    const { userAgent, rows } = await window.runAll();
+    document.getElementById("log").textContent = userAgent;
+    const t = document.getElementById("out");
+    t.innerHTML =
+      "<tr><th>sequence</th><th>hardwareAcceleration</th><th>RGB frame</th><th>decoded Y (expected 12 / 20 / 235)</th><th>distinct decoderConfig.description</th><th>decoded colorSpace.fullRange</th></tr>";
+    for (const r of rows)
+      t.insertAdjacentHTML(
+        "beforeend",
+        `<tr class="${r.ok ? "ok" : "bad"}"><td>${r.seq}</td><td>${r.accel}</td><td>${r.rgb}</td><td>${r.lumas?.join(" / ") ?? r.result}</td><td>${r.descriptions ?? ""}</td><td>${r.decodedFullRange ?? ""}</td></tr>`,
+      );
+  };
+</script>

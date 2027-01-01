@@ -14,8 +14,8 @@
 | --- | ---: |
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
-| Décor de banc | 47 |
-| Runtime produit | 102 |
+| Décor de banc | 76 |
+| Runtime produit | 103 |
 
 ## Décor de banc
 
@@ -129,6 +129,60 @@ rien : elle change ce qui est EXÉCUTÉ.
 | --- | --- | --- | --- |
 | `NF_HARNESS_PROBE` | Sonde du test du harnais HTTP en processus (`framework/…/integration/httpHarness.test.ts`) : l'option `env` la pose avant le démarrage, `close()` doit la retirer. | `posée` — valeur fixée par le test lui-même | État NORMAL hors du test : il la retire avant de démarrer, et vérifie qu'elle a disparu après `close()`. Rien ne saute sans elle. |
 
+### média — banc binaural
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_BINAURAL_BENCH` | Allume le banc du rendu binaural (`media/tests/clientMediaBinauralBench.test.ts`), qui lit les mesures de tête SADIE II. | `1` — toute autre valeur la laisse éteinte | Le banc est SAUTÉ, donc vert : le retard entre les deux oreilles n'a pas été remesuré. |
+| `NF_BINAURAL_LISTEN` | Fait écrire au banc binaural des fichiers à écouter au casque (macOS, voix de synthèse du système). | `1` — toute autre valeur la laisse éteinte | Aucun fichier d'écoute n'est écrit ; les mesures ne changent pas. |
+| `NF_BINAURAL_WRITE` | Fait régénérer par le banc binaural les filtres publiés `src/web/spatial/ku100.ts`. | `1` — toute autre valeur la laisse éteinte | Le fichier publié n'est pas réécrit. |
+
+### média — banc du rendu BS.2127
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_BS2127_BENCH` | Allume la mesure du coût du rendu ITU-R BS.2127 sous Node. | `1` — toute autre valeur la laisse éteinte | Le banc est SAUTÉ, donc vert : aucun coût n'a été mesuré. |
+| `NF_BS2127_COMPARE` | Grille de gains écrite auparavant, à laquelle le banc se compare. | chemin d'un fichier JSON écrit par `NF_BS2127_DUMP` | Aucune comparaison : un écart de calcul avec la version d'avant ne se voit pas. |
+| `NF_BS2127_DUMP` | Fichier où le banc écrit les gains d'une grille de cas, pour les comparer plus tard. | chemin d'un fichier JSON | Rien n'est écrit. |
+
+### média — bancs dans Chrome
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_CHROME` | Chemin du navigateur que lancent les bancs Chrome du module média. | chemin d'un exécutable | Chrome est cherché aux emplacements usuels ; introuvable, les bancs sont SAUTÉS, donc verts. |
+| `NF_CHROME_AUDIO` | Laisse sortir le son de Chrome sur la machine, pour mesurer une latence réelle. | `1` — toute autre valeur la laisse éteinte | Chrome est muet ; l'outil `airplayLatency.ts` refuse de démarrer. |
+| `NF_GPU_REPORT` | Affiche les écarts mesurés par le banc de désentrelacement sur la carte graphique. | `1` — toute autre valeur la laisse éteinte | Le banc juge de la même façon, sans afficher le détail des écarts. |
+| `NF_KEEP_BENCH` | Garde les enregistrements produits par le banc de capture, pour les relire à la main. | `1` — toute autre valeur la laisse éteinte | Les enregistrements sont supprimés à la fin du banc. |
+| `NF_REC_MP4` | Enregistrement MP4 réel que le banc des conteneurs relit, sans y écrire. | chemin d'un fichier MP4 | Le banc cherche un enregistrement au chemin fixé dans `clientMediaContainerChrome.test.ts` ; s'il n'existe pas, la prise réelle n'est pas éprouvée. |
+| `NF_STREAM_SAMPLE` | Adresse d'une vraie station de radio que le banc des sources doit faire entendre. | URL d'un flux audio | Le cas est SAUTÉ, donc vert : seules les stations simulées ont été écoutées. |
+
+### média — outils lancés à la main
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_FOR` | Durée pendant laquelle `chromeDecodeErrors.mjs` guette les erreurs de décodage. | secondes — défaut 440 | L'outil guette 440 secondes. |
+| `NF_HLS` | Autre version de hls.js à essayer avec `entryKeys.mjs`. | chemin du module hls.js | La version installée avec le module est utilisée. |
+| `NF_IMAGES` | Fait décoder par ffmpeg, sans navigateur, chaque segment réparé par `entryKeys.mjs`, et compare les images. | `1` — toute autre valeur la laisse éteinte | `entryKeys.mjs` passe par Chrome. |
+| `NF_LANES` | Nombre de lectures que `entryKeys.mjs` mène ensemble. | entier — défaut 6 | Six lectures ensemble. |
+| `NF_LOG` | Affiche le journal interne des décodeurs de Chrome dans `entryKeys.mjs`. | `1` — toute autre valeur la laisse éteinte | Seul le verdict par image clé est affiché. |
+| `NF_MEDIA` | Autre copie des sources de la bibliothèque, pour comparer deux versions avec `entryKeys.mjs` ou `liveEntry.mjs`. | chemin d'un dossier de sources | Les sources du module sont utilisées. |
+| `NF_NO_HW` | Coupe le décodage matériel de Chrome dans les outils de lecture, pour savoir si un refus vient de la puce. | `1` — toute autre valeur la laisse éteinte | Chrome choisit : décodage matériel quand il existe. |
+| `NF_ONLY` | Images clés à éprouver avec `entryKeys.mjs`, à l'exclusion des autres. | rangs séparés par des virgules | Toutes les images clés sont éprouvées. |
+| `NF_OUT` | Dossier où `chromeDecodeErrors.mjs` range les segments en cause. | chemin d'un dossier | L'outil refuse de démarrer et rappelle son usage. |
+| `NF_PAGE` | Page que `chromeDecodeErrors.mjs` ouvre pour guetter les erreurs de décodage. | URL | L'outil refuse de démarrer et rappelle son usage. |
+| `NF_RAW` | Joue les segments sans la réparation de la bibliothèque dans `entryKeys.mjs` : le témoin. | `1` — toute autre valeur la laisse éteinte | Les segments sont réparés avant d'être joués. |
+| `NF_REPEAT` | Nombre d'essais par image clé dans `entryKeys.mjs`, pour un refus intermittent. | entier — défaut 1 | Un seul essai : un refus intermittent peut passer inaperçu. |
+| `NF_SEEKS` | Fait sauter `liveEntry.mjs` vers les images clés déjà chargées, au lieu d'ouvrir le direct. | `1` — toute autre valeur la laisse éteinte | L'outil mesure des ouvertures, pas des sauts. |
+| `NF_TWICE` | Fait relire par ffmpeg, sans navigateur, l'image clé et la suivante, puis toute l'entrée (`entryKeys.mjs`). | `1` — toute autre valeur la laisse éteinte | `entryKeys.mjs` passe par Chrome. |
+
+### média — tests Node à la demande
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_DOC_REALTIME` | Exécute les exemples serveur de la documentation à vitesse réelle, avec les réglages affichés dans la page. | `1` — toute autre valeur la laisse éteinte | Les exemples s'exécutent en accéléré, avec des réglages raccourcis. |
+| `NF_MP4_BENCH` | Allume la mesure du MP4 : débit, ouverture d'un long fichier, coût d'un saut (demande ffmpeg). | `1` — toute autre valeur la laisse éteinte | Le banc est SAUTÉ, donc vert : aucun débit n'a été mesuré. |
+| `NF_MP4_FIXTURES` | Refabrique les fichiers MP4 de test avec ffmpeg avant de jouer `clientMediaMp4.test.ts`. | `1` — toute autre valeur la laisse éteinte | Les fichiers versionnés sont utilisés tels quels. |
+
 ### notice des variables d'environnement
 
 | Variable | Rôle | Valeurs | Absente ⇒ |
@@ -191,7 +245,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (102)
+## Runtime produit (103)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -208,8 +262,8 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:325` |
 | `NF_BENCH_ROUTE` | `src/modules/test/index.ts:124` |
 | `NF_BIND_ALL` | `scripts/test/test-all.ts:872` |
-| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3309` |
-| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3321` |
+| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3310` |
+| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3322` |
 | `NF_BROWSER_ACTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:58` |
 | `NF_BROWSER_ACTION_PARAMS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:44` |
 | `NF_BROWSER_ACTIONS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:116` |
@@ -260,6 +314,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_DOCKERHUB_TOKEN` | `scripts/release/hub-description.mjs:277` |
 | `NF_DOCKERHUB_USER` | `scripts/release/hub-description.mjs:276` |
 | `NF_ENV` | `src/nodefony/src/bin/nodefony.ts:104` |
+| `NF_FFMPEG_PATH` | `src/packages/@nodefony/media/tests/repros/hls-nal-split.mjs:16` |
 | `NF_GATES_ALLOW` | `scripts/test/vitest/gates.ts:1054` |
 | `NF_GATES_EXPECT` | `scripts/test/vitest/gates.ts:1073` |
 | `NF_HUB_API` | `scripts/release/hub-description.mjs:60` |
