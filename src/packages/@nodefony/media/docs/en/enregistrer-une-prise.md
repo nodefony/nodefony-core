@@ -3,7 +3,7 @@ title: "Recording a take"
 description: "Record the sound and picture you mix into an MP4 file, in memory, on disk or on a server."
 lang: en
 translationOf: ../enregistrer-une-prise.md
-sourceHash: b5c86e0ef3f7
+sourceHash: e4de76ab0402
 module: "@nodefony/media"
 topic: media-enregistrer-prise
 audience: [developer]
