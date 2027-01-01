@@ -406,6 +406,13 @@ timestamp: t2 })`avec`t2 ≠ t1`(même d'1 µs), puis`VideoEncoder.encode()`→ 
 - **Safari envoie un canvas filmé (`captureStream`) au GPU en 11 à 14 ms** par image, contre 1 ms
   pour une vraie vidéo : quatre canvas en composition, à l'antenne et en PRÊT, saturent le Worker
   (prise à 5 images/s). Avec quatre vidéos, environ 19 images/s (Mac Intel, 2026-12-31).
+- **Safari envoie au GPU des plans à ZÉRO** pour une `VideoFrame` I420 ou NV12 faite d'octets :
+  `texImage2D` rend un vert sombre (0, 77, 0), sans erreur GL ; RGBA, et le détour par un canvas
+  2D, sont justes (Safari 27.2, mesuré le 2027-01-01 ; les images décodées ne sont pas touchées).
+  Le mélangeur l'essaie une fois par fil et détourne l'I420 (`web/mixer/gl.ts`). Une image NV12
+  faite d'octets à soi n'est pas détournée : la donner en I420 ou en RGBA.
+- **Firefox ne montre pas ce qu'un Worker dessine si l'on relit un point** (`readPixels`) du même
+  canvas transféré avant la fin du dessin (Firefox 162, 2027-01-01) : relire dans un contexte à part.
 - **Safari ignore `transfer` à la construction** (`new VideoFrame(buffer, { transfer })`) : il
   copie. Chrome prend le tampon.
 - **Safari relit le canvas** à `new VideoFrame(canvas)` : 9 à 13 ms par image à 1080p ; Chrome

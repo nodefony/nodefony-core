@@ -197,7 +197,8 @@ function workerContext(): IContextKeeper {
         let ext = null;
         OffscreenCanvas.prototype.getContext = function (...a) {
           const gl = real.apply(this, a);
-          ext ??= gl?.getExtension?.("WEBGL_lose_context") ?? null;
+          // Pas l'essai de 2 × 2 points du rendu (checkPlanes).
+          if (this.width > 2) ext ??= gl?.getExtension?.("WEBGL_lose_context") ?? null;
           return gl;
         };
         addEventListener("message", (e) => {
