@@ -45,7 +45,8 @@ export interface INodefonyRolldownOptions {
    * son runtime vient de `node_modules`, rien à bundler. Les packages du framework
    * gardent leur liste `external` explicite (auditée par `nodefony-check-externals`).
    * Dans ce mode, tout `@nodefony/*` est externe même s'il n'est pas déclaré :
-   * recopié, il dédoublerait les singletons du framework.
+   * recopié, il dédoublerait les singletons du framework. Un raccourci du champ
+   * `imports` (`#media/…`) dont la cible est un paquet externe l'est aussi.
    */
   externalDeps?: boolean;
   /** Entrées explicites — remplace le glob par défaut (`index.ts` + `nodefony/**∕*.ts`). */
@@ -84,6 +85,74 @@ interface IPackageManifest {
   name: string;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  imports?: Record<string, unknown>;
+}
+
+/** Les conditions que Node retient pour un `import`, hors options de lancement. */
+const NODE_CONDITIONS: ReadonlySet<string> = new Set([
+  "node-addons",
+  "node",
+  "import",
+  "module-sync",
+  "default",
+]);
+
+/** La cible que Node retient pour une valeur du champ `imports` ; `null` : aucune. */
+function importTarget(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value !== "object" || value === null) return null;
+  for (const [condition, nested] of Object.entries(value)) {
+    if (!Array.isArray(value) && !NODE_CONDITIONS.has(condition)) continue;
+    const target = importTarget(nested);
+    if (target !== null) return target;
+  }
+  return null;
+}
+
+/**
+ * Étend un matcher `external` aux raccourcis du champ `imports`
+ * (`"#media/*": "@nodefony/media/*"`) : celui qui vise un paquet externe reste un
+ * import, que Node résout au démarrage par le même champ. Sans cela le paquet
+ * visé est recopié dans `dist/node_modules` et l'application ne démarre plus
+ * (#1456). Un raccourci vers un fichier de l'application est bâti avec elle.
+ */
+function withImportAliases(
+  isExternal: (id: string) => boolean,
+  imports: Readonly<Record<string, unknown>> = {},
+): (id: string) => boolean {
+  const exact = new Map<string, string>();
+  const patterns: { prefix: string; suffix: string; target: string }[] = [];
+  for (const [alias, value] of Object.entries(imports)) {
+    const target = importTarget(value);
+    if (target === null) continue;
+    const star = alias.indexOf("*");
+    if (star < 0) exact.set(alias, target);
+    else
+      patterns.push({
+        prefix: alias.slice(0, star),
+        suffix: alias.slice(star + 1),
+        target,
+      });
+  }
+  // Node : le nom exact d'abord, puis le motif au plus long préfixe.
+  patterns.sort((a, b) => b.prefix.length - a.prefix.length);
+  return (id) => {
+    if (!id.startsWith("#")) return isExternal(id);
+    const target = exact.get(id);
+    if (target !== undefined) return isExternal(target);
+    const found = patterns.find(
+      (p) =>
+        id.length > p.prefix.length + p.suffix.length &&
+        id.startsWith(p.prefix) &&
+        id.endsWith(p.suffix),
+    );
+    if (found === undefined) return isExternal(id);
+    const middle = id.slice(
+      found.prefix.length,
+      id.length - found.suffix.length,
+    );
+    return isExternal(found.target.replaceAll("*", () => middle));
+  };
 }
 
 /** Les sous-chemins que `nodefony` publie (`nodefony/cli`…), lus dans son `exports`. */
@@ -199,9 +268,12 @@ export function defineNodefonyRolldownConfig(
     // registres d'entités…) sans aucune erreur ; externe, l'oubli se paie au pire
     // d'un `ERR_MODULE_NOT_FOUND` franc. Les paquets du dépôt (liste explicite)
     // ne sont pas concernés.
-    external: opts.externalDeps
-      ? (id: string): boolean => id.startsWith(FRAMEWORK_SCOPE) || matcher(id)
-      : matcher,
+    external: withImportAliases(
+      opts.externalDeps
+        ? (id: string): boolean => id.startsWith(FRAMEWORK_SCOPE) || matcher(id)
+        : matcher,
+      pkg.imports,
+    ),
     treeshake: nodefonyTreeshake,
     // Clé ABSENTE quand le rapport est coupé : `exactOptionalPropertyTypes`
     // refuse un `devtools: undefined`.

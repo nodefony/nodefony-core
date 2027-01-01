@@ -192,7 +192,8 @@ worker, et ne doit pas l'écrire en `ERROR`. Le gabarit du recenseur le fait ; u
 que des pages peut aussi se déclarer lui-même `servesTraffic`.
 
 Un module utile des deux côtés ne se déclare pas : `@nodefony/realtime` (le bus sert un worker
-qui publie) et `@nodefony/security` (chiffrement des secrets hors requête) restent chargés.
+qui publie), `@nodefony/security` (chiffrement des secrets hors requête) et `@nodefony/media` (une
+application injecte ses services dans les siens) restent chargés.
 
 ### D7. La liste des modules déclarés sort de la mesure
 

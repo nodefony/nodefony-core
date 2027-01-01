@@ -246,6 +246,92 @@ describe("nodefony/bundler — socle rolldown partagé (subpath publiable)", () 
       }
     });
 
+    it("build réel : un raccourci `imports` vers un paquet reste un import ; vers un fichier de l'application, il est bâti (#1456)", async () => {
+      const root = mkdtempSync(path.join(tmpdir(), "nf-bundler-alias-"));
+      const cwd = process.cwd();
+      try {
+        const pkgDir = path.join(root, "node_modules", "@nodefony", "fake");
+        mkdirSync(pkgDir, { recursive: true });
+        writeFileSync(
+          path.join(pkgDir, "package.json"),
+          JSON.stringify({
+            name: "@nodefony/fake",
+            type: "module",
+            exports: { "./server": "./server.js", "./one": "./one.js" },
+          }),
+        );
+        for (const name of ["server", "one"]) {
+          writeFileSync(
+            path.join(pkgDir, `${name}.js`),
+            `export const ${name} = "copied-${name}";\n`,
+          );
+        }
+        mkdirSync(path.join(root, "lib"));
+        writeFileSync(
+          path.join(root, "lib", "own.js"),
+          'export const own = "own-file";\n',
+        );
+        writeFileSync(
+          path.join(root, "package.json"),
+          JSON.stringify({
+            name: "alias-app",
+            type: "module",
+            imports: {
+              "#fake/*": "@nodefony/fake/*",
+              "#one": {
+                types: "./lib/own.js",
+                browser: "./lib/own.js",
+                default: "@nodefony/fake/one",
+              },
+              "#lib/*": "./lib/*.js",
+            },
+          }),
+        );
+        const entry = path.join(root, "index.js");
+        writeFileSync(
+          entry,
+          [
+            'export { server } from "#fake/server";',
+            'export { one } from "#one";',
+            'export { own } from "#lib/own";',
+            "",
+          ].join("\n"),
+        );
+        // La config lit le package.json du répertoire courant : celui de l'application.
+        process.chdir(root);
+        const {
+          input: _i,
+          output,
+          ...config
+        } = defineNodefonyRolldownConfig({
+          input: { index: entry },
+          externalDeps: true,
+        });
+        process.chdir(cwd);
+        const bundle = await rolldown({
+          ...config,
+          input: { index: entry },
+          cwd: root,
+        });
+        const out = await bundle.generate({
+          ...(output as OutputOptions),
+          preserveModulesRoot: root,
+        });
+        await bundle.close();
+        const code = out.output
+          .map((c) => ("code" in c ? c.code : ""))
+          .join("\n");
+        assert.notInclude(code, "copied-");
+        assert.include(code, '"#fake/server"');
+        assert.include(code, '"#one"');
+        assert.include(code, "own-file");
+        assert.notInclude(code, '"#lib/own"');
+      } finally {
+        process.chdir(cwd);
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     it("externalDeps par défaut OFF (liste explicite des packages du repo)", () => {
       const config = defineNodefonyRolldownConfig({
         input: { index: "./index.ts" },

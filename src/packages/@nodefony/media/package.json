@@ -191,8 +191,7 @@
   },
   "nodefony": {
     "configSchema": "./dist/nodefony/config/configSchema.js",
-    "stability": "experimental",
-    "servesTraffic": true
+    "stability": "experimental"
   },
   "dependencies": {
     "hls.js": "^1.7.4"
