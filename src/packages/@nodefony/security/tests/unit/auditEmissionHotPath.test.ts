@@ -498,11 +498,12 @@ describe("TokenService — émission audit", () => {
     );
     const { items: events, total } = await audit.listPage({ limit: 100 });
     assert.equal(total, 2);
-    // Récent → ancien : [0] = identifiants vides (actor null), [1] = ghost.
+    // Récent → ancien : [0] = identifiants vides (actor null), [1] = inconnu, jamais recopié.
     assert.equal(events[0]!.action, "login.failure");
     assert.equal(events[0]!.category, "auth");
     assert.equal(events[0]!.actor, null);
-    assert.equal(events[1]!.actor, "ghost");
+    assert.equal(events[1]!.actor, null);
+    assert.equal(events[1]!.metadata?.identityUnresolved, true);
   });
 
   it("audit désactivé → token.issued NON journalisé", async () => {

@@ -76,22 +76,22 @@ webhooks, console — se branche autour de lui.
 
 ## 📖 Lexique
 
-| Terme             | Sens                                                                                               |
-| ----------------- | -------------------------------------------------------------------------------------------------- |
-| Événement d'audit | Une ligne du journal : acteur + action + verdict + provenance (`IAuditEvent`).                     |
-| Acteur (_actor_)  | Le **libellé d'identité** de qui a agi (`token.getUserIdentifier()`), ou `null` si anonyme.        |
-| Issue (_outcome_) | Le verdict : `success`, `failure` (l'acteur a raté une preuve), `denied` (une politique a refusé). |
-| Catégorie         | Le sous-système concerné (`auth`, `authz`, `token`…) — union **fermée**.                           |
-| Action            | Le fait, conventionné `<sujet>.<verbe>` (`login.success`) — chaîne **ouverte**.                    |
-| Raison (_reason_) | Motif **machine** stable et filtrable (`invalid_credentials`, `throttled`), jamais une phrase.     |
-| Append-only       | On n'ajoute que des lignes ; rien n'est modifié ni supprimé, sauf la purge de rétention.           |
-| Rétention         | Durée pendant laquelle un événement reste consultable avant purge (`retentionDays`).               |
-| GC                | _Garbage collection_ : la purge périodique des événements hors rétention.                          |
-| Agrégation        | Un flot de refus d'une même source s'écrit en quelques lignes, puis une ligne de **synthèse**.     |
-| Curseur           | Jeton opaque « donne-moi la suite après celui-ci » — la façon de paginer un flux qui grandit.      |
-| Cold-path         | Chemin d'exception (échec, refus). Par opposition au **hot-path** : le chemin nominal, à coût nul. |
-| Fire-and-forget   | On lance l'écriture sans l'attendre : le flux métier ne dépend pas de son succès.                  |
-| Redaction         | Le fait de ne jamais laisser entrer un secret dans une trace.                                      |
+| Terme             | Sens                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Événement d'audit | Une ligne du journal : acteur + action + verdict + provenance (`IAuditEvent`).                                                                |
+| Acteur (_actor_)  | Le **libellé d'identité** de qui a agi (`token.getUserIdentifier()`), ou `null` si anonyme ou si l'identifiant saisi ne désigne aucun compte. |
+| Issue (_outcome_) | Le verdict : `success`, `failure` (l'acteur a raté une preuve), `denied` (une politique a refusé).                                            |
+| Catégorie         | Le sous-système concerné (`auth`, `authz`, `token`…) — union **fermée**.                                                                      |
+| Action            | Le fait, conventionné `<sujet>.<verbe>` (`login.success`) — chaîne **ouverte**.                                                               |
+| Raison (_reason_) | Motif **machine** stable et filtrable (`invalid_credentials`, `throttled`), jamais une phrase.                                                |
+| Append-only       | On n'ajoute que des lignes ; rien n'est modifié ni supprimé, sauf la purge de rétention.                                                      |
+| Rétention         | Durée pendant laquelle un événement reste consultable avant purge (`retentionDays`).                                                          |
+| GC                | _Garbage collection_ : la purge périodique des événements hors rétention.                                                                     |
+| Agrégation        | Un flot de refus d'une même source s'écrit en quelques lignes, puis une ligne de **synthèse**.                                                |
+| Curseur           | Jeton opaque « donne-moi la suite après celui-ci » — la façon de paginer un flux qui grandit.                                                 |
+| Cold-path         | Chemin d'exception (échec, refus). Par opposition au **hot-path** : le chemin nominal, à coût nul.                                            |
+| Fire-and-forget   | On lance l'écriture sans l'attendre : le flux métier ne dépend pas de son succès.                                                             |
+| Redaction         | Le fait de ne jamais laisser entrer un secret dans une trace.                                                                                 |
 
 ## Qu'est-ce qu'un journal d'audit — et quelle faille il ferme
 
@@ -458,7 +458,8 @@ Quatre sorties d'échec du firewall passent par le même helper `Firewall.#recor
 - `auth.denied` / `unauthenticated` — un jeton non promu hors `anonymous` (`firewall.ts#Firewall.handleSecurity`).
 
 Le parcours de login BFF émet en parallèle son propre vocabulaire depuis `AuthFlow` :
-`login.failure` sur identité inconnue (`authFlow.ts#AuthFlow.#loginPage`) ou mot de passe faux (`authFlow.ts#AuthFlow.login`),
+`login.failure` sur identité inconnue — sans recopier ce qui a été saisi (`auditedIdentity.ts#auditedIdentity`) — ou mot de
+passe faux (`authFlow.ts#AuthFlow.login`),
 `login.throttled` (`authFlow.ts#AuthFlow.login`), `login.mfa_required` quand un second facteur est réclamé
 (`authFlow.ts#AuthFlow.login`), et `login.success` après la preuve complète (`authFlow.ts#AuthFlow.login`,
 `authFlow.ts#AuthFlow.login`).
@@ -467,6 +468,11 @@ Le parcours de login BFF émet en parallèle son propre vocabulaire depuis `Auth
 
 Un seul événement, mais c'est le plus parlant : `access.denied`, émis par le jury de voters
 (`authorization.ts#Authorization.#auditDeny`). `resource` porte l'attribut refusé, `reason` le motif de la décision.
+
+L'administration des comptes écrit dans la même catégorie. Un changement de rôle est un `user.updated` dont
+`metadata.roles` donne les rôles d'avant et d'après (`{ from, to }`) : c'est la ligne à surveiller pour une
+élévation de privilège. L'IP et le `requestId` y sont complétés depuis la requête en cours
+(`auditService.ts#AuditService.record`).
 
 ### `token` — la vie et la mort des jetons longue durée
 
@@ -503,21 +509,21 @@ Un événement est un objet **sérialisable JSON** (`IAuditEvent.ts#IAuditEvent`
 brouillon `IAuditEventDraft` (`IAuditEvent.ts#IAuditEventDraft`) : `id` et `ts` sont posés par le service, ce qui
 garantit un seul appel d'horloge, centralisé hors des points d'émission.
 
-| Champ       | Type                       | Posé par | Rôle                                                                       |
-| ----------- | -------------------------- | -------- | -------------------------------------------------------------------------- |
-| `id`        | `string`                   | service  | unique dans le process ; sert aussi de composante de curseur               |
-| `ts`        | `number` (epoch ms)        | service  | horodatage (`auditService.ts#AuditService.record`)                         |
-| `category`  | `AuditCategory`            | émetteur | sous-système — union fermée                                                |
-| `action`    | `string`                   | émetteur | le fait, `<sujet>.<verbe>` — chaîne ouverte                                |
-| `outcome`   | `success\|failure\|denied` | émetteur | le verdict                                                                 |
-| `actor`     | `string \| null`           | émetteur | libellé d'identité, `null` si anonyme (`IAuditEvent.ts#IAuditEvent.actor`) |
-| `resource`  | `string \| null`           | émetteur | zone, route, canal, attribut — descripteur **léger**                       |
-| `reason`    | `string \| null`           | émetteur | motif **machine** filtrable, pas un message traduit                        |
-| `ip`        | `string \| null`           | contexte | provenance réseau                                                          |
-| `userAgent` | `string \| null`           | contexte | provenance client                                                          |
-| `requestId` | `string \| null`           | contexte | corrélation log ↔ audit ↔ trace                                            |
-| `flags`     | `IAuditEventFlags`         | contexte | **présence** de matériel sensible, jamais la valeur                        |
-| `metadata`  | `Record<string, unknown>`  | émetteur | extras applicatifs libres ; `aggregated` sur une ligne de synthèse         |
+| Champ       | Type                       | Posé par | Rôle                                                                                         |
+| ----------- | -------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `id`        | `string`                   | service  | unique dans le process ; sert aussi de composante de curseur                                 |
+| `ts`        | `number` (epoch ms)        | service  | horodatage (`auditService.ts#AuditService.record`)                                           |
+| `category`  | `AuditCategory`            | émetteur | sous-système — union fermée                                                                  |
+| `action`    | `string`                   | émetteur | le fait, `<sujet>.<verbe>` — chaîne ouverte                                                  |
+| `outcome`   | `success\|failure\|denied` | émetteur | le verdict                                                                                   |
+| `actor`     | `string \| null`           | émetteur | libellé d'identité, `null` si anonyme ou compte inconnu (`IAuditEvent.ts#IAuditEvent.actor`) |
+| `resource`  | `string \| null`           | émetteur | zone, route, canal, attribut — descripteur **léger**                                         |
+| `reason`    | `string \| null`           | émetteur | motif **machine** filtrable, pas un message traduit                                          |
+| `ip`        | `string \| null`           | contexte | provenance réseau                                                                            |
+| `userAgent` | `string \| null`           | contexte | provenance client                                                                            |
+| `requestId` | `string \| null`           | contexte | corrélation log ↔ audit ↔ trace                                                              |
+| `flags`     | `IAuditEventFlags`         | contexte | **présence** de matériel sensible, jamais la valeur                                          |
+| `metadata`  | `Record<string, unknown>`  | émetteur | extras applicatifs libres ; `aggregated` sur une ligne de synthèse                           |
 
 Les quatre derniers champs de provenance sont remplis d'un coup par `readAuditContext()`
 (`readAuditContext.ts#readAuditContext`), qui lit un contexte HTTP ou WS de façon défensive — tous les champs sont
@@ -718,6 +724,11 @@ Ce que le code garantit, concrètement :
 - **Le typage rend le secret difficile à faire entrer.** `actor` est documenté comme un _libellé
   d'identité_ (`IAuditEvent.ts#IAuditEvent.actor`) et `resource` comme un _descripteur léger_ — « jamais le corps ni
   les en-têtes de la requête » (`IAuditEvent.ts#IAuditEvent.resource`).
+- **Un identifiant saisi n'est recopié que s'il désigne un compte.** Un mot de passe tapé par erreur dans
+  le champ identifiant finirait sinon en clair dans la base, la console en direct et les webhooks. Un
+  échec sur un compte inconnu porte donc `actor: null` et `metadata.identityUnresolved: true`
+  (`auditedIdentity.ts#auditedIdentity`) ; l'IP et le `requestId` restent pour l'enquête. Un annuaire en
+  panne donne le même résultat. Prouvé par `auditNoSecret.test.ts`.
 - **La présence remplace la valeur.** `IAuditEventFlags` (`IAuditEvent.ts#IAuditEventFlags`) ne porte que deux
   booléens : un en-tête `Authorization` était-il là, un cookie était-il là. `readAuditContext()`
   les calcule par un simple `Boolean(headers[…])` (`readAuditContext.ts#readAuditContext`) — la valeur n'est jamais

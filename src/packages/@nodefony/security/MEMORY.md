@@ -385,6 +385,9 @@ apiKeys.enabled` (keystore JWT seulement si jwt) ; `isEnabled()`=capacité JWT (
   `Firewall.handleSecurity` auth.failure/throttled/denied (helper `#recordAuth`, 4 sorties d'échec seulement) ;
   verrou WS `frame.denied` (`buildFrameAuthorizer({onDeny})` tiré sur refus only → 0 alloc hot-path ; câblé
   `#wireRealtime`) ; `TokenService` token.issued/reuse_detected + login.failure/throttled (grant) ;
+  🔴 identifiant SAISI jamais recopié dans `actor` sans passer par `auditedIdentity()` (compte existant → nommé,
+  sinon `null` + `metadata.identityUnresolved` : ce peut être un mot de passe tapé au mauvais champ) ; provenance
+  (IP, requestId) absente du brouillon → complétée par `auditService.record` depuis l'ALS ;
   `ApiKeyService` apikey.created/revoked. **Pagination native jetons (standard core `IPage`/`IPageQuery`)** :
   `ITokenStore.listPage(ITokenListQuery{subjectId,kind,revoked})` + `countTokens` — filtres PORTABLES → helper
   `paginate()` orm-core côté SQL/Mongo (offset+total, tri createdAt DESC), curseur SCAN côté Redis (`nextCursor`,

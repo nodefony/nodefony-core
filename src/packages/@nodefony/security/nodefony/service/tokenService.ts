@@ -41,6 +41,7 @@ import {
   listTokenStores,
 } from "../src/token/tokenStoreRegistry";
 import { recordAudit } from "../src/audit/recordAudit";
+import { auditedIdentity } from "../src/audit/auditedIdentity";
 import {
   ACCOUNT_ID_CLAIM,
   ACCOUNT_ID_KEY,
@@ -449,11 +450,9 @@ class TokenService extends Service {
         this.#transport?.assert(context, "token");
       } catch (error) {
         if (error instanceof InsecureTransportError) {
-          this.#auditGrant(
+          await this.#auditGrant(
             "login.failure",
-            typeof identifier === "string" && identifier.length > 0
-              ? identifier
-              : null,
+            typeof identifier === "string" ? identifier : null,
             "insecure_transport",
             readAuditContext(context),
           );
@@ -470,11 +469,9 @@ class TokenService extends Service {
       // Échec d'authentification du grant API (≠ login BFF) — audité comme une
       // tentative (OWASP A09). Pas de `context` ici → ni IP ni requestId. Un
       // identifiant vide/non-string → acteur `null` (rien d'identifiable).
-      this.#auditGrant(
+      await this.#auditGrant(
         "login.failure",
-        typeof identifier === "string" && identifier.length > 0
-          ? identifier
-          : null,
+        typeof identifier === "string" ? identifier : null,
         "invalid_credentials",
       );
       throw new AuthenticationError("Invalid credentials");
@@ -483,14 +480,18 @@ class TokenService extends Service {
     if (throttler !== null) {
       const retryAfterS = throttler.check(identifier);
       if (retryAfterS > 0) {
-        this.#auditGrant("login.throttled", identifier, "throttled");
+        await this.#auditGrant("login.throttled", identifier, "throttled");
         throw new ThrottledError(retryAfterS);
       }
     }
     const user = await this.#resolveUsers().authenticate(identifier, password);
     if (user === null) {
       throttler?.recordFailure(identifier);
-      this.#auditGrant("login.failure", identifier, "invalid_credentials");
+      await this.#auditGrant(
+        "login.failure",
+        identifier,
+        "invalid_credentials",
+      );
       throw new AuthenticationError("Invalid credentials");
     }
     throttler?.recordSuccess(identifier);
@@ -500,17 +501,22 @@ class TokenService extends Service {
   // Journalise une tentative de grant par mot de passe (cold-path : endpoint
   // dédié). `category:"auth"` (échec d'authentification), distinct de
   // `token.issued` (succès, `category:"token"`). no-op si audit absent/désactivé.
-  #auditGrant(
+  // L'identifiant saisi n'est nommé que s'il désigne un compte (`auditedIdentity`).
+  async #auditGrant(
     action: "login.failure" | "login.throttled",
-    actor: string | null,
+    identifier: string | null,
     reason: string,
     info?: AuditContextInfo,
-  ): void {
+  ): Promise<void> {
     recordAudit(this.container, {
       category: "auth",
       action,
       outcome: "failure",
-      actor,
+      ...(await auditedIdentity(
+        this.container,
+        () => this.#resolveUsers(),
+        identifier,
+      )),
       reason,
       ...info,
     });
