@@ -100,6 +100,11 @@ export interface IProtectedResourceInput {
    * serveurs d'autorisation.
    */
   acceptsAccessKeys?: boolean | undefined;
+  /**
+   * Autres adresses de la MÊME ressource, dont la porte accepte aussi les
+   * jetons. Renseignement LOCAL, jamais publié.
+   */
+  additionalResources?: readonly string[] | undefined;
 }
 
 /**

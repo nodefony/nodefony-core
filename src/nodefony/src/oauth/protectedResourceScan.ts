@@ -105,6 +105,13 @@ function isProtectedResourceInput(
   ) {
     return false;
   }
+  if (
+    "additionalResources" in value &&
+    value.additionalResources !== undefined &&
+    !isStringList(value.additionalResources)
+  ) {
+    return false;
+  }
   return (
     !("scopesSupported" in value) ||
     value.scopesSupported === undefined ||
@@ -175,6 +182,12 @@ export function mergeProtectedResources(
       seen.resourceDocumentation = entry.resourceDocumentation;
     }
     if (entry.acceptsAccessKeys === true) seen.acceptsAccessKeys = true;
+    if (entry.additionalResources !== undefined) {
+      seen.additionalResources = union(
+        seen.additionalResources ?? [],
+        entry.additionalResources,
+      );
+    }
   }
   return merged;
 }

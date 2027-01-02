@@ -1262,6 +1262,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           resourceName: authz.resourceName,
           resourceDocumentation: authz.resourceDocumentation,
           acceptsAccessKeys: authz.apiKeys,
+          additionalResources: authz.additionalResources,
         },
       ];
     },

@@ -218,6 +218,20 @@ describe("porte MCP — clé d'API", () => {
     expect(gate().protectedResources()[0]?.acceptsAccessKeys).toBe(false);
   });
 
+  it("🔴 la porte publie ses adresses secondaires — ce que lit l'avertissement « en clair »", () => {
+    const subject = defineMcpGate({
+      tools: [],
+      authorization: {
+        authorizationServers: ["https://auth.example"],
+        resource: RESOURCE,
+        additionalResources: ["http://app.example/mcp"],
+      },
+    });
+    expect(subject.protectedResources()[0]?.additionalResources).toEqual([
+      "http://app.example/mcp",
+    ]);
+  });
+
   it("🔴 `apiKeys: true` sur une porte non protégée arrête le démarrage", () => {
     expect(() =>
       defineMcpGate({ tools: [], authorization: { apiKeys: true } }),

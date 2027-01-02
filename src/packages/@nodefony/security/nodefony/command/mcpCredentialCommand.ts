@@ -14,6 +14,7 @@ import {
   alreadyHasKey,
   canAsk,
   collectProtectedResources,
+  isCleartextResource,
   poseVariable,
   requestedAgents,
   stripTrailingSlashes,
@@ -546,6 +547,13 @@ export abstract class McpCredentialCommand extends Command {
   ): void {
     const { yellow, dim, bold, reset } = TONE;
     const defaultResource = this.defaultResource();
+    if (isCleartextResource(resource)) {
+      this.write(
+        `${yellow}⚠ ${resource} est en http, hors de ce poste.${reset}\n` +
+          `${dim}  À chaque appel de l'agent, ${this.wording.demonstrative} traverse le réseau en clair :\n` +
+          `  qui écoute peut s'en servir. Publie la porte en https (authorization.resource).${reset}\n\n`,
+      );
+    }
     if (targetsOtherGate(resource, defaultResource)) {
       // Ni `export NF_MCP_TOKEN=` ni `--write` : les proposer ici ferait coller
       // ce secret à la place de celui de l'outillage.

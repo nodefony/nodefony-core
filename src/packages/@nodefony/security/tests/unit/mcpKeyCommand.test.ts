@@ -519,6 +519,36 @@ describe("--write — jamais de secret dans un fichier du dépôt", () => {
   });
 });
 
+describe("porte en http hors du poste — le secret y voyage en clair", () => {
+  const EN_CLAIR = "http://monsite.fr/mcp";
+  const portes = [porte(EN_CLAIR, [], true)];
+
+  it.each([
+    ["clé", SecurityMcpKey],
+    ["jeton", SecurityMcpToken],
+  ])(
+    "🔴 %s : l'adresse est nommée ; en JSON, `cleartext` le dit",
+    async (_, Ctor) => {
+      terminal(false);
+      const options = { resource: EN_CLAIR, scope: "admin:read" };
+      await decor(Ctor, {}, portes).cmd.generate("admin", options);
+      expect(sortie).toContain(`${EN_CLAIR} est en http`);
+      sortie = "";
+      await decor(Ctor, {}, portes).cmd.generate("admin", {
+        ...options,
+        json: true,
+      });
+      expect(JSON.parse(sortie).cleartext).toBe(true);
+    },
+  );
+
+  it("se tait pour la porte locale", async () => {
+    terminal(false);
+    await decor(SecurityMcpKey).cmd.generate("admin", {});
+    expect(sortie).not.toContain("est en http");
+  });
+});
+
 describe("la commande complète rappelée en fin de dialogue", () => {
   it("protège ce que le shell interpréterait", () => {
     expect(

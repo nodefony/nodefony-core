@@ -3,6 +3,7 @@ import {
   ADMIN_SCOPE_WRITE,
   CliKernel,
   MCP_TOKEN_ENV,
+  isCleartextResource,
 } from "nodefony";
 import type { UserService } from "@nodefony/user";
 import type TokenService from "../service/tokenService";
@@ -323,7 +324,7 @@ class SecurityMcpToken extends McpCredentialCommand {
       const agents =
         targets === null ? [] : this.writeForAgents(token, targets, opts);
       this.write(
-        `${JSON.stringify({ access_token: token, resource, scopes: accordes, requested: scopes, expires_in: issued.expires_in, expires_at: expiresAt.toISOString(), agents }, null, 2)}\n`,
+        `${JSON.stringify({ access_token: token, resource, scopes: accordes, requested: scopes, expires_in: issued.expires_in, expires_at: expiresAt.toISOString(), cleartext: isCleartextResource(resource), agents }, null, 2)}\n`,
       );
       return this;
     }
