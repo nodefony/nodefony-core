@@ -71,7 +71,7 @@ devkit/
 - 🔴 **Une APPLICATION ajoute ses propres outils** : un module implémente
   `getMcpTools(): IMcpTool[]`, le controller les ramasse à chaque requête. Rien
   n'est enregistré au boot — pas de registre, pas d'ordre à respecter, coût nul
-  en production. `mcp.tools` ne filtre QUE les intégrés : un outil déclaré est
+  en production. `mcp.tools` ne filtre QUE les intégrés et les commandes : un outil déclaré est
   publié, sinon il serait accepté puis jeté sans un mot.
 - 🔴 **`/nodefony/mcp` échappe à la zone admin** (dont le pattern exige un
   segment `api`). C'est nécessaire — un client MCP ne sait pas présenter une

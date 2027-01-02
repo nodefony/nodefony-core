@@ -24,6 +24,7 @@ import {
   type IMcpToolDeps,
   type ISkippedCheckGroup,
 } from "../nodefony/mcp/tools";
+import { frameworkCommands } from "./helpers/frameworkCommands";
 import {
   type IMcpCaller,
   type IMcpTool,
@@ -96,9 +97,10 @@ function fakeBroker(): { list(): readonly IAdminApi[] } {
 
 /** Dépendances des outils intégrés. */
 function deps() {
+  const broker = fakeBroker();
   return {
-    broker: fakeBroker(),
-    getCard: () => ({ app: "banc" }),
+    broker,
+    commands: () => frameworkCommands({ broker }),
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   };
@@ -319,7 +321,7 @@ describe("MCP — le protocole", () => {
         method: "tools/call",
         params: { name: "nodefony_inspect", arguments: { subject: "modules" } },
       },
-      context(),
+      context(["inspect"]),
     );
     expect(reply.status).toBe(200);
     const { text, isError } = toolText(reply);
@@ -351,12 +353,13 @@ describe("MCP — le protocole", () => {
         method: "tools/call",
         params: { name: "nodefony_inspect", arguments: { subject: "licorne" } },
       },
-      context(),
+      context(["inspect"]),
     );
     expect(reply.status).toBe(200);
     const { text, isError } = toolText(reply);
     expect(isError).toBe(true);
-    expect(text).toMatch(/sujet inconnu/u);
+    // Le refus NOMME les sujets : c'est ce qui permet de se corriger seul.
+    expect(text).toMatch(/« licorne » inconnu — attendu : .*routes/u);
   });
 
   it("un sujet servi par un module ABSENT le dit, au lieu de planter", async () => {
@@ -371,7 +374,7 @@ describe("MCP — le protocole", () => {
           arguments: { subject: "entities" },
         },
       },
-      context(),
+      context(["inspect"]),
     );
     const { text, isError } = toolText(reply);
     expect(isError).toBe(true);
@@ -579,11 +582,16 @@ describe("MCP — le REGISTRE d'outils (ce qu'une application ajoute)", () => {
 
   it("les intégrés et les déclarés cohabitent, intégrés en tête", () => {
     const tools = collectMcpTools({
-      modules: withFramework(["card"], deps(), {
+      modules: withFramework(["card", "symbols"], deps(), {
         shop: moduleDeclaring(stock),
       }),
     });
-    expect(tools.map((t) => t.name)).toEqual(["nodefony_card", "shop_stock"]);
+    // `card` se déduit d'une commande : elle passe après tout outil écrit.
+    expect(tools.map((t) => t.name)).toEqual([
+      "nodefony_symbols",
+      "shop_stock",
+      "nodefony_card",
+    ]);
   });
 
   it("un module SANS getMcpTools est ignoré sans bruit", () => {
@@ -1286,7 +1294,11 @@ describe("MCP — les outils de diagnostic", () => {
       },
       {
         tools: collectMcpTools({
-          modules: withFramework(BUILTIN_MCP_TOOL_KEYS, { ...deps(), broker }),
+          modules: withFramework(["inspect"], {
+            ...deps(),
+            broker,
+            commands: () => frameworkCommands({ broker }),
+          }),
         }),
         serverInfo: { name: "banc", version: "0.0.0" },
         caller: OPERATEUR,

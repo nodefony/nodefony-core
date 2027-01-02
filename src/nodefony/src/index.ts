@@ -1155,6 +1155,15 @@ export type { IFirewallZoneView } from "./service/dev/firewallZones";
 export type { IReadinessContributor } from "./kernel/readinessRegistry";
 
 export type { OptionsCommandInterface } from "./command/Command";
+export { describeCommandInput } from "./command/commandInput";
+export type {
+  CommandArgv,
+  CommandInput,
+  ICommandAgentTool,
+  ICommandInputProperty,
+  ICommandInputSchema,
+} from "./command/commandInput";
+export type { ILiveCommand } from "./kernel/CliKernel";
 export type {
   ICommandResult,
   ICompleteContext,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BUILTIN_MCP_TOOL_KEYS } from "../mcp/tools";
+import { BUILTIN_MCP_TOOL_KEYS, MCP_ALL_COMMANDS } from "../mcp/tools";
 import { mcpConfigSchema } from "@nodefony/ai";
 
 /**
@@ -50,8 +50,12 @@ const mcpSchema = mcpConfigSchema.extend({
     // Le défaut est DÉRIVÉ du catalogue intégré, jamais retapé : une liste
     // recopiée ici aurait tu chaque outil ajouté au cœur — déclaré dans le
     // code, absent de la porte, et sans le moindre message pour l'expliquer.
-    .default([...BUILTIN_MCP_TOOL_KEYS])
-    .describe("Outils MCP activés (allowlist, lecture seule)"),
+    // `"*"` = toutes les commandes de lecture ; les nommer une à une
+    // (`"inspect"`, `"security:user:list"`) restreint à celles-là.
+    .default([...BUILTIN_MCP_TOOL_KEYS, MCP_ALL_COMMANDS])
+    .describe(
+      "Outils MCP activés (allowlist, lecture seule) : clé d'un outil intégré, nom d'une commande, ou « * » pour toutes les commandes de lecture",
+    ),
 });
 
 export const devkitConfigSchema = z.strictObject({

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   builtinMcpTools,
   BUILTIN_MCP_TOOL_KEYS,
+  MCP_ALL_COMMANDS,
   selectBuiltinMcpTools,
   type IMcpToolDeps,
 } from "../nodefony/mcp/tools";
@@ -46,7 +47,7 @@ const defaults = defineDevkitConfig({}).mcp;
 /** Dépendances minimales des outils intégrés — aucun n'est appelé ici. */
 const deps = {
   broker: undefined,
-  getCard: () => ({}),
+  commands: () => [],
   projectRoot: process.cwd(),
   getProfiler: () => undefined,
 };
@@ -65,7 +66,10 @@ describe("devkit — la configuration du serveur MCP", () => {
     // déclaré dans le code, absent de la porte, sans le moindre message. La
     // comparer au catalogue est le seul contrôle qui le voie — et il ne peut
     // pas être satisfait par une copie qui aurait dérivé.
-    expect(defaults.tools).toEqual([...BUILTIN_MCP_TOOL_KEYS]);
+    expect(defaults.tools).toEqual([
+      ...BUILTIN_MCP_TOOL_KEYS,
+      MCP_ALL_COMMANDS,
+    ]);
   });
 
   it("🔴 chaque outil nommé par défaut EXISTE dans le catalogue du cœur", () => {
@@ -74,7 +78,10 @@ describe("devkit — la configuration du serveur MCP", () => {
     // ici — elle rendrait juste un outil de moins, sans un mot, jusqu'au
     // premier agent qui le cherche.
     const catalogue = builtinMcpTools(deps);
-    for (const key of defaults.tools) {
+    const builtinKeys = defaults.tools.filter(
+      (key) => key !== MCP_ALL_COMMANDS,
+    );
+    for (const key of builtinKeys) {
       expect(Object.hasOwn(catalogue, key), `outil « ${key} » inconnu`).toBe(
         true,
       );
@@ -98,7 +105,7 @@ describe("devkit — la configuration du serveur MCP", () => {
         modules: withFramework(defaults.tools, deps),
         caller: toutPermis,
       }),
-    ).toHaveLength(defaults.tools.length);
+    ).toHaveLength(builtinKeys.length);
   });
 
   it("🔴 les intégrés PROTÉGÉS ne sortent pas pour un appelant anonyme", () => {

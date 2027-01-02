@@ -25,6 +25,7 @@ import {
 import { DEV_CHILD_ENV, NOT_LIVE } from "../service/dev/devChannel";
 import type { IRpcCall, IRpcProgressUpdate } from "../realtime/JsonRpcPeer";
 import type { IReadStateContext } from "../command/readState";
+import { localOperatorCaller } from "../kernel/adminPlane/adminCaller";
 
 /** Un appel du pair, sans pair : signal lu à la demande, étapes relevées. */
 function fakeCall() {
@@ -187,6 +188,45 @@ describe("exécuteur de command.execute — le serveur vivant appelle readState(
   });
 });
 
+describe("liveCommands — ce qu'une porte peut servir sans connaître une commande", () => {
+  it("les intégrées et celles des modules, avec leur module ; jamais une qui ne lit pas", () => {
+    /** Une commande de module, avec ou sans lecture. */
+    const command = (name: string, reads: boolean, prompt?: "refuse") => {
+      class Plain extends Command {
+        constructor(cli: CliKernel) {
+          super(name, "essai", cli, prompt ? { prompt } : {});
+        }
+      }
+      class Reading extends Plain {
+        override async readState(): Promise<ICommandResult> {
+          return { code: 0, parts: [] };
+        }
+      }
+      return reads ? new Reading(cli) : new Plain(cli);
+    };
+    const cli = new CliKernel("development");
+    cli.registerBuiltinCommands();
+    const blog = createTestModule({ name: "blog" });
+    blog.commands["blog:stats"] = command("blog:stats", true);
+    blog.commands["blog:publish"] = command("blog:publish", false);
+    blog.commands["blog:key"] = command("blog:key", true, "refuse");
+    Object.assign(cli, { kernel: { getModules: () => ({ blog }) } });
+    const live = cli.liveCommands();
+    const owners = new Map(live.map((e) => [e.command.name, e.module]));
+    assert.equal(owners.get("blog:stats"), blog);
+    assert.equal(owners.get("inspect"), null);
+    for (const name of ["blog:publish", "blog:key", "build"]) {
+      assert.ok(!owners.has(name), name);
+    }
+  });
+
+  it("sans noyau, les intégrées seules — jamais une exception", () => {
+    const cli = new CliKernel("development");
+    cli.registerBuiltinCommands();
+    assert.ok(cli.liveCommands().every(({ module }) => module === null));
+  });
+});
+
 describe("nodefony env en direct — ce que le SERVEUR a lu, pas le disque", () => {
   let dir = "";
   beforeAll(() => {
@@ -262,6 +302,7 @@ describe("nodefony env en direct — ce que le SERVEUR a lu, pas le disque", () 
     const ctx: IReadStateContext = {
       columns: 80,
       signal: new AbortController().signal,
+      caller: localOperatorCaller(),
       progress: () => false,
     };
     const json = await env.readState(["--json"], ctx);

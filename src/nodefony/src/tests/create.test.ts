@@ -793,6 +793,8 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       assert.match(gitignore, /^\/\.env$/mu);
       assert.match(gitignore, /^\/\.env\.\*$/mu);
       assert.match(gitignore, /^!\/\.env\.example$/mu);
+      // Là où `security:mcp:key --write` pose le secret de Claude Code.
+      assert.match(gitignore, /^\.claude\/settings\.local\.json$/mu);
       // Ni l'ancienne convention, ni un fichier que le chargeur refuserait.
       assert.isFalse(existsSync(path.join(dest, ".env.local")));
     });

@@ -171,6 +171,17 @@ export function readPath(value: unknown, ...keys: readonly string[]): unknown {
 }
 
 /**
+ * Le secret se pose-t-il chez cet agent ?
+ *
+ * Non pour Copilot et Cursor : le seul fichier qu'on leur écrit déclare la porte
+ * et vit dans le dépôt. Ils résolvent la variable depuis l'environnement ; une
+ * valeur posée là serait ignorée par eux et emportée par un « git add ».
+ */
+function storesSecret(target: IAgentTarget): boolean {
+  return target.declaration !== "fichier-agent";
+}
+
+/**
  * Ce que partagent `security:mcp:token` et `security:mcp:key` : choisir un
  * compte, une porte et des scopes dans ce que l'application connaît VRAIMENT,
  * puis poser le secret chez les agents.
@@ -346,7 +357,9 @@ export abstract class McpCredentialCommand extends Command {
     if (!write) return null;
     if (requested !== undefined) return requested;
     const projectRoot = this.#root();
-    const present = agentsPresents({ projectRoot, exists: existsSync });
+    const present = agentsPresents({ projectRoot, exists: existsSync }).filter(
+      storesSecret,
+    );
     const carriers = present.filter((agent) =>
       alreadyHasKey(agent.forme, this.#contentOf(agent), MCP_TOKEN_ENV),
     );
@@ -404,17 +417,29 @@ export abstract class McpCredentialCommand extends Command {
     const say = (text: string): void => this.#say(opts, text);
     const { green, yellow, dim, reset } = TONE;
     for (const target of targets) {
-      // La garde git ne vaut que pour le projet : le dossier de l'utilisateur
-      // n'est pas versionné, et git y répondrait sur un autre dépôt.
-      const inProject = target.scope === "projet";
-      if (inProject && this.#git("ls-files", "--error-unmatch", target.file)) {
+      if (!storesSecret(target)) {
         say(
-          `${yellow}⚠ ${target.file} est SUIVI par git — rien n'est écrit.${reset}\n` +
-            `${dim}  Un secret commité est un secret publié.${reset}\n\n`,
+          `${yellow}⚠ ${target.name} : rien n'est écrit dans ${target.file}${reset}\n` +
+            `${dim}  Ce fichier vit dans le dépôt, et l'agent n'y lit pas de secret :\n` +
+            `  il prend ${MCP_TOKEN_ENV} dans le shell d'où tu le lances.${reset}\n\n`,
         );
         continue;
       }
       const file = path.resolve(this.#rootOf(target), target.file);
+      // La garde git vaut pour tout ce qui tombe DANS le projet — y compris un
+      // foyer redirigé (`VIBE_HOME=<projet>/.vibe`), pas la seule portée déclarée.
+      const relative = path.relative(this.#root(), file);
+      const inProject =
+        !relative.startsWith("..") && !path.isAbsolute(relative);
+      const shown = inProject ? relative : file;
+      const exposure = inProject ? this.#gitExposure(relative) : null;
+      if (exposure !== null) {
+        say(
+          `${yellow}⚠ ${shown} ${exposure} — rien n'est écrit.${reset}\n` +
+            `${dim}  Un secret commité est un secret publié.${reset}\n\n`,
+        );
+        continue;
+      }
       try {
         // Lire d'abord, traiter l'absence ensuite : `existsSync` puis lire
         // teste un état qui peut changer avant l'usage.
@@ -441,15 +466,9 @@ export abstract class McpCredentialCommand extends Command {
       }
       say(
         `${green}✓ ${MCP_TOKEN_ENV} posé pour ${target.name}${reset} ` +
-          `${dim}(${inProject ? target.file : file})${reset}\n` +
+          `${dim}(${shown})${reset}\n` +
           `${dim}  RELANCE-le : il lit sa configuration au démarrage.${reset}\n`,
       );
-      if (inProject && !this.#git("check-ignore", "-q", target.file)) {
-        say(
-          `${yellow}  ⚠ ${target.file} n'est PAS couvert par .gitignore — ` +
-            `un « git add -A » l'emporterait.${reset}\n`,
-        );
-      }
       say("\n");
       served.push(target.key);
     }
@@ -488,17 +507,23 @@ export abstract class McpCredentialCommand extends Command {
       );
       return;
     }
-    if (this.writeForAgents(value, targets, opts).length === 0) {
+    const served = this.writeForAgents(value, targets, opts);
+    if (served.length === 0) {
       this.write(
         `${yellow}⚠ aucun agent servi — rien n'est écrit.${reset}\n` +
           `${dim}  Les agents connus rangent leur configuration ici :${reset}\n` +
-          AGENT_TARGETS.map(
-            (agent) =>
-              `${dim}    ${agent.name} : ${this.#placeOf(agent)}${reset}\n`,
-          ).join("") +
+          AGENT_TARGETS.filter(storesSecret)
+            .map(
+              (agent) =>
+                `${dim}    ${agent.name} : ${this.#placeOf(agent)}${reset}\n`,
+            )
+            .join("") +
           `\n  Le geste qui vaut pour TOUS — dans le shell d'où tu lances l'agent :\n\n` +
           `  ${bold}export ${MCP_TOKEN_ENV}=${value}${reset}\n\n`,
       );
+    } else if (served.length < targets.length) {
+      // Servi chez l'un, à exporter pour l'autre : le secret ne se relit nulle part.
+      this.write(`  ${bold}export ${MCP_TOKEN_ENV}=${value}${reset}\n\n`);
     }
     this.write(
       `${dim}  Vibe et Codex prennent le NOM de la variable, pas le secret — ` +
@@ -565,6 +590,20 @@ export abstract class McpCredentialCommand extends Command {
     } catch {
       return "";
     }
+  }
+
+  /**
+   * Ce qui ferait partir ce fichier avec le prochain commit, ou `null`. Hors
+   * d'un dépôt git (application pas encore initialisée), rien à garder.
+   */
+  #gitExposure(file: string): string | null {
+    if (!this.#git("rev-parse", "--is-inside-work-tree")) return null;
+    if (this.#git("ls-files", "--error-unmatch", file)) {
+      return "est SUIVI par git";
+    }
+    return this.#git("check-ignore", "-q", file)
+      ? null
+      : "n'est pas ignoré par git : ajoute-le à .gitignore, puis relance";
   }
 
   /** Une question à git, répondue par son code de sortie. */

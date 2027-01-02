@@ -66,16 +66,15 @@ class FrontendStatus extends Command {
     );
   }
 
-  override async generate(
-    _arg: string,
-    opts: { json: boolean },
-  ): Promise<this> {
+  override async generate(opts: { json?: boolean }): Promise<this> {
     const svc = this.#service();
     if (!svc) {
       this.log("service `frontend` not registered", "ERROR");
       return this;
     }
-    process.stdout.write(renderFrontendStatus(svc.status(), opts.json));
+    process.stdout.write(
+      renderFrontendStatus(svc.status(), opts.json === true),
+    );
     return this;
   }
 

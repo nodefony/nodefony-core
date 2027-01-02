@@ -833,6 +833,8 @@ export interface ICommandResult {
 export interface IReadStateContext {
   /** Largeur à laquelle rendre la part `text`. */
   readonly columns: number;
+  /** Au nom de QUI la commande lit : l'opérateur du terminal, ou le porteur d'un jeton. */
+  readonly caller: IAdminCaller;
   /** Abandonné par Ctrl+C dans l'invite (`$/cancelRequest`), ou quand le superviseur disparaît. */
   readonly signal: AbortSignal;
   /** Émet une étape (`$/progress`) ; sans flux demandé par l'appelant, ne fait rien. */
@@ -849,12 +851,18 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   la même donnée. La CLI reste autonome : `nodefony env` répond quand l'application ne démarre
   pas, le direct est une seconde voie vers le même producteur.
 
-| Surface                  | Transport                        | Ce qui appelle `readState()`      |
-| ------------------------ | -------------------------------- | --------------------------------- |
-| CLI, texte               | aucun — même processus           | `generate()`                      |
-| invite, en direct        | `JsonRpcPeer` sur l'IPC (§6)     | `command.execute` dans le serveur |
-| invite, repli            | sous-processus, tubes            | la CLI elle-même                  |
-| porte MCP, plus tard A2A | leur protocole, traduit en parts | le même `readState()`             |
+| Surface           | Transport                       | Ce qui appelle `readState()`      |
+| ----------------- | ------------------------------- | --------------------------------- |
+| CLI, texte        | aucun — même processus          | `generate()`                      |
+| invite, en direct | `JsonRpcPeer` sur l'IPC (§6)    | `command.execute` dans le serveur |
+| invite, repli     | sous-processus, tubes           | la CLI elle-même                  |
+| porte MCP         | un outil par commande           | `commandTools.ts#commandMcpTools` |
+| A2A, plus tard    | son protocole, traduit en parts | le même `readState()`             |
+
+- **Ce qu'une surface distante change.** Chaque surface dit QUI demande (`ctx.caller`) : le
+  terminal et l'invite sont l'opérateur local, la porte MCP est le porteur du jeton, jugé sur ses
+  propres rôles. La cause technique d'une panne n'est rendue qu'à l'opérateur local. Une commande
+  à `prompt: "refuse"` ou `agentTool: false` n'est jamais un outil.
 
 - **Pourquoi ce nom.** La voie se constate à la PRÉSENCE de la méthode : un nom court et courant
   ferait appeler, dans le serveur vivant, une méthode écrite pour autre chose. Constaté au code :
@@ -865,7 +873,9 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   TypeScript strict signale encore une méthode homonyme incompatible avec la signature de la
   classe de base.
 - **`readState()` ne fait que LIRE.** « Lecture seule » ne se prouve pas par un test : c'est une
-  convention, écrite dans le TSDoc de `readState`. Ce qui se prouve : sortie standard intacte,
+  convention, écrite dans le TSDoc de `readState`. La porte MCP la PUBLIE (`readOnlyHint: true`) :
+  un agent, même sans humain devant lui, appelle l'outil sans demander. Y manquer n'est donc plus
+  une faute de style, c'est une écriture non confirmée. Ce qui se prouve : sortie standard intacte,
   `process.exitCode` et `kernel.command` inchangés, `terminate` jamais appelé, résultat
   sérialisable et sous la borne de 1 Mio, et `generate()` qui imprime exactement les parts
   `text` de `readState()`.

@@ -22,6 +22,13 @@ export interface IAdminCaller {
    * dire À QUI il manquait oblige à deviner quelle porte a été empruntée.
    */
   label: string;
+  /**
+   * `true` : l'opérateur du process, devant SA machine — le seul à qui la cause
+   * d'une panne (le message d'une exception) se montre, puisqu'il possède déjà
+   * les journaux. Absent ou `false` : appelant distant, à qui elle ne se publie
+   * pas — elle peut porter un chemin, une chaîne de connexion, un secret.
+   */
+  local?: boolean;
 }
 
 /**
@@ -40,6 +47,7 @@ export function localOperatorCaller(): IAdminCaller {
     user: null,
     roles: [ADMIN_DEFAULT_ROLE],
     label: "opérateur local (CLI)",
+    local: true,
   };
 }
 

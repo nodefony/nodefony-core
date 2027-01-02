@@ -27,6 +27,9 @@ const RESET = "\x1b[0m";
 /** Défaut volontairement BORNÉ — une liste se borne, toujours. */
 const DEFAULT_LIMIT = 50;
 
+/** Plafond d'une lecture servie par le SERVEUR (invite, agent) : sa mémoire est partagée. */
+const LIVE_MAX_LIMIT = 500;
+
 /** Les filtres de la liste, tels que les options les portent. */
 interface IUserListOptions {
   query?: string;
@@ -133,6 +136,9 @@ class SecurityUserList extends Command {
       });
       if (positionals.length > 0) return null;
       opts = values;
+      if (Number.parseInt(opts.limit ?? "", 10) > LIVE_MAX_LIMIT) {
+        opts.limit = String(LIVE_MAX_LIMIT);
+      }
     } catch {
       return null;
     }

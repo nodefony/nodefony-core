@@ -145,8 +145,15 @@ describe("nodefony ai:stdio — le protocole à la lettre", () => {
     expect(card?.result).not.toMatchObject({ isError: true });
 
     const routes = parsed.find((m) => m.id === 5);
+    // La donnée d'abord ; la note de la commande (« environnement : … ») suit,
+    // dans sa propre part — elle ne se mêle jamais au JSON.
     expect(routes, JSON.stringify(routes)).toMatchObject({
-      result: { content: [{ type: "text" }] },
+      result: {
+        content: [
+          { type: "text", text: expect.stringContaining('"count"') },
+          { type: "text", text: expect.stringContaining("environnement") },
+        ],
+      },
     });
     expect(routes?.result).not.toMatchObject({ isError: true });
   }, 60_000);

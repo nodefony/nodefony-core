@@ -90,6 +90,11 @@ function parseLine(args: readonly string[]) {
  * sous-processus qui redémarre l'application. La CLI, elle, passe par
  * `generate` ; les deux appellent le MÊME producteur (`produce`), donc
  * elles ne peuvent pas rendre deux réponses différentes.
+ *
+ * ET OFFERTE AUX AGENTS : la porte MCP de développement en fait un outil, sans
+ * autre fichier — son nom, ses arguments et sa description viennent du
+ * constructeur ci-dessous. Un agent n'y accède qu'avec le scope `admin:read`.
+ * Pour la lui retirer : `agentTool: false` dans les options.
 <% } %><% if (!it.service) { %> *
  * Pour atteindre un service depuis ici : `this.kernel?.container?.get("<clé>")`,
  * où la clé est celle du `super("<clé>", …)` du service — jamais le nom de sa
@@ -133,18 +138,21 @@ class <%= it.nameClass %> extends Command {
    * Servie EN DIRECT à l'invite de `nodefony development` : le SERVEUR qui
    * tourne l'appelle à la place d'un sous-processus.
    *
-   * 🔴 Trois règles, parce que ce code tourne DANS le serveur vivant :
+   * 🔴 Quatre règles, parce que ce code tourne DANS le serveur vivant :
    * - **LIRE, jamais écrire.** Une écriture (base, fichier, état d'un service)
    *   partirait dans l'application qu'on est en train de développer. Une
    *   commande qui écrit retire cette méthode : elle part en sous-processus.
    * - **Rendre la main VITE.** La boucle du serveur est partagée avec les
    *   requêtes HTTP et WebSocket : un calcul SYNCHRONE long les fige toutes.
    *   Ce qui attend une E/S l'attend en asynchrone.
+   * - **Ne rien rendre qu'un agent ne doive lire.** La réponse part aussi par la
+   *   porte MCP : ni mot de passe, ni jeton, ni donnée d'un autre compte. Qui
+   *   demande est dans `caller` — c'est LUI qu'on autorise.
    * - **Rien sur la sortie standard**, pas de `terminate`, pas de
    *   `process.exitCode` : on RENVOIE parts et code, l'invite les affiche.
    *
    * Un second argument est disponible au besoin (`IReadStateContext`) :
-   * `columns` (largeur de l'onglet), `signal` (Ctrl+C), `progress(…)`.
+   * `caller` (qui demande), `columns` (largeur de l'onglet), `signal` (Ctrl+C), `progress(…)`.
    *
    * @param args - les arguments tapés après le nom de la commande.
    * @returns la réponse, ou `null` pour ce que le direct ne sert pas (aide,

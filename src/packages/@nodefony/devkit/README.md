@@ -81,7 +81,11 @@ navigateur — d'où la commande, qui reste la porte utile.
 npx nodefony ai:mcp        # écrit .mcp.json ; --dry-run pour voir sans écrire
 ```
 
-Neuf outils : **`nodefony_inspect`** (ce qui est monté), **`nodefony_check`**
+**Chaque commande de lecture est un outil** — celles du framework (`nodefony_inspect`,
+`nodefony_card`, `nodefony_env`, `nodefony_security_user_list`…) et celles de VOTRE application :
+`boutique:stock`, générée par `nodefony create command --read-state`, apparaît en
+`boutique_stock` sans une ligne de plus. S'y ajoutent les outils intégrés. Les principaux :
+**`nodefony_inspect`** (ce qui est monté), **`nodefony_check`**
 (ce qui manque — la commande s'appelle `doctor`), **`nodefony_symbols`** (ce qu'une
 API du framework signifie), **`nodefony_card`** (par où commencer),
 **`nodefony_docs`** (la documentation des modules installés), **`nodefony_admin_list`**
@@ -164,7 +168,7 @@ local, la route reste le bon choix. Les deux transports, côte à côte :
   un serveur local ;
 - le module étant `policy: "dev"`, **la route n'existe pas en production** ;
 - les outils sont en **lecture seule**, et la liste est une allowlist
-  (`mcp.tools`).
+  (`mcp.tools`, où `"*"` désigne toutes les commandes de lecture).
 
 ### Mesurer une route — `nodefony_profile_route`
 
@@ -332,7 +336,7 @@ class Shop extends Module {
 ```
 
 Rien ne s'enregistre au démarrage : la liste est relue à chaque requête, et
-`mcp.tools` ne filtre que les outils **intégrés** — le vôtre est publié dès qu'il
+`mcp.tools` ne filtre que les outils **intégrés** et les commandes — le vôtre est publié dès qu'il
 est déclaré. Un outil écarté (nom hors forme, nom déjà pris, handler absent) le
 dit en `WARNING`, jamais en silence.
 
@@ -427,14 +431,14 @@ plus aucun paquet ne livre est **signalé, jamais supprimé** — vous avez pu e
 
 ## Configuration
 
-| Clé                  | Type       | Défaut          | Rôle                                                  |
-| -------------------- | ---------- | --------------- | ----------------------------------------------------- |
-| `enabled`            | `boolean`  | `true`          | Interrupteur du module                                |
-| `mcp.enabled`        | `boolean`  | `true`          | Interrupteur de la porte MCP                          |
-| `mcp.allowedOrigins` | `string[]` | `[]`            | Origines navigateur admises sur la porte MCP          |
-| `mcp.allowRemote`    | `boolean`  | `false`         | Accepte un client hors de la boucle locale            |
-| `mcp.tools`          | `string[]` | les neuf outils | Outils exposés                                        |
-| `mcp.authorization`  | objet      | —               | Autorisation OAuth de la porte (voir `docs/index.md`) |
+| Clé                  | Type       | Défaut  | Rôle                                                  |
+| -------------------- | ---------- | ------- | ----------------------------------------------------- |
+| `enabled`            | `boolean`  | `true`  | Interrupteur du module                                |
+| `mcp.enabled`        | `boolean`  | `true`  | Interrupteur de la porte MCP                          |
+| `mcp.allowedOrigins` | `string[]` | `[]`    | Origines navigateur admises sur la porte MCP          |
+| `mcp.allowRemote`    | `boolean`  | `false` | Accepte un client hors de la boucle locale            |
+| `mcp.tools`          | `string[]` | tous    | Outils intégrés et commandes exposés (`"*"`)          |
+| `mcp.authorization`  | objet      | —       | Autorisation OAuth de la porte (voir `docs/index.md`) |
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui
 porte les défauts, les descriptions et la validation. Une clé inconnue ou mal

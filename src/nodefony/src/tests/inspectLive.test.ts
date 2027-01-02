@@ -6,6 +6,7 @@ import { findPromptCommand } from "../service/dev/promptAction";
 import type { IReadStateContext } from "../command/readState";
 import type { IAdminApi, IAdminEndpoint } from "../types/IAdminApi";
 import type { RpcPart } from "../realtime/JsonRpcPeer";
+import { localOperatorCaller } from "../kernel/adminPlane/adminCaller";
 
 const ROUTES = [
   { path: "/a", name: "route-a", methods: ["GET"] },
@@ -52,6 +53,7 @@ function inspectOnServer() {
 const ctx = (columns = 80): IReadStateContext => ({
   columns,
   signal: new AbortController().signal,
+  caller: localOperatorCaller(),
   progress: () => false,
 });
 

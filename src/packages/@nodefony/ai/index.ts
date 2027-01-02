@@ -216,4 +216,7 @@ export type {
   IMcpDeclareOptions,
   IMcpCollectOptions,
 } from "./nodefony/mcp/tools";
+// Les commandes qui lisent l'application, servies en outils.
+export { commandMcpTools } from "./nodefony/mcp/commandTools";
+export type { ICommandMcpToolsOptions } from "./nodefony/mcp/commandTools";
 export { AiError } from "./nodefony/src/errors/AiError";

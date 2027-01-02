@@ -1,6 +1,4 @@
 import {
-  INSPECT_SUBJECTS,
-  readAdminSubject,
   callAdminEndpoint,
   adminCallerFromMcp,
   outlineMarkdown,
@@ -22,8 +20,14 @@ import type {
   IMcpToolAnnotations,
   IMcpToolResult,
   IMcpCaller,
+  ILiveCommand,
 } from "nodefony";
-import { mcpText, MCP_TEXT_MAX_CHARS, MCP_RESERVED_PREFIX } from "@nodefony/ai";
+import {
+  commandMcpTools,
+  mcpText,
+  MCP_TEXT_MAX_CHARS,
+  MCP_RESERVED_PREFIX,
+} from "@nodefony/ai";
 import type { IProfilerReader } from "@nodefony/http";
 import { observeTool } from "./observe";
 import { profileRouteTool, type IProfileRouteDeps } from "./profileRoute";
@@ -34,10 +38,10 @@ import type { RequestLogs } from "./profileReport";
  * déclare par `getMcpTools()` comme n'importe quel module d'application.
  *
  * ⚠️ **Rien n'est calculé ici.** Chaque outil intégré traduit un appel JSON-RPC
- * vers une brique qui répond DÉJÀ à une autre porte : `inspect` lit le plan
- * d'administration par {@link readAdminSubject} (la même fonction que la
- * commande `nodefony inspect`), `check` appelle {@link collectDoctorReport} (la
- * même que `nodefony doctor`). Une source, plusieurs portes — un outil qui
+ * vers une brique qui répond DÉJÀ à une autre porte : `check` appelle
+ * {@link collectDoctorReport} (la même que `nodefony doctor`), et toute commande
+ * qui porte `readState()` — `inspect`, `card`, `env`, celles des modules — est
+ * servie par `commandMcpTools` (`@nodefony/ai`) sans être nommée ici. Une source, plusieurs portes — un outil qui
  * recalculerait sa réponse finirait par contredire la commande, et c'est lui
  * qu'on croirait sur parole.
  *
@@ -317,8 +321,13 @@ function stringTable(
 export interface IMcpToolDeps {
   /** Le service `adminBroker` du conteneur, ou `undefined` s'il manque. */
   broker: IAdminBrokerLike | undefined;
-  /** Compose la carte de visite de l'application. */
-  getCard: () => unknown;
+  /**
+   * Les commandes qui savent lire l'application (`CliKernel.liveCommands()`) :
+   * chacune devient un outil, `inspect` et `card` comprises. Vide sans CLI.
+   */
+  commands: () => readonly ILiveCommand[];
+  /** Reçoit la raison de chaque commande qui ne peut pas être servie. */
+  onSkip?: ((reason: string) => void) | undefined;
   /**
    * Racine depuis laquelle lire le disque (graphe symbolique, diagnostic).
    *
@@ -489,8 +498,6 @@ const READ_ONLY_CLOSED: IMcpToolAnnotations = Object.freeze({
  * l'utilisateur croit avoir activé quelque chose.
  */
 export const BUILTIN_MCP_TOOL_KEYS = [
-  "inspect",
-  "card",
   "check",
   "symbols",
   "docs",
@@ -500,21 +507,14 @@ export const BUILTIN_MCP_TOOL_KEYS = [
   "profile_route",
 ] as const;
 
+/**
+ * L'entrée d'allowlist qui retient TOUTES les commandes de lecture. Un signe, et
+ * pas un mot : un mot pourrait être le nom d'une commande.
+ */
+export const MCP_ALL_COMMANDS = "*";
+
 /** Clé d'un outil intégré. */
 export type BuiltinMcpToolKey = (typeof BUILTIN_MCP_TOOL_KEYS)[number];
-
-/**
- * Liste des sujets, rendue lisible pour la description de l'outil.
- *
- * Dérivée de {@link INSPECT_SUBJECTS} : ajouter un sujet au cœur le publie ici
- * sans rien réécrire, et il ne peut pas exister de sujet annoncé qu'on ne
- * saurait pas lire.
- */
-function subjectLines(): string {
-  return Object.entries(INSPECT_SUBJECTS)
-    .map(([key, spec]) => `- \`${key}\` : ${spec.summary}`)
-    .join("\n");
-}
 
 /** Contrôles sautés pour la MÊME raison : la raison une fois, ses familles ensuite. */
 export interface ISkippedCheckGroup {
@@ -603,60 +603,6 @@ export function builtinMcpTools(
   deps: IMcpToolDeps,
 ): Record<BuiltinMcpToolKey, IMcpTool> {
   return {
-    inspect: {
-      name: `${PREFIX}inspect`,
-      annotations: READ_ONLY_CLOSED,
-      description:
-        "Lit l'état RÉEL de cette application Nodefony : les routes réellement " +
-        "montées, les modules chargés, les services enregistrés, la " +
-        "configuration effective et la provenance de chaque valeur, les stores " +
-        "de données, les entités de l'ORM. À utiliser avant d'écrire du code " +
-        "qui suppose une route, un service ou une clé de configuration — la " +
-        "réponse vient de l'application qui tourne, pas d'une lecture des " +
-        "sources, donc elle ne peut pas se tromper sur ce qui est chargé.\n\n" +
-        `Sujets disponibles :\n${subjectLines()}`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          subject: {
-            type: "string",
-            enum: Object.keys(INSPECT_SUBJECTS),
-            description: "Ce qu'on veut voir",
-          },
-          target: {
-            type: "string",
-            description:
-              "Paramètre du sujet, quand il en attend un (ex. le nom d'un module pour `module`)",
-          },
-        },
-        required: ["subject"],
-      },
-      handler: async (args, caller) => {
-        const subject = typeof args.subject === "string" ? args.subject : "";
-        const target =
-          typeof args.target === "string" ? args.target : undefined;
-        const read = await readAdminSubject(
-          deps.broker,
-          subject,
-          adminCallerFromMcp(caller),
-          target,
-        );
-        return read.ok ? mcpText(read.data) : mcpAdminFailure(read);
-      },
-    },
-
-    card: {
-      name: `${PREFIX}card`,
-      annotations: READ_ONLY_CLOSED,
-      description:
-        "Carte de visite de l'application : son identité, les modules " +
-        "chargés, où trouver la documentation, et les commandes à lancer. À " +
-        "utiliser en ARRIVANT sur une application inconnue, avant toute autre " +
-        "exploration — elle dit en un appel ce qu'il y a et où aller ensuite.",
-      inputSchema: { type: "object", properties: {} },
-      handler: () => mcpText(deps.getCard()),
-    },
-
     check: {
       name: `${PREFIX}check`,
       annotations: READ_ONLY_CLOSED,
@@ -1091,9 +1037,12 @@ export function builtinMcpTools(
  * n'importe quel module — seul le préfixe `nodefony_`, réservé aux modules
  * `@nodefony/*`, les distingue.
  *
- * @param allowlist - clés courtes retenues (cf {@link BUILTIN_MCP_TOOL_KEYS})
+ * Une entrée nomme un outil intégré (`check`), une commande de lecture
+ * (`inspect`, `security:user:list`), ou toutes ({@link MCP_ALL_COMMANDS}).
+ *
+ * @param allowlist - entrées retenues (cf {@link BUILTIN_MCP_TOOL_KEYS})
  * @param deps - briques qui répondent réellement
- * @returns les outils retenus, dans l'ordre de l'allowlist
+ * @returns les intégrés dans l'ordre de l'allowlist, puis les commandes
  */
 export function selectBuiltinMcpTools(
   allowlist: readonly string[],
@@ -1110,6 +1059,15 @@ export function selectBuiltinMcpTools(
       selected.push(builtin[key]);
     }
   }
+  const all = allowlist.includes(MCP_ALL_COMMANDS);
+  selected.push(
+    ...commandMcpTools({
+      commands: deps.commands(),
+      allow: (name) => all || allowlist.includes(name),
+      servesTraffic: deps.servesTraffic,
+      onSkip: deps.onSkip,
+    }),
+  );
   return selected;
 }
 

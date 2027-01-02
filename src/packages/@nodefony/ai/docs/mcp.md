@@ -205,6 +205,15 @@ que soit le travail en cours. Un outil qui répond avant le délai de grâce res
 
 ## ✍️ Écrire un outil
 
+### Une lecture existe déjà en commande — rien à écrire
+
+Une commande qui fournit `readState()` (`nodefony create command boutique:stock --read-state`)
+**est** un outil de la porte de développement : `boutique_stock`, en lecture seule, arguments et
+description compris ; une porte protégée exige le scope `admin:read`. Le terminal et l'agent reçoivent la même donnée.
+Ta propre porte les sert par `commandMcpTools()`
+(`src/packages/@nodefony/ai/nodefony/mcp/commandTools.ts#commandMcpTools`). Un outil s'écrit à la
+main pour le reste : ce qui **modifie**, ou ce qui n'a pas de sens au terminal.
+
 ### Le contrat
 
 | Champ          | Rôle                                                                                                                                                                           |
@@ -324,7 +333,7 @@ Ce que Nodefony fait, et ne fait pas :
 - **il ne publie que ce qui est déclaré** (`publishMcpTools`, `src/packages/@nodefony/ai/nodefony/mcp/tools.ts#publishMcpTools`) :
   sans annotation, le champ n'est pas émis et les défauts de la spec s'appliquent. Aucune promesse
   n'est inventée au nom de l'auteur de l'outil ;
-- **les neuf outils intégrés** de `@nodefony/devkit` se publient `readOnlyHint: true`,
+- **les outils intégrés** de `@nodefony/devkit` se publient `readOnlyHint: true`,
   `openWorldHint: false` : ils lisent l'état de l'application et n'en sortent pas —
   `admin_call` n'atteint que le catalogue de lecture du plan d'administration, `observe` mesure le
   trafic sans en produire. **Une exception, déclarée** : `nodefony_profile_route` ÉMET des

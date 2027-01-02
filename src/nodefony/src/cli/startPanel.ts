@@ -126,7 +126,7 @@ export function renderStartPanel(
     lines:
       input.agent.kind === "wired"
         ? [
-            "porte MCP câblée, jeton posé dans .env (NF_MCP_TOKEN)",
+            "porte MCP câblée, jeton posé chez tes agents (NF_MCP_TOKEN)",
             "app démarrée, agent relancé ; il lit AGENTS.md d'abord",
           ]
         : input.agent.kind === "token-missing"

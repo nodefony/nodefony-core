@@ -628,7 +628,7 @@ describe("nodefony_observe — le journal lu par le plan d'administration", () =
     ]);
     const tool = builtinMcpTools({
       broker,
-      getCard: () => ({}),
+      commands: () => [],
       projectRoot: process.cwd(),
       getProfiler: () => profiler,
     }).observe;
@@ -670,7 +670,7 @@ describe("nodefony_observe — le journal lu par le plan d'administration", () =
           payload: "EVENT CONTEXT onSaveSession",
         },
       ]),
-      getCard: () => ({}),
+      commands: () => [],
       projectRoot: process.cwd(),
       getProfiler: () => profiler,
     }).observe;
@@ -697,7 +697,7 @@ describe("nodefony_observe — le journal lu par le plan d'administration", () =
     const profiler = new Profiler();
     const tool = builtinMcpTools({
       broker: syslogBroker([]),
-      getCard: () => ({}),
+      commands: () => [],
       projectRoot: process.cwd(),
       getProfiler: () => profiler,
     }).observe;
@@ -730,7 +730,7 @@ describe("nodefony_observe — producteur syslog absent", () => {
     const profiler = new Profiler();
     const tool = builtinMcpTools({
       broker: { list: () => [] },
-      getCard: () => ({}),
+      commands: () => [],
       projectRoot: process.cwd(),
       getProfiler: () => profiler,
     }).observe;

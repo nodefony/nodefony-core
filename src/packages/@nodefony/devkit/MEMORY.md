@@ -44,7 +44,8 @@ sans rien installer et application cassée** (`card`, `check`, `inspect`,
 
 - `enabled: boolean = true` — interrupteur.
 - `mcp.enabled = true` · `mcp.allowedOrigins = []` · `mcp.allowRemote = false` ·
-  `mcp.tools = ["inspect","check","symbols","card"]`.
+  `mcp.tools = [...BUILTIN_MCP_TOOL_KEYS, "*"]` (`MCP_ALL_COMMANDS` : toutes les
+  commandes de lecture ; un nom de commande n'en sert qu'une).
 - ⚠️ **Piège Zod 4** : `mcpSchema.default(() => mcpSchema.parse({}))` — un
   `.default({})` plat ne ré-applique AUCUN sous-défaut.
 - Surcharge par l'app : `use("@nodefony/devkit", { … })` · par l'environnement :
@@ -116,7 +117,9 @@ sans rien installer et application cassée** (`card`, `check`, `inspect`,
   redéclarer.
 - **Catalogue `nodefony_*` ICI** (`nodefony/mcp/tools.ts` : `builtinMcpTools`,
   `selectBuiltinMcpTools`, `BUILTIN_MCP_TOOL_KEYS`, `IMcpToolDeps`), déclaré par
-  `DevkitModule.getMcpTools()` → `DevkitService.mcpTools()`. Le préfixe
+  `DevkitModule.getMcpTools()` → `DevkitService.mcpTools()`. `inspect`, `card` et
+  toute commande à `readState()` n'y sont PAS écrits : ils sont projetés depuis
+  `CliKernel.liveCommands()`, collectés APRÈS les outils écrits à la main. Le préfixe
   `nodefony_` est réservé aux modules `@nodefony/*` par la collecte de `ai` :
   un module d'application ne peut pas s'y substituer, quel que soit l'ordre de
   chargement. ⚠️ `nodefony_check` scanne le dépôt réel (~4 s) : tout test qui
@@ -174,7 +177,8 @@ sans rien installer et application cassée** (`card`, `check`, `inspect`,
   déclarée (`.mcp.json`) ne rend rien — c'est voulu, et un banc qui entrerait
   ailleurs mesurerait autre chose que ce qu'un client vit.
   Rôle éteint → `404`, jamais un document sans `authorization_servers`.
-- **`mcp.tools` ne filtre QUE les outils intégrés.** Un outil déclaré par un
+- **`mcp.tools` ne filtre QUE les outils intégrés et les commandes projetées**
+  (`commandMcpTools`, `@nodefony/ai`). Un outil déclaré par un
   module est publié sans condition : exiger qu'il soit AUSSI nommé en config en
   ferait un outil accepté puis jeté — présent dans le code, absent de
   `tools/list`, sans un message. Les intégrés passent en TÊTE de la collecte,
