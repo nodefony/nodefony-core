@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TRANSITIONS, afvGainAt } from "../src/switcher";
 import type { ISwitcherState } from "../src/switcher";
 import { AFV_POINTS, afvBetween, createAfv } from "../src/web/console/afv";
-import { renderChannels } from "./offlineRender";
+import { renderChannels, renderScene } from "./offlineRender";
 
 const SR = 48_000;
 /** Un multiple du bloc (128) : les instants de suspension tombent juste. */
@@ -101,19 +101,23 @@ describe("createAfv — rendu hors ligne (ADR D18, F7)", () => {
   });
 
   it("interrompue en route (une coupe à la main) : pas de saut, la trajectoire calculée est celle rendue, la cible est atteinte", async () => {
-    const { ctx, afv, render } = rig(0.8);
     const s = autoState(0.1, 0.5);
-    afv.curve(
-      curveOf((t) => afvGainAt(s, "tv", t), 0.1, 0.5),
-      0.1,
-      0.5,
-    );
     const cutAt = q(131);
-    void ctx.suspend(cutAt).then(() => {
-      afv.set(1);
-      void ctx.resume();
+    let { afv } = rig(0.8);
+    const [x = new Float32Array()] = await renderScene((at) => {
+      const scene = rig(0.8);
+      ({ afv } = scene);
+      afv.curve(
+        curveOf((t) => afvGainAt(s, "tv", t), 0.1, 0.5),
+        0.1,
+        0.5,
+      );
+      at(cutAt, () => {
+        scene.afv.set(1);
+      });
+      return scene.ctx;
     });
-    const x = await render();
+    expect(x).toHaveLength(Math.round(SR * 0.8));
     // Pente de l'AUTO ≈ π/2 / 0,5 s : la marche tient sous pente × LEAD / 2.
     expect(maxStep(x, 0, x.length)).toBeLessThan(0.05);
     let err = 0;
@@ -124,15 +128,17 @@ describe("createAfv — rendu hors ligne (ADR D18, F7)", () => {
   });
 
   it("une courbe future après une courbe finie : la timeline vidée tient sa valeur jusqu'au départ, puis la courbe", async () => {
-    const { ctx, afv, render } = rig(0.9);
     const down = (t: number) => 1 - (t - 0.05) / 0.1;
-    afv.curve(curveOf(down, 0.05, 0.1), 0.05, 0.1);
     const up = (t: number) => (t - 0.6) / 0.1;
-    void ctx.suspend(q(113)).then(() => {
-      afv.curve(curveOf(up, 0.6, 0.1), 0.6, 0.1);
-      void ctx.resume();
+    const [x = new Float32Array()] = await renderScene((at) => {
+      const { ctx, afv } = rig(0.9);
+      afv.curve(curveOf(down, 0.05, 0.1), 0.05, 0.1);
+      at(q(113), () => {
+        afv.curve(curveOf(up, 0.6, 0.1), 0.6, 0.1);
+      });
+      return ctx;
     });
-    const x = await render();
+    expect(x).toHaveLength(Math.round(SR * 0.9));
     for (let n = Math.round(0.2 * SR); n < Math.round(0.6 * SR); n++)
       expect(Math.abs(x[n] ?? 1)).toBeLessThan(1e-6);
     let err = 0;

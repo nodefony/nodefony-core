@@ -151,6 +151,26 @@ describe("harnais — la ligne de résumé d'un banc", () => {
   });
 });
 
+describe("harnais — un geste pendant un rendu sous Node passe par renderScene (#1488)", () => {
+  /** Un `suspend()` direct est parfois refusé par le paquet : le geste ne se joue pas. */
+  const direct = (code: string): boolean =>
+    /^(?:import|\}) .*from "node-web-audio-api"/m.test(code) &&
+    code.replaceAll(/`[^`]*`/g, "``").includes(".suspend(");
+
+  it("aucun test n'appelle suspend() lui-même", () => {
+    const found = globSync("**/*.ts", { cwd: import.meta.dirname }).filter(
+      (f) => direct(readFileSync(join(import.meta.dirname, f), "utf8")),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("le contrôle mord sur un appel direct", () => {
+    const head = 'import { OfflineAudioContext } from "node-web-audio-api";\n';
+    expect(direct(head + "void ctx.suspend(0.3).then(act);")).toBe(true);
+    expect(direct(head + "at(0.3, act);")).toBe(false);
+  });
+});
+
 describe("harnais — les échantillons rendus sous Node sont copiés (#1461)", () => {
   /** Une lecture de `getChannelData()` faite sur un rendu : sa mémoire peut être déjà rendue. */
   const READ =
