@@ -1,21 +1,27 @@
-import type { Container } from "nodefony";
+import type { Container, IAccessKeyUsage, IAccessPrincipal } from "nodefony";
 import type { ContextType } from "@nodefony/http";
+import { canonicalResourceUri } from "nodefony";
 import type { IUser, IUserProvider } from "@nodefony/user";
 import type { IAuthenticator } from "../../contracts/IAuthenticator";
 import type { IToken } from "../../contracts/IToken";
-import type { ITokenStore } from "../../contracts/ITokenStore";
+import type {
+  IAccessTokenRecord,
+  ITokenStore,
+} from "../../contracts/ITokenStore";
 import { AuthenticationError } from "../../errors/AuthenticationError";
+import type { RoleHierarchyWalker } from "../RoleHierarchyWalker";
 import {
+  ACCOUNT_ID_CLAIM,
   ACCOUNT_ID_KEY,
+  CREDENTIALS_VERSION_CLAIM,
   CREDENTIALS_VERSION_KEY,
-  isBoundToAccount,
+  loadBoundAccount,
 } from "../accountBinding";
+import { ScopeGrantPolicy, refusedScopes } from "../token/scopeGrants";
 import { UserToken } from "../token/UserToken";
 import { issuedBeforeThreshold } from "../token/tokenStatus";
 import { looksLikeApiKey, parseApiKey } from "../apikey/apiKeyFormat";
 import { bearerToken } from "./bearer";
-
-// Scheme Bearer (RFC 6750 §2.1), case-insensitive, capture la valeur.
 
 // Message UNIFORME (anti-énumération) — la cause fine (forme, inconnue, révoquée,
 // expirée, sujet banni) part en log d'audit, jamais au client (RFC 6750 §3.1 :
@@ -29,12 +35,38 @@ const INVALID_TOKEN = "Invalid token";
  */
 const MARK_USED_AT = "apiKeyMarkUsedAt";
 
+/**
+ * Émetteur des principaux établis par une clé d'API.
+ *
+ * Une clé n'a pas d'`iss` : elle est lue dans le registre de l'application. Un
+ * nom PROPRE, distinct de l'émetteur des jetons, garde la paire `(iss, sub)`
+ * parlante dans l'audit et aiguille la résolution du compte — sans jamais
+ * confondre une clé et un jeton du même sujet.
+ */
+export const API_KEY_ISSUER = "urn:nodefony:api-key";
+
 /** Paramètres effectifs d'un {@link ApiKeyAuthenticator} (dérivés de la config). */
 export interface IApiKeyAuthenticatorRuntime {
   /** Marque des clés (`apiKeys.prefix`) — discrimine un PAT d'un JWT. */
   prefix: string;
   /** Coalescence d'écriture `lastUsedAt` (s) — 0 = écrit à chaque usage. */
   lastUsedThrottleS: number;
+  /**
+   * Politique `grantableScopes` compilée — rejouée à chaque présentation d'une
+   * clé à une ressource protégée. Absente : seule la règle d'administration du
+   * framework s'applique.
+   */
+  scopeGrants?: ScopeGrantPolicy;
+  /** Journal d'une trace d'usage perdue hors d'une requête de zone. */
+  log?: (message: string) => void;
+}
+
+/** Une clé qui vient d'être vérifiée, et le compte qu'elle ouvre. */
+interface IVerifiedKey {
+  readonly record: IAccessTokenRecord;
+  readonly user: IUser;
+  /** Horodatage à inscrire comme dernier usage, ou `null` (fenêtre en cours). */
+  readonly markUsedAt: number | null;
 }
 
 /**
@@ -64,6 +96,8 @@ export class ApiKeyAuthenticator implements IAuthenticator {
   readonly #container: Container;
   readonly #prefix: string;
   readonly #throttleMs: number;
+  readonly #scopeGrants: ScopeGrantPolicy;
+  readonly #log: ((message: string) => void) | null;
   #store: ITokenStore | null = null;
   #userProvider: IUserProvider | null = null;
 
@@ -75,6 +109,13 @@ export class ApiKeyAuthenticator implements IAuthenticator {
     this.#container = container;
     this.#prefix = runtime.prefix;
     this.#throttleMs = Math.max(0, runtime.lastUsedThrottleS) * 1000;
+    this.#scopeGrants = runtime.scopeGrants ?? new ScopeGrantPolicy();
+    this.#log = runtime.log ?? null;
+  }
+
+  /** Cette valeur a-t-elle la forme d'une clé de l'application ? (sans lecture du store) */
+  recognizes(token: string): boolean {
+    return looksLikeApiKey(token, this.#prefix);
   }
 
   /** La requête porte-t-elle un `Authorization: Bearer <prefix>_…` ? (test bon marché) */
@@ -95,6 +136,9 @@ export class ApiKeyAuthenticator implements IAuthenticator {
    * Valide la clé (forme+CRC, puis store) et résout le sujet — ou lève un 401 au
    * message uniforme.
    *
+   * Une clé liée à une ressource protégée n'ouvre AUCUNE zone : elle a été
+   * donnée à un agent pour une porte, pas pour l'API entière.
+   *
    * @throws AuthenticationError (401) — clé malformée/inconnue/révoquée/expirée,
    *   ou sujet disparu/banni.
    * @throws Error (câblage : store/users absents) — loggée ERROR par le firewall
@@ -105,6 +149,124 @@ export class ApiKeyAuthenticator implements IAuthenticator {
     if (typeof raw !== "string" || raw.length === 0) {
       throw new AuthenticationError(INVALID_TOKEN);
     }
+    const { record, user, markUsedAt } = await this.#verify(raw, null);
+    // « Last used » : la DÉCISION est prise à la lecture du record, l'ÉCRITURE
+    // part dans `onSuccess`, seul endroit qui reçoit le contexte — donc l'IP et
+    // l'agent. Écrire ici forçait `markUsed(id, { at })`, qui remet ces deux
+    // colonnes à `null`.
+    if (markUsedAt !== null) token.setAttribute(MARK_USED_AT, markUsedAt);
+
+    const ut = token as UserToken;
+    ut.promote(user);
+    ut.setAttribute("scopes", [...record.scopes]);
+    ut.setAttribute("apiKeyId", record.id);
+    ut.setAttribute("tenantId", record.tenantId);
+    return ut;
+  }
+
+  /**
+   * Vérifie une clé présentée à une ressource protégée — une porte MCP, pas une
+   * zone.
+   *
+   * Les MÊMES règles que {@link authenticate}, par la même fonction ; seule la
+   * liaison diffère : la clé doit avoir été émise pour CETTE ressource
+   * (RFC 8707). Une clé sans ressource, ou liée à une autre, est refusée.
+   *
+   * 🔴 Les scopes sont REJUGÉS sur les rôles actuels du compte. Dans une zone,
+   * les rôles restent ceux du compte et le scope ne fait que borner ; à une
+   * porte, le scope est la SEULE autorité. Une clé vit des mois : sans ce
+   * contrôle, un compte rétrogradé garderait le pouvoir qu'il avait à
+   * l'émission.
+   *
+   * @param raw - la clé présentée, brute
+   * @param audience - l'URI de la ressource qui la reçoit
+   * @param usage - provenance de l'appel, inscrite comme dernier usage
+   * @returns le principal établi, ou `null` pour tout refus
+   * @throws Error si le câblage manque (store, annuaire) — la porte le traduit
+   *   en `503`, jamais en clé acceptée
+   */
+  async verifyForResource(
+    raw: string,
+    audience: string,
+    usage?: IAccessKeyUsage,
+  ): Promise<IAccessPrincipal | null> {
+    let verified: IVerifiedKey;
+    try {
+      // La clé porte la forme canonique de la ressource : la porte peut écrire
+      // la sienne avec une barre finale.
+      verified = await this.#verify(raw, canonicalResourceUri(audience));
+    } catch (error) {
+      if (error instanceof AuthenticationError) return null;
+      throw error;
+    }
+    const { record, user, markUsedAt } = verified;
+    if (markUsedAt !== null) {
+      try {
+        await this.#resolveStore().markUsed(record.id, {
+          at: markUsedAt,
+          ip: usage?.ip,
+          userAgent: usage?.userAgent,
+        });
+      } catch (error) {
+        // Une trace perdue ne retire pas un accès légitime, mais elle se dit.
+        this.#log?.(
+          `apikey: trace d'usage non enregistrée (${record.id}) — ${String(error)}`,
+        );
+      }
+    }
+    const refused = refusedScopes(
+      record.scopes,
+      user.roles,
+      this.#scopeGrants,
+      this.#container.get<RoleHierarchyWalker>("roleHierarchy") ?? null,
+    );
+    return {
+      issuer: API_KEY_ISSUER,
+      subject: record.subjectId,
+      scopes: record.scopes.filter(
+        (scope) => !refused.some((refusal) => refusal.scope === scope),
+      ),
+      expiresAt:
+        record.expiresAt === null
+          ? undefined
+          : Math.floor(record.expiresAt / 1000),
+      issuedAt: Math.floor(record.createdAt / 1000),
+      tokenId: record.id,
+      claims: {
+        [ACCOUNT_ID_CLAIM]: record.metadata[ACCOUNT_ID_KEY],
+        [CREDENTIALS_VERSION_CLAIM]: record.metadata[CREDENTIALS_VERSION_KEY],
+      },
+    };
+  }
+
+  /**
+   * Recharge le compte d'un principal établi par {@link verifyForResource} —
+   * pour un outil qui agit au nom du titulaire de la clé.
+   *
+   * @param principal - principal d'une clé de cette application
+   * @returns le compte, ou `null` s'il n'est pas (ou plus) celui de la clé
+   * @throws Error si l'annuaire des comptes n'est pas câblé
+   */
+  resolveAccount(principal: IAccessPrincipal): Promise<IUser | null> {
+    if (principal.issuer !== API_KEY_ISSUER || !principal.subject) {
+      return Promise.resolve(null);
+    }
+    return loadBoundAccount(
+      this.#resolveUserProvider(),
+      principal.subject,
+      principal.claims?.[ACCOUNT_ID_CLAIM],
+      principal.claims?.[CREDENTIALS_VERSION_CLAIM],
+    );
+  }
+
+  /**
+   * Les règles communes à une zone et à une ressource protégée.
+   *
+   * @param raw - la clé brute
+   * @param audience - la ressource qui la reçoit, ou `null` pour une zone
+   * @throws AuthenticationError — tout refus, au message uniforme
+   */
+  async #verify(raw: string, audience: string | null): Promise<IVerifiedKey> {
     // Forme + checksum AVANT le store (anti-DoS) — null = malformée/CRC invalide.
     const parsed = parseApiKey(raw, this.#prefix);
     if (parsed === null) {
@@ -121,6 +283,15 @@ export class ApiKeyAuthenticator implements IAuthenticator {
     ) {
       throw new AuthenticationError(INVALID_TOKEN);
     }
+    // Liaison à une ressource (RFC 8707), dans les DEUX sens : une clé de porte
+    // n'ouvre pas une zone, une clé de zone n'ouvre pas une porte.
+    if (
+      audience === null
+        ? record.audience.length > 0
+        : !record.audience.includes(audience)
+    ) {
+      throw new AuthenticationError(INVALID_TOKEN);
+    }
     // Ban en masse du porteur (logout global) : une clé émise avant le seuil est
     // rejetée sans attendre son expiration.
     const invalidBefore = await store.getInvalidBefore(record.subjectId);
@@ -128,41 +299,21 @@ export class ApiKeyAuthenticator implements IAuthenticator {
       throw new AuthenticationError(INVALID_TOKEN);
     }
 
-    // Sujet revérifié (rôles frais) — disparu/inactif/verrouillé = rejet.
-    const user = await this.#resolveUserOrReject(record.subjectId);
-    // Émise pour CE compte, pas pour un ancien titulaire du même identifiant.
-    if (
-      !isBoundToAccount(
-        user,
-        record.metadata[ACCOUNT_ID_KEY],
-        record.metadata[CREDENTIALS_VERSION_KEY],
-      )
-    ) {
-      throw new AuthenticationError(INVALID_TOKEN);
-    }
+    // Sujet revérifié (rôles frais) — disparu, inactif, verrouillé, ou simple
+    // homonyme d'un ancien titulaire = rejet.
+    const user = await loadBoundAccount(
+      this.#resolveUserProvider(),
+      record.subjectId,
+      record.metadata[ACCOUNT_ID_KEY],
+      record.metadata[CREDENTIALS_VERSION_KEY],
+    );
+    if (user === null) throw new AuthenticationError(INVALID_TOKEN);
 
-    // « Last used » throttlé : aucune écriture sur le hot path tant que la fenêtre
-    // n'est pas dépassée. La DÉCISION se prend ici (c'est ici qu'on tient le
-    // record), l'ÉCRITURE part dans `onSuccess`, seul endroit qui reçoit le
-    // contexte — donc l'IP et l'agent, sans quoi les colonnes d'audit du store
-    // restaient vides. Écrire ici forçait `markUsed(id, { at })`, qui remet ces
-    // deux colonnes à `null` : on n'oubliait pas seulement de les remplir, on
-    // effaçait ce qu'une autre voie aurait pu y mettre.
+    // Aucune écriture sur le chemin chaud tant que la fenêtre n'est pas dépassée.
     const last = record.lastUsedAt;
-    if (
-      this.#throttleMs === 0 ||
-      last === null ||
-      now - last >= this.#throttleMs
-    ) {
-      token.setAttribute(MARK_USED_AT, now);
-    }
-
-    const ut = token as UserToken;
-    ut.promote(user);
-    ut.setAttribute("scopes", [...record.scopes]);
-    ut.setAttribute("apiKeyId", record.id);
-    ut.setAttribute("tenantId", record.tenantId);
-    return ut;
+    const due =
+      this.#throttleMs === 0 || last === null || now - last >= this.#throttleMs;
+    return { record, user, markUsedAt: due ? now : null };
   }
 
   /**
@@ -219,20 +370,6 @@ export class ApiKeyAuthenticator implements IAuthenticator {
   /** Challenge RFC 6750/7235 posé par le firewall sur les 401 de la zone. */
   challenge(): string {
     return "Bearer";
-  }
-
-  async #resolveUserOrReject(sub: string): Promise<IUser> {
-    const provider = this.#resolveUserProvider();
-    let user: IUser;
-    try {
-      user = await provider.loadUserByIdentifier(sub);
-    } catch {
-      throw new AuthenticationError(INVALID_TOKEN); // sujet disparu
-    }
-    if (!user.isActive() || user.isLocked()) {
-      throw new AuthenticationError(INVALID_TOKEN);
-    }
-    return user;
   }
 
   #resolveStore(): ITokenStore {

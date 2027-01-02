@@ -247,7 +247,7 @@ source: "docs/skills/index.md"
 | [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.4.0 | 455 | 4 | 0 | ✅ |
 | [`nodefony-add-realtime-presence`](nodefony-add-realtime-presence.md) | 1.2.2 | 328 | 0 | 0 | ✅ |
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
-| [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 224 | 0 | 0 | ✅ |
+| [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 225 | 0 | 0 | ✅ |
 | [`nodefony-client`](nodefony-client.md) | 1.4.0 | 375 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 550 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |

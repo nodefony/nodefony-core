@@ -4,6 +4,7 @@ import {
   Container,
   Event,
   ACCESS_ACCOUNT_RESOLVER,
+  ACCESS_KEY_VERIFIER,
   ACCESS_TOKEN_VERIFIER,
 } from "nodefony";
 import type {
@@ -252,11 +253,21 @@ describe("jeton TIERS — les règles de la zone `external-jwt`, rejouées", () 
 });
 
 describe("posé avec le vérificateur, jamais seul", () => {
-  it("capacité JWT coupée et aucun émetteur tiers → ni vérificateur ni résolveur", () => {
-    const container = boot({ jwt: { enabled: false } });
+  it("rien à vérifier — ni JWT, ni émetteur tiers, ni clés → ni vérificateur ni résolveur", () => {
+    const container = boot({
+      jwt: { enabled: false },
+      apiKeys: { enabled: false },
+    });
     // Le conteneur rend `null` pour un nom absent.
     assert.equal(container.get(ACCESS_TOKEN_VERIFIER) ?? null, null);
     assert.equal(container.get(ACCESS_ACCOUNT_RESOLVER) ?? null, null);
+  });
+
+  it("🔴 clés d'API seules → aucun vérificateur de JETON : une porte ne se croit pas capable d'en juger", () => {
+    const container = boot({ jwt: { enabled: false } });
+    assert.equal(container.get(ACCESS_TOKEN_VERIFIER) ?? null, null);
+    assert.ok(container.get(ACCESS_KEY_VERIFIER));
+    assert.ok(container.get(ACCESS_ACCOUNT_RESOLVER));
   });
 
   it("le vérificateur établit, le résolveur retrouve : la boucle entière", async () => {

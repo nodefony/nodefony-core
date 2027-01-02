@@ -51,7 +51,12 @@ import {
   describeApiKeysError,
   type ApiKey,
 } from "./apiKeysModel";
-import { KeyStatusBadge, ScopeChips, SubjectChip } from "./apiKeysFormat";
+import {
+  KeyStatusBadge,
+  KeyTarget,
+  ScopeChips,
+  SubjectChip,
+} from "./apiKeysFormat";
 
 /**
  * Habillage des filtres publiés par `GET apikeys` (`TOKEN_FILTERS`).
@@ -217,6 +222,13 @@ export const ApiKeysTable = observer(function ApiKeysTable({
         value: (r) => r.scopes.join(", "),
         render: (r) => <ScopeChips scopes={r.scopes} />,
         size: 200,
+      },
+      {
+        key: "audience",
+        header: "Ouvre",
+        value: (r) => r.audience.join(", "),
+        render: (r) => <KeyTarget audience={r.audience} />,
+        size: 220,
       },
       {
         key: "status",
@@ -402,6 +414,9 @@ export const ApiKeysTable = observer(function ApiKeysTable({
             )}
             <Field k="Scopes">
               <ScopeChips scopes={selected.scopes} />
+            </Field>
+            <Field k="Ouvre">
+              <KeyTarget audience={selected.audience} />
             </Field>
             <Field k="Créée le">
               <Text size="sm">{fmtDate(selected.createdAt)}</Text>

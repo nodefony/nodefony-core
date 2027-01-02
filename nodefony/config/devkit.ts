@@ -48,6 +48,9 @@ export const devkitConfig = (ctx: ConfigContext<typeof env>) =>
         // Ces valeurs s'ÉCRIVENT, jamais ne se dérivent du `Host`.
         additionalResources: ["https://localhost:5152/nodefony/mcp"],
         resourceName: "Nodefony — outils de développement",
+        // Une clé d'API liée à CETTE porte y entre aussi
+        // (`nodefony security:mcp:key`) : pour un agent sans personne devant.
+        apiKeys: true,
         // 🔴 LES DEUX MODES À LA FOIS, et c'est un choix de DÉVELOPPEMENT.
         //
         // Un client MCP conforme qui reçoit un `401` veut obtenir un jeton

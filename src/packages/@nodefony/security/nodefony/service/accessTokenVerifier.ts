@@ -3,11 +3,13 @@ import {
   Module,
   Container,
   ACCESS_ACCOUNT_RESOLVER,
+  ACCESS_KEY_VERIFIER,
   ACCESS_TOKEN_VERIFIER,
 } from "nodefony";
 import type {
   IAccessAccount,
   IAccessAccountResolver,
+  IAccessKeyVerifier,
   IAccessPrincipal,
   IAccessTokenVerifier,
 } from "nodefony";
@@ -18,9 +20,14 @@ import {
   type ISecurityConfigInput,
 } from "../config/defineModuleConfig";
 import { RemoteJwtVerifier } from "../src/token/RemoteJwtVerifier";
+import {
+  API_KEY_ISSUER,
+  ApiKeyAuthenticator,
+} from "../src/authenticator/ApiKeyAuthenticator";
 import { JwtAuthenticator } from "../src/authenticator/JwtAuthenticator";
 import { peekIssuer } from "../src/authenticator/peekIssuer";
 import { resolveJwtRuntime } from "../src/token/jwtRuntime";
+import { ScopeGrantPolicy } from "../src/token/scopeGrants";
 import { UserToken } from "../src/token/UserToken";
 import {
   ExternalSubjectResolver,
@@ -68,6 +75,10 @@ const serviceName = ACCESS_TOKEN_VERIFIER;
  * chaque jeton un par un — même résultat pour l'appelant, diagnostic beaucoup
  * plus difficile pour l'exploitant.
  *
+ * Il pose aussi, sous un nom SÉPARÉ (`ACCESS_KEY_VERIFIER`), le vérificateur de
+ * clés d'API liées à une ressource — que seule une porte qui l'a écrit
+ * (`authorization.apiKeys`) consulte.
+ *
  * Le coût est nul tant qu'aucun jeton n'est présenté : aucune requête au
  * démarrage, clés locales lues au premier jeton, découverte d'un émetteur tiers
  * au premier jeton qui s'en réclame.
@@ -111,6 +122,17 @@ class AccessTokenVerifierService extends Service {
         ? null
         : new JwtAuthenticator(this.container as Container, runtime);
 
+    // Les clés d'API de l'application — vérifiées par l'authentificateur
+    // `apikey` lui-même, pour la même raison.
+    const keys = config.apiKeys.enabled
+      ? new ApiKeyAuthenticator(this.container as Container, {
+          prefix: config.apiKeys.prefix,
+          lastUsedThrottleS: config.apiKeys.lastUsedThrottleS,
+          scopeGrants: new ScopeGrantPolicy(config.grantableScopes),
+          log: (message) => this.log(message, "WARNING"),
+        })
+      : null;
+
     const { issuers, ...tuning } = config.resourceServer;
     let remote: RemoteJwtVerifier | null = null;
     if (issuers.length > 0) {
@@ -134,6 +156,30 @@ class AccessTokenVerifierService extends Service {
         );
         return;
       }
+    }
+
+    if (keys !== null) {
+      const keyVerifier: IAccessKeyVerifier = {
+        recognizes: (token) => keys.recognizes(token),
+        verify: (key, audience, usage) =>
+          keys.verifyForResource(key, audience, usage),
+      };
+      this.container?.set(ACCESS_KEY_VERIFIER, keyVerifier);
+    }
+    if (local !== null || remote !== null || keys !== null) {
+      this.container?.set(
+        ACCESS_ACCOUNT_RESOLVER,
+        accountResolver(
+          local,
+          issuers.length > 0
+            ? new ExternalSubjectResolver(
+                this.container,
+                externalSubjectOptions(config),
+              )
+            : null,
+          keys,
+        ),
+      );
     }
 
     if (local === null && remote === null) {
@@ -164,18 +210,6 @@ class AccessTokenVerifierService extends Service {
     };
     this.#verifier = verify;
     this.container?.set(serviceName, verify);
-    this.container?.set(
-      ACCESS_ACCOUNT_RESOLVER,
-      accountResolver(
-        local,
-        issuers.length > 0
-          ? new ExternalSubjectResolver(
-              this.container,
-              externalSubjectOptions(config),
-            )
-          : null,
-      ),
-    );
     const trusted = [
       ...(localIssuer === null ? [] : [`${localIssuer} (cette application)`]),
       ...issuers.map((i) => i.issuer),
@@ -194,8 +228,8 @@ class AccessTokenVerifierService extends Service {
  *
  * Aiguillé par l'émetteur, comme le vérificateur : un jeton maison rejoue la
  * règle de la zone `jwt` (`JwtAuthenticator.resolveAccount`), un jeton tiers
- * celle de la zone `external-jwt` (`ExternalSubjectResolver`). Aucune n'est
- * recopiée ici. Un refus rend `null` ; une panne (annuaire non câblé,
+ * celle de la zone `external-jwt` (`ExternalSubjectResolver`), une clé d'API
+ * celle de la zone `apikey`. Aucune n'est recopiée ici. Un refus rend `null` ; une panne (annuaire non câblé,
  * émetteur absent de la table de rattachement) traverse.
  *
  * Le jeton rendu est un `UserToken` de type `"mcp"` — hors des types humains
@@ -206,12 +240,20 @@ class AccessTokenVerifierService extends Service {
 function accountResolver(
   local: JwtAuthenticator | null,
   external: ExternalSubjectResolver | null,
+  keys: ApiKeyAuthenticator | null,
 ): IAccessAccountResolver {
   return async (
     principal: IAccessPrincipal,
   ): Promise<IAccessAccount | null> => {
     let user: IUser | null = null;
-    if (local !== null) user = await local.resolveAccount(principal);
+    if (principal.issuer === API_KEY_ISSUER) {
+      // Aucun autre résolveur ne sait lire une clé — ni ne doit essayer.
+      user = keys === null ? null : await keys.resolveAccount(principal);
+      if (user === null) return null;
+    }
+    if (user === null && local !== null) {
+      user = await local.resolveAccount(principal);
+    }
     if (user === null && external !== null && principal.subject) {
       if (!external.recognizes(principal.issuer)) return null;
       try {

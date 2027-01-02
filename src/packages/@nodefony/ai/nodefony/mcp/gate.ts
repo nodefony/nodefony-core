@@ -2,9 +2,11 @@ import { z } from "zod";
 import {
   Nodefony,
   ACCESS_ACCOUNT_RESOLVER,
+  ACCESS_KEY_VERIFIER,
   ACCESS_TOKEN_VERIFIER,
   RequestContext,
   authorizeProtectedResource,
+  bearerToken,
   BearerError,
   buildBearerChallenge,
   missingScopes,
@@ -16,6 +18,7 @@ import {
 } from "nodefony";
 import type {
   IAccessAccountResolver,
+  IAccessKeyVerifier,
   IAccessPrincipal,
   IAccessTokenVerifier,
   IProtectedResourceInput,
@@ -205,6 +208,8 @@ export interface IMcpGateRequest<S extends IMcpEventSink = IMcpEventSink> {
   protocolVersion?: string | undefined;
   /** En-tête `Authorization`. */
   authorization?: string | undefined;
+  /** En-tête `User-Agent` — inscrit comme dernier usage d'une clé d'API. */
+  userAgent?: string | undefined;
   /** Adresse de l'appelant (après `trustProxy`). */
   remoteAddress?: string | undefined;
   /**
@@ -249,6 +254,11 @@ export interface IMcpGateRuntime {
   /** Qui sait valider un jeton — requis dès qu'un serveur d'autorisation est déclaré. */
   verifier?: IAccessTokenVerifier | undefined;
   /**
+   * Qui sait valider une clé d'API — consulté par une porte qui a écrit
+   * `authorization.apiKeys: true`, et par elle seule.
+   */
+  keyVerifier?: IAccessKeyVerifier | undefined;
+  /**
    * Qui retrouve le compte qu'un jeton désigne — requis par un outil
    * `actsForUser` ; absent, un tel outil refuse de s'exécuter.
    */
@@ -273,6 +283,32 @@ export type IMcpGateResponse<S extends IMcpEventSink = IMcpEventSink> =
       headers?: Readonly<Record<string, string>>;
     }
   | { kind: "stream"; stream: S };
+
+/**
+ * Qui juge ce que la requête présente : le registre des clés d'API si la porte
+ * les accepte et que la valeur en a la forme, sinon le vérificateur de jetons.
+ *
+ * Choisi sur la FORME, avant toute vérification : une clé ne part jamais vers
+ * un émetteur tiers, et un jeton ne coûte aucune lecture du registre. Une porte
+ * qui n'accepte pas les clés ne regarde même pas — la clé suit le chemin d'un
+ * jeton, qui la refuse.
+ */
+function presentedVerifier(
+  request: Pick<
+    IMcpGateRequest,
+    "authorization" | "remoteAddress" | "userAgent"
+  >,
+  runtime: IMcpGateRuntime | undefined,
+  apiKeys: boolean,
+): IAccessTokenVerifier | undefined {
+  const keys = apiKeys ? runtime?.keyVerifier : undefined;
+  const presented = keys && bearerToken(request.authorization);
+  if (!keys || !presented || !keys.recognizes(presented)) {
+    return runtime?.verifier;
+  }
+  const usage = { ip: request.remoteAddress, userAgent: request.userAgent };
+  return (key, audience) => keys.verify(key, audience, usage);
+}
 
 /**
  * Un `tools/call` exige-t-il, par ses ARGUMENTS, des scopes que l'appelant n'a
@@ -623,6 +659,9 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
   // chaque entrée meurt avec son appel (`close`).
   let inflight: Map<string, AbortController> | null = null;
 
+  // Dit UNE fois : une porte sondée en boucle ne doit pas noyer son journal.
+  let missingKeyVerifierReported = false;
+
   /**
    * La table des appels en cours, vue d'UN appelant : il n'atteint que les
    * appels qu'il a lui-même émis.
@@ -730,6 +769,20 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
     let principal: IAccessPrincipal | null = null;
 
     if (gateProtected) {
+      if (
+        authz.apiKeys &&
+        !runtime?.keyVerifier &&
+        !missingKeyVerifierReported
+      ) {
+        missingKeyVerifierReported = true;
+        log?.(
+          "MCP — la porte déclare `authorization.apiKeys: true`, mais aucun " +
+            `registre de clés n'est posé (\`${ACCESS_KEY_VERIFIER}\`) : toute ` +
+            "clé d'API y sera refusée. Activer `apiKeys.enabled` dans " +
+            "`@nodefony/security`.",
+          "WARNING",
+        );
+      }
       const authVerdict = await authorizeProtectedResource(
         request.authorization,
         {
@@ -741,7 +794,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           scopes: mcpDeclaredScopes({ modules }),
           allowAnonymous: authz.anonymous,
         },
-        runtime?.verifier,
+        presentedVerifier(request, runtime, authz.apiKeys),
       );
 
       switch (authVerdict.outcome) {
@@ -752,8 +805,8 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           // vérification a ÉCHOUÉ.
           log?.(
             authVerdict.why
-              ? "MCP — la vérification du jeton a ÉCHOUÉ, le jeton n'est donc " +
-                  "ni accepté ni refusé : la porte refuse de servir (503). " +
+              ? "MCP — la vérification du jeton ou de la clé a ÉCHOUÉ : ni " +
+                  "acceptation ni refus, la porte refuse de servir (503). " +
                   `Cause — ${authVerdict.why}`
               : "MCP — la porte déclare un serveur d'autorisation, mais aucun " +
                   "vérificateur de jeton n'est posé (`accessTokenVerifier`). " +
@@ -813,10 +866,12 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           // tentative.
           if (authVerdict.rejected) {
             log?.(
-              "MCP — jeton REJETÉ (expiré, mauvaise audience ou signature " +
-                "invalide) : la requête est servie en ANONYME, les outils " +
-                "réservés restent retenus. Renouveler le jeton " +
-                "(`nodefony security:mcp:token`) pour les retrouver.",
+              "MCP — jeton ou clé d'API REJETÉ (expiré, révoqué, émis pour une " +
+                "autre porte, ou signature invalide) : la requête est servie en " +
+                "ANONYME, les outils réservés restent retenus. En émettre un " +
+                "autre (`nodefony security:mcp:token`, ou " +
+                "`nodefony security:mcp:key` si la porte accepte les clés) " +
+                "pour les retrouver.",
               "WARNING",
             );
           }
@@ -1123,6 +1178,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           origin: firstHeader(headers.origin),
           protocolVersion: firstHeader(headers["mcp-protocol-version"]),
           authorization: firstHeader(headers.authorization),
+          userAgent: firstHeader(headers["user-agent"]),
           remoteAddress: context?.remoteAddress ?? undefined,
           relayed: isRelayedRequest(headers),
           signal: context?.signal,
@@ -1155,6 +1211,11 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
             ? (controller.get<IAccessTokenVerifier>(ACCESS_TOKEN_VERIFIER) ??
               undefined)
             : undefined,
+          keyVerifier:
+            gateProtected && settings.authorization.apiKeys
+              ? (controller.get<IAccessKeyVerifier>(ACCESS_KEY_VERIFIER) ??
+                undefined)
+              : undefined,
           // Même rendez-vous par NOM, posé par le même module.
           accountResolver: gateProtected
             ? (controller.get<IAccessAccountResolver>(
@@ -1183,6 +1244,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           }),
           resourceName: authz.resourceName,
           resourceDocumentation: authz.resourceDocumentation,
+          acceptsAccessKeys: authz.apiKeys,
         },
       ];
     },

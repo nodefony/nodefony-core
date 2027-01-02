@@ -4,7 +4,7 @@
  * scopes, porteur) rendues en TEXTE/Code, jamais en HTML.
  */
 import type { ReactNode } from "react";
-import { Badge, Group, Text } from "@mantine/core";
+import { Badge, Code, Group, Text } from "@mantine/core";
 import {
   IconCircleCheck,
   IconClock,
@@ -66,6 +66,30 @@ export function ScopeChips({ scopes }: { scopes: string[] }): ReactNode {
         >
           {s}
         </Badge>
+      ))}
+    </Group>
+  );
+}
+
+/**
+ * Ce que la clé ouvre : UNE porte MCP (sa ressource, RFC 8707), ou les zones
+ * `apikey` de l'application. Les deux s'excluent — une clé liée n'ouvre rien
+ * d'autre, et c'est ce que le lecteur doit voir avant de la révoquer.
+ */
+export function KeyTarget({ audience }: { audience: string[] }): ReactNode {
+  if (audience.length === 0) {
+    return (
+      <Text size="sm" c="dimmed">
+        API de l'application
+      </Text>
+    );
+  }
+  return (
+    <Group gap={4} wrap="wrap">
+      {audience.map((uri) => (
+        <Code key={uri} style={{ wordBreak: "break-all" }}>
+          {uri}
+        </Code>
       ))}
     </Group>
   );

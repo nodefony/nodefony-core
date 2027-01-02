@@ -299,7 +299,12 @@ export function agentTokenStates(
     }
     const state = tokenState(token, nowSeconds);
     states.set(target.key, {
-      phrase: renderTokenState(state, ctx.expectedAudience),
+      // Une valeur posée mais opaque n'est pas une absence : c'est le cas
+      // d'une clé d'API, dont seul le registre connaît l'échéance.
+      phrase:
+        state === null
+          ? "clé d'API ou jeton opaque posé — son échéance ne se lit pas ici"
+          : renderTokenState(state, ctx.expectedAudience),
       // Un jeton qu'on ne sait pas lire n'est pas déclaré fautif : la porte
       // tranchera, ceci n'est qu'un renseignement.
       problem:

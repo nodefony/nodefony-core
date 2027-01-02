@@ -93,6 +93,13 @@ export interface IProtectedResourceInput {
   resourceName?: string | undefined;
   /** URL d'une documentation destinée à un humain. */
   resourceDocumentation?: string | undefined;
+  /**
+   * La ressource accepte aussi une clé d'API de l'application, en plus des
+   * jetons. Renseignement LOCAL — la commande qui émet une clé propose les
+   * portes qui la liront — jamais publié : la RFC 9728 ne décrit que des
+   * serveurs d'autorisation.
+   */
+  acceptsAccessKeys?: boolean | undefined;
 }
 
 /**
@@ -421,6 +428,52 @@ export type IAccessTokenVerifier = (
  * que l'application en publie (RFC 9728 §3.1).
  */
 export const ACCESS_TOKEN_VERIFIER = "accessTokenVerifier";
+
+/** D'où vient l'appel qui présente une clé — la trace de son dernier usage. */
+export interface IAccessKeyUsage {
+  /** Adresse de l'appelant, après `trustProxy`. */
+  ip?: string | undefined;
+  /** En-tête `User-Agent`. */
+  userAgent?: string | undefined;
+}
+
+/**
+ * Ce qui sait valider une CLÉ D'API présentée à une ressource protégée —
+ * implémenté par le module de sécurité, jamais ici.
+ *
+ * Distinct de {@link IAccessTokenVerifier}, et consulté seulement par une
+ * ressource qui l'a ÉCRIT : une clé vit des mois, un jeton des minutes, et
+ * l'accepter est une décision de la porte. Séparer les deux évite aussi qu'une
+ * clé parte vers le vérificateur de jetons d'une application, qui peut
+ * interroger un tiers (RFC 7662).
+ */
+export interface IAccessKeyVerifier {
+  /**
+   * Cette valeur est-elle une clé d'API de l'application ? Test de FORME, sans
+   * lecture du stockage : il aiguille, il n'accorde rien.
+   */
+  recognizes(token: string): boolean;
+  /**
+   * Valide la clé pour CETTE ressource.
+   *
+   * @param key - la clé présentée, brute
+   * @param audience - l'URI de la ressource ; une clé qui ne la porte pas est
+   *   refusée, une clé liée à aucune ressource aussi
+   * @param usage - provenance de l'appel, inscrite comme dernier usage
+   * @returns le principal établi, ou `null` pour tout refus ; une panne lève
+   */
+  verify(
+    key: string,
+    audience: string,
+    usage?: IAccessKeyUsage,
+  ): Promise<IAccessPrincipal | null>;
+}
+
+/**
+ * Nom sous lequel un {@link IAccessKeyVerifier} se pose dans le conteneur —
+ * même règle que {@link ACCESS_TOKEN_VERIFIER}.
+ */
+export const ACCESS_KEY_VERIFIER = "accessKeyVerifier";
 
 /**
  * Le compte de l'application qu'un principal désigne, prêt à être posé dans la

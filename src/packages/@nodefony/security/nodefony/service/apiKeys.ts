@@ -1,4 +1,11 @@
-import { Service, Module, Container, countFacets, type IPage } from "nodefony";
+import {
+  Service,
+  Module,
+  Container,
+  canonicalResourceUri,
+  countFacets,
+  type IPage,
+} from "nodefony";
 import { randomUUID } from "node:crypto";
 import { TOKEN_FACETS, type ITokenCounts } from "../src/token/tokenFilters";
 import {
@@ -139,6 +146,7 @@ class ApiKeyService extends Service {
    * @throws ApiKeyError 400 — `tenantId` rempli : le périmètre d'un locataire n'est
    *   pas encore appliqué (aucun lecteur ne cloisonne sur lui) — l'accepter rendrait
    *   la clé trompeuse, et l'appliquer un jour lui retirerait des accès (rupture).
+   * @throws ApiKeyError 400 — `audience` qui n'est pas une URI de ressource (RFC 8707 §2).
    * @throws ApiKeyError 403 — scope réservé à des rôles que le porteur n'a pas.
    * @throws ApiKeyError 409 — plafond `maxPerSubject` atteint.
    * @throws ApiKeyError 403 — aucun compte sous cet identifiant (la clé est liée
@@ -160,6 +168,7 @@ class ApiKeyService extends Service {
     const store = this.#resolveStore();
     const name = this.#normalizeName(opts.name);
     const scopes = this.#normalizeScopes(opts.scopes);
+    const audience = this.#normalizeAudience(opts.audience);
     const refusals = refusedScopes(
       scopes,
       roles,
@@ -205,7 +214,7 @@ class ApiKeyService extends Service {
       subjectType,
       tenantId: null, // refusé plus haut s'il est rempli
       scopes,
-      audience: [],
+      audience,
       resources: null,
       secretHash: generated.secretHash,
       hashAlg: "sha256",
@@ -237,7 +246,10 @@ class ApiKeyService extends Service {
       outcome: "success",
       actor: subjectId,
       resource: record.id,
-      metadata: { scopes, subjectType },
+      metadata:
+        audience.length > 0
+          ? { scopes, subjectType, audience }
+          : { scopes, subjectType },
     });
     return { ...this.#toView(record), token: generated.token };
   }
@@ -353,6 +365,31 @@ class ApiKeyService extends Service {
     });
     const updated = await store.findById(id);
     return updated ? this.#toView(updated) : null;
+  }
+
+  /**
+   * Parmi des scopes, ceux qu'un porteur de ces rôles peut OBTENIR — ce qu'un
+   * formulaire ou une commande propose, jugé comme le sera la création.
+   *
+   * @param scopes - scopes envisagés.
+   * @param roles - rôles du porteur tels que son compte les porte.
+   * @returns les scopes que {@link createForSubject} acceptera.
+   */
+  obtainableScopes(
+    scopes: readonly string[],
+    roles: readonly string[],
+  ): string[] {
+    const refused = refusedScopes(
+      scopes,
+      roles,
+      this.#scopeGrants ?? new ScopeGrantPolicy(),
+      this.container?.get<RoleHierarchyWalker>("roleHierarchy") ?? null,
+    );
+    return scopes.filter(
+      (scope) =>
+        (this.#allowedScopes === null || this.#allowedScopes.includes(scope)) &&
+        !refused.some((r) => r.scope === scope),
+    );
   }
 
   /**
@@ -472,6 +509,22 @@ class ApiKeyService extends Service {
     return scopes;
   }
 
+  /** L'URI canonique de la ressource visée — la forme que la porte compare. */
+  #normalizeAudience(raw: unknown): string[] {
+    if (raw === undefined || raw === null) return [];
+    if (typeof raw !== "string") {
+      throw new ApiKeyError("audience must be a resource URI", 400);
+    }
+    try {
+      return [canonicalResourceUri(raw)];
+    } catch (error) {
+      throw new ApiKeyError(
+        error instanceof Error ? error.message : "invalid audience",
+        400,
+      );
+    }
+  }
+
   #resolveExpiry(
     expiresInDays: number | null | undefined,
     now: number,
@@ -530,6 +583,7 @@ class ApiKeyService extends Service {
       lastUsedIp: record.lastUsedIp,
       lastUsedUserAgent: record.lastUsedUserAgent,
       revokedAt,
+      audience: [...record.audience],
     };
   }
 }

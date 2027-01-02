@@ -365,6 +365,15 @@ apiKeys.enabled` (keystore JWT seulement si jwt) ; `isEnabled()`=capacité JWT (
   POST/GET/DELETE — **PAS `bypassFirewall`** (zone data plane session BFF ; porteur = `authFlow.me`, jamais autrui ;
   DELETE clé d'autrui→**404** anti-énum). Builtin `registerAuthenticatorFactory("apikey", …)`. Banc : 44 unit + e2e
   `http/apikey-flow.test.ts` (8, matrice d'attaques + IDOR + coexistence JWT/PAT). RFC 6750/7009/6749.
+- **Clé liée à une porte MCP** : `IAccessTokenRecord.audience` non vide = UNE ressource (RFC 8707, forme
+  canonique). Liaison dans les DEUX sens, dans `ApiKeyAuthenticator.#verify(raw, audience|null)` : clé de porte
+  refusée en zone, clé de zone refusée à une porte. `verifyForResource` REJUGE les scopes sur les rôles actuels
+  (à une porte, le scope est la seule autorité) ; émetteur du principal = `API_KEY_ISSUER`. Posé sous
+  `ACCESS_KEY_VERIFIER` (cœur) par le service `accessTokenVerifier`, consulté par la seule porte qui écrit
+  `authorization.apiKeys`. Commandes `security:mcp:token` / `security:mcp:key` = base commune
+  `command/mcpCredentialCommand.ts` : question ssi valeur absente ET `mayAsk` (`canAsk()` du cœur, jamais sous
+  `--json`) ; tout se choisit AVANT d'émettre. Les deux lisent les portes de TOUS les modules →
+  `nodefony.loadAllModulesFor`.
 - **Journal d'audit (P6.14)** — événements de sécurité = **transitions d'état** (≠ trafic `JsonAuditLogger`
   P3.1). `AuditService` (`auditService`, `IAuditSink`) : `record` **no-op coût NUL si off** (`audit.enabled`,
   ON défaut OWASP A09), stamp `id`+`ts` centralisé, fan-out live **lazy** (`subscribe`, lot 4), `gc` rétention

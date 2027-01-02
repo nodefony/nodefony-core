@@ -498,16 +498,17 @@ class ShopMcpController extends Controller {
 }
 ```
 
-| Réglage                           | Défaut                                            | Ce qu'il décide                                                                                  |
-| --------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `tools`                           | — (requis)                                        | une liste d'outils, ou `"modules"` pour ceux que déclarent les modules chargés (`getMcpTools()`) |
-| `name`, `version`, `instructions` | nom du projet, version de Nodefony, phrase neutre | ce que l'agent lit en arrivant                                                                   |
-| `allowRemote`, `allowedOrigins`   | `false`, `[]`                                     | qui peut frapper : la machine locale seulement, aucune page web                                  |
-| `authorization`                   | aucune                                            | serveur(s) d'autorisation et URI de la porte : un jeton est alors exigé                          |
-| `unprotectedRoles`                | `[]`                                              | rôles accordés SANS jeton — refusé à côté d'une `authorization`                                  |
-| `protocol.versions`               | toutes celles du paquet                           | figer les révisions acceptées (porte de production)                                              |
-| `cache`                           | `{ ttlMs: 0, scope: "private" }`                  | indices de cache des listes, servis aux clients modernes                                         |
-| `enabled`                         | `true`                                            | coupée, la porte répond `404`                                                                    |
+| Réglage                           | Défaut                                            | Ce qu'il décide                                                                                   |
+| --------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `tools`                           | — (requis)                                        | une liste d'outils, ou `"modules"` pour ceux que déclarent les modules chargés (`getMcpTools()`)  |
+| `name`, `version`, `instructions` | nom du projet, version de Nodefony, phrase neutre | ce que l'agent lit en arrivant                                                                    |
+| `allowRemote`, `allowedOrigins`   | `false`, `[]`                                     | qui peut frapper : la machine locale seulement, aucune page web                                   |
+| `authorization`                   | aucune                                            | serveur(s) d'autorisation et URI de la porte : un jeton est alors exigé                           |
+| `authorization.apiKeys`           | `false`                                           | accepte aussi une clé d'API liée à CETTE porte (`security:mcp:key`) — pour un robot sans personne |
+| `unprotectedRoles`                | `[]`                                              | rôles accordés SANS jeton — refusé à côté d'une `authorization`                                   |
+| `protocol.versions`               | toutes celles du paquet                           | figer les révisions acceptées (porte de production)                                               |
+| `cache`                           | `{ ttlMs: 0, scope: "private" }`                  | indices de cache des listes, servis aux clients modernes                                          |
+| `enabled`                         | `true`                                            | coupée, la porte répond `404`                                                                     |
 
 ⚠️ Figer `protocol.versions` sur la seule révision `2026-07-28` coupe les clients qui parlent encore
 l'ancienne forme (`initialize`) — c'est le cas des clients déployés aujourd'hui.
@@ -694,6 +695,10 @@ révisions antérieures que les clients déployés emploient encore (`MCP_SUPPOR
   document RFC 9728 publié). `security:mcp:token` est un outil de poste et d'exploitation : qui
   détient `NF_JWT_KEYSET` émet un jeton pour N'IMPORTE QUEL compte — avec `actsForUser`, c'est agir
   en son nom.
+- **Une clé d'API n'est acceptée que si la porte l'écrit** (`authorization.apiKeys: true`). Elle vit
+  des mois, là où la norme recommande des jetons courts : en échange, elle n'ouvre qu'une porte, se
+  révoque seule et ses droits sont rejugés à chaque appel
+  ([jeton ou clé ?](../../security/docs/obtenir-un-jeton.md)).
 - **Avant d'exposer une donnée**, se demander si elle supporterait d'être lue par qui atteint la
   porte. En développement, la porte est bornée par sa garde de transport et par la politique
   `dev` de son module.

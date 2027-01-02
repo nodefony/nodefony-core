@@ -80,7 +80,15 @@ toutes les applications, qu'elles l'aient demandée ou non.
    l'écrit (`unprotectedRoles`). Une porte qui déclare un serveur d'autorisation exige un jeton.
 5. **Un seul vocabulaire de réglages** : les clés d'une porte sont celles de `mcpConfigSchema`,
    déjà publiques sous `devkit.mcp.*`. Aucune cassure pour qui avait réglé la porte de dev.
-6. **Coût nul par requête** tant qu'aucune porte n'est déclarée : aucun écouteur, aucun
+6. **Écart assumé à la spécification MCP : une porte PEUT accepter une clé d'API.** La norme
+   recommande des jetons d'accès de courte durée (« SHOULD ») ; une clé vit des mois. L'écart existe
+   parce qu'un robot qui tourne sans personne n'a pas qui relancer une commande chaque matin, et
+   qu'il finirait avec un jeton de trente jours impossible à révoquer seul. Il est borné : la porte
+   doit l'écrire (`authorization.apiKeys: true`, refusé par défaut) ; la clé est liée à CETTE porte
+   (RFC 8707) et n'ouvre ni une autre porte, ni une zone de l'application ; elle se révoque à
+   l'unité, à effet immédiat ; ses scopes sont rejugés à chaque appel sur les rôles actuels du
+   compte. Une seule variable côté agent, `NF_MCP_TOKEN`, pour un jeton comme pour une clé.
+7. **Coût nul par requête** tant qu'aucune porte n'est déclarée : aucun écouteur, aucun
    registre peuplé au démarrage, collecte des outils à la requête.
 
 ## Conséquences

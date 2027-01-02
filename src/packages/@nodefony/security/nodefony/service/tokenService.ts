@@ -651,6 +651,27 @@ class TokenService extends Service {
     );
   }
 
+  /**
+   * Parmi des scopes, ceux qu'un porteur de ces rôles peut OBTENIR — jugés comme
+   * à l'émission, sans rien émettre ni journaliser.
+   *
+   * @param scopes - scopes envisagés.
+   * @param roles - rôles du porteur tels que son compte les porte.
+   * @returns les scopes que {@link issueTokens} accordera.
+   */
+  obtainableScopes(
+    scopes: readonly string[],
+    roles: readonly string[],
+  ): string[] {
+    const refused = refusedScopes(
+      scopes,
+      roles,
+      this.#scopeGrants ?? new ScopeGrantPolicy(),
+      this.container?.get<RoleHierarchyWalker>("roleHierarchy") ?? null,
+    );
+    return scopes.filter((scope) => !refused.some((r) => r.scope === scope));
+  }
+
   async issueTokens(
     user: IUser,
     requestedScopes?: string[],
