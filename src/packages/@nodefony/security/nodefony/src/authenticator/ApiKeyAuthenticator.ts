@@ -179,7 +179,7 @@ export class ApiKeyAuthenticator implements IAuthenticator {
    * l'émission.
    *
    * @param raw - la clé présentée, brute
-   * @param audience - l'URI de la ressource qui la reçoit
+   * @param audiences - les URI de la ressource qui la reçoit
    * @param usage - provenance de l'appel, inscrite comme dernier usage
    * @returns le principal établi, ou `null` pour tout refus
    * @throws Error si le câblage manque (store, annuaire) — la porte le traduit
@@ -187,14 +187,12 @@ export class ApiKeyAuthenticator implements IAuthenticator {
    */
   async verifyForResource(
     raw: string,
-    audience: string,
+    audiences: readonly string[],
     usage?: IAccessKeyUsage,
   ): Promise<IAccessPrincipal | null> {
     let verified: IVerifiedKey;
     try {
-      // La clé porte la forme canonique de la ressource : la porte peut écrire
-      // la sienne avec une barre finale.
-      verified = await this.#verify(raw, canonicalResourceUri(audience));
+      verified = await this.#verify(raw, audiences);
     } catch (error) {
       if (error instanceof AuthenticationError) return null;
       throw error;
@@ -263,10 +261,13 @@ export class ApiKeyAuthenticator implements IAuthenticator {
    * Les règles communes à une zone et à une ressource protégée.
    *
    * @param raw - la clé brute
-   * @param audience - la ressource qui la reçoit, ou `null` pour une zone
+   * @param audiences - la ressource qui la reçoit, ou `null` pour une zone
    * @throws AuthenticationError — tout refus, au message uniforme
    */
-  async #verify(raw: string, audience: string | null): Promise<IVerifiedKey> {
+  async #verify(
+    raw: string,
+    audiences: readonly string[] | null,
+  ): Promise<IVerifiedKey> {
     // Forme + checksum AVANT le store (anti-DoS) — null = malformée/CRC invalide.
     const parsed = parseApiKey(raw, this.#prefix);
     if (parsed === null) {
@@ -284,11 +285,14 @@ export class ApiKeyAuthenticator implements IAuthenticator {
       throw new AuthenticationError(INVALID_TOKEN);
     }
     // Liaison à une ressource (RFC 8707), dans les DEUX sens : une clé de porte
-    // n'ouvre pas une zone, une clé de zone n'ouvre pas une porte.
+    // n'ouvre pas une zone, une clé de zone n'ouvre pas une porte. La clé porte
+    // la forme canonique ; la porte peut écrire la sienne avec une barre finale.
     if (
-      audience === null
+      audiences === null
         ? record.audience.length > 0
-        : !record.audience.includes(audience)
+        : !audiences.some((uri) =>
+            record.audience.includes(canonicalResourceUri(uri)),
+          )
     ) {
       throw new AuthenticationError(INVALID_TOKEN);
     }

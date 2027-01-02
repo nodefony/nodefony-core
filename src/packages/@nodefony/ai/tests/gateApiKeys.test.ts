@@ -106,7 +106,7 @@ describe("porte MCP — clé d'API", () => {
     expect(statusOf(res)).toBe(200);
     expect(JSON.stringify(res)).toContain("lu");
     expect(d.keys).toEqual([
-      [KEY, RESOURCE, { ip: "127.0.0.1", userAgent: "robot/1" }],
+      [KEY, [RESOURCE], { ip: "127.0.0.1", userAgent: "robot/1" }],
     ]);
     // Une clé ne part jamais vers un émetteur de jetons.
     expect(d.tokens).toEqual([]);
@@ -170,6 +170,47 @@ describe("porte MCP — clé d'API", () => {
     expect(
       d.lines.filter((l) => l.startsWith("WARNING") && l.includes("apiKeys")),
     ).toHaveLength(1);
+  });
+
+  it("🔴 une clé refusée ne coûte qu'UNE lecture, même sur plusieurs adresses", async () => {
+    const d = decor(null);
+    const other = "https://app.example/mcp";
+    const subject = defineMcpGate({
+      authorization: {
+        authorizationServers: ["https://auth.example"],
+        resource: RESOURCE,
+        additionalResources: [other],
+        apiKeys: true,
+      },
+      tools: [],
+    });
+    const res = await subject.respond(call("lire", KEY), d.runtime);
+    expect(statusOf(res)).toBe(401);
+    expect(d.keys.map((args) => args[1])).toEqual([[RESOURCE, other]]);
+  });
+
+  it("🔴 porte à clés seules : un autre porteur reçoit 401, pas 503 ni CRITIC", async () => {
+    const d = decor();
+    const runtime = { ...d.runtime, verifier: undefined };
+    const res = await gate(true).respond(call("lire", "eyJ.a.b"), runtime);
+    expect(statusOf(res)).toBe(401);
+    expect(d.lines.join("\n")).not.toContain("CRITIC");
+    expect(statusOf(await gate(true).respond(call("lire", KEY), runtime))).toBe(
+      200,
+    );
+  });
+
+  it("🔴 la trace d'un appel nomme la clé qui a servi, sans sa valeur", async () => {
+    const d = decor({
+      issuer: "nodefony:apikey",
+      subject: "admin",
+      scopes: [ADMIN_SCOPE_READ],
+      tokenId: "id-de-la-cle",
+    });
+    await gate(true).respond(call("lire", KEY), d.runtime);
+    const trace = d.lines.find((l) => l.startsWith("INFO"));
+    expect(trace).toContain("appelant admin · justificatif id-de-la-cle");
+    expect(trace).not.toContain(KEY);
   });
 
   it("la porte publie qu'elle accepte les clés — ce que lit la commande", () => {

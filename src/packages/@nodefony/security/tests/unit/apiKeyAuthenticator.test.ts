@@ -221,7 +221,7 @@ describe("ApiKeyAuthenticator — clé liée à une porte MCP (#1063)", () => {
 
   it("🔴 elle ouvre SA porte, et trace son usage", async () => {
     const key = await seedKey({ audience: [GATE], scopes: ["admin:read"] });
-    const principal = await auth.verifyForResource(key, GATE, {
+    const principal = await auth.verifyForResource(key, [GATE], {
       ip: "1.2.3.4",
       userAgent: "robot/1",
     });
@@ -233,8 +233,19 @@ describe("ApiKeyAuthenticator — clé liée à une porte MCP (#1063)", () => {
 
   it("🔴 elle n'ouvre aucune autre porte", async () => {
     const key = await seedKey({ audience: [GATE] });
-    assert.equal(await auth.verifyForResource(key, OTHER), null);
+    assert.equal(await auth.verifyForResource(key, [OTHER]), null);
     assert.equal(marks, 0);
+  });
+
+  it("🔴 plusieurs adresses pour la même porte : UNE lecture du registre", async () => {
+    const key = await seedKey({ audience: [GATE] });
+    // La porte peut écrire son adresse avec une barre finale.
+    const principal = await auth.verifyForResource(key, [OTHER, `${GATE}/`]);
+    assert.equal(principal?.subject, "alice");
+    assert.equal(hashLookups, 1);
+    const forged = generateApiKey(PREFIX).token;
+    assert.equal(await auth.verifyForResource(forged, [OTHER, GATE]), null);
+    assert.equal(hashLookups, 2);
   });
 
   it("🔴 elle n'ouvre aucune zone ordinaire", async () => {
@@ -246,7 +257,7 @@ describe("ApiKeyAuthenticator — clé liée à une porte MCP (#1063)", () => {
   });
 
   it("🔴 une clé ordinaire n'ouvre aucune porte MCP", async () => {
-    assert.equal(await auth.verifyForResource(await seedKey(), GATE), null);
+    assert.equal(await auth.verifyForResource(await seedKey(), [GATE]), null);
   });
 
   it("🔴 révoquée, expirée, forgée, compte verrouillé : refusée", async () => {
@@ -259,10 +270,10 @@ describe("ApiKeyAuthenticator — clé liée à une porte MCP (#1063)", () => {
       { subjectId: "ghost" },
     ]) {
       const key = await seedKey({ audience: [GATE], ...over });
-      assert.equal(await auth.verifyForResource(key, GATE), null);
+      assert.equal(await auth.verifyForResource(key, [GATE]), null);
     }
     const forged = generateApiKey(PREFIX).token;
-    assert.equal(await auth.verifyForResource(forged, GATE), null);
+    assert.equal(await auth.verifyForResource(forged, [GATE]), null);
   });
 });
 

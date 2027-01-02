@@ -157,6 +157,11 @@ export interface IToolCallTrace {
   readonly params: unknown;
   /** Sujet du jeton, quand un jeton valide désigne l'appelant. */
   readonly subject: string | undefined;
+  /**
+   * Identifiant du jeton ou de la clé qui a servi — jamais sa valeur. Un compte
+   * peut avoir plusieurs clés : sans lui, rien ne dit laquelle révoquer.
+   */
+  readonly credentialId?: string | undefined;
   /** Sinon : l'adresse distante, ou `stdio`. */
   readonly address: string;
   /** Durée de l'appel, en millisecondes. */
@@ -176,9 +181,13 @@ export function formatToolCallLine(trace: IToolCallTrace): string {
     trace.subject === undefined
       ? trace.address
       : boundLogText(trace.subject, SUBJECT_MAX);
+  const credential =
+    trace.credentialId === undefined
+      ? ""
+      : ` · justificatif ${boundLogText(trace.credentialId, SUBJECT_MAX)}`;
   return (
     `MCP — outil « ${describeToolName(trace.params)} » ` +
     `${OUTCOME_LABELS[trace.outcome]} en ${trace.durationMs.toFixed(1)} ms · ` +
-    `client ${describeClientInfo(trace.params)} · appelant ${who}`
+    `client ${describeClientInfo(trace.params)} · appelant ${who}${credential}`
   );
 }

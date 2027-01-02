@@ -366,7 +366,7 @@ apiKeys.enabled` (keystore JWT seulement si jwt) ; `isEnabled()`=capacité JWT (
   DELETE clé d'autrui→**404** anti-énum). Builtin `registerAuthenticatorFactory("apikey", …)`. Banc : 44 unit + e2e
   `http/apikey-flow.test.ts` (8, matrice d'attaques + IDOR + coexistence JWT/PAT). RFC 6750/7009/6749.
 - **Clé liée à une porte MCP** : `IAccessTokenRecord.audience` non vide = UNE ressource (RFC 8707, forme
-  canonique). Liaison dans les DEUX sens, dans `ApiKeyAuthenticator.#verify(raw, audience|null)` : clé de porte
+  canonique). Liaison dans les DEUX sens, dans `ApiKeyAuthenticator.#verify(raw, audiences|null)` : clé de porte
   refusée en zone, clé de zone refusée à une porte. `verifyForResource` REJUGE les scopes sur les rôles actuels
   (à une porte, le scope est la seule autorité) ; émetteur du principal = `API_KEY_ISSUER`. Posé sous
   `ACCESS_KEY_VERIFIER` (cœur) par le service `accessTokenVerifier`, consulté par la seule porte qui écrit

@@ -292,6 +292,9 @@ export type IMcpGateResponse<S extends IMcpEventSink = IMcpEventSink> =
  * un émetteur tiers, et un jeton ne coûte aucune lecture du registre. Une porte
  * qui n'accepte pas les clés ne regarde même pas — la clé suit le chemin d'un
  * jeton, qui la refuse.
+ *
+ * Le cœur interroge le vérificateur une fois par adresse de la ressource ; une
+ * clé, elle, se juge en UNE lecture du registre pour toutes les adresses.
  */
 function presentedVerifier(
   request: Pick<
@@ -299,16 +302,30 @@ function presentedVerifier(
     "authorization" | "remoteAddress" | "userAgent"
   >,
   runtime: IMcpGateRuntime | undefined,
-  apiKeys: boolean,
+  authz: Pick<
+    IMcpGateSettings["authorization"],
+    "apiKeys" | "resource" | "additionalResources"
+  >,
 ): IAccessTokenVerifier | undefined {
-  const keys = apiKeys ? runtime?.keyVerifier : undefined;
-  const presented = keys && bearerToken(request.authorization);
-  if (!keys || !presented || !keys.recognizes(presented)) {
-    return runtime?.verifier;
+  const keys = authz.apiKeys ? runtime?.keyVerifier : undefined;
+  if (!keys) return runtime?.verifier;
+  const presented = bearerToken(request.authorization);
+  if (!presented || !keys.recognizes(presented)) {
+    // Une porte à clés SEULES sait juger : ce qui n'est pas une clé y est refusé.
+    return runtime?.verifier ?? rejectToken;
   }
   const usage = { ip: request.remoteAddress, userAgent: request.userAgent };
-  return (key, audience) => keys.verify(key, audience, usage);
+  let verdict: Promise<IAccessPrincipal | null> | null = null;
+  return (key) =>
+    (verdict ??= keys.verify(
+      key,
+      [authz.resource, ...authz.additionalResources],
+      usage,
+    ));
 }
+
+/** Le verdict d'une porte qui n'accepte que des clés, sur tout autre porteur. */
+const rejectToken: IAccessTokenVerifier = () => Promise.resolve(null);
 
 /**
  * Un `tools/call` exige-t-il, par ses ARGUMENTS, des scopes que l'appelant n'a
@@ -794,7 +811,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           scopes: mcpDeclaredScopes({ modules }),
           allowAnonymous: authz.anonymous,
         },
-        presentedVerifier(request, runtime, authz.apiKeys),
+        presentedVerifier(request, runtime, authz),
       );
 
       switch (authVerdict.outcome) {
@@ -1270,6 +1287,7 @@ function logToolCall(
     formatToolCallLine({
       params: "params" in body ? body.params : undefined,
       subject: admitted.caller.subject,
+      credentialId: admitted.principal?.tokenId,
       address: admitted.address,
       durationMs: performance.now() - clock.startedAt,
       outcome,

@@ -210,6 +210,10 @@ La règle tient en une question : **quelqu'un est-il là pour relancer la comman
 | Se voit dans la console | non                                               | oui : nom, porte ouverte, dernier usage                        |
 | Porte qui l'accepte     | toute porte protégée                              | seulement celle qui écrit `apiKeys: true`                      |
 
+⚠️ **Changer le mot de passe du compte coupe aussi ses clés** (`accountBinding.ts#isBoundToAccount`) :
+le robot reçoit un `401` et il faut lui émettre une nouvelle clé. Donne-lui donc un **compte à lui**,
+pas celui d'une personne.
+
 Dans le doute, prends le **jeton** : s'il fuite, il meurt dans la journée. La spécification MCP
 recommande d'ailleurs des jetons courts ; la clé est un écart assumé, que la porte doit écrire
 ([ADR-0017](../../../../../docs/adr/0017-ai-mecanique-mcp-hors-du-coeur.md)).

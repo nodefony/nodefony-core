@@ -161,8 +161,8 @@ class AccessTokenVerifierService extends Service {
     if (keys !== null) {
       const keyVerifier: IAccessKeyVerifier = {
         recognizes: (token) => keys.recognizes(token),
-        verify: (key, audience, usage) =>
-          keys.verifyForResource(key, audience, usage),
+        verify: (key, audiences, usage) =>
+          keys.verifyForResource(key, audiences, usage),
       };
       this.container?.set(ACCESS_KEY_VERIFIER, keyVerifier);
     }

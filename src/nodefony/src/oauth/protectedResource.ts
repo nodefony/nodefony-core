@@ -456,15 +456,19 @@ export interface IAccessKeyVerifier {
   /**
    * Valide la clé pour CETTE ressource.
    *
+   * Toutes les adresses de la ressource arrivent ENSEMBLE : une clé se lit dans
+   * un registre, et l'interroger adresse par adresse ferait payer plusieurs
+   * lectures à chaque valeur refusée.
+   *
    * @param key - la clé présentée, brute
-   * @param audience - l'URI de la ressource ; une clé qui ne la porte pas est
-   *   refusée, une clé liée à aucune ressource aussi
+   * @param audiences - les URI de la ressource ; une clé qui n'en porte aucune
+   *   est refusée, une clé liée à aucune ressource aussi
    * @param usage - provenance de l'appel, inscrite comme dernier usage
    * @returns le principal établi, ou `null` pour tout refus ; une panne lève
    */
   verify(
     key: string,
-    audience: string,
+    audiences: readonly string[],
     usage?: IAccessKeyUsage,
   ): Promise<IAccessPrincipal | null>;
 }
