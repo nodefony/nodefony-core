@@ -12,19 +12,13 @@ import { doc } from "../../.claude/skills/nodefony-html-report/lib/report.mjs";
 
 /** Charge le crochet d'impression de la page, sur une racine au thème donné. */
 function printHooks(theme) {
-  const script = [
-    ...doc({ title: "t", sections: [] }).matchAll(
-      /<script>([\s\S]*?)<\/script>/g,
-    ),
-  ]
-    .map((match) => match[1])
-    .join("\n");
-  const from = script.indexOf("let _printRestore");
+  const page = doc({ title: "t", sections: [] });
+  const from = page.indexOf("let _printRestore");
   expect(from).toBeGreaterThan(-1);
-  const end = script.indexOf("});", script.indexOf('"afterprint"', from)) + 3;
+  const end = page.indexOf("});", page.indexOf('"afterprint"', from)) + 3;
   const dataset = theme === undefined ? {} : { theme };
   const hooks = {};
-  runInNewContext(script.slice(from, end), {
+  runInNewContext(page.slice(from, end), {
     addEventListener: (name, hook) => (hooks[name] = hook),
     document: { documentElement: { dataset }, querySelectorAll: () => [] },
   });
