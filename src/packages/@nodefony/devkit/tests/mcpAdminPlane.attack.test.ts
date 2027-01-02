@@ -15,6 +15,7 @@ import {
   selectBuiltinMcpTools,
   type IMcpToolDeps,
 } from "../nodefony/mcp/tools";
+import { frameworkCommands } from "./helpers/frameworkCommands";
 import { collectMcpTools, callMcpTool } from "@nodefony/ai";
 
 /**
@@ -130,7 +131,7 @@ function broker(options: { hostile?: boolean } = {}): {
 function outils(options: { hostile?: boolean } = {}) {
   return builtinMcpTools({
     broker: broker(options),
-    getCard: () => ({ app: "banc" }),
+    commands: () => [],
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   });
@@ -151,7 +152,7 @@ function texte(result: IMcpToolResult): string {
 describe("RED-TEAM — pont `tools/list` → `tools/call`", () => {
   const deps = {
     broker: broker(),
-    getCard: () => ({}),
+    commands: () => [],
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   };
@@ -392,7 +393,7 @@ describe("RED-TEAM — passe 2 : les branches que la menace générique ne touch
   it("sans plan d'administration, le catalogue est vide et ne lève pas", async () => {
     const orphelin = builtinMcpTools({
       broker: undefined,
-      getCard: () => ({}),
+      commands: () => [],
       projectRoot: REPO_ROOT,
       getProfiler: () => undefined,
     });
@@ -424,7 +425,7 @@ describe("RED-TEAM — passe 2 : les branches que la menace générique ne touch
     const rendu = texte(
       await builtinMcpTools({
         broker: enorme,
-        getCard: () => ({}),
+        commands: () => [],
         projectRoot: REPO_ROOT,
         getProfiler: () => undefined,
       }).admin_list.handler({}, admin),
@@ -486,7 +487,7 @@ describe("RED-TEAM — passe 2 : les branches que la menace générique ne touch
 describe("DÉCOUVRABILITÉ — l'agent doit pouvoir ARRIVER à ces outils", () => {
   const deps = {
     broker: broker(),
-    getCard: () => ({}),
+    commands: () => frameworkCommands({ broker: broker() }),
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   };
@@ -576,7 +577,7 @@ describe("DÉCOUVRABILITÉ — l'agent doit pouvoir ARRIVER à ces outils", () =
 describe("CONTRAT D'ENTRÉE — un argument inconnu est REFUSÉ, jamais avalé", () => {
   const deps = {
     broker: broker(),
-    getCard: () => ({}),
+    commands: () => [],
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   };

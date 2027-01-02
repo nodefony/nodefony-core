@@ -1156,6 +1156,35 @@ class CliKernel extends Cli {
   }
 
   /**
+   * Les commandes qui savent LIRE l'état de l'application qui tourne
+   * ({@link Command.readState}), intégrées puis de module, avec leur module.
+   *
+   * C'est ce qu'une porte peut servir à un agent sans rien savoir de chacune :
+   * la présence de la méthode EST la déclaration. Une commande que l'invite de
+   * développement refuse (`prompt: "refuse"`) n'y est jamais.
+   *
+   * @returns les commandes, et leur module — `null` pour une intégrée.
+   */
+  public liveCommands(): ILiveCommand[] {
+    const live: ILiveCommand[] = [];
+    const collect = (
+      commands: Readonly<Record<string, Command>>,
+      module: Module | null,
+    ): void => {
+      for (const command of Object.values(commands)) {
+        if (command.readState === undefined) continue;
+        if (command.options.prompt === "refuse") continue;
+        live.push({ command, module });
+      }
+    };
+    collect(this.commands, null);
+    for (const mod of Object.values(this.kernel?.getModules() ?? {})) {
+      if (mod instanceof Module) collect(mod.commands, mod);
+    }
+    return live;
+  }
+
+  /**
    * Charge dynamiquement un module ES depuis le filesystem local.
    *
    * Résout les chemins relatifs par rapport à `cwd`. Capture les erreurs d'import et les log
@@ -1294,6 +1323,13 @@ class CliKernel extends Cli {
     }
     return Promise.resolve(super.terminate(code, quiet));
   }
+}
+
+/** Une commande qui lit l'état de l'application, et le module qui la porte. */
+export interface ILiveCommand {
+  readonly command: Command;
+  /** `null` : commande intégrée au framework. */
+  readonly module: Module | null;
 }
 
 export type CommandConstructor = new (cli: CliKernel) => Command;

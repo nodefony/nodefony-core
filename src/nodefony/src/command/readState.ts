@@ -8,6 +8,7 @@
  * méthode absente → la commande part en sous-processus.
  */
 import type { IRpcProgressUpdate, RpcPart } from "../realtime/JsonRpcPeer";
+import type { IAdminCaller } from "../kernel/adminPlane/adminCaller";
 
 /** Ce qu'une commande rend SANS sortie standard, sans `terminate`, sans `process.exitCode`. */
 export interface ICommandResult {
@@ -21,6 +22,13 @@ export interface ICommandResult {
 export interface IReadStateContext {
   /** Largeur à laquelle rendre la part `text`. */
   readonly columns: number;
+  /**
+   * Au nom de QUI la commande lit : l'opérateur devant son terminal, ou le
+   * porteur d'un jeton sur une porte distante. Une lecture du plan
+   * d'administration le transmet tel quel — jamais `localOperatorCaller()`, qui
+   * donnerait les droits d'administrateur à n'importe quel porteur.
+   */
+  readonly caller: IAdminCaller;
   /** Abandonné par Ctrl+C dans l'invite (`$/cancelRequest`), ou quand le superviseur disparaît. */
   readonly signal: AbortSignal;
   /**

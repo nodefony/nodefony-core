@@ -106,7 +106,22 @@ la rend éprouvable sans serveur, et ce qui l'empêche d'inventer quoi que ce so
 npx nodefony ai:mcp        # écrit .mcp.json ; --dry-run pour voir sans écrire
 ```
 
-Neuf outils. Quatre sont les commandes que vous connaissez déjà :
+**Chaque commande de lecture est un outil**, sans code écrit pour cela : son nom, ses arguments et
+sa description viennent de la commande
+(`src/packages/@nodefony/ai/nodefony/mcp/commandTools.ts#commandMcpTools`).
+
+| Vous tapez                    | L'agent appelle                                 |
+| ----------------------------- | ----------------------------------------------- |
+| `nodefony inspect routes`     | `nodefony_inspect { "subject": "routes" }`      |
+| `nodefony env NODE_ENV`       | `nodefony_env { "name": "NODE_ENV" }`           |
+| `nodefony security:user:list` | `nodefony_security_user_list`                   |
+| `nodefony boutique:stock`     | `boutique_stock` — une commande de VOTRE module |
+
+La vôtre suit dès qu'elle fournit `readState()` (`nodefony create command --read-state`) ; une
+commande qui écrit n'en fournit pas, et n'est jamais un outil. Toutes exigent le scope
+`admin:read`, sauf `inspect` et `card`, qui jugent chaque sujet sur les rôles du porteur.
+
+Les outils intégrés s'y ajoutent. Par où commencer :
 `nodefony_inspect` (ce qui est monté), `nodefony_check` (ce qui manque),
 `nodefony_symbols` (ce qu'une API signifie), `nodefony_card` (par où commencer).
 `nodefony_docs` sert la documentation des modules. `nodefony_admin_list` et
@@ -141,7 +156,8 @@ Trois choses à savoir avant de s'étonner d'un refus :
   serveur local ;
 - le module étant `policy: "dev"`, **la route n'existe pas en production**.
 
-Les outils intégrés sont en lecture seule, et `mcp.tools` est une allowlist.
+Les outils intégrés sont en lecture seule, et `mcp.tools` est une allowlist — `"*"`
+y désigne toutes les commandes de lecture, et un nom de commande n'en sert qu'une.
 
 ### Mesurer l'application qui tourne — `nodefony_observe`
 
@@ -375,7 +391,7 @@ Quatre choses à savoir :
   [écrire un outil](../../ai/docs/mcp.md#dire-ce-que-fait-loutil--les-annotations) ;
 - **rien ne s'enregistre au démarrage** : la liste est relue à chaque requête,
   donc un module ajouté apparaît sans redémarrer quoi que ce soit ;
-- **`mcp.tools` ne filtre que les outils intégrés** — le vôtre est publié dès
+- **`mcp.tools` ne filtre que les outils intégrés et les commandes** — le vôtre est publié dès
   qu'il est déclaré, sans ligne de configuration supplémentaire ;
 - un outil **écarté** (nom hors `[a-zA-Z0-9_-]{1,64}`, nom déjà pris, handler
   absent, déclaration qui lève) le dit en `WARNING` dans les journaux du
@@ -539,13 +555,13 @@ absente sans `NODE_ENV`) ; les skills, eux, doivent se mettre à jour par npm.
 
 ## Configuration
 
-| Clé                  | Type       | Défaut                                             | Rôle                                           |
-| -------------------- | ---------- | -------------------------------------------------- | ---------------------------------------------- |
-| `enabled`            | `boolean`  | `true`                                             | Interrupteur du module                         |
-| `mcp.enabled`        | `boolean`  | `true`                                             | Répond-on aux requêtes MCP ? Coupé → `404`     |
-| `mcp.allowedOrigins` | `string[]` | `[]`                                               | Origines de navigateur admises ; vide = aucune |
-| `mcp.allowRemote`    | `boolean`  | `false`                                            | Accepter un appel d'une adresse non locale     |
-| `mcp.tools`          | `string[]` | les neuf outils intégrés (`BUILTIN_MCP_TOOL_KEYS`) | Allowlist des outils intégrés                  |
+| Clé                  | Type       | Défaut                                                | Rôle                                           |
+| -------------------- | ---------- | ----------------------------------------------------- | ---------------------------------------------- |
+| `enabled`            | `boolean`  | `true`                                                | Interrupteur du module                         |
+| `mcp.enabled`        | `boolean`  | `true`                                                | Répond-on aux requêtes MCP ? Coupé → `404`     |
+| `mcp.allowedOrigins` | `string[]` | `[]`                                                  | Origines de navigateur admises ; vide = aucune |
+| `mcp.allowRemote`    | `boolean`  | `false`                                               | Accepter un appel d'une adresse non locale     |
+| `mcp.tools`          | `string[]` | les outils intégrés (`BUILTIN_MCP_TOOL_KEYS`) + `"*"` | Allowlist : outils intégrés et commandes       |
 
 Les clés, leurs types et leurs défauts viennent du schéma Zod
 (`nodefony/config/config.ts`) — **source unique** dont dérivent la

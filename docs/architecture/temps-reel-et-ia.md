@@ -468,10 +468,13 @@ jetons porteurs (RFC 6750) liés à leur audience (RFC 8707). Squelette :
 ## Pensé pour les agents de code
 
 - **Porte MCP de développement** (`@nodefony/devkit`, chargé en `policy: "dev"`, absent en
-  production) sous `/nodefony/mcp` ; `npx nodefony ai:mcp` écrit le `.mcp.json` du projet. Neuf
-  outils intégrés (`src/packages/@nodefony/devkit/nodefony/mcp/tools.ts#BUILTIN_MCP_TOOL_KEYS`)
-  répondent depuis l'application QUI TOURNE : `nodefony_card`, `nodefony_inspect` (routes,
-  modules, services, configuration effective et origine de chaque valeur), `nodefony_check`,
+  production) sous `/nodefony/mcp` ; `npx nodefony ai:mcp` écrit le `.mcp.json` du projet. Chaque
+  commande de lecture y est un outil
+  (`src/packages/@nodefony/ai/nodefony/mcp/commandTools.ts#commandMcpTools`), celles de votre
+  application comprises : `nodefony_card`, `nodefony_inspect` (routes, modules, services,
+  configuration effective et origine de chaque valeur), `nodefony_env`… S'y ajoutent les outils
+  intégrés (`src/packages/@nodefony/devkit/nodefony/mcp/tools.ts#BUILTIN_MCP_TOOL_KEYS`). Tous
+  répondent depuis l'application QUI TOURNE : `nodefony_check`,
   `nodefony_symbols`, `nodefony_docs`, `nodefony_admin_list`, `nodefony_admin_call`,
   `nodefony_observe` (mesure le trafic que vous générez) en lecture seule, et
   `nodefony_profile_route`, qui tire N requêtes sur un chemin et rend son profil, SQL compris.

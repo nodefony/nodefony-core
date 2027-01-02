@@ -4,7 +4,7 @@ navTitle: Real-time and AI
 description: "When to choose Nodefony: one pipeline for HTTP, WebSocket, SSE and gRPC, a built-in MCP server, binary real-time, and a dev supervisor built for coding agents."
 lang: en
 translationOf: ../temps-reel-et-ia.md
-sourceHash: 3d8ea16baa25
+sourceHash: abc627eec65b
 module: global
 topic: temps-reel-et-ia
 section: "Architecture"
@@ -465,10 +465,12 @@ challenge carrying `resource_metadata`, 403 with the missing scopes, and accepts
 ## Built for coding agents
 
 - **Development MCP gate** (`@nodefony/devkit`, loaded with `policy: "dev"`, absent in production)
-  at `/nodefony/mcp`; `npx nodefony ai:mcp` writes the project's `.mcp.json`. Nine built-in tools
-  (`src/packages/@nodefony/devkit/nodefony/mcp/tools.ts#BUILTIN_MCP_TOOL_KEYS`) answer from the
-  RUNNING application: `nodefony_card`, `nodefony_inspect` (routes, modules, services, effective
-  configuration and the origin of each value), `nodefony_check`, `nodefony_symbols`,
+  at `/nodefony/mcp`; `npx nodefony ai:mcp` writes the project's `.mcp.json`. Every read command
+  is a tool there (`src/packages/@nodefony/ai/nodefony/mcp/commandTools.ts#commandMcpTools`),
+  your application's own included: `nodefony_card`, `nodefony_inspect` (routes, modules, services,
+  effective configuration and the origin of each value), `nodefony_env`… Built-in tools
+  (`src/packages/@nodefony/devkit/nodefony/mcp/tools.ts#BUILTIN_MCP_TOOL_KEYS`) come on top. All
+  answer from the RUNNING application: `nodefony_check`, `nodefony_symbols`,
   `nodefony_docs`, `nodefony_admin_list`, `nodefony_admin_call`, `nodefony_observe` (measures the
   traffic you generate) read only, and `nodefony_profile_route`, which fires N requests at a path
   and returns its profile, SQL included.

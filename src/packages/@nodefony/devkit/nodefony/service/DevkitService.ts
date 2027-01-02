@@ -1,4 +1,5 @@
 import {
+  CliKernel,
   Service,
   Module,
   Container,
@@ -94,6 +95,8 @@ class DevkitService extends Service implements IDevkitService {
   private readonly cfg: IDevkitConfig;
   /** La porte MCP de développement — définie au premier usage (`mcpGate()`). */
   #mcpGate: IMcpGate | null = null;
+  /** Raisons déjà dites ({@link DevkitService.#warnOnce}). */
+  #skipped: Set<string> | null = null;
   /** La porte de session du profilage — définie au premier usage (`profileSessionGate()`). */
   #profileSessionGate: ITicketSessionGate | null = null;
 
@@ -183,8 +186,8 @@ class DevkitService extends Service implements IDevkitService {
    * par diverger, et c'est le document publié qui aurait eu tort.
    *
    * @returns broker d'administration (absent si `@nodefony/framework` n'est pas
-   *          monté — les outils le DISENT alors, ils ne plantent pas), carte de
-   *          visite et racine de l'APPLICATION (jamais `process.cwd()` : le
+   *          monté — les outils le DISENT alors, ils ne plantent pas), commandes
+   *          de lecture et racine de l'APPLICATION (jamais `process.cwd()` : le
    *          serveur répond dans le process de l'app, dont le dossier courant
    *          n'est pas garanti être celui du projet).
    */
@@ -192,7 +195,10 @@ class DevkitService extends Service implements IDevkitService {
     const kernel = this.module.kernel;
     return {
       broker: this.get<IAdminBrokerLike>("adminBroker") ?? undefined,
-      getCard: () => this.getCard(),
+      // Un noyau embarqué (harnais de test) n'a pas de CLI, donc pas de commande.
+      commands: () =>
+        kernel?.cli instanceof CliKernel ? kernel.cli.liveCommands() : [],
+      onSkip: (reason) => this.#warnOnce(reason),
       projectRoot: kernel?.path ?? process.cwd(),
       getProfiler: () => asProfilerReader(this.get("profiler")),
       // Le profil du RUN, pas l'environnement : en développement aussi, la
@@ -218,6 +224,17 @@ class DevkitService extends Service implements IDevkitService {
         rolesWithin: this.get<IRolesWithin>(ROLES_WITHIN) ?? undefined,
       },
     };
+  }
+
+  /**
+   * Dit une seule fois pourquoi une commande n'est pas servie : la collecte a
+   * lieu à chaque requête, et la raison ne change pas avant un redémarrage.
+   */
+  #warnOnce(reason: string): void {
+    this.#skipped ??= new Set();
+    if (this.#skipped.has(reason)) return;
+    this.#skipped.add(reason);
+    this.log(reason, "WARNING");
   }
 
   /**

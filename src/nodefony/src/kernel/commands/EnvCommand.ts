@@ -21,6 +21,17 @@ const options: OptionsCommandInterface = {
   quietBoot: true,
   showBanner: false,
   kernelEvent: "onRegister",
+  agentTool: {
+    description:
+      "L'environnement que l'application a LU : chaque variable déclarée, sa " +
+      "valeur effective (secrets masqués), d'où elle vient, ce qu'elle masque, " +
+      "les variables NF_ que personne ne lit, et les requises manquantes. À " +
+      "utiliser quand un réglage « ne prend pas » ou avant de dire qu'une " +
+      "variable est posée — jamais en ouvrant le fichier .env.",
+    // `--cwd` vise un autre projet, `--example`/`--check` portent sur un fichier.
+    omit: ["cwd", "example", "check"],
+    withoutServer: true,
+  },
 };
 
 /**

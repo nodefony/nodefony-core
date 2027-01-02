@@ -12,7 +12,10 @@ import {
   type IAdminBrokerLike,
   type InspectFailure,
 } from "../inspect/adminSubjects";
-import { localOperatorCaller } from "../adminPlane/adminCaller";
+import {
+  localOperatorCaller,
+  type IAdminCaller,
+} from "../adminPlane/adminCaller";
 import { renderTable, type TableRow } from "../../cli/tableReport";
 import { shouldColorize, usableWidth } from "../checks/report";
 import {
@@ -47,7 +50,35 @@ const options: OptionsCommandInterface = {
   // Son sous-processus boote l'application : sur un serveur en crash, l'invite
   // répond au lieu de rejouer un boot qui échouerait pareil.
   prompt: "requires-app",
+  agentTool: {
+    description: agentDescription,
+    // Structure de l'application (routes, services, clés) : ouverte à qui
+    // atteint la porte. Le rôle, lui, est jugé par le plan d'administration.
+    scopes: [],
+    required: ["subject"],
+    withoutServer: true,
+  },
 };
+
+/**
+ * Ce qu'un agent lit pour décider d'appeler `inspect`. Les sujets sont DÉRIVÉS
+ * du registre : un sujet ajouté s'annonce sans rien réécrire.
+ */
+function agentDescription(): string {
+  const subjects = Object.entries(INSPECT_SUBJECTS)
+    .map(([key, spec]) => `- \`${key}\` : ${spec.summary}`)
+    .join("\n");
+  return (
+    "Lit l'état RÉEL de cette application Nodefony : les routes réellement " +
+    "montées, les modules chargés, les services enregistrés, la " +
+    "configuration effective et la provenance de chaque valeur, les stores " +
+    "de données, les entités de l'ORM. À utiliser avant d'écrire du code " +
+    "qui suppose une route, un service ou une clé de configuration — la " +
+    "réponse vient de l'application qui tourne, pas d'une lecture des " +
+    "sources, donc elle ne peut pas se tromper sur ce qui est chargé.\n\n" +
+    `Sujets disponibles :\n${subjects}`
+  );
+}
 
 /**
  * Les sujets qui portent un trait donné, DÉRIVÉS du registre.
@@ -130,7 +161,7 @@ class Inspect extends Command {
       options,
     );
     // OPTIONNEL : déclaré `<sujet>`, commander refusait la commande avant
-    // qu'elle existe (« missing required argument 'sujet' »). Réclamé en TTY par
+    // qu'elle existe (« missing required argument 'subject' »). Réclamé en TTY par
     // `askArgument`, qui propose la LISTE des sujets — on ne demande pas de
     // deviner un mot dans une énumération qu'on connaît.
     // `.choices(...)` DÉRIVÉ du registre, jamais recopié : il sert deux fois —
@@ -138,7 +169,7 @@ class Inspect extends Command {
     // shell les propose au TAB. Une liste écrite à la main divergerait au
     // premier sujet ajouté.
     this.addArgument(
-      "[sujet]",
+      "[subject]",
       `sujet : ${Object.keys(INSPECT_SUBJECTS).join(" | ")}`,
     ).choices(Object.keys(INSPECT_SUBJECTS));
     // La cible sert DEUX sujets qui ne l'emploient pas pareil : un paramètre
@@ -147,7 +178,7 @@ class Inspect extends Command {
     // au premier cas — et il DÉRIVE du registre : une liste écrite à la main
     // mentirait au premier sujet qui gagne ou perd sa cible.
     this.addArgument(
-      "[cible]",
+      "[target]",
       `argument du sujet — exigé par : ${subjectsWith("param").join(", ")} ; ` +
         `restreint : ${subjectsWith("filter").join(", ")}`,
     );
@@ -170,7 +201,7 @@ class Inspect extends Command {
     let subject: string;
     try {
       subject = await this.askArgument(subjectArg, {
-        name: "sujet",
+        name: "subject",
         message: "Que veux-tu inspecter ?",
         choices: Object.keys(INSPECT_SUBJECTS),
         // `--json` va vers un script : y poser une question romprait le flux
@@ -181,7 +212,9 @@ class Inspect extends Command {
       this.refuseMissingArgument(e);
       return this;
     }
-    const output = await this.produce(subject, target, {
+    // Qui lance cette commande possède déjà le processus : l'identité est
+    // ÉNONCÉE ici, plus fabriquée au fond de la lecture.
+    const output = await this.produce(subject, target, localOperatorCaller(), {
       json: opts.json === true,
       columns: process.stdout.columns,
     });
@@ -220,7 +253,7 @@ class Inspect extends Command {
     }
     const [subject, target, ...extra] = parsed.positionals;
     if (subject === undefined || extra.length > 0) return null;
-    const output = await this.produce(subject, target, {
+    const output = await this.produce(subject, target, ctx.caller, {
       json: parsed.json,
       columns: ctx.columns,
     });
@@ -253,31 +286,25 @@ class Inspect extends Command {
   private async produce(
     subject: string,
     target: string | undefined,
+    caller: IAdminCaller,
     render: { json: boolean; columns: number | undefined },
   ): Promise<IInspectOutput> {
     const broker = this.kernel?.container?.get("adminBroker") as
       IAdminBrokerLike | undefined;
-    // Qui lance cette commande possède déjà le processus : l'identité est
-    // ÉNONCÉE, plus fabriquée au fond de la lecture.
-    const read = await readAdminSubject(
-      broker,
-      subject,
-      localOperatorCaller(),
-      target,
-    );
+    const read = await readAdminSubject(broker, subject, caller, target);
 
     if (!read.ok) {
       // Le message de la lecture est déjà rédigé pour un humain ; on ajoute
       // seulement la forme d'appel, que seule cette porte connaît.
       const hint =
-        read.reason === "missing-target"
+        caller.local === true && read.reason === "missing-target"
           ? ` : nodefony inspect ${subject} <${INSPECT_SUBJECTS[subject]?.param}>`
           : "";
-      // La CAUSE d'une panne de handler n'est écrite QU'ICI : cette commande
-      // tourne sur la machine de celui qui la lance, qui possède déjà le
-      // processus et ses journaux. Les portes distantes (MCP) ne la publient
-      // pas — un message d'exception porte ce que le code avait sous la main.
-      const why = read.cause ? ` — ${read.cause}` : "";
+      // La CAUSE d'une panne de handler ne se montre qu'à l'opérateur LOCAL,
+      // qui possède déjà le processus et ses journaux. Une porte distante (MCP)
+      // ne la publie pas — un message d'exception porte ce que le code avait
+      // sous la main.
+      const why = caller.local === true && read.cause ? ` — ${read.cause}` : "";
       const err = [`${read.message}${why}${hint}`];
       // Le producteur joint souvent DE QUOI corriger l'appel (les valeurs
       // acceptées, le plan d'une page). Le taire laisse deviner ; le rendre

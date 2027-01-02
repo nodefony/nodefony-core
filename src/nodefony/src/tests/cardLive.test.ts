@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it, vi } from "vitest";
 import CliKernel from "../kernel/CliKernel";
 import { buildCard, renderCard } from "../cli/cardReport";
+import { localOperatorCaller } from "../kernel/adminPlane/adminCaller";
 
 const RUNTIME_CARD = buildCard({
   appName: "demo",
@@ -37,6 +38,7 @@ function cardOnServer(devkit: unknown) {
 const ctx = () => ({
   columns: 80,
   signal: new AbortController().signal,
+  caller: localOperatorCaller(),
   progress: () => false,
 });
 

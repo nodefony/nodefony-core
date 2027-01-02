@@ -96,6 +96,7 @@ export {
   builtinMcpTools,
   selectBuiltinMcpTools,
   BUILTIN_MCP_TOOL_KEYS,
+  MCP_ALL_COMMANDS,
   type BuiltinMcpToolKey,
   type IMcpToolDeps,
 } from "./nodefony/mcp/tools";

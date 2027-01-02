@@ -10,6 +10,10 @@ import type { IReadStateContext } from "../command/readState";
 import { NOT_LIVE, type CommandExecuteResult } from "../service/dev/devChannel";
 import type { IRpcCall } from "../realtime/JsonRpcPeer";
 import type { LiveCommandExecutor } from "./supervisorLink";
+import {
+  localOperatorCaller,
+  type IAdminCaller,
+} from "./adminPlane/adminCaller";
 
 /**
  * Ce que l'exécuteur touche du CLI — `CliKernel.findCommand` le satisfait :
@@ -30,6 +34,11 @@ class CallReadStateContext implements IReadStateContext {
   /** Lu à la demande : le signal du pair ne naît qu'à la première lecture. */
   get signal(): AbortSignal {
     return this.call.signal;
+  }
+
+  /** L'invite du superviseur : l'opérateur, devant son propre process. */
+  get caller(): IAdminCaller {
+    return localOperatorCaller();
   }
 
   progress(update: Parameters<IRpcCall["progress"]>[0]): boolean {

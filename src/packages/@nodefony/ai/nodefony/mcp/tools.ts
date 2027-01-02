@@ -286,6 +286,23 @@ export const MCP_RESERVED_PREFIX = "nodefony_";
 /** Portée npm des modules du framework, seuls détenteurs du préfixe réservé. */
 const FRAMEWORK_SCOPE = "@nodefony/";
 
+/** Les outils DÉDUITS d'une commande — cf {@link markProjected}. */
+const PROJECTED = new WeakSet<object>();
+
+/**
+ * Marque un outil déduit d'une commande : il passe APRÈS les outils écrits à la
+ * main, quel que soit l'ordre des modules. Sans cela, la commande
+ * `boutique:stock` prendrait le nom de l'outil `boutique_stock` que
+ * l'application a écrit exprès, et répondrait à sa place.
+ *
+ * @param tool - l'outil déduit
+ * @returns le même outil
+ */
+export function markProjected(tool: IMcpTool): IMcpTool {
+  PROJECTED.add(tool);
+  return tool;
+}
+
 /**
  * Le module a-t-il droit au préfixe {@link MCP_RESERVED_PREFIX} ?
  *
@@ -295,13 +312,32 @@ const FRAMEWORK_SCOPE = "@nodefony/";
  * @param module - module chargé, de forme non garantie
  * @returns `true` si le module appartient à la portée `@nodefony/`
  */
-function ownsReservedPrefix(module: unknown): boolean {
+export function ownsReservedPrefix(module: unknown): boolean {
   if (typeof module !== "object" || module === null) return false;
   if (!("getModuleName" in module)) return false;
   const getName = module.getModuleName;
   if (typeof getName !== "function") return false;
   const name: unknown = getName.call(module);
   return typeof name === "string" && name.startsWith(FRAMEWORK_SCOPE);
+}
+
+/**
+ * L'appelant ANONYME porte-t-il déjà, par ses rôles, ce que les scopes de
+ * l'outil ouvriraient ? C'est l'opérateur d'une porte non protégée (transport
+ * stdio, porte locale) : il n'a aucun jeton, donc aucun scope à présenter.
+ *
+ * Lue à la collecte ET à l'appel : jugée d'un seul côté, la règle listait un
+ * outil que l'appel refusait ensuite, en demandant un jeton que cette porte ne
+ * reçoit pas.
+ */
+function coveredByRoles(tool: IMcpTool, caller: IMcpCaller): boolean {
+  // 🔴 Un outil qui agit AU NOM d'un compte exige le compte : le rôle
+  // d'opérateur n'en désigne aucun, et ne s'y substitue donc pas.
+  if (caller.authenticated || tool.actsForUser === true) return false;
+  const opened = rolesFromScopes(tool.scopes ?? []);
+  return (
+    opened.length > 0 && opened.every((role) => caller.roles.includes(role))
+  );
 }
 
 /**
@@ -315,9 +351,6 @@ function withholdReason(tool: IMcpTool, caller: IMcpCaller): string | null {
     return null;
   }
   if (!caller.authenticated) {
-    // 🔴 Un outil qui agit AU NOM d'un compte exige le compte : le rôle
-    // d'opérateur d'une porte non protégée n'en désigne aucun, et ne s'y
-    // substitue donc pas.
     if (tool.actsForUser === true) {
       return "agit au nom d'un compte, l'appelant est anonyme";
     }
@@ -330,15 +363,7 @@ function withholdReason(tool: IMcpTool, caller: IMcpCaller): string | null {
     // et un décor en pratique. Le seul test qui vaille est donc « porte-t-il
     // déjà ce que ces scopes ouvriraient ? » — non pour un anonyme d'une porte
     // protégée (`roles: []`), oui pour l'opérateur local.
-    const opened = needsScopes
-      ? rolesFromScopes(tool.scopes as readonly string[])
-      : [];
-    if (
-      opened.length > 0 &&
-      opened.every((role) => caller.roles.includes(role))
-    ) {
-      return null;
-    }
+    if (coveredByRoles(tool, caller)) return null;
     return "exige une identité prouvée, l'appelant est anonyme";
   }
   if (!needsScopes) {
@@ -473,6 +498,8 @@ function isMcpTool(tool: unknown): tool is IMcpTool {
 export function declareMcpTools(options: IMcpDeclareOptions): IMcpTool[] {
   const declared: IMcpTool[] = [];
   const seen = new Set<string>();
+  /** Les outils déduits d'une commande, ajoutés en dernier ({@link markProjected}). */
+  let projected: Parameters<typeof add>[] | null = null;
 
   // Un module peut être écrit en JavaScript : rien ne garantit la forme reçue.
   const add = (tool: unknown, origin: string, ownsPrefix: boolean): void => {
@@ -540,10 +567,16 @@ export function declareMcpTools(options: IMcpDeclareOptions): IMcpTool[] {
       continue;
     }
     const ownsPrefix = ownsReservedPrefix(module);
-    for (const tool of tools) {
+    const list: readonly unknown[] = tools;
+    for (const tool of list) {
+      if (typeof tool === "object" && tool !== null && PROJECTED.has(tool)) {
+        (projected ??= []).push([tool, `module ${name}`, ownsPrefix]);
+        continue;
+      }
       add(tool, `module ${name}`, ownsPrefix);
     }
   }
+  for (const entry of projected ?? []) add(...entry);
 
   return declared;
 }
@@ -675,7 +708,12 @@ export async function callMcpTool(
       true,
     );
   }
-  const missing = missingScopes(caller.scopes, scopes);
+  const missing = missingScopes(
+    // Les scopes de l'OUTIL, qu'un rôle d'opérateur couvre ; ceux que les
+    // arguments ajoutent restent exigés du jeton.
+    coveredByRoles(tool, caller) ? (tool.scopes ?? []) : caller.scopes,
+    scopes,
+  );
   if (missing.length > 0) {
     return mcpText(insufficientScopeMessage(tool.name, missing), true);
   }

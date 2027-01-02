@@ -23,6 +23,7 @@ import type {
   ICompletionItem,
   IReadStateContext,
 } from "./readState";
+import type { ICommandAgentTool } from "./commandInput";
 import { tagCommandAction } from "../kernel/lifecycleTags";
 import { usageHint } from "../cli/usageHint";
 import {
@@ -149,6 +150,17 @@ interface OptionsCommandInterface extends DefaultOptionsService {
    * serveur en crash (cf {@link PromptPolicy}).
    */
   prompt?: PromptPolicy;
+  /**
+   * Ce que cette commande dit d'elle-même à un AGENT. Toute commande qui porte
+   * {@link Command.readState} devient un outil de la porte MCP de
+   * développement, sans rien écrire ici ; cette clé précise la description, les
+   * scopes, les arguments — ou refuse.
+   *
+   * 🔴 `false` : jamais servie à un agent. À poser sur une commande dont la
+   * sortie porte un secret (une clé émise, un jeton) : ce qu'un agent lit part
+   * dans le contexte d'un modèle.
+   */
+  agentTool?: false | ICommandAgentTool;
 }
 
 /**

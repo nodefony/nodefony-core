@@ -441,8 +441,17 @@ argument manquant —, la CLI écrit l'usage, les options et les deux premiers e
 **fonction** : le constructeur de chaque commande tourne à chaque lancement de la CLI, alors que les
 exemples ne servent que sous un refus ou un `--help`.
 
+**`readState()` = la même réponse, à trois portes.** Une commande qui LIT la fournit
+(`command/Command.ts#Command.readState`, générée par `nodefony create command --read-state`) : elle
+répond alors en direct à l'invite du serveur de développement, et la porte MCP de développement en
+fait un **outil pour les agents**, sans autre code. `boutique:stock` devient l'outil
+`boutique_stock`, avec les arguments et options déclarés ici ; l'agent doit porter le scope
+`admin:read`. L'option `agentTool` (`command/commandInput.ts#ICommandAgentTool`) affine la
+description ou les scopes, et `agentTool: false` retire la commande aux agents. Une commande qui
+écrit n'a pas de `readState()` : elle ne devient jamais un outil.
+
 **Enregistrer.** Un module appelle `this.addCommand(Ctor)` dans son constructeur (`Module.ts#Module.addCommand`) —
-il exige que `kernel.cli` existe, sinon il lève `Kernel not ready` (`Module.ts#Module.loadService`). Hors module, un
+sous un noyau sans ligne de commande (noyau embarqué, harnais de test), la commande n'est pas enregistrée et le module se charge. Hors module, un
 outil autonome construit un `Cli` et appelle `cli.addCommand(Ctor)` (`Cli.ts#Cli.addCommand`). Dans les deux cas,
 `addCommand` **instancie** la commande et l'enregistre sous le nom porté par son constructeur.
 

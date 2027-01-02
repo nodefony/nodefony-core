@@ -849,12 +849,18 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   la même donnée. La CLI reste autonome : `nodefony env` répond quand l'application ne démarre
   pas, le direct est une seconde voie vers le même producteur.
 
-| Surface                  | Transport                        | Ce qui appelle `readState()`      |
-| ------------------------ | -------------------------------- | --------------------------------- |
-| CLI, texte               | aucun — même processus           | `generate()`                      |
-| invite, en direct        | `JsonRpcPeer` sur l'IPC (§6)     | `command.execute` dans le serveur |
-| invite, repli            | sous-processus, tubes            | la CLI elle-même                  |
-| porte MCP, plus tard A2A | leur protocole, traduit en parts | le même `readState()`             |
+| Surface           | Transport                       | Ce qui appelle `readState()`      |
+| ----------------- | ------------------------------- | --------------------------------- |
+| CLI, texte        | aucun — même processus          | `generate()`                      |
+| invite, en direct | `JsonRpcPeer` sur l'IPC (§6)    | `command.execute` dans le serveur |
+| invite, repli     | sous-processus, tubes           | la CLI elle-même                  |
+| porte MCP         | un outil par commande           | `commandTools.ts#commandMcpTools` |
+| A2A, plus tard    | son protocole, traduit en parts | le même `readState()`             |
+
+- **Ce qu'une surface distante change.** Chaque surface dit QUI demande (`ctx.caller`) : le
+  terminal et l'invite sont l'opérateur local, la porte MCP est le porteur du jeton, jugé sur ses
+  propres rôles. La cause technique d'une panne n'est rendue qu'à l'opérateur local. Une commande
+  à `prompt: "refuse"` ou `agentTool: false` n'est jamais un outil.
 
 - **Pourquoi ce nom.** La voie se constate à la PRÉSENCE de la méthode : un nom court et courant
   ferait appeler, dans le serveur vivant, une méthode écrite pour autre chose. Constaté au code :

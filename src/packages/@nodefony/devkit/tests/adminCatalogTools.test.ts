@@ -138,7 +138,7 @@ function broker(): { list(): readonly IAdminApi[] } {
 function outils() {
   return builtinMcpTools({
     broker: broker(),
-    getCard: () => ({ app: "banc" }),
+    commands: () => [],
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   });
@@ -267,7 +267,7 @@ describe("nodefony_admin_call — appelle, ou refuse en NOMMANT", () => {
 describe("les deux outils sont RETENUS sans le scope de lecture", () => {
   const deps = {
     broker: broker(),
-    getCard: () => ({ app: "banc" }),
+    commands: () => [],
     projectRoot: REPO_ROOT,
     getProfiler: () => undefined,
   };

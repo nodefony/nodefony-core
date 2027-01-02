@@ -33,6 +33,17 @@ const options: OptionsCommandInterface = {
   quietBoot: true,
   showBanner: false,
   kernelEvent: "onRegister",
+  agentTool: {
+    description:
+      "Carte de visite de l'application : son identité, les modules " +
+      "chargés, où trouver la documentation, et les commandes à lancer. À " +
+      "utiliser en ARRIVANT sur une application inconnue, avant toute autre " +
+      "exploration — elle dit en un appel ce qu'il y a et où aller ensuite.",
+    scopes: [],
+    // Viser un autre projet n'est pas lire celui qui répond.
+    omit: ["cwd"],
+    withoutServer: true,
+  },
 };
 
 /**
