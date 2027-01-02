@@ -1639,4 +1639,6 @@ export const STYLE_GRAPHES = `
 [data-theme="dark"] .g-sombre{display:block}
 [data-theme="light"] .g-clair{display:block}
 [data-theme="light"] .g-sombre{display:none}
+/* Le papier est blanc : la figure claire, quel que soit le thème du lecteur. */
+@media print{.g-clair{display:block!important}.g-sombre{display:none!important}}
 `;

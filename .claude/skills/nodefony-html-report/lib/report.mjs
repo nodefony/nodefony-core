@@ -611,11 +611,19 @@ const THEME_JS = `
  * hook, un rapport peut donc perdre silencieusement la moitié de son contenu à
  * l'impression — et personne ne s'en aperçoit avant que le PDF soit envoyé.
  *
+ * Le THÈME passe en clair pour la même durée : une figure, un bloc de code ou une
+ * pastille portent leurs couleurs sombres en dur, que les variables redéfinies par
+ * `@media print` n'atteignent pas — on obtenait des figures noires sur page blanche.
+ *
  * On déplie tout avant, on restaure l'état du lecteur après.
  */
 const PRINT_JS = `
 let _printRestore = [];
+let _printTheme = null;   // null : pas d'impression en cours
 addEventListener("beforeprint", () => {
+  const data = document.documentElement.dataset;
+  if (_printTheme === null) _printTheme = data.theme || "";
+  data.theme = "light";
   _printRestore = [];
   for (const d of document.querySelectorAll("details")) {
     if (!d.open) { _printRestore.push(d); d.open = true; }   // sinon : ABSENT du PDF
@@ -626,6 +634,10 @@ addEventListener("beforeprint", () => {
   for (const s of document.querySelectorAll("section.sec")) s.style.display = "";
 });
 addEventListener("afterprint", () => {
+  const data = document.documentElement.dataset;
+  if (_printTheme) data.theme = _printTheme;
+  else if (_printTheme === "") delete data.theme;
+  _printTheme = null;
   for (const el of _printRestore) {
     if (el.tagName === "DETAILS") el.open = false;
     else el.hidden = true;
@@ -971,7 +983,7 @@ th { font-size:.75rem; vertical-align:bottom; }
    - masquer les contrôles interactifs, et figer les hypothèses en texte */
 @page { size: A4; margin: 16mm 14mm; }
 @media print {
-  :root, :root[data-theme="dark"] {
+  :root, :root[data-theme="dark"], :root[data-theme="light"] {
     --bg:#fff; --fg:#000; --dim:#555; --line:#ccc; --card:#f6f7f9;
     --accent:#0067ba; --warn-bg:#fff6e5; --warn-fg:#6b4200; --note-bg:#eef5ff; --note-fg:#0a4a86;
   }

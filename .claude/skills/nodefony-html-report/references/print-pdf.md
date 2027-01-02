@@ -33,6 +33,11 @@ y compris pour `[data-theme="dark"]` — sinon un lecteur en mode sombre imprime
 }
 ```
 
+Les variables ne suffisent pas : une figure SVG, un bloc de code colorié portent leurs couleurs
+**en dur**. `PRINT_JS` passe donc la page en thème clair pendant l'impression puis rend celui du
+lecteur, et `STYLE_GRAPHES` impose l'exemplaire clair des figures même sans script. Gardé par
+`scripts/site/print-theme.test.mjs`.
+
 ### 2. Conserver les couleurs
 
 Par défaut, les navigateurs **suppriment les à-plats** à l'impression (économie d'encre). Un graphe

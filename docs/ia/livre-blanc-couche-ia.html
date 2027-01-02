@@ -1128,7 +1128,8 @@
       }
       @media print {
         :root,
-        :root[data-theme="dark"] {
+        :root[data-theme="dark"],
+        :root[data-theme="light"] {
           --bg: #fff;
           --fg: #000;
           --dim: #555;
@@ -1319,6 +1320,15 @@
       }
       [data-theme="light"] .g-sombre {
         display: none;
+      }
+      /* Le papier est blanc : la figure claire, quel que soit le thème du lecteur. */
+      @media print {
+        .g-clair {
+          display: block !important;
+        }
+        .g-sombre {
+          display: none !important;
+        }
       }
 
       .shiki,
@@ -6239,7 +6249,11 @@
         });
       })();
       let _printRestore = [];
+      let _printTheme = null; // null : pas d'impression en cours
       addEventListener("beforeprint", () => {
+        const data = document.documentElement.dataset;
+        if (_printTheme === null) _printTheme = data.theme || "";
+        data.theme = "light";
         _printRestore = [];
         for (const d of document.querySelectorAll("details")) {
           if (!d.open) {
@@ -6255,6 +6269,10 @@
           s.style.display = "";
       });
       addEventListener("afterprint", () => {
+        const data = document.documentElement.dataset;
+        if (_printTheme) data.theme = _printTheme;
+        else if (_printTheme === "") delete data.theme;
+        _printTheme = null;
         for (const el of _printRestore) {
           if (el.tagName === "DETAILS") el.open = false;
           else el.hidden = true;

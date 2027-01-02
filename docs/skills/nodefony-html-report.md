@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-11-16
+updated: 2027-01-02
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-html-report/SKILL.md"
 ---
@@ -79,7 +79,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | --- | --- | --: |
 | `references/ergonomie.md` | Ergonomie, dataviz, accessibilité | 122 |
 | `references/html-vs-md.md` | HTML ou Markdown ? Ce que dit le terrain | 125 |
-| `references/print-pdf.md` | Impression & PDF — la mécanique | 236 |
+| `references/print-pdf.md` | Impression & PDF — la mécanique | 241 |
 
 _(+ 10 fichiers dans des sous-dossiers : specs et normes bundlées hors ligne.)_
 

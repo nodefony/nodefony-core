@@ -2485,6 +2485,19 @@
       "testedBy": []
     },
     {
+      "path": "scripts/site/print-theme.test.mjs",
+      "test": true,
+      "purpose": "Un lecteur en thème sombre imprime une page CLAIRE, figures comprises.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
       "path": "scripts/site/readme-html.mjs",
       "test": false,
       "purpose": "readme-html.mjs — Nodefony, matrice de présentation (10 minutes).",

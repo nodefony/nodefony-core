@@ -160,6 +160,12 @@ Le registre des figures du dossier de performance : chaque nombre dessiné doit 
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `lib/repo-root.mjs`
 
+## [`print-theme.test.mjs`](print-theme.test.mjs)
+
+Un lecteur en thème sombre imprime une page CLAIRE, figures comprises.
+
+- **Lancé par** : `npm run test:tooling`
+
 ## [`readme-html.mjs`](readme-html.mjs)
 
 readme-html.mjs — Nodefony, matrice de présentation (10 minutes).
