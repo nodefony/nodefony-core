@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { Container, Event, ACCESS_TOKEN_VERIFIER } from "nodefony";
+import {
+  ACCESS_TOKEN_VERIFIER,
+  ADMIN_DEFAULT_ROLE,
+  Container,
+  Event,
+} from "nodefony";
 import type { IAccessPrincipal, IAccessTokenVerifier, Module } from "nodefony";
 import type { IUser } from "@nodefony/user";
 import * as jose from "jose";
@@ -8,6 +13,8 @@ import { JwtAuthenticator } from "../../nodefony/src/authenticator/JwtAuthentica
 import { JwtKeystore } from "../../nodefony/src/token/JwtKeystore";
 import { MemoryTokenStore } from "../../nodefony/src/token/MemoryTokenStore";
 import { AccessTokenVerifierService } from "../../nodefony/service/accessTokenVerifier";
+import { RoleHierarchyWalker } from "../../nodefony/src/RoleHierarchyWalker";
+import { ScopeGrantPolicy } from "../../nodefony/src/token/scopeGrants";
 import type { IJwtRuntime } from "../../nodefony/src/token/jwtRuntime";
 
 /**
@@ -64,6 +71,7 @@ const users = {
   async loadUserByIdentifier(id: string): Promise<IUser> {
     lookups.push(id);
     if (id === "alice") return user("alice");
+    if (id === "chef") return user("chef", { roles: [ADMIN_DEFAULT_ROLE] });
     if (id === "bob") return user("bob", { isActive: () => false });
     if (id === "carol") return user("carol", { isLocked: () => true });
     throw new Error("inconnu");
@@ -122,11 +130,11 @@ const services = (): Record<string, unknown> => ({
   users,
 });
 
+const containerOf = (s: Record<string, unknown>): Container =>
+  ({ get: (n: string): unknown => s[n] }) as unknown as Container;
+
 const authenticator = (s: Record<string, unknown> = services()) =>
-  new JwtAuthenticator(
-    { get: (n: string): unknown => s[n] } as unknown as Container,
-    RT,
-  );
+  new JwtAuthenticator(containerOf(s), RT);
 
 /** Monte le service sur un conteneur réel, et joue `onBoot`. */
 function boot(options: Record<string, unknown>): Container {
@@ -409,6 +417,44 @@ describe("révocation et compte — ce que le seul jeu de clés publiques laissa
       await authenticator().verifyForResource(token, RESOURCE),
       null,
     );
+  });
+
+  it("V18b 🔴 compte RÉTROGRADÉ : le jeton garde la vie, pas ses droits d'administration", async () => {
+    // Émis quand alice administrait ; elle n'a plus que ROLE_USER.
+    const token = await sign({
+      scope: "admin:read admin:write mcp:batch",
+    });
+    const principal = await authenticator().verifyForResource(token, RESOURCE);
+    assert.deepEqual(principal?.scopes, ["mcp:batch"]);
+  });
+
+  it("V18b bis — le compte qui garde ses rôles garde tous ses droits, héritage de `grantableScopes` compris", async () => {
+    const scope = "admin:read admin:write mcp:batch";
+    const principal = await new JwtAuthenticator(
+      containerOf({
+        ...services(),
+        roleHierarchy: new RoleHierarchyWalker({
+          [ADMIN_DEFAULT_ROLE]: ["ROLE_CHEF"],
+        }),
+      }),
+      RT,
+      new ScopeGrantPolicy({ "mcp:batch": ["ROLE_CHEF"] }),
+    ).verifyForResource(await sign({ sub: "chef", scope }), RESOURCE);
+    assert.deepEqual(principal?.scopes, scope.split(" "));
+  });
+
+  it("V18c 🔴 par le SERVICE : un droit réservé par `grantableScopes` suit la même règle", async () => {
+    const principal = await outcome(
+      verifierOf(
+        boot({
+          ...LOCAL_ONLY,
+          grantableScopes: { "mcp:batch": ["ROLE_CHEF"] },
+        }),
+      ),
+      await sign(),
+    );
+    assert.notEqual(principal, "throw");
+    assert.deepEqual((principal as IAccessPrincipal | null)?.scopes, []);
   });
 
   it("V19 sujet INCONNU de l'annuaire → refus, jamais une exception", async () => {

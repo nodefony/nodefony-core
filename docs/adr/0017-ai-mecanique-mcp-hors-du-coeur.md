@@ -87,7 +87,7 @@ toutes les applications, qu'elles l'aient demandée ou non.
    doit l'écrire (`authorization.apiKeys: true`, refusé par défaut) ; la clé est liée à CETTE porte
    (RFC 8707) et n'ouvre ni une autre porte, ni une zone de l'application ; elle se révoque à
    l'unité, à effet immédiat ; ses scopes sont rejugés à chaque appel sur les rôles actuels du
-   compte. Une clé vit 90 jours par défaut ; une clé sans fin reste possible, mais seulement si
+   compte, comme ceux d'un jeton de l'application. Une clé vit 90 jours par défaut ; une clé sans fin reste possible, mais seulement si
    quelqu'un la demande ou règle `defaultExpiryDays: null`. Une seule variable côté agent, `NF_MCP_TOKEN`, pour un jeton comme pour une clé.
 7. **Coût nul par requête** tant qu'aucune porte n'est déclarée : aucun écouteur, aucun
    registre peuplé au démarrage, collecte des outils à la requête.

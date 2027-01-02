@@ -125,6 +125,7 @@ registerAuthenticatorFactory("jwt", ({ container, config }) => {
   return new JwtAuthenticator(
     container,
     resolveJwtRuntime(config.jwt, config.areas),
+    new ScopeGrantPolicy(config.grantableScopes),
   );
 });
 

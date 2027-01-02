@@ -333,7 +333,9 @@ Les contrôles 7 et 8 viennent **avant** la lecture du compte : un jeton révoqu
 interroger l'annuaire (`JwtAuthenticator.ts#JwtAuthenticator.#verify`). Une PANNE de la liste de révocation est un
 `503` ; une panne de l'annuaire, elle, se lit comme un compte absent — `401`. Dans les deux cas le
 jeton n'est jamais servi : c'est une limite de diagnostic, pas d'accès. Le jeton accepté donne à la porte un principal :
-son sujet (`sub`, l'identifiant du compte local) et ses scopes, qui décident des outils servis.
+son sujet (`sub`, l'identifiant du compte local) et ses scopes, qui décident des outils servis. Ces
+scopes sont rejugés à chaque appel sur les rôles actuels du compte : un compte rétrogradé perd
+aussitôt les droits que ses anciens rôles lui donnaient, sans attendre l'expiration du jeton.
 
 | Verdict du vérificateur                                        | Réponse de la porte                                            |
 | -------------------------------------------------------------- | -------------------------------------------------------------- |
