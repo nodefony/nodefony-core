@@ -1528,6 +1528,7 @@ const JOIGNABLES_SANS_ROLE = new Set([
   "/nodefony/security/api/keys", // self — mes clés personnelles (porteur courant)
   "/nodefony/security/api/keys/capabilities", // self — les scopes que je peux demander
   "/nodefony/security/api/totp/status", // self — l'état de MON second facteur
+  "/nodefony/security/api/webauthn/credentials", // self — mes passkeys (porteur courant)
 ]);
 // Les trois autres routes TOTP (`enroll`, `confirm`, `disable`) n'y figurent pas
 // parce qu'elles sont en POST : le balayage ne frappe que les lectures. Elles
