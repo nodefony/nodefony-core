@@ -257,10 +257,10 @@ Un service partenaire, un script, un agent ne stockent aucun cookie. Le
 `nodefony/config/security.ts` généré (preset `complete`) pose **deux zones, une par sorte de
 preuve** — choisis selon ce que l'appelant détient, n'en ajoute pas une troisième :
 
-| L'appelant présente                  | Zone      | Préfixe        | Obtenir la preuve                  |
-| ------------------------------------ | --------- | -------------- | ---------------------------------- |
-| une **clé d'API** opaque (`nf_…`)    | `machine` | `/api/machine` | `POST /nodefony/security/api/keys` |
-| un **jeton d'accès** signé par l'app | `service` | `/api/service` | émis par l'app (voir la démo)      |
+| L'appelant présente                  | Zone      | Préfixe        | Obtenir la preuve                    |
+| ------------------------------------ | --------- | -------------- | ------------------------------------ |
+| une **clé d'API** opaque (`nf_…`)    | `machine` | `/api/machine` | `nodefony security:api:key <compte>` |
+| un **jeton d'accès** signé par l'app | `service` | `/api/service` | émis par l'app (voir la démo)        |
 
 ### Clé d'API : la zone `machine`
 
@@ -285,7 +285,8 @@ session, et le cookie entrant est ignoré. Lister `"session"` dans une zone stat
 contradiction, et l'application **refuse de démarrer** en nommant la zone. Règle : **un appelant
 qui ne stocke pas de cookie ne doit rien recevoir qu'il faille stocker.**
 
-Les clés s'émettent par `POST /nodefony/security/api/keys`.
+Les clés s'émettent par `npx nodefony security:api:key <compte> --scope …`. La clé agit avec les
+rôles du compte : donne-lui un compte à elle, jamais `admin`.
 
 ### Jeton d'accès : la zone `service`
 

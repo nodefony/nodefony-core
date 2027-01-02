@@ -161,7 +161,7 @@ que chez le serveur de connexion. Choisir la voie selon celui qui demande :
 
 | Qui demande le jeton                    | La voie                                                                                                                                                            |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Un script, une CI, un service           | une **clé d'API** ([api-keys.md](api-keys.md))                                                                                                                     |
+| Un script, une CI, un service           | une **clé d'API** : `nodefony security:api:key` ([api-keys.md](api-keys.md))                                                                                       |
 | Un agent, un outil, pour une porte MCP  | un **jeton signé hors bande**, sans mot de passe ([obtenir-un-jeton.md](obtenir-un-jeton.md))                                                                      |
 | L'humain d'une application mobile / SPA | un **fournisseur d'identité** (Keycloak) en PKCE ; ses jetons entrent par une zone `external-jwt` ([external-jwt.md](external-jwt.md), [keycloak.md](keycloak.md)) |
 

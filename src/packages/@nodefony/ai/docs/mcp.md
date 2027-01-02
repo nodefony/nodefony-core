@@ -708,6 +708,11 @@ révisions antérieures que les clients déployés emploient encore (`MCP_SUPPOR
   des mois, là où la norme recommande des jetons courts : en échange, elle n'ouvre qu'une porte, se
   révoque seule et ses droits sont rejugés à chaque appel
   ([jeton ou clé ?](../../security/docs/obtenir-un-jeton.md)).
+- **Une porte publiée en `http` hors du poste se signale** : le jeton ou la clé part dans
+  l'en-tête de chaque appel, donc en clair sur le réseau. Le bilan de démarrage porte alors
+  `PROTECTED_RESOURCE_CLEARTEXT` (`cleartextResource.ts#cleartextResourceNotice`), sans bloquer ;
+  `https` et `http://localhost` restent muets. Le remède : publier l'adresse `https` dans
+  `authorization.resource`.
 - **Avant d'exposer une donnée**, se demander si elle supporterait d'être lue par qui atteint la
   porte. En développement, la porte est bornée par sa garde de transport et par la politique
   `dev` de son module.

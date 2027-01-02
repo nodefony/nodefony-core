@@ -304,6 +304,9 @@ Défenses de `ApiKeyAuthenticator.authenticate()` :
 Le token porte `scopes`, `apiKeyId`, `tenantId` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`). `jwt` et `apikey` **cohabitent** dans
 une zone : ils se discriminent par la forme (JWT = `a.b.c`, PAT = `prefix_…`).
 
+En créer une : `npx nodefony security:api:key <compte>` ([clés d'API](api-keys.md)). La commande nomme
+les zones que la clé ouvre, et prévient si aucune ne liste `apikey`.
+
 ### `anonymous` — accepter l'anonymat, explicitement
 
 Le **seul** authenticator qui produit un token non authentifié **sans** déclencher le Zero Trust

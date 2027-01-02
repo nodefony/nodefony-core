@@ -371,7 +371,9 @@ apiKeys.enabled` (keystore JWT seulement si jwt) ; `isEnabled()`=capacité JWT (
   (à une porte, le scope est la seule autorité) ; émetteur du principal = `API_KEY_ISSUER`. Posé sous
   `ACCESS_KEY_VERIFIER` (cœur) par le service `accessTokenVerifier`, consulté par la seule porte qui écrit
   `authorization.apiKeys`. Commandes `security:mcp:token` / `security:mcp:key` = base commune
-  `command/mcpCredentialCommand.ts` : question ssi valeur absente ET `mayAsk` (`canAsk()` du cœur, jamais sous
+  `command/mcpCredentialCommand.ts`, elle-même sur `command/credentialCommand.ts` (partagée avec
+  `security:api:key` = clé de ZONE, compte requis en script, droits lus par nom au service
+  `apiScopeCatalog` posé par framework) : question ssi valeur absente ET `mayAsk` (`canAsk()` du cœur, jamais sous
   `--json`) ; tout se choisit AVANT d'émettre. Les deux lisent les portes de TOUS les modules →
   `nodefony.loadAllModulesFor`.
 - **Journal d'audit (P6.14)** — événements de sécurité = **transitions d'état** (≠ trafic `JsonAuditLogger`

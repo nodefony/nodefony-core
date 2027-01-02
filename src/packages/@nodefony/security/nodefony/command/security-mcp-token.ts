@@ -8,13 +8,16 @@ import {
 import type { UserService } from "@nodefony/user";
 import type TokenService from "../service/tokenService";
 import {
-  MCP_CREDENTIAL_OPTIONS,
-  McpCredentialCommand,
+  CREDENTIAL_OPTIONS,
   TONE,
   positiveInteger,
-  readPath,
   scriptLine,
   splitScopes,
+} from "./credentialCommand";
+import {
+  DEFAULT_ACCOUNT,
+  McpCredentialCommand,
+  readPath,
   targetsOtherGate,
   type IMcpCredentialOptions,
   type IScopeChoice,
@@ -129,7 +132,7 @@ class SecurityMcpToken extends McpCredentialCommand {
       `émet un jeton d'accès pour la porte MCP`,
       cli,
       {
-        ...MCP_CREDENTIAL_OPTIONS,
+        ...CREDENTIAL_OPTIONS,
         examples: [
           "nodefony security:mcp:token",
           "nodefony security:mcp:token --write",
@@ -201,7 +204,12 @@ class SecurityMcpToken extends McpCredentialCommand {
       );
     }
 
-    const identifier = await this.pickAccount(identifierArg, users, opts);
+    const identifier = await this.pickAccount(
+      identifierArg,
+      users,
+      opts,
+      DEFAULT_ACCOUNT,
+    );
     const user = await users.findByIdentifier(identifier);
     if (!user) {
       return this.refuse(

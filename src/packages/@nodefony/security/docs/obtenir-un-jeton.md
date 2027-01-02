@@ -5,7 +5,7 @@ lang: fr
 module: "@nodefony/security"
 topic: obtenir-un-jeton
 coverageModule: security
-coverageFiles: "security-mcp-token,security-mcp-key,mcpCredentialCommand,tokenService,secretFile"
+coverageFiles: "security-mcp-token,security-mcp-key,mcpCredentialCommand,credentialCommand,tokenService,secretFile"
 section: "Sécurité"
 audience: [developer, devops]
 tags:
@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 **Aucun serveur n'est en marche.** La commande démarre le noyau jusqu'à `onReady` — services prêts,
-aucune écoute réseau (`mcpCredentialCommand.ts#MCP_CREDENTIAL_OPTIONS`). C'est ce qui la rend utilisable quand l'application
+aucune écoute réseau (`credentialCommand.ts#CREDENTIAL_OPTIONS`). C'est ce qui la rend utilisable quand l'application
 ne tourne pas, en intégration continue, ou dans un conteneur d'amorçage.
 
 **Le jeton vise une porte, et une seule.** L'audience est celle de la porte visée — la porte MCP par
@@ -108,7 +108,7 @@ cents caractères ne se recopie pas à la main.
 ### En terminal elle propose, en script elle ne demande rien
 
 Une question se pose quand **une valeur manque ET qu'un terminal peut répondre** — jamais autrement
-(`mcpCredentialCommand.ts#McpCredentialCommand`). La liste proposée est ce que l'application connaît :
+(`credentialCommand.ts#CredentialCommand`). La liste proposée est ce que l'application connaît :
 ses comptes, ses portes, et les droits que le compte choisi peut obtenir.
 
 | Situation                                      | Ce que fait la commande                                                               |

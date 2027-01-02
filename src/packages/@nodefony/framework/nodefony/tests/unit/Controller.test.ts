@@ -1101,8 +1101,15 @@ describe("Framework.onKernelRegister — la config `fileServing` atteint le Cont
 
   it("la section validée au boot devient le défaut des fichiers servis", async () => {
     const { default: Framework } = await import("../../../index.js");
-    const module = { options: { fileServing: { cacheControl: "no-store" } } };
+    const services = new Map<string, unknown>();
+    const module = {
+      options: { fileServing: { cacheControl: "no-store" } },
+      set: (name: string, service: unknown) => services.set(name, service),
+    };
     await Framework.prototype.onKernelRegister.call(module as never);
+    // `security:api:key` le lit par ce nom, sans importer ce module : renommé
+    // d'un seul côté, la commande ne proposerait plus aucun droit.
+    expect(services.get("apiScopeCatalog")).toHaveProperty("collect");
     const { c, opened } = makeHttpController();
     await c.streamFile(HERE);
     expect(opened[0]?.options?.headers?.["Cache-Control"]).toBe("no-store");

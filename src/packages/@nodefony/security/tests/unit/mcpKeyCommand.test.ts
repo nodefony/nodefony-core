@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Cli, type IQuestion } from "nodefony";
 import SecurityMcpKey from "../../nodefony/command/security-mcp-key";
 import SecurityMcpToken from "../../nodefony/command/security-mcp-token";
-import { scriptLine } from "../../nodefony/command/mcpCredentialCommand";
+import { scriptLine } from "../../nodefony/command/credentialCommand";
 
 /**
  * Ce que cette suite prouve : la commande questionne quand une valeur MANQUE et

@@ -21,6 +21,7 @@ import SecurityUserDelete from "./nodefony/command/security-user-delete";
 import SecurityUserPassword from "./nodefony/command/security-user-password";
 import { publicRoutesNotice } from "./nodefony/src/boot/publicRoutesNotice";
 import SecurityMcpToken from "./nodefony/command/security-mcp-token";
+import SecurityApiKey from "./nodefony/command/security-api-key";
 import SecurityMcpKey from "./nodefony/command/security-mcp-key";
 import SecurityKeycloakRealm from "./nodefony/keycloak/security-keycloak-realm";
 import SecurityOAuthDoctor from "./nodefony/command/security-oauth-doctor";
@@ -87,6 +88,7 @@ class Security extends Module {
     this.addCommand(SecurityUserPassword);
     this.addCommand(SecurityMcpToken);
     this.addCommand(SecurityMcpKey);
+    this.addCommand(SecurityApiKey);
     this.addCommand(SecurityKeycloakRealm);
     this.addCommand(SecurityOAuthDoctor);
   }

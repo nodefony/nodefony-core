@@ -251,8 +251,8 @@ source: "docs/skills/index.md"
 | [`nodefony-client`](nodefony-client.md) | 1.4.0 | 375 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 564 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
-| [`nodefony-protect-route`](nodefony-protect-route.md) | — | 369 | 0 | 0 | ✅ |
-| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
+| [`nodefony-protect-route`](nodefony-protect-route.md) | — | 370 | 0 | 0 | ✅ |
+| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 214 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 159 | 0 | 0 | ✅ |
 | [`nodefony-media`](nodefony-media.md) | 1.0.0 | 348 | 13 | 9 | ✅ |
 

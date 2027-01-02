@@ -213,7 +213,7 @@ preuve à chaque appel, `Authorization: Bearer …`.
 
 | Preuve                                          | L'obtenir                                                                                                                      |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| clé d'API opaque (`nf_…`)                       | `POST /nodefony/security/api/keys` (session d'administration)                                                                  |
+| clé d'API opaque (`nf_…`) pour vos routes       | `npx nodefony security:api:key <compte> --name … --scope … --days … --json` ; la zone écrit `authenticators: ["apikey"]`       |
 | jeton signé par l'application                   | `npx nodefony security:mcp:token [compte] --scope … --ttl … --json`                                                            |
 | clé d'API d'une porte MCP (robot sans personne) | `npx nodefony security:mcp:key [compte] --name … --scope … --resource … --json` ; la porte écrit `authorization.apiKeys: true` |
 | jeton Keycloak (client machine)                 | `requestClientCredentialsToken` de `@nodefony/security`                                                                        |

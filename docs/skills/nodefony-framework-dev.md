@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-21
+updated: 2027-01-02
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-framework-dev/SKILL.md"
 ---
@@ -29,7 +29,7 @@ source: ".claude/skills/nodefony-framework-dev/SKILL.md"
 | Version | `2.6.0` |
 | Famille | Développer le framework |
 | Corps | 443 lignes |
-| Coût d'activation | ~10 690 tokens (le corps est chargé à l'invocation) |
+| Coût d'activation | ~10 700 tokens (le corps est chargé à l'invocation) |
 | Description | 995 / 1024 caractères |
 | Déclencheurs | 19 |
 | Ressources `references/` | 13 page(s), 111 fichiers au total |

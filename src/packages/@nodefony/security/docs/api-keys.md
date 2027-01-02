@@ -5,7 +5,7 @@ lang: fr
 module: "@nodefony/security"
 topic: api-keys
 coverageModule: security
-coverageFiles: "apiKey"
+coverageFiles: "apiKey,security-api-key"
 section: "Sécurité"
 audience: [developer]
 tags:
@@ -23,7 +23,7 @@ tags:
   ]
 version: "doc"
 status: stable
-updated: 2026-07-19
+updated: 2027-01-02
 source: "src/packages/@nodefony/security/docs/api-keys.md"
 ---
 
@@ -200,31 +200,19 @@ class OrdersController extends Controller {
 export default OrdersController;
 ```
 
-### 3. Émettre la clé — par l'API, avec une session
-
-L'émission est un **endpoint fourni**, monté seulement si le service `apiKeys` existe
-(`mountApiKeyRoutes()`, `ApiKeyController.ts#mountApiKeyRoutes`). Il n'y a **pas** de commande CLI pour créer une
-clé : la création exige une **session BFF** (les routes ne sont pas `bypassFirewall` —
-`ApiKeyController.ts#ApiKeyController`), parce que le porteur est **toujours** l'utilisateur courant, jamais un
-paramètre.
+### 3. Émettre la clé — en ligne de commande
 
 ```bash
-# 0) Un compte porteur (mot de passe demandé masqué, jamais en dur)
+# 0) Un compte porteur, propre à ce programme (mot de passe demandé masqué)
 npx nodefony security:user:add ci-bot
 
-# 1) Session BFF : c'est elle qui autorise la création
-curl -si -c /tmp/jar -H 'Content-Type: application/json' \
-  -d "{\"username\":\"ci-bot\",\"password\":\"$NF_PASS\"}" \
-  https://localhost:5152/nodefony/security/api/auth/login | head -1
-# HTTP/1.1 200 OK
+# 1) En terminal : elle demande le compte, les droits, le nom et la durée
+npx nodefony security:api:key
 
-# 2) Émission → 201, le token CLAIR n'apparaît QU'ICI
-curl -s -b /tmp/jar -H 'Content-Type: application/json' \
-  -d '{"name":"CI deploy","scopes":["orders:read"],"expiresInDays":30}' \
-  https://localhost:5152/nodefony/security/api/keys
-# {"id":"3f2a…","prefix":"acme_a1b2c3d4","name":"CI deploy",
-#  "scopes":["orders:read"],"expiresAt":1234567890000,
-#  "token":"acme_a1b2c3d4XXXX…z9z9z9"}   ← à copier MAINTENANT
+# 2) En script : tout en options, aucune question, la clé dans le champ `key`
+npx nodefony security:api:key ci-bot --name "CI deploy" --scope orders:read --days 30 --json
+# {"id":"3f2a…","key":"acme_a1b2c3d4XXXX…z9z9z9","name":"CI deploy","account":"ci-bot",
+#  "scopes":["orders:read"],"expires_at":"…","zones":["api"]}   ← à copier MAINTENANT
 
 # 3) La clé authentifie le script — plus aucune session, plus aucun cookie
 curl -s -H "Authorization: Bearer acme_a1b2c3d4XXXX…z9z9z9" \
@@ -236,8 +224,35 @@ curl -si https://localhost:5152/api/v1/orders/list | head -1
 # HTTP/1.1 401 Unauthorized
 ```
 
+Ce que la commande décide à ta place, et ce qu'elle refuse (`security-api-key.ts#SecurityApiKey`) :
+
+- **Le compte est obligatoire en script.** Dans une zone, la clé agit avec les **rôles** de son
+  compte ; ses droits ne bornent que les routes `@RequireScope`. Un repli sur `admin` donnerait une
+  clé d'administration sans le dire.
+- **Les droits proposés viennent de tes routes** (`scopeCatalog.ts#collectDeclaredApiScopes`),
+  complétés par `allowedScopes`, et se limitent à ce que le compte peut obtenir. Aucun n'est coché.
+- **`zones` nomme ce que la clé ouvre.** Vide : aucune zone n'accepte `apikey`, et la commande
+  l'écrit. Une porte MCP ne l'accepte jamais : pour elle, `security:mcp:key`
+  ([obtenir un jeton](./obtenir-un-jeton.md)).
+
+**Par HTTP**, la même création s'appelle avec une **session BFF** (`ApiKeyController.ts#ApiKeyController`) :
+le porteur est alors **toujours** l'utilisateur courant, jamais un paramètre. C'est ce que fait la
+console d'administration. L'endpoint n'est monté que si le service `apiKeys` existe
+(`ApiKeyController.ts#mountApiKeyRoutes`).
+
+```bash
+curl -si -c cookies.txt -H 'Content-Type: application/json' \
+  -d "{\"username\":\"ci-bot\",\"password\":\"$NF_PASS\"}" \
+  https://localhost:5152/nodefony/security/api/auth/login | head -1
+# HTTP/1.1 200 OK
+curl -s -b cookies.txt -H 'Content-Type: application/json' \
+  -d '{"name":"CI deploy","scopes":["orders:read"],"expiresInDays":30}' \
+  https://localhost:5152/nodefony/security/api/keys
+# {"id":"3f2a…","prefix":"acme_a1b2c3d4", …, "token":"acme_a1b2c3d4XXXX…z9z9z9"}
+```
+
 > [!WARNING]
-> Le champ `token` de la réponse 201 est la **seule** occasion de lire le secret : il n'est pas
+> La clé affichée (champ `key` de la commande, `token` de la réponse 201) est la **seule** occasion de lire le secret : il n'est pas
 > stocké, donc pas re-dérivable (`IApiKeyCreated`, `IApiKey.ts#IApiKeyCreated`). Le listing ultérieur ne
 > renvoie que le `prefix` public (`#toView()`, `apiKeys.ts#ApiKeyService.#toView`). Perdue = ré-émise.
 

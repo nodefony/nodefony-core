@@ -8,7 +8,8 @@
   "nodefony": {
     "loadAllModulesFor": [
       "security:mcp:token",
-      "security:mcp:key"
+      "security:mcp:key",
+      "security:api:key"
     ],
     "consumesStores": true,
     "contribute": "./dist/nodefony/scaffold/contribute.js"

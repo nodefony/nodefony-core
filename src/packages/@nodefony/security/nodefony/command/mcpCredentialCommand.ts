@@ -5,14 +5,11 @@ import {
   ADMIN_SCOPE_READ,
   ADMIN_SCOPE_WRITE,
   AGENT_TARGETS,
-  Command,
-  CONSOLE_DATA_RUN_PROFILE,
   MCP_ENDPOINT_PATH,
   MCP_TOKEN_ENV,
   agentRoot,
   agentsPresents,
   alreadyHasKey,
-  canAsk,
   collectProtectedResources,
   isCleartextResource,
   poseVariable,
@@ -20,69 +17,28 @@ import {
   stripTrailingSlashes,
   type IAgentTarget,
   type IProtectedResourceInput,
-  type OptionsCommandInterface,
 } from "nodefony";
-import type { UserService } from "@nodefony/user";
 import {
   messageNonRestreint,
   modeNonRestreint,
   readIfPresentSync,
   writeSecretSync,
 } from "../src/token/secretFile";
+import {
+  CredentialCommand,
+  TONE,
+  type ICredentialOptions,
+} from "./credentialCommand";
 
-/** Couleurs de la sortie des deux commandes. */
-export const TONE = {
-  green: "\x1b[32m",
-  yellow: "\x1b[33m",
-  dim: "\x1b[2m",
-  bold: "\x1b[1m",
-  reset: "\x1b[0m",
-} as const;
-
-/** Options de démarrage communes aux commandes qui émettent un secret MCP. */
-export const MCP_CREDENTIAL_OPTIONS: OptionsCommandInterface = {
-  // Ces commandes LISENT des comptes, et l'une écrit une clé : il leur faut la base.
-  runProfile: CONSOLE_DATA_RUN_PROFILE,
-  helpGroup: "COMPTES ET SECRETS",
-  showBanner: false,
-  // Services prêts, AUCUN serveur en écoute : l'application émet elle-même, elle
-  // ne demande rien à une porte HTTP — ni serveur, ni mot de passe, ni réseau.
-  kernelEvent: "onReady",
-  // Le journal de cycle de vie n'est pas la sortie : ici la sortie est un secret
-  // qu'on copie ou qu'on exporte.
-  quietBoot: true,
-};
-
-/** Comptes proposés dans la liste ; au-delà, l'identifiant se passe en argument. */
-const ACCOUNT_LIST_LIMIT = 50;
-
-/** Un compte en choix de liste : ses rôles en regard, grisé s'il est désactivé. */
-function accountChoice(user: {
-  readonly identifier: string;
-  readonly roles: readonly string[];
-  isActive(): boolean;
-}): { value: string; label: string; hint?: string; disabled?: string } {
-  const choice: {
-    value: string;
-    label: string;
-    hint?: string;
-    disabled?: string;
-  } = { value: user.identifier, label: user.identifier };
-  if (user.roles.length > 0) choice.hint = user.roles.join(", ");
-  if (!user.isActive()) choice.disabled = "compte désactivé";
-  return choice;
-}
-
-/** Le compte par défaut, hors terminal. */
-const DEFAULT_ACCOUNT = "admin";
+/** Le compte par défaut d'un secret MCP, hors terminal. */
+export const DEFAULT_ACCOUNT = "admin";
 
 /** Ce que les deux commandes reçoivent en options. */
-export interface IMcpCredentialOptions {
+export interface IMcpCredentialOptions extends ICredentialOptions {
   scope?: string;
   resource?: string;
   agent?: string;
   write?: boolean;
-  json?: boolean;
 }
 
 /** Ce qu'il faut savoir pour proposer des droits. */
@@ -111,14 +67,6 @@ const SCOPE_HINTS: ReadonlyMap<string, string> = new Map([
     "agir au nom d'un AUTRE compte, pour mesurer ses pages (nodefony_profile_route)",
   ],
 ]);
-
-/** Ce qui distingue le secret d'une commande de celui de l'autre, à l'écran. */
-export interface ICredentialWording {
-  /** « jeton », « clé ». */
-  noun: string;
-  /** « ce jeton », « cette clé ». */
-  demonstrative: string;
-}
 
 /** Une URI de ressource sous une forme comparable : sans barre finale. */
 function comparableResource(uri: string): string {
@@ -149,46 +97,6 @@ export function targetsOtherGate(
   return comparableResource(resource) !== comparableResource(defaultResource);
 }
 
-/** Un nombre entier strictement positif tapé en option, ou `null`. */
-export function positiveInteger(raw: string): number | null {
-  const text = raw.trim();
-  if (!/^\d+$/u.test(text)) return null;
-  const value = Number(text);
-  return Number.isSafeInteger(value) && value > 0 ? value : null;
-}
-
-/** Les scopes d'une option, séparés par des espaces. */
-export function splitScopes(raw: string | undefined): string[] {
-  return (raw ?? "").split(/\s+/u).filter(Boolean);
-}
-
-/** Un mot de la ligne de commande, entre guillemets s'il le faut. */
-function quoted(word: string): string {
-  return /^[\w:/.@=,-]+$/u.test(word)
-    ? word
-    : `"${word.replace(/["\\$`]/gu, (c) => `\\${c}`)}"`;
-}
-
-/**
- * La ligne de commande COMPLÈTE qui refait le même geste sans rien demander.
- *
- * @param name - nom de la commande
- * @param args - argument puis options ; `undefined` ou `false` = omis, `true` = drapeau nu
- * @returns la ligne, prête à coller dans un script
- */
-export function scriptLine(
-  name: string,
-  args: readonly (readonly [string | null, string | boolean | undefined])[],
-): string {
-  const words = ["npx", "nodefony", name];
-  for (const [flag, value] of args) {
-    if (value === undefined || value === false) continue;
-    if (flag !== null) words.push(flag);
-    if (value !== true) words.push(quoted(value));
-  }
-  return words.join(" ");
-}
-
 /** Lit une valeur imbriquée sans rien supposer de sa forme. */
 export function readPath(value: unknown, ...keys: readonly string[]): unknown {
   let current = value;
@@ -214,39 +122,8 @@ function storesSecret(target: IAgentTarget): boolean {
  * Ce que partagent `security:mcp:token` et `security:mcp:key` : choisir un
  * compte, une porte et des scopes dans ce que l'application connaît VRAIMENT,
  * puis poser le secret chez les agents.
- *
- * **Quand la commande questionne-t-elle ?** Quand une valeur manque ET qu'un
- * terminal est là. Tout fourni en options : aucune question, même devant un
- * terminal. Sans terminal (script, CI, tube) ou sous `--json` : jamais de
- * question — un défaut sûr s'il existe, sinon un refus qui nomme l'option.
- *
- * Tout se choisit AVANT d'émettre : une question annulée ne laisse derrière elle
- * ni jeton signé, ni clé orpheline au registre.
  */
-export abstract class McpCredentialCommand extends Command {
-  /** Le vocabulaire du secret de cette commande. */
-  protected abstract readonly wording: ICredentialWording;
-
-  /** Une question a été posée — la commande complète sera donc rappelée. */
-  protected asked = false;
-
-  /** Écrit sur la sortie standard. */
-  protected write(text: string): void {
-    process.stdout.write(text);
-  }
-
-  /** Dit l'erreur et pose le code de sortie. */
-  protected refuse(message: string): this {
-    this.log(message, "ERROR");
-    process.exitCode = 1;
-    return this;
-  }
-
-  /** Peut-on demander ce qui manque ? Jamais sous `--json`. */
-  protected mayAsk(opts: IMcpCredentialOptions): boolean {
-    return opts.json !== true && canAsk();
-  }
-
+export abstract class McpCredentialCommand extends CredentialCommand {
   // ── Ce que l'application connaît ───────────────────────────────────────────
 
   /** Les portes protégées que l'application déclare. */
@@ -277,37 +154,6 @@ export abstract class McpCredentialCommand extends Command {
   }
 
   // ── Questions ──────────────────────────────────────────────────────────────
-
-  /**
-   * Le compte porteur : l'argument, sinon une liste des comptes en terminal,
-   * sinon `admin`.
-   */
-  protected async pickAccount(
-    given: string | undefined,
-    users: UserService,
-    opts: IMcpCredentialOptions,
-  ): Promise<string> {
-    const identifier = given?.trim() ?? "";
-    if (identifier) return identifier;
-    // Sans terminal, rien n'est listé : le compte par défaut, sans requête.
-    if (!this.mayAsk(opts)) return DEFAULT_ACCOUNT;
-    const page = await users.listPage({ limit: ACCOUNT_LIST_LIMIT });
-    if (page.items.length === 0) return DEFAULT_ACCOUNT;
-    this.asked = true;
-    return this.ask({
-      kind: "select",
-      key: "identifier",
-      message: `Compte porteur — ${this.wording.noun} à son nom`,
-      default: DEFAULT_ACCOUNT,
-      // Une liste coupée sans un mot ferait croire que le compte n'existe pas.
-      ...(page.hasNext
-        ? {
-            note: `${ACCOUNT_LIST_LIMIT} premiers comptes — pour un autre, passe son identifiant en argument`,
-          }
-        : {}),
-      choices: page.items.map(accountChoice),
-    });
-  }
 
   /** La porte visée, choisie parmi celles que l'application déclare. */
   protected async pickGate(
@@ -599,14 +445,6 @@ export abstract class McpCredentialCommand extends Command {
         `    --url ${resource} --api-key-env ${MCP_TOKEN_ENV}\n` +
         `  codex mcp add nodefony --url ${resource} \\\n` +
         `    --bearer-token-env-var ${MCP_TOKEN_ENV}${reset}\n\n`,
-    );
-  }
-
-  /** Rappelle la commande complète, quand un dialogue vient de la composer. */
-  protected showScriptLine(line: string): void {
-    if (!this.asked) return;
-    this.write(
-      `${TONE.dim}  La même chose sans question, pour un script :${TONE.reset}\n  ${line}\n\n`,
     );
   }
 
