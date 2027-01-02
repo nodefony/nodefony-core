@@ -177,8 +177,9 @@ Deux garanties qui ne se négocient pas :
 
 - **jamais dans un fichier suivi par git** — un jeton commité est un jeton publié, et c'est la seule
   faute de cette commande qui serait irrattrapable ;
-- **jamais par-dessus une valeur existante** — une rotation est un geste explicite, pas un effet de
-  bord.
+- **jamais chez un agent nouveau sans le dire** — un agent qui porte déjà la variable reçoit la
+  nouvelle valeur à la place de l'ancienne (c'est une rotation) ; un agent jamais câblé est proposé,
+  ou nommé avec l'option `--agent` qui l'ajoute.
 
 Si aucun agent n'est reconnu, la commande le dit et donne le geste qui vaut pour tous :
 
