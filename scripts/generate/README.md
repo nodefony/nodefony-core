@@ -132,3 +132,11 @@ readmes.mjs — assemble les trois README depuis UNE matrice de sections.
 
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `lib/repo-root.mjs` · `generate/readmes.mjs` · `site/lib/module-docs.mjs`
+
+## [`white-paper.mjs`](white-paper.mjs)
+
+Rend le livre blanc de la couche IA en HTML autonome, depuis sa source Markdown.
+
+- **Usage** : `node scripts/generate/white-paper.mjs [source.md] [sortie.html]`
+- **Appelé par** : aucun automate
+- **Utilise** : `site/lib/french-spacing.mjs` · `site/lib/html-text.mjs` · `site/markdown-highlight.mjs`

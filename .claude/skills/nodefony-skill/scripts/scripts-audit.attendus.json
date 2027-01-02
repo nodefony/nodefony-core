@@ -122,6 +122,7 @@
     ".claude/skills/nodefony-ticket/scripts/pose-lexique.mjs",
     "scripts/generate/brand-assets.mjs",
     "scripts/generate/demo-video.mjs",
+    "scripts/generate/white-paper.mjs",
     "scripts/repo/safe-commit.sh",
     "scripts/site/render-og-image.mjs",
     "scripts/test/realtime-coverage-map.mjs",

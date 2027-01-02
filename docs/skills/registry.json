@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2027-01-01",
+  "generatedAt": "2027-01-02",
   "count": 47,
   "repoScripts": [
     {
@@ -1755,6 +1755,19 @@
       "testedBy": []
     },
     {
+      "path": "scripts/generate/white-paper.mjs",
+      "test": false,
+      "purpose": "Rend le livre blanc de la couche IA en HTML autonome, depuis sa source Markdown.",
+      "usage": [
+        "node scripts/generate/white-paper.mjs [source.md] [sortie.html]"
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [],
+      "testedBy": []
+    },
+    {
       "path": "scripts/site/adr-publication.test.mjs",
       "test": true,
       "purpose": "",
@@ -2080,6 +2093,7 @@
       "env": [],
       "output": "",
       "calledBy": [
+        "scripts/generate/white-paper.mjs",
         "scripts/site/build-docs-site.mjs"
       ],
       "testedBy": [
@@ -2097,6 +2111,7 @@
       "env": [],
       "output": "",
       "calledBy": [
+        "scripts/generate/white-paper.mjs",
         "scripts/site/build-docs-site.mjs",
         "scripts/site/build-perf-site.mjs",
         "scripts/site/readme-html.mjs"
@@ -2423,6 +2438,7 @@
       "env": [],
       "output": "",
       "calledBy": [
+        "scripts/generate/white-paper.mjs",
         "scripts/site/build-docs-site.mjs",
         "scripts/site/build-perf-site.mjs",
         "scripts/site/readme-html.mjs"
@@ -2459,6 +2475,19 @@
       "path": "scripts/site/perf-figures.test.mjs",
       "test": true,
       "purpose": "Le registre des figures du dossier de performance : chaque nombre dessiné doit se retrouver dans le jeu publié, et une figure appelée sans données doit faire échouer la page au lieu d'y laisser un trou.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/site/print-theme.test.mjs",
+      "test": true,
+      "purpose": "Un lecteur en thème sombre imprime une page CLAIRE, figures comprises.",
       "usage": [],
       "options": [],
       "env": [],

@@ -139,7 +139,7 @@ La hauteur occupe les trois octets 27 à 29.
 markdown-highlight.mjs — coloration syntaxique des blocs de code du site publié.
 
 - **Usage** : `import { highlight, STYLE_CODE } from "./markdown-highlight.mjs"`
-- **Appelé par** : `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/readme-html.mjs`
+- **Appelé par** : `generate/white-paper.mjs` · `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/readme-html.mjs`
 
 ## [`markdown-source.test.mjs`](markdown-source.test.mjs)
 
@@ -159,6 +159,12 @@ Le registre des figures du dossier de performance : chaque nombre dessiné doit 
 
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `lib/repo-root.mjs`
+
+## [`print-theme.test.mjs`](print-theme.test.mjs)
+
+Un lecteur en thème sombre imprime une page CLAIRE, figures comprises.
+
+- **Lancé par** : `npm run test:tooling`
 
 ## [`readme-html.mjs`](readme-html.mjs)
 
