@@ -48,7 +48,9 @@ describe("frontend:status en direct", () => {
           return true;
         });
       try {
-        await cmd.generate("", { json });
+        // Commander passe les options EN PREMIER à une commande sans argument :
+        // les attendre en second rendait --json muet.
+        await cmd.generate({ json });
       } finally {
         spy.mockRestore();
       }
