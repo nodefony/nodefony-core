@@ -3,6 +3,7 @@
  * NOMMÉS dans la config `tools` — sous la règle d'accès de la porte MCP.
  */
 import { describe, expect, it } from "vitest";
+import { ADMIN_DEFAULT_ROLE, ADMIN_WRITE_SCOPES } from "nodefony";
 import type { IMcpCaller, IMcpTool } from "nodefony";
 import {
   selectAgentTools,
@@ -69,6 +70,29 @@ describe("outils de l'agent", () => {
       "weather",
       "nodefony_admin_list",
     ]);
+  });
+
+  it("🔴 une écriture d'administration NOMMÉE reste cachée, même pour un administrateur connecté", () => {
+    const writes = ADMIN_WRITE_SCOPES.map((scope, i): IMcpTool => ({
+      name: `nodefony_write_${i}`,
+      description: "Écrit dans l'administration.",
+      inputSchema: weatherTool.inputSchema,
+      handler: weatherTool.handler,
+      requiresAuth: true,
+      scopes: [scope],
+    }));
+    const served = selectAgentTools({
+      ownName: "langchain",
+      own,
+      modules: {
+        langchain: own,
+        devkit: { ...devkit, getMcpTools: () => writes },
+      },
+      named: writes.map((tool) => tool.name),
+      // L'identité d'une session : des rôles, aucun droit donné nommément.
+      caller: { authenticated: true, scopes: [], roles: [ADMIN_DEFAULT_ROLE] },
+    });
+    expect(names(served)).toEqual(["weather"]);
   });
 
   it("un nom introuvable est signalé, un outil retenu faute de droits ne l'est pas", () => {

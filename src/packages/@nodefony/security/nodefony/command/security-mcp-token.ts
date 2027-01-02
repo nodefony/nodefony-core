@@ -245,6 +245,7 @@ class SecurityMcpToken extends McpCredentialCommand {
       const choice: IScopeChoice = {
         identifier,
         published: gate?.scopesSupported ?? [],
+        onDemand: gate?.onDemandScopes ?? [],
         tooling: !otherGate,
         obtainable: (wanted) => tokens.obtainableScopes(wanted, user.roles),
       };

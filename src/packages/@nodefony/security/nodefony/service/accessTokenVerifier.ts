@@ -117,10 +117,15 @@ class AccessTokenVerifierService extends Service {
     const runtime = config.jwt.enabled
       ? resolveJwtRuntime(config.jwt, config.areas)
       : null;
+    const scopeGrants = new ScopeGrantPolicy(config.grantableScopes);
     const local =
       runtime === null
         ? null
-        : new JwtAuthenticator(this.container as Container, runtime);
+        : new JwtAuthenticator(
+            this.container as Container,
+            runtime,
+            scopeGrants,
+          );
 
     // Les clés d'API de l'application — vérifiées par l'authentificateur
     // `apikey` lui-même, pour la même raison.
@@ -128,7 +133,7 @@ class AccessTokenVerifierService extends Service {
       ? new ApiKeyAuthenticator(this.container as Container, {
           prefix: config.apiKeys.prefix,
           lastUsedThrottleS: config.apiKeys.lastUsedThrottleS,
-          scopeGrants: new ScopeGrantPolicy(config.grantableScopes),
+          scopeGrants,
           log: (message) => this.log(message, "WARNING"),
         })
       : null;

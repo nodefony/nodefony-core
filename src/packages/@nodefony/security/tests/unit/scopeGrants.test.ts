@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { accountDirectory } from "../support/accountDirectory";
-import { Container, extend } from "nodefony";
+import { ADMIN_WRITE_SCOPES, Container, extend } from "nodefony";
 import type { Module } from "nodefony";
 import type { IUser } from "@nodefony/user";
 import {
@@ -113,7 +113,13 @@ describe("schéma — la clé se juge AU DÉMARRAGE", () => {
     assert.deepEqual(defineSecurityConfig({}).grantableScopes, {});
   });
 
-  for (const key of ["admin:write", "admin:read", "admin:*"]) {
+  for (const key of [
+    "admin:write",
+    "admin:read",
+    "admin:*",
+    ...ADMIN_WRITE_SCOPES,
+    "admin:users:*",
+  ]) {
     it(`refuse « ${key} » — réservé au framework`, () => {
       assert.throws(
         () => defineSecurityConfig({ grantableScopes: { [key]: ["ROLE_X"] } }),

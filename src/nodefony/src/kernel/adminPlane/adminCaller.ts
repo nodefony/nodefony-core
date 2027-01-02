@@ -54,20 +54,77 @@ export function localOperatorCaller(): IAdminCaller {
 /**
  * Scope d'un jeton ouvrant la LECTURE du plan d'administration.
  *
- * Trois valeurs suffisent pour tout le plan (celle-ci, {@link ADMIN_SCOPE_WRITE},
- * et l'absence de scope pour la topologie) : un scope par endpoint se périmerait
- * à chaque ajout, et la granularité fine existe déjà pour les API d'une
- * application, portée par `@RequireScope` sur ses routes.
+ * La LECTURE tient en un seul scope : un scope par endpoint se périmerait à
+ * chaque ajout. L'ÉCRITURE, elle, se donne domaine par domaine
+ * ({@link ADMIN_WRITE_SCOPES}).
  */
 export const ADMIN_SCOPE_READ = "admin:read";
 
-/** Scope d'un jeton ouvrant les MUTATIONS du plan d'administration. */
+/**
+ * Scope d'un jeton pour agir AU NOM d'un autre compte (mesurer ses pages).
+ *
+ * ⚠️ Son nom promet davantage : il n'ouvre aucun outil qui modifie des données.
+ * Lui donner ces pouvoirs aurait élargi en silence chaque clé déjà émise ; les
+ * écritures portent donc leurs propres scopes ({@link ADMIN_WRITE_SCOPES}).
+ */
 export const ADMIN_SCOPE_WRITE = "admin:write";
+
+/** Scope : activer, désactiver, verrouiller, déverrouiller un compte. */
+export const ADMIN_SCOPE_USERS_WRITE = "admin:users:write";
+
+/** Scope : déconnecter une session, ou toutes celles d'un compte. */
+export const ADMIN_SCOPE_SESSIONS_WRITE = "admin:sessions:write";
+
+/** Scope : révoquer une clé d'API. */
+export const ADMIN_SCOPE_APIKEYS_WRITE = "admin:apikeys:write";
+
+/** Scope : activer ou couper un webhook. */
+export const ADMIN_SCOPE_WEBHOOKS_WRITE = "admin:webhooks:write";
+
+/** Scope : changer, pour un temps borné, le niveau de journal d'un module. */
+export const ADMIN_SCOPE_LOGS_WRITE = "admin:logs:write";
+
+/**
+ * Les scopes d'ÉCRITURE de l'administration, un par domaine.
+ *
+ * Trois propriétés, tenues par les fonctions de ce fichier et par la porte MCP :
+ * seul un administrateur les obtient ({@link refusedAdminScopes}) ; aucun ne
+ * donne de RÔLE ({@link rolesFromScopes}), donc aucun n'ouvre autre chose que son
+ * domaine ({@link adminWriterFromMcp}) ; aucun n'est annoncé d'office à un
+ * client, qui demanderait sinon tous les pouvoirs à la première connexion.
+ *
+ * La liste est FERMÉE : un scope `admin:…` propre à une application
+ * (`admin:reports`) reste le sien.
+ */
+export const ADMIN_WRITE_SCOPES = [
+  ADMIN_SCOPE_USERS_WRITE,
+  ADMIN_SCOPE_SESSIONS_WRITE,
+  ADMIN_SCOPE_APIKEYS_WRITE,
+  ADMIN_SCOPE_WEBHOOKS_WRITE,
+  ADMIN_SCOPE_LOGS_WRITE,
+] as const;
+
+/** Un des scopes d'écriture de l'administration. */
+export type AdminWriteScope = (typeof ADMIN_WRITE_SCOPES)[number];
+
+/**
+ * Ce scope ouvre-t-il une écriture de l'administration ?
+ *
+ * @param scope - scope à reconnaître.
+ * @returns `true` s'il figure dans {@link ADMIN_WRITE_SCOPES}.
+ */
+export function isAdminWriteScope(scope: string): scope is AdminWriteScope {
+  return ADMIN_WRITE_SCOPES.some((known) => known === scope);
+}
 
 /**
  * Traduit les scopes d'un jeton en rôles Nodefony.
  *
- * ⚠️ Les deux scopes mènent aujourd'hui au MÊME rôle, et ce n'est pas un
+ * Un scope d'écriture ({@link ADMIN_WRITE_SCOPES}) n'en donne AUCUN : le rôle
+ * ouvrirait tout le plan, et la clé qui ne devait que couper un webhook lirait
+ * les comptes.
+ *
+ * ⚠️ Les deux autres scopes mènent aujourd'hui au MÊME rôle, et ce n'est pas un
  * raccourci : le contrôle d'accès du plan d'administration est uniforme — tous
  * les endpoints exigent `ROLE_NODEFONY_ADMIN`, lectures comme mutations.
  * Distinguer ici produirait un théâtre d'autorisation : deux scopes séparés qui
@@ -134,7 +191,10 @@ export function refusedAdminScopes(
 ): string[] {
   if (roles.includes(ADMIN_DEFAULT_ROLE)) return [];
   return requested.filter(
-    (scope) => scope === ADMIN_SCOPE_READ || scope === ADMIN_SCOPE_WRITE,
+    (scope) =>
+      scope === ADMIN_SCOPE_READ ||
+      scope === ADMIN_SCOPE_WRITE ||
+      isAdminWriteScope(scope),
   );
 }
 
@@ -163,5 +223,38 @@ export function adminCallerFromMcp(caller: IMcpCaller): IAdminCaller {
       : caller.authenticated
         ? "un porteur authentifié"
         : "un appelant anonyme",
+  };
+}
+
+/**
+ * Présente un appelant MCP à UNE écriture du plan d'administration.
+ *
+ * Le rôle d'administrateur n'est prêté qu'à un porteur IDENTIFIÉ dont le jeton
+ * porte ce scope précis ; tout autre se présente sans rôle, et le plan le refuse
+ * (403). L'opérateur d'une porte non protégée n'y fait pas exception : personne
+ * ne saurait dire, dans la trace, qui a agi.
+ *
+ * ⚠️ Le rôle prêté ouvrirait n'importe quel endpoint : à l'outil qui appelle de
+ * n'en viser qu'un, et de composer lui-même le corps qu'il envoie — jamais de
+ * transmettre les arguments de l'agent.
+ *
+ * @param caller - l'appelant établi par la porte.
+ * @param scope - le scope qu'exige cette écriture.
+ * @returns l'identité à présenter, avec ou sans rôle.
+ */
+export function adminWriterFromMcp(
+  caller: IMcpCaller,
+  scope: AdminWriteScope,
+): IAdminCaller {
+  const { subject } = caller;
+  const named = subject !== undefined && subject !== "";
+  return {
+    // L'audit des endpoints nomme l'acteur par `identifier`.
+    user: named ? { id: subject, identifier: subject } : null,
+    roles:
+      caller.authenticated && named && caller.scopes.includes(scope)
+        ? [ADMIN_DEFAULT_ROLE]
+        : [],
+    label: adminCallerFromMcp(caller).label,
   };
 }

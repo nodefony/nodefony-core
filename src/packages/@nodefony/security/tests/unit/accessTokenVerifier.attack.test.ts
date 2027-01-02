@@ -411,6 +411,29 @@ describe("révocation et compte — ce que le seul jeu de clés publiques laissa
     );
   });
 
+  it("V18b 🔴 compte RÉTROGRADÉ : le jeton garde la vie, pas ses droits d'administration", async () => {
+    // Émis quand alice administrait ; elle n'a plus que ROLE_USER.
+    const token = await sign({
+      scope: "admin:read admin:users:write mcp:batch",
+    });
+    const principal = await authenticator().verifyForResource(token, RESOURCE);
+    assert.deepEqual(principal?.scopes, ["mcp:batch"]);
+  });
+
+  it("V18c 🔴 par le SERVICE : un droit réservé par `grantableScopes` suit la même règle", async () => {
+    const principal = await outcome(
+      verifierOf(
+        boot({
+          ...LOCAL_ONLY,
+          grantableScopes: { "mcp:batch": ["ROLE_CHEF"] },
+        }),
+      ),
+      await sign(),
+    );
+    assert.notEqual(principal, "throw");
+    assert.deepEqual((principal as IAccessPrincipal | null)?.scopes, []);
+  });
+
   it("V19 sujet INCONNU de l'annuaire → refus, jamais une exception", async () => {
     const token = await sign({ sub: "mallory" });
     assert.equal(

@@ -1,4 +1,4 @@
-import { missingScopes, rolesFromScopes } from "nodefony";
+import { isAdminWriteScope, missingScopes, rolesFromScopes } from "nodefony";
 import type {
   IMcpTool,
   IMcpToolAnnotations,
@@ -334,6 +334,9 @@ function coveredByRoles(tool: IMcpTool, caller: IMcpCaller): boolean {
   // 🔴 Un outil qui agit AU NOM d'un compte exige le compte : le rôle
   // d'opérateur n'en désigne aucun, et ne s'y substitue donc pas.
   if (caller.authenticated || tool.actsForUser === true) return false;
+  // 🔴 Une écriture de l'administration se donne NOMMÉMENT, à un porteur
+  // identifié : aucun rôle ne la couvre, même à côté d'un scope de lecture.
+  if (tool.scopes?.some(isAdminWriteScope) === true) return false;
   const opened = rolesFromScopes(tool.scopes ?? []);
   return (
     opened.length > 0 && opened.every((role) => caller.roles.includes(role))
@@ -627,13 +630,39 @@ export function collectMcpTools(options: IMcpCollectOptions): IMcpTool[] {
  * à un appelant : le document se lit avant d'avoir un jeton, et un catalogue
  * filtré n'annoncerait à l'anonyme que ce dont il n'a pas besoin.
  *
+ * 🔴 **Les écritures de l'administration n'y figurent pas**
+ * ({@link mcpOnDemandScopes}) : un client demande tout ce que cette liste
+ * énumère, et un administrateur qui approuve sa première connexion donnerait
+ * d'un coup tous les pouvoirs.
+ *
  * @param options - modules et journal des écarts
  * @returns les scopes, dédupliqués et triés ; vide si la porte n'exige rien
  */
 export function mcpDeclaredScopes(options: IMcpDeclareOptions): string[] {
+  return declaredScopes(options, (scope) => !isAdminWriteScope(scope));
+}
+
+/**
+ * Les scopes que des outils de cette porte exigent et qu'elle n'annonce PAS :
+ * les écritures de l'administration. Un humain les choisit en émettant la clé.
+ *
+ * @param options - modules et journal des écarts
+ * @returns les scopes, dédupliqués et triés
+ */
+export function mcpOnDemandScopes(options: IMcpDeclareOptions): string[] {
+  return declaredScopes(options, isAdminWriteScope);
+}
+
+/** Les scopes des outils DÉCLARÉS que `keep` retient, sans doublon et triés. */
+function declaredScopes(
+  options: IMcpDeclareOptions,
+  keep: (scope: string) => boolean,
+): string[] {
   const vocabulaire = new Set<string>();
   for (const tool of declareMcpTools(options)) {
-    for (const scope of tool.scopes ?? []) vocabulaire.add(scope);
+    for (const scope of tool.scopes ?? []) {
+      if (keep(scope)) vocabulaire.add(scope);
+    }
   }
   // Trié : le document est comparé d'une exécution à l'autre (tests, revue), et
   // l'ordre d'un `Set` suit celui de la déclaration — donc il change dès qu'un

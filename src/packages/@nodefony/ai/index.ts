@@ -199,6 +199,7 @@ export {
   declareMcpTools,
   collectMcpTools,
   mcpDeclaredScopes,
+  mcpOnDemandScopes,
   mcpCallScopes,
   insufficientScopeMessage,
   publishMcpTools,

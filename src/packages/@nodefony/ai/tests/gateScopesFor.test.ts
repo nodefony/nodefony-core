@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
 import {
   ADMIN_SCOPE_READ,
+  ADMIN_DEFAULT_ROLE,
+  ADMIN_SCOPE_USERS_WRITE,
   ADMIN_SCOPE_WRITE,
   BootConfigurationError,
 } from "nodefony";
 import type { IAccessPrincipal, IMcpTool } from "nodefony";
 import {
   callMcpTool,
+  collectMcpTools,
   defineMcpGate,
   mcpCallScopes,
   mcpDeclaredScopes,
@@ -186,6 +189,53 @@ describe("scopesFor — porte protégée : l'élévation se DEMANDE (403 + défi
     expect(
       mcpDeclaredScopes({ modules: { m: { getMcpTools: () => [] } } }),
     ).toEqual([]);
+  });
+});
+
+describe("un droit d'écriture de l'administration — donné nommément", () => {
+  it("🔴 ni le document ni le défi ne l'annoncent : un client les demanderait tous", async () => {
+    const protectedGate = gate([
+      act(),
+      act({ name: "write", scopes: [ADMIN_SCOPE_USERS_WRITE] }),
+    ]);
+    const [entry] = protectedGate.protectedResources();
+    expect(entry?.scopesSupported).toEqual([ADMIN_SCOPE_READ]);
+    expect(entry?.onDemandScopes).toEqual([ADMIN_SCOPE_USERS_WRITE]);
+    const res = await protectedGate.respond(
+      request(LIST, false),
+      runtimeWith([]),
+    );
+    expect(status(res)).toBe(401);
+    expect(challenge(res)).not.toContain(ADMIN_SCOPE_USERS_WRITE);
+  });
+
+  it("🔴 aucun RÔLE ne le remplace, même à côté d'un scope de lecture", () => {
+    for (const scopes of [
+      [ADMIN_SCOPE_USERS_WRITE],
+      [ADMIN_SCOPE_READ, ADMIN_SCOPE_USERS_WRITE],
+    ]) {
+      const modules = { m: { getMcpTools: () => [act({ scopes })] } };
+      const served = (
+        caller: Parameters<typeof collectMcpTools>[0]["caller"],
+      ) => collectMcpTools({ modules, caller }).length;
+      // L'opérateur d'une porte non protégée, et un administrateur connecté
+      // sans ce droit : ni l'un ni l'autre ne le voit.
+      expect(
+        served({
+          authenticated: false,
+          scopes: [],
+          roles: [ADMIN_DEFAULT_ROLE],
+        }),
+      ).toBe(0);
+      expect(
+        served({
+          authenticated: true,
+          scopes: [ADMIN_SCOPE_READ, ADMIN_SCOPE_WRITE],
+          roles: [ADMIN_DEFAULT_ROLE],
+        }),
+      ).toBe(0);
+      expect(served({ authenticated: true, scopes, roles: [] })).toBe(1);
+    }
   });
 });
 

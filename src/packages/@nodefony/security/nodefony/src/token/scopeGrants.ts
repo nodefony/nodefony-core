@@ -1,6 +1,7 @@
 import {
   ADMIN_SCOPE_READ,
   ADMIN_SCOPE_WRITE,
+  ADMIN_WRITE_SCOPES,
   refusedAdminScopes,
 } from "nodefony";
 import type { RoleHierarchyWalker } from "../RoleHierarchyWalker";
@@ -35,8 +36,17 @@ const WILDCARD_SUFFIX = ":*";
 export const RESERVED_SCOPE_GRANT_KEYS: readonly string[] = [
   ADMIN_SCOPE_READ,
   ADMIN_SCOPE_WRITE,
+  ...ADMIN_WRITE_SCOPES,
   "admin:*",
 ];
+
+/** La clé nomme-t-elle un scope réservé, ou une famille qui en couvre un ? */
+function isReservedGrantKey(key: string): boolean {
+  if (RESERVED_SCOPE_GRANT_KEYS.includes(key)) return true;
+  if (!key.endsWith(WILDCARD_SUFFIX)) return false;
+  const prefix = key.slice(0, -1);
+  return RESERVED_SCOPE_GRANT_KEYS.some((scope) => scope.startsWith(prefix));
+}
 
 /**
  * Dit pourquoi une clé de `grantableScopes` est invalide, ou `null` si elle
@@ -61,8 +71,8 @@ export function scopeGrantKeyProblem(key: string): string | null {
   ) {
     return "porte un `*` ailleurs qu'en fin de famille (`préfixe:*`)";
   }
-  if (RESERVED_SCOPE_GRANT_KEYS.includes(key)) {
-    return "est réservé au plan d'administration du framework (les scopes `admin:read`/`admin:write` sont accordés au seul rôle ROLE_NODEFONY_ADMIN)";
+  if (isReservedGrantKey(key)) {
+    return "est réservé au plan d'administration du framework (les scopes `admin:read`, `admin:write` et `admin:<domaine>:write` sont accordés au seul rôle ROLE_NODEFONY_ADMIN)";
   }
   return null;
 }

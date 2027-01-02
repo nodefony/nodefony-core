@@ -507,9 +507,10 @@ describe("MCP — le REGISTRE d'outils (ce qu'une application ajoute)", () => {
    * tient tout outil pour DESTRUCTIF (`readOnlyHint: false`,
    * `destructiveHint: true`). Un client prudent demandait donc confirmation pour
    * chaque lecture — inutilisable — et un client pressé n'en demandait jamais.
-   * Les outils intégrés ne font que LIRE, et le disent — sauf `nodefony_profile_route`, qui émet des requêtes et le déclare.
+   * Les outils intégrés LISENT, et le disent ; les cinq qui ÉCRIVENT le disent
+   * aussi, et `nodefony_profile_route`, qui émet des requêtes, le déclare.
    */
-  it("🔴 les outils intégrés se publient en LECTURE SEULE, fermés sur l'application", () => {
+  it("🔴 les outils intégrés disent s'ils LISENT ou ÉCRIVENT, fermés sur l'application", () => {
     // Les outils DÉCLARÉS, pas ceux servis à un anonyme : les deux outils
     // d’administration lui sont retenus, et la promesse vaut pour tous.
     const published = publishMcpTools(
@@ -518,7 +519,26 @@ describe("MCP — le REGISTRE d'outils (ce qu'une application ajoute)", () => {
       }),
     );
     expect(published).toHaveLength(BUILTIN_MCP_TOOL_KEYS.length);
+    const writes = new Set([
+      "nodefony_user_state",
+      "nodefony_session_revoke",
+      "nodefony_apikey_revoke",
+      "nodefony_webhook_toggle",
+      "nodefony_log_level",
+    ]);
+    expect(published.filter((tool) => writes.has(tool.name))).toHaveLength(5);
     for (const tool of published) {
+      if (writes.has(tool.name)) {
+        // Destructif : un client prudent demande confirmation avant d'agir.
+        expect(tool.annotations, tool.name).toEqual({
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+          openWorldHint: false,
+        });
+        expect(tool.description, tool.name).toMatch(/^ÉCRITURE/u);
+        continue;
+      }
       // Seule exception, et elle se FIXE au lieu de se tolérer :
       // `nodefony_profile_route` ÉMET des requêtes vers l'application — une
       // application mal écrite peut traiter un GET comme une écriture. GET et

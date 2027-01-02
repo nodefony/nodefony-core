@@ -112,6 +112,13 @@ function isProtectedResourceInput(
   ) {
     return false;
   }
+  if (
+    "onDemandScopes" in value &&
+    value.onDemandScopes !== undefined &&
+    !isStringList(value.onDemandScopes)
+  ) {
+    return false;
+  }
   return (
     !("scopesSupported" in value) ||
     value.scopesSupported === undefined ||
@@ -170,6 +177,12 @@ export function mergeProtectedResources(
       seen.scopesSupported = union(
         seen.scopesSupported ?? [],
         entry.scopesSupported,
+      );
+    }
+    if (entry.onDemandScopes !== undefined) {
+      seen.onDemandScopes = union(
+        seen.onDemandScopes ?? [],
+        entry.onDemandScopes,
       );
     }
     if (seen.resourceName === undefined && entry.resourceName !== undefined) {

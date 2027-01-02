@@ -2,8 +2,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
+  ADMIN_SCOPE_APIKEYS_WRITE,
+  ADMIN_SCOPE_LOGS_WRITE,
   ADMIN_SCOPE_READ,
+  ADMIN_SCOPE_SESSIONS_WRITE,
+  ADMIN_SCOPE_USERS_WRITE,
+  ADMIN_SCOPE_WEBHOOKS_WRITE,
   ADMIN_SCOPE_WRITE,
+  isAdminWriteScope,
   AGENT_TARGETS,
   MCP_ENDPOINT_PATH,
   MCP_TOKEN_ENV,
@@ -47,6 +53,8 @@ export interface IScopeChoice {
   identifier: string;
   /** Les droits que la porte publie : ceux que ses outils exigent toujours. */
   published: readonly string[];
+  /** Les droits d'écriture que ses outils exigent et qu'elle ne publie pas. */
+  onDemand: readonly string[];
   /** La porte visée est-elle celle de l'outillage ? */
   tooling: boolean;
   /** Ne garde que ce que ce compte peut obtenir. */
@@ -65,6 +73,20 @@ const SCOPE_HINTS: ReadonlyMap<string, string> = new Map([
   [
     ADMIN_SCOPE_WRITE,
     "agir au nom d'un AUTRE compte, pour mesurer ses pages (nodefony_profile_route)",
+  ],
+  [
+    ADMIN_SCOPE_USERS_WRITE,
+    "ÉCRIRE : activer, désactiver, verrouiller, déverrouiller un compte",
+  ],
+  [
+    ADMIN_SCOPE_SESSIONS_WRITE,
+    "ÉCRIRE : déconnecter une session, ou toutes celles d'un compte",
+  ],
+  [ADMIN_SCOPE_APIKEYS_WRITE, "ÉCRIRE : révoquer une clé d'API (définitif)"],
+  [ADMIN_SCOPE_WEBHOOKS_WRITE, "ÉCRIRE : activer ou couper un webhook"],
+  [
+    ADMIN_SCOPE_LOGS_WRITE,
+    "ÉCRIRE : changer le niveau du journal d'un module, une heure au plus",
   ],
 ]);
 
@@ -182,15 +204,15 @@ export abstract class McpCredentialCommand extends CredentialCommand {
    *
    * La porte ne publie que ce que ses outils exigent TOUJOURS (RFC 9728, liste
    * minimale). Celle de l'outillage demande en plus `admin:write` pour un seul
-   * argument : sans cet ajout, rien ne dirait que ce droit existe.
+   * argument, et un droit d'écriture par domaine qu'elle n'annonce pas : sans cet
+   * ajout, rien ne dirait que ces droits existent.
    */
   protected scopeCandidates(choice: IScopeChoice): string[] {
-    const { published, tooling } = choice;
-    const wanted =
-      tooling && published.length > 0 && !published.includes(ADMIN_SCOPE_WRITE)
-        ? [...published, ADMIN_SCOPE_WRITE]
-        : published;
-    return choice.obtainable(wanted);
+    const { published, tooling, onDemand } = choice;
+    const wanted = new Set(published);
+    if (tooling && published.length > 0) wanted.add(ADMIN_SCOPE_WRITE);
+    for (const scope of onDemand) wanted.add(scope);
+    return choice.obtainable([...wanted]);
   }
 
   /**
@@ -208,7 +230,10 @@ export abstract class McpCredentialCommand extends CredentialCommand {
         (missing.length > 0
           ? `  Le compte « ${choice.identifier} » ne peut pas obtenir : ${missing.join(", ")}.\n`
           : "") +
-        `  Pour qu'un agent MODIFIE vos données, écrivez un outil avec son propre droit\n` +
+        (candidates.some(isAdminWriteScope)
+          ? `  Un droit « ÉCRIRE » laisse l'agent AGIR sans vous : ne cochez que le nécessaire.\n`
+          : "") +
+        `  Pour qu'un agent modifie VOS données, écrivez un outil avec son propre droit\n` +
         `  (nodefony create controller mcp --kind mcp) : ce droit apparaîtra ici.\n` +
         `  Un droit absent de la liste se demande par --scope "<droits>".${reset}\n\n`,
     );

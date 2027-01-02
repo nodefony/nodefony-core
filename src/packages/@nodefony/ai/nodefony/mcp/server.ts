@@ -297,8 +297,9 @@ function discoverInstructions(context: IMcpServerContext): string {
   // ne pourra présenter nulle part.
   return context.authorizable === true
     ? `${reserved}le document de ressource protégée de cette porte (RFC 9728) ` +
-        "nomme les scopes à demander, et le défi du refus dit où le lire. Ce " +
-        "sont eux qu'il faut faire porter au jeton, pas un contournement."
+        "nomme les scopes à demander, et le défi du refus dit où le lire. Un " +
+        "droit d'ÉCRITURE de l'administration n'y figure pas : un humain le " +
+        "coche en créant la clé (`nodefony security:mcp:key`)."
     : `${reserved}cette porte n'en reçoit aucune : ils ne sont servis que par ` +
         "une porte HTTP protégée de l'application, à qui l'on présente un jeton.";
 }

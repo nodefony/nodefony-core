@@ -1053,6 +1053,13 @@ export async function runAiMcpCommand(argv: string[]): Promise<number> {
             label: `Lecture, et agir au nom d'un autre compte (${ADMIN_SCOPE_READ} ${ADMIN_SCOPE_WRITE})`,
             hint: "pour mesurer les pages d'un autre compte",
           },
+          {
+            // Vide : `security:mcp:token` pose alors SA question, qui connaît
+            // les outils de la porte et ce que le compte peut obtenir.
+            value: "",
+            label: "Choisir droit par droit",
+            hint: "écritures comprises : comptes, sessions, clés, webhooks, journal",
+          },
         ],
       });
       const withDuration = planTokenChaining(parsed, {

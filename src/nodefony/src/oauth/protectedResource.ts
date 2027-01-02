@@ -89,6 +89,14 @@ export interface IProtectedResourceInput {
   authorizationServers: readonly string[];
   /** Scopes compris par la ressource (facultatif, mais recommandé). */
   scopesSupported?: readonly string[];
+  /**
+   * Scopes que la ressource comprend mais n'annonce PAS d'office : les écritures
+   * de l'administration. Un client demande tout ce que `scopes_supported`
+   * énumère ; les y mettre ferait consentir à tous les pouvoirs à la première
+   * connexion. Renseignement LOCAL — la commande qui émet une clé les propose,
+   * non cochés — jamais publié.
+   */
+  onDemandScopes?: readonly string[] | undefined;
   /** Nom lisible par un humain. */
   resourceName?: string | undefined;
   /** URL d'une documentation destinée à un humain. */

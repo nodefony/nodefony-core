@@ -38,12 +38,14 @@ import { mcpConfigSchema } from "@nodefony/ai";
  */
 const mcpSchema = mcpConfigSchema.extend({
   /**
-   * Outils exposés — **allowlist**, et lecture seule.
+   * Outils exposés — **allowlist**.
    *
-   * Tant qu'aucun outil n'écrit, le pire qu'obtienne un appelant illégitime est
-   * la description de l'application. Le jour où un générateur sera exposé, ce
-   * sera un ajout explicite ici — et cette ligne sera l'endroit où quelqu'un
-   * décide de donner à un agent le droit d'écrire des fichiers.
+   * Les lectures sont servies selon les droits de l'appelant. Les écritures
+   * (`user_state`, `session_revoke`, `apikey_revoke`, `webhook_toggle`,
+   * `log_level`) y figurent aussi, mais chacune ne paraît qu'à un porteur dont
+   * la clé porte son droit (`admin:users:write`…), coché par un humain à
+   * l'émission : sans lui, elle n'est ni listée ni appelable. Les retirer d'ici
+   * les coupe pour tout le monde. Aucun outil n'écrit de FICHIER.
    */
   tools: z
     .array(z.string())
@@ -54,7 +56,7 @@ const mcpSchema = mcpConfigSchema.extend({
     // (`"inspect"`, `"security:user:list"`) restreint à celles-là.
     .default([...BUILTIN_MCP_TOOL_KEYS, MCP_ALL_COMMANDS])
     .describe(
-      "Outils MCP activés (allowlist, lecture seule) : clé d'un outil intégré, nom d'une commande, ou « * » pour toutes les commandes de lecture",
+      "Outils MCP activés (allowlist ; une écriture n'est servie qu'à qui en porte le droit) : clé d'un outil intégré, nom d'une commande, ou « * » pour toutes les commandes de lecture",
     ),
 });
 

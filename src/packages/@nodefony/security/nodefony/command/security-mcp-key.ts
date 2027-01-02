@@ -295,6 +295,7 @@ class SecurityMcpKey extends McpCredentialCommand {
       return this.pickScopes({
         identifier,
         published: wanted,
+        onDemand: gate.onDemandScopes ?? [],
         tooling: !targetsOtherGate(gate.resource, this.defaultResource()),
         obtainable: (scopes) => keys.obtainableScopes(scopes, roles),
       });

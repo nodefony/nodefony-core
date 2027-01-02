@@ -922,12 +922,23 @@ export {
 export {
   localOperatorCaller,
   adminCallerFromMcp,
+  adminWriterFromMcp,
   rolesFromScopes,
   refusedAdminScopes,
+  isAdminWriteScope,
   ADMIN_SCOPE_READ,
   ADMIN_SCOPE_WRITE,
+  ADMIN_SCOPE_USERS_WRITE,
+  ADMIN_SCOPE_SESSIONS_WRITE,
+  ADMIN_SCOPE_APIKEYS_WRITE,
+  ADMIN_SCOPE_WEBHOOKS_WRITE,
+  ADMIN_SCOPE_LOGS_WRITE,
+  ADMIN_WRITE_SCOPES,
 } from "./kernel/adminPlane/adminCaller";
-export type { IAdminCaller } from "./kernel/adminPlane/adminCaller";
+export type {
+  AdminWriteScope,
+  IAdminCaller,
+} from "./kernel/adminPlane/adminCaller";
 // Le catalogue de LECTURE du plan d'administration — ce que l'outil MCP
 // `nodefony_admin_list` rend, publié pour que le devkit le serve sans recopie.
 export {

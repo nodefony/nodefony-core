@@ -14,11 +14,9 @@ import {
 import type {
   IDoctorReport,
   IAdminBrokerLike,
-  InspectResult,
   IAdminCatalogView,
   IMcpTool,
   IMcpToolAnnotations,
-  IMcpToolResult,
   IMcpCaller,
   ILiveCommand,
 } from "nodefony";
@@ -29,9 +27,17 @@ import {
   MCP_RESERVED_PREFIX,
 } from "@nodefony/ai";
 import type { IProfilerReader } from "@nodefony/http";
+import { mcpAdminFailure } from "./adminFailure";
 import { observeTool } from "./observe";
 import { profileRouteTool, type IProfileRouteDeps } from "./profileRoute";
 import type { RequestLogs } from "./profileReport";
+import {
+  apiKeyRevokeTool,
+  logLevelTool,
+  sessionRevokeTool,
+  userStateTool,
+  webhookToggleTool,
+} from "./writeTools";
 
 /**
  * Outils MCP du framework : le catalogue `nodefony_*`, que `@nodefony/devkit`
@@ -51,41 +57,6 @@ import type { RequestLogs } from "./profileReport";
  * auto-déclenché prenait la main à chaque fois. Ces descriptions disent donc ce
  * que l'outil rend ET quand s'en servir, pas seulement son nom.
  */
-
-/**
- * Marge laissée au corps d'un refus. Un producteur qui explique pourquoi il
- * refuse tient en quelques centaines d'octets (un plan de page, une liste de
- * valeurs) ; au-delà, c'est une donnée déguisée en message d'erreur, et une
- * réponse démesurée sature la fenêtre de celui qui la lit.
- */
-const MCP_ERROR_BODY_MAX_CHARS = 4_000;
-
-/**
- * Rend un refus du plan d'administration — la phrase ET ce que le producteur a
- * joint pour la corriger.
- *
- * ⚠️ Rendre la seule phrase faisait conclure l'inverse de la vérité : demander
- * une section absente d'une page PRÉSENTE produit « … introuvable (404) », et
- * l'agent en déduisait que la page n'existait pas — alors que le producteur
- * joignait le plan de cette page, c'est-à-dire la réponse. Une porte qui résume
- * un refus lui fait dire autre chose.
- *
- * @param read - l'échec rendu par la lecture, corps du producteur inclus.
- * @returns le résultat d'outil, en erreur, borné en volume.
- */
-function mcpAdminFailure(
-  read: Extract<InspectResult, { ok: false }>,
-): IMcpToolResult {
-  if (read.body === undefined || read.body === null) {
-    return mcpText(read.message, true);
-  }
-  const rendered = JSON.stringify(read.body, null, 2);
-  const body =
-    rendered.length <= MCP_ERROR_BODY_MAX_CHARS
-      ? rendered
-      : `${rendered.slice(0, MCP_ERROR_BODY_MAX_CHARS)}\n… body du refus tronqué (${rendered.length} caractères)`;
-  return mcpText(`${read.message}\n\n${body}`, true);
-}
 
 /**
  * Marge laissée à l'enveloppe JSON d'une page : `frontmatter`, `slug`, guillemets
@@ -184,7 +155,7 @@ function renderAdminCatalog(view: IAdminCatalogView): string {
   const gaps: string[] = [];
   if (view.mutations > 0) {
     gaps.push(
-      `${view.mutations} mutations (POST/PATCH/DELETE — cette porte ne fait que LIRE)`,
+      `${view.mutations} mutations (POST/PATCH/DELETE — nodefony_admin_call ne fait que LIRE ; les écritures permises à un agent ont chacune leur outil, servi à qui en porte le droit)`,
     );
   }
   if (view.selfService > 0) {
@@ -481,7 +452,7 @@ async function readRequestLogs(
 const PREFIX = MCP_RESERVED_PREFIX;
 
 /**
- * Ce que promettent les outils intégrés : ils ne font que LIRE l'état de
+ * Ce que promettent les outils de LECTURE (les écritures : `writeTools.ts`) : ils ne font que LIRE l'état de
  * l'application (même `admin_call`, qui n'atteint que le catalogue de lecture),
  * et ne sortent pas de l'application. Partagé : un objet figé ne retient rien.
  */
@@ -505,6 +476,11 @@ export const BUILTIN_MCP_TOOL_KEYS = [
   "admin_call",
   "observe",
   "profile_route",
+  "user_state",
+  "session_revoke",
+  "apikey_revoke",
+  "webhook_toggle",
+  "log_level",
 ] as const;
 
 /**
@@ -912,7 +888,8 @@ export function builtinMcpTools(
         "lecture des sources — et elle est identique à ce que rendrait la " +
         "console d'administration, redaction des secrets comprise.\n\n" +
         "LECTURE seule : les mutations du plan (créer, modifier, supprimer) ne " +
-        "passent pas par ici. Recopier `namespace` et `path` tels quels ; " +
+        "passent pas par ici — quelques écritures ont leur propre outil, servi " +
+        "au seul porteur de leur droit. Recopier `namespace` et `path` tels quels ; " +
         "`params` porte les variables du chemin (`module/{name}` → " +
         '`{ name: "http" }`), `query` les paramètres de requête que ' +
         "l'endpoint accepte (pagination `page`/`limit`, tri `sort`, recherche " +
@@ -1015,6 +992,12 @@ export function builtinMcpTools(
         readRequestLogs(deps.broker, requestId, caller),
       onShutdown: deps.onShutdown,
     }),
+    user_state: userStateTool(deps.broker),
+    session_revoke: sessionRevokeTool(deps.broker),
+    apikey_revoke: apiKeyRevokeTool(deps.broker),
+    webhook_toggle: webhookToggleTool(deps.broker),
+    log_level: logLevelTool(deps.broker),
+
     profile_route: profileRouteTool({
       getProfiler: deps.getProfiler,
       servesTraffic: deps.servesTraffic,

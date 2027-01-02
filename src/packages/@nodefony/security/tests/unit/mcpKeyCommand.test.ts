@@ -10,7 +10,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Cli, type IQuestion } from "nodefony";
+import { ADMIN_WRITE_SCOPES, Cli, type IQuestion } from "nodefony";
 import SecurityMcpKey from "../../nodefony/command/security-mcp-key";
 import SecurityMcpToken from "../../nodefony/command/security-mcp-token";
 import { scriptLine } from "../../nodefony/command/credentialCommand";
@@ -29,11 +29,13 @@ const porte = (
   resource: string,
   scopesSupported: string[],
   acceptsAccessKeys: boolean,
+  onDemandScopes: string[] = [],
 ) => ({
   resource,
   authorizationServers: ["http://localhost:5151"],
   scopesSupported,
   acceptsAccessKeys,
+  onDemandScopes,
 });
 
 interface IDecor {
@@ -307,6 +309,32 @@ describe("security:mcp:key — en terminal, elle propose ce que l'application co
     );
     await d.cmd.generate(undefined, {});
     expect(droits(d).map((c) => c.value)).toEqual(["shop:read"]);
+  });
+
+  it("🔴 les droits d'ÉCRITURE de la porte sont proposés, expliqués, jamais cochés", async () => {
+    terminal(true);
+    const d = decor(
+      SecurityMcpKey,
+      reponses,
+      [porte(OUTILLAGE, ["admin:read"], true, [...ADMIN_WRITE_SCOPES])],
+      undefined,
+      [],
+    );
+    await d.cmd.generate(undefined, {});
+    const proposes = droits(d);
+    expect(proposes.map((c) => c.value)).toEqual([
+      "admin:read",
+      "admin:write",
+      ...ADMIN_WRITE_SCOPES,
+    ]);
+    expect(
+      proposes.filter((c) => "checked" in c && c.checked).map((c) => c.value),
+    ).toEqual(["admin:read"]);
+    for (const scope of ADMIN_WRITE_SCOPES) {
+      expect(proposes.find((c) => c.value === scope)?.hint, scope).toContain(
+        "ÉCRIRE",
+      );
+    }
   });
 
   it("🔴 un droit que le compte ne peut pas obtenir est NOMMÉ, pas tu", async () => {

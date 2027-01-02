@@ -56,6 +56,7 @@ import {
   insufficientScopeMessage,
   mcpCallScopes,
   mcpDeclaredScopes,
+  mcpOnDemandScopes,
   mcpText,
 } from "./tools";
 
@@ -1257,6 +1258,9 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
           resource: authz.resource,
           authorizationServers: authz.authorizationServers,
           scopesSupported: mcpDeclaredScopes({
+            modules: fixedModules ?? modules,
+          }),
+          onDemandScopes: mcpOnDemandScopes({
             modules: fixedModules ?? modules,
           }),
           resourceName: authz.resourceName,

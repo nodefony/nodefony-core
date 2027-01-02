@@ -248,6 +248,8 @@ export interface IAdminCall {
   params?: Readonly<Record<string, string>>;
   /** Paramètres de requête, tels qu'une URL les porterait. */
   query?: Readonly<Record<string, string | string[]>>;
+  /** Corps d'une écriture, composé par l'appelant ; absent pour une lecture. */
+  body?: Readonly<Record<string, unknown>>;
   /** Ce qu'on nomme dans les messages d'échec — le sujet, la cible, l'appel. */
   label?: string;
 }
@@ -316,7 +318,7 @@ export async function callAdminEndpoint(
   const request: IAdminRequest = {
     params: call.params ?? {},
     query: call.query ?? {},
-    body: null,
+    body: call.body ?? null,
     // L'identité vient de l'APPELANT, elle n'est plus fabriquée ici. C'est ce
     // qui fait mordre le contrôle de rôle : un jeton dont les scopes n'ouvrent
     // pas le plan d'administration se présente sans rôle, et se voit refusé.
@@ -329,10 +331,10 @@ export async function callAdminEndpoint(
     endpoint,
     request,
     requiredRole: resolveAdminRole(endpoint),
-    // `null` est un CHOIX : cette porte ne sert aujourd'hui que des lectures,
-    // et l'idempotence est un no-op sur une méthode sûre. Le jour où elle
-    // servira des mutations, l'absence de porte sera visible ICI — pas cachée
-    // dans un paramètre qu'on aurait omis.
+    // `null` est un CHOIX : hors HTTP, personne n'envoie de clé d'idempotence.
+    // Les écritures qui passent ici posent un ÉTAT (désactivé, révoqué) : les
+    // rejouer ne change rien. Une écriture qui CRÉE ou compte n'a pas sa place
+    // sur cette voie sans porte d'idempotence.
     gate: null,
     onServerError: (error) => {
       thrown = error;
@@ -348,7 +350,7 @@ export async function callAdminEndpoint(
       reason: "handler-failed",
       // Générique, comme le transport HTTP : la cause part dans un champ que
       // seul un appelant local publie.
-      message: `« ${label} » n'a pas pu être lu — le producteur a échoué`,
+      message: `« ${label} » n'a pas pu être ${method === "GET" ? "lu" : "exécuté"} — le producteur a échoué`,
       cause: thrown.message,
     };
   }
@@ -363,7 +365,7 @@ export async function callAdminEndpoint(
         `« ${label} » refusé — ${caller.label}` +
         (required
           ? ` ne porte pas le rôle « ${required} »`
-          : " n'a pas le droit de lire ceci"),
+          : " n'en a pas le droit"),
       body: execution.body,
     };
   }
@@ -373,7 +375,12 @@ export async function callAdminEndpoint(
       ok: false,
       reason: "not-found",
       status: execution.status,
-      message: `« ${label} » introuvable (${execution.status})`,
+      // Une écriture refusée (409 : « pas votre propre compte ») n'est pas une
+      // cible introuvable.
+      message:
+        method === "GET" || execution.status === 404
+          ? `« ${label} » introuvable (${execution.status})`
+          : `« ${label} » refusé (${execution.status})`,
       // Le refus du producteur voyage ENTIER : c'est lui qui sait pourquoi il
       // refuse, et souvent ce qu'il fallait demander à la place.
       body: execution.body,
