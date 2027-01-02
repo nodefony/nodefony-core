@@ -1,4 +1,4 @@
-import { USER, signInElsewhere } from "./browser.mjs";
+import { BASE, USER, signInElsewhere } from "./browser.mjs";
 import { parseWaitMs } from "./probes.mjs";
 
 /**
@@ -64,6 +64,20 @@ export async function playActions(page, actions) {
         };
       }
       await signInElsewhere(page.context());
+      continue;
+    }
+    if (verb === "aller") {
+      // Un chemin de l'application, jamais une adresse : la sonde ne quitte pas
+      // l'origine qu'on lui a donné à mesurer.
+      if (!/^\/(?![/\\])/.test(target)) {
+        return {
+          code: 64, // EX_USAGE
+          message: `aller attend un chemin commençant par « / », reçu « ${target} »`,
+        };
+      }
+      await page.goto(new URL(target, BASE).href, {
+        waitUntil: "domcontentloaded",
+      });
       continue;
     }
     if (verb === "defiler" || verb === "molette") {

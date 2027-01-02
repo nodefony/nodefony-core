@@ -928,6 +928,25 @@ formulaire d'un seul écran), `submitMfaCode`, `loginWithPasskey`, `loadProvider
 suivre les redirections du fournisseur ; `back`, l'écran où revenir si la connexion n'aboutit pas,
 vaut par défaut la page courante), `me()` pour reprendre une session, `logout()`, `back()`.
 
+**Proposer les passkeys dans le champ identifiant** — à côté des comptes que le navigateur y suggère
+déjà, sans bouton à chercher. Une ligne, sur le champ de ton écran :
+
+```ts
+const release = login.offerPasskeysOn(document.querySelector("#username"));
+```
+
+Choisir une passkey ouvre la session : l'état passe à `authenticated` comme par le bouton, que
+l'écran garde (navigateur ancien, compte enregistré sur un autre appareil). `release()` se rappelle
+au démontage. Ce que `offerPasskeysOn` (`NodefonyLogin.ts#NodefonyLogin.offerPasskeysOn`) règle :
+
+- **aucune requête à l'ouverture de la page** : le défi, qui crée une session, n'est demandé qu'au
+  premier clic ou à la première touche dans le champ — jamais sur un focus posé par l'écran ;
+- **sans la capacité** (`PublicKeyCredential.isConditionalMediationAvailable`), le champ reste tel
+  quel ; avec elle, son `autocomplete` devient `username webauthn` ;
+- **une seule demande à la fois** : le bouton passkey ou le mot de passe abandonnent l'attente.
+
+Un signataire injecté (`passkey`) y participe s'il déclare `supportsAutofill`.
+
 Trois choses que la classe **ne fait pas**, et c'est délibéré :
 
 - **Elle ne redirige jamais après la connexion.** Elle rend `authenticated` ; c'est l'appelant

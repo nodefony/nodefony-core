@@ -108,7 +108,8 @@ second facteur, passkey, fournisseurs et blocage — par la liaison de TON moteu
 | Angular | `injectNodefonyLogin` | `nodefony/angular` |
 
 Elle expose l'état (`getState`, `subscribe`) et les gestes : `login`, `submitMfaCode`,
-`loginWithPasskey`, `loadProviders`, `startProvider`, `me`, `logout`. **Suis l'adresse que rend
+`loginWithPasskey`, `offerPasskeysOn(champ)` (les passkeys proposées DANS le champ identifiant ; rend
+la fonction à appeler au démontage), `loadProviders`, `startProvider`, `me`, `logout`. **Suis l'adresse que rend
 `logout()`** : sinon la session du fournisseur (Keycloak) reste ouverte. Détail :
 `node_modules/nodefony/docs/client.md` (§ NodefonyLogin).
 

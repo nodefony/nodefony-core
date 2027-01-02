@@ -954,6 +954,12 @@ describe("parseActions — le « = » des sélecteurs CSS n'est pas un séparate
     // Écrit sans « : », c'est un CLIC sur le texte « connecter », pas le verbe.
     expect(parseActions("connecter")[0]?.verb).toBe("clic");
   });
+
+  it("`aller:` ouvre un autre chemin, `=` compris dans l'adresse", () => {
+    expect(parseActions("aller:/login?skin=dots")).toEqual([
+      { verb: "aller", target: "/login?skin=dots", value: "" },
+    ]);
+  });
 });
 
 type TViewport =
