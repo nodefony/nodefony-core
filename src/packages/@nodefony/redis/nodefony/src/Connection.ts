@@ -1,6 +1,7 @@
 import {
   Service,
   Container,
+  redactUrlCredentials,
   type Severity,
   type Msgid,
   type Message,
@@ -67,7 +68,7 @@ export default class Connection extends Service {
   /** Hôte:port lisible pour les logs (gère le cas `url`). */
   #endpoint(): string {
     if (this.options.url) {
-      return this.options.url.replace(/:[^:@/]*@/, ":***@");
+      return redactUrlCredentials(this.options.url);
     }
     const socket = this.options.socket as
       { host?: string; port?: number } | undefined;
