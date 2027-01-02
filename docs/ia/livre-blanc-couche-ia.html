@@ -139,12 +139,11 @@
     <blockquote>
       <p>
         <strong>Où on en est.</strong> Le socle (serveur, transport, injection,
-        sécurité, observabilité) est opérationnel et testé.
-        <strong
-          >La couche IA décrite ici est à l&#39;état d&#39;esquisses</strong
-        >
-        : ce document est une vision d&#39;architecture, pas la description
-        d&#39;un produit.
+        sécurité, observabilité) est opérationnel et testé. Côté IA, une
+        application peut déjà ouvrir ses outils à un agent par une
+        <strong>porte MCP</strong> (livrée, expérimentale). Le reste est décidé
+        ou à l&#39;état de vision : le §5 dit, ligne par ligne, ce qui existe.
+        Ce document décrit une architecture, pas un produit fini.
       </p>
     </blockquote>
     <hr />
@@ -158,14 +157,17 @@
       dette technique et un risque de conformité.
     </p>
     <p>
-      Nodefony pose le principe inverse :
+      Nodefony réunit ce qui entoure l&#39;agent :
+      <strong>serveur et gouvernance des outils sont le même framework</strong>,
+      dans le même runtime.
       <strong
-        >serveur, orchestration IA et gouvernance des données sont le même
-        framework</strong
-      >, dans le même runtime. Le différenciateur tient en trois propriétés
-      natives : HTTP et WebSocket co-citoyens (transport idéal du streaming
-      LLM), un conteneur d&#39;injection de dépendances (orchestration des
-      agents comme services testables), et une
+        >Le moteur de l&#39;agent reste au choix de l&#39;application</strong
+      >
+      : Nodefony n&#39;en publie aucun, il l&#39;héberge et gouverne les outils
+      qu&#39;il appelle. Le différenciateur tient en trois propriétés natives :
+      HTTP et WebSocket co-citoyens (transport idéal du streaming LLM), un
+      conteneur d&#39;injection de dépendances (les outils et l&#39;hôte de
+      l&#39;agent sont des services testables), et une
       <strong>observabilité IA-first</strong> où l&#39;agent consomme les mêmes
       sondes que le tableau de bord d&#39;administration.
     </p>
@@ -208,7 +210,9 @@
         >Chaque point de jonction est une dette et un angle mort de
         conformité.</strong
       >
-      Nodefony les traite comme un seul framework.
+      Nodefony fournit la première et la troisième dans un seul framework. La
+      deuxième appartient au moteur d&#39;agent que l&#39;application choisit ;
+      Nodefony lui donne des outils gouvernés, un transport et l&#39;annulation.
     </p>
     <h3>1.1 Mission</h3>
     <p>
@@ -216,10 +220,11 @@
       <strong
         >plateforme Node.js générique pour construire des agents IA
         métier</strong
-      >. Le framework fournit des briques réutilisables (accès modèle,
-      retrieval, mémoire, orchestration, gouvernance) ; le développeur apporte
-      la logique métier. Le framework prend en charge la gouvernance, la
-      sécurité, le monitoring et la conformité.
+      >. Le framework fournit des briques réutilisables (transport, outils
+      gouvernés, identité de l&#39;appelant, annulation, trace) ; le développeur
+      apporte la logique métier et choisit son moteur d&#39;agent. Le framework
+      vise à prendre en charge la gouvernance, la sécurité, le monitoring et la
+      conformité (état réel : §5).
       <strong>Aucun composant du cœur ne connaît le métier</strong> : c&#39;est
       un invariant.
     </p>
@@ -271,16 +276,16 @@
         adaptateurs ORM.
       </li>
       <li>
-        <strong>Niveau 2 — plateforme agentique</strong>
-        <em>(à construire)</em> : la couche IA décrite dans ce document, qui
-        s&#39;appuie intégralement sur le niveau 1.
+        <strong>Niveau 2 — plateforme agentique</strong> <em>(commencé)</em> :
+        la couche IA décrite dans ce document, qui s&#39;appuie intégralement
+        sur le niveau 1. La porte MCP serveur est livrée ; le reste est au §5.
       </li>
     </ul>
     <p>
       La migration TypeScript du niveau 1 n&#39;est pas une fin en soi :
       c&#39;est la <strong>fondation typée</strong> (interfaces génériques
       <code>I*</code>, DI typé, streaming WS natif, modules publiables
-      indépendamment via Rollup <code>preserveModules</code>) sans laquelle le
+      indépendamment via rolldown <code>preserveModules</code>) sans laquelle le
       niveau 2 ne pourrait être générique et réutilisable. Chaque interface du
       niveau 1 est pensée pour être étendue par l&#39;agentique (un contexte qui
       sait s&#39;il est WebSocket, une session qui portera la mémoire
@@ -311,8 +316,8 @@
 │  CAPACITÉS IA (le QUOI — stable)        Découpage en modules  │
 │                                          = QUESTION OUVERTE   │
 │                                                               │
-│  • Orchestration         agent dirige son process, tools,    │
-│                          sous-agents, streaming, abort        │
+│  • Orchestration         moteur au choix de l&#39;application ;   │
+│                          Nodefony : outils, flux, annulation  │
 │  • Gouvernance ★         zones, PII, audit signé, circuit     │
 │                          breaker, validation humaine          │
 │  • Mémoire               court / long / épisodique            │
@@ -320,7 +325,7 @@
 │                            PAS forcément un module « RAG »    │
 │  • Index vectoriel       pgvector / Qdrant / Chroma           │
 │  • Accès modèle          1 interface, N back-ends             │
-│                          (Anthropic, OpenAI, Mistral, Ollama) │
+│                          (API distante, ou Ollama en local)   │
 ├═════════════════════════════════════════════════════════════┤
 │  CŒUR NODEFONY (le COMMENT — déjà migré, opérationnel)        │
 │  • HTTP + WebSocket co-citoyens  → transport du streaming LLM │
@@ -330,8 +335,9 @@
 └─────────────────────────────────────────────────────────────┘
 </code></pre>
     <p>
-      Seul le bloc « cœur » du bas existe aujourd&#39;hui ; tous les étages IA
-      au-dessus sont à construire (cf. §5).
+      Le bloc « cœur » du bas est en place. Au-dessus, seule la porte MCP
+      serveur est livrée ; les autres étages sont décidés ou à l&#39;état de
+      vision (cf. §5).
     </p>
     <h3>2.2 Invariants de conception</h3>
     <ul>
@@ -344,10 +350,11 @@
         motivé le design dès l&#39;origine.
       </li>
       <li>
-        <strong>Tout injectable</strong> : un agent, un <em>retriever</em>, un
-        fournisseur de modèle sont des services du conteneur DI. Donc mockables,
-        testables, interchangeables. L&#39;orchestration de sous-agents devient
-        un graphe de services, pas un enchevêtrement de <em>callbacks</em>.
+        <strong>Tout injectable</strong> : l&#39;hôte d&#39;un agent, un
+        <em>retriever</em>, un fournisseur de modèle sont des services du
+        conteneur DI. Donc mockables, testables, interchangeables. La boucle de
+        l&#39;agent et ses sous-agents restent l&#39;affaire du moteur choisi
+        par l&#39;application.
       </li>
       <li>
         <strong>Mode souverain de bout en bout</strong> : la pile doit pouvoir
@@ -374,11 +381,31 @@
     <h3>2.3 Le différenciateur</h3>
     <blockquote>
       <p>
-        NestJS fait le serveur. LangChain fait l&#39;IA. Aucun ne fait la
-        gouvernance nativement. Nodefony fait les trois — dans le même runtime,
-        avec introspection de son propre modèle.
+        Le moteur d&#39;agent appartient à l&#39;application. Nodefony fournit
+        ce qu&#39;aucun moteur ne donne : le serveur, les droits de
+        l&#39;appelant sur chaque outil, la trace et l&#39;annulation — dans le
+        même runtime, avec introspection de son propre modèle.
       </p>
     </blockquote>
+    <p>
+      Une bibliothèque comme LangChain n&#39;est donc pas une concurrente :
+      c&#39;est un moteur que Nodefony <strong>héberge</strong>. La
+      démonstration <code>src/modules/langchain</code> du dépôt le montre : un
+      agent LangChain y appelle les outils de l&#39;application, selon les
+      droits de la personne qui lui parle. C&#39;est un exemple à recopier, pas
+      un paquet publié. Changer de moteur, c&#39;est changer ce fichier-là, pas
+      l&#39;application.
+    </p>
+    <p>
+      <em
+        >Décision détaillée :
+        <a href="../adr/0033-hote-d-agents-normes-comme-frontieres.md"
+          ><code
+            >docs/adr/0033-hote-d-agents-normes-comme-frontieres.md</code
+          ></a
+        >.</em
+      >
+    </p>
     <p>Ce que ce positionnement rend possible nativement :</p>
     <ul>
       <li>
@@ -405,8 +432,9 @@
     <h2>3. Gouvernance des données et conformité</h2>
     <p>
       Un agent IA d&#39;entreprise est d&#39;abord un
-      <strong>problème de gouvernance</strong>. Nodefony l&#39;adresse sur cinq
-      axes, tous pensés dès l&#39;architecture.
+      <strong>problème de gouvernance</strong>. Nodefony l&#39;aborde sur cinq
+      axes. <strong>Cette section décrit la cible</strong> : ce qui existe
+      aujourd&#39;hui y est signalé, le reste est au futur (état détaillé : §5).
     </p>
     <h3>3.1 Souveraineté — la donnée ne sort pas sans décision explicite</h3>
     <ul>
@@ -420,36 +448,40 @@
         Le choix du fournisseur (<code>ILLMProvider</code>) est une
         <strong>frontière explicite</strong> : la configuration détermine
         quelles données partent vers quel modèle, chez quel hébergeur. Les
-        fournisseurs européens (Mistral) et locaux (Ollama) sont des citoyens de
-        première classe.
+        fournisseurs européens et les modèles locaux (Ollama) seront des
+        citoyens de première classe.
       </li>
     </ul>
     <h3>3.2 Conformité AI Act (en vigueur depuis 2025)</h3>
     <ul>
       <li>
-        <strong>Traçabilité des sources</strong> : le grounding cite ses sources
-        par construction. Une réponse d&#39;agent est rattachable aux documents
-        qui l&#39;ont produite — exigence directe de l&#39;AI Act en matière de
-        transparence.
+        <strong>Traçabilité des sources</strong> : le grounding citera ses
+        sources par construction. Une réponse d&#39;agent sera rattachable aux
+        documents qui l&#39;ont produite — exigence directe de l&#39;AI Act en
+        matière de transparence.
       </li>
       <li>
         <strong>Contrôle humain obligatoire</strong> en zones sensibles : une
-        action en zone <code>restricted</code> exige une validation humaine
+        action en zone <code>restricted</code> exigera une validation humaine
         avant exécution (mécanisme d&#39;<em>approval</em>).
       </li>
       <li>
         <strong>Audit signé</strong> : chaque décision, chaque appel de modèle,
-        chaque action d&#39;agent est journalisée via les transports syslog du
-        cœur, corrélée par <code>requestId</code> (ALS). Traçabilité de bout en
-        bout, non répudiable.
+        chaque action d&#39;agent devra être journalisé, corrélé par
+        <code>requestId</code> (ALS) et signé. Aujourd&#39;hui, le journal
+        d&#39;audit de sécurité est en
+        <strong>ajout seul, sans signature</strong>, et la porte MCP trace
+        chaque appel d&#39;outil ; un agent hébergé dans l&#39;application, lui,
+        n&#39;est pas encore tracé (#1027).
       </li>
     </ul>
     <h3>3.3 Protection des données personnelles (RGPD)</h3>
     <ul>
       <li>
         <strong>Détection et filtrage des données personnelles (PII)</strong> au
-        niveau de la couche de gouvernance : les PII sont identifiées et
-        maîtrisées <strong>avant</strong> tout transit vers un modèle.
+        niveau de la couche de gouvernance : les PII devront être identifiées et
+        maîtrisées <strong>avant</strong> tout transit vers un modèle. Rien
+        n&#39;est livré sur ce point.
       </li>
       <li>
         <strong>SQL paramétré et expurgé</strong> dans toutes les sondes : les
@@ -461,16 +493,18 @@
     </ul>
     <h3>3.4 Garde-fous d&#39;exécution</h3>
     <p>
-      Le module de gouvernance transforme « un agent qui répond » en « un agent
-      déployable en entreprise » :
+      La gouvernance transformera « un agent qui répond » en « un agent
+      déployable en entreprise ». Aucun de ces garde-fous n&#39;est livré
+      (#252), sauf la base du RBAC :
     </p>
     <ul>
       <li>
         <strong>Zones de confiance</strong> (<code>public</code> /
-        <code>restricted</code> / …) conditionnant les droits d&#39;un agent.
+        <code>restricted</code> / …) qui conditionneront les droits d&#39;un
+        agent.
       </li>
       <li>
-        <strong>Disjoncteur (<em>circuit breaker</em>)</strong> : coupe
+        <strong>Disjoncteur (<em>circuit breaker</em>)</strong> : coupera
         automatiquement un agent qui dérive (boucle, coût qui explose,
         comportement anormal).
       </li>
@@ -483,11 +517,11 @@
         sécurité.
       </li>
       <li>
-        <strong>Garde-fous chiffrés par défaut</strong> (valeurs prudentes,
+        <strong>Garde-fous chiffrés par défaut</strong> (valeurs envisagées,
         surchargeables) : <code>maxTokens</code> 4096, file d&#39;attente max
         500, <em>timeout</em> par tâche 30 s, 2 tentatives max, 100 connexions
-        concurrentes max. Ces bornes plafonnent le coût et l&#39;impact d&#39;un
-        agent qui dérive, en amont même du disjoncteur.
+        concurrentes max. Ces bornes plafonneraient le coût et l&#39;impact
+        d&#39;un agent qui dérive, en amont même du disjoncteur.
       </li>
     </ul>
     <h3>3.5 Zero Trust hérité du cœur</h3>
@@ -542,12 +576,14 @@
       ne réimplémente pas Vite, il le supervise) : un
       <strong>backend d&#39;inférence supervisé</strong> derrière
       l&#39;interface <code>ILLMProvider</code> /
-      <code>IInferenceBackend</code>. Nodefony peut lancer Ollama en
+      <code>IInferenceBackend</code>. Nodefony pourra lancer Ollama en
       sous-process, télécharger le modèle si absent, attendre sa disponibilité
       et l&#39;exposer — via <strong>une ligne de configuration</strong>, sans
-      commande manuelle. Le modèle vit dans <strong>son</strong> process,
-      supervisé, et le backend est interchangeable par configuration (Ollama
-      local ↔ vLLM GPU ↔ API distante).
+      commande manuelle. Le modèle vivra dans <strong>son</strong> process,
+      supervisé, et le backend sera interchangeable par configuration (Ollama
+      local ↔ vLLM GPU ↔ API distante). Rien de cela n&#39;est codé, et
+      l&#39;utilité de <code>ILLMProvider</code> sera rejugée (#246) : les
+      fournisseurs propres aux moteurs d&#39;agents suffisent peut-être.
     </p>
     <blockquote>
       <p>
@@ -579,82 +615,105 @@
     </p>
     <hr />
     <h2>5. État d&#39;avancement</h2>
-    <p>L&#39;état terrain au 29/05/2026, sans enrobage :</p>
+    <p>
+      L&#39;état au 2 janvier 2027, en trois mots : <strong>LIVRÉ</strong> (dans
+      le code, avec sa version), <strong>DÉCIDÉ</strong> (un ticket le porte,
+      avec le jalon visé), <strong>VISION</strong> (rien d&#39;arrêté).
+    </p>
     <table>
       <thead>
         <tr>
           <th>Composant</th>
           <th>État</th>
-          <th>Reste à concevoir/construire (P12)</th>
+          <th>Preuve</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><strong>Cœur Nodefony</strong></td>
-          <td>✅ opérationnel, testé</td>
+          <td><strong>Cœur Nodefony</strong> (serveur, DI, sécurité, flux)</td>
+          <td>LIVRÉ (10.0.0)</td>
           <td>
-            base HTTP/WS/DI/syslog/sécurité —
-            <strong>le seul socle réel</strong>
+            <code>Kernel.ts#Kernel</code>, <code>SseStream.ts#SseStream</code>
           </td>
         </tr>
         <tr>
-          <td>Accès modèle (<code>llm</code>)</td>
-          <td>✏️ esquisse</td>
-          <td>
-            concevoir
-            <code>ILLMProvider</code> (Anthropic/OpenAI/Mistral/Ollama)
-          </td>
+          <td>Porte MCP <strong>serveur</strong></td>
+          <td>LIVRÉ (10.0.0, expérimental)</td>
+          <td><code>gate.ts#defineMcpGate</code></td>
         </tr>
         <tr>
-          <td>Index vectoriel</td>
-          <td>✏️ esquisse</td>
-          <td>pgvector via l&#39;ORM (pas de client SQL direct)</td>
+          <td>Outils servis selon les droits de l&#39;appelant</td>
+          <td>LIVRÉ (10.0.0, expérimental)</td>
+          <td><code>tools.ts#collectMcpTools</code></td>
         </tr>
         <tr>
-          <td>Grounding/retrieval</td>
-          <td>✏️ esquisse</td>
-          <td>tool(s) + citation des sources (AI Act) — cf. §4.2</td>
+          <td>Trace des appels d&#39;outils par la porte MCP</td>
+          <td>LIVRÉ (10.1.0, à paraître)</td>
+          <td><code>audit.ts#formatToolCallLine</code></td>
         </tr>
         <tr>
-          <td>Mémoire</td>
-          <td>✏️ esquisse</td>
-          <td>storage ORM ; stratégies court / long / épisodique</td>
+          <td>Annulation d&#39;un agent par la socket</td>
+          <td>LIVRÉ (10.1.0, à paraître)</td>
+          <td><code>JsonRpcPeer.ts#IRpcCall</code>, #1377</td>
         </tr>
         <tr>
-          <td>Orchestration (<code>agent</code>)</td>
-          <td>✏️ esquisse</td>
-          <td>
-            orchestrateur, <code>@Agent</code>/<code>@Tool</code>, streaming,
-            abort
-          </td>
+          <td>Agent d&#39;un moteur tiers, hébergé</td>
+          <td>LIVRÉ en démonstration, non publiée</td>
+          <td><code>runAgent.ts#runAgent</code></td>
         </tr>
         <tr>
-          <td>Interop (MCP)</td>
-          <td>⬜ à faire</td>
-          <td>serveur + client JSON-RPC 2.0 (standard Anthropic MCP)</td>
+          <td>Trace et confirmation pour un agent hébergé</td>
+          <td>DÉCIDÉ (10.2)</td>
+          <td>#1027</td>
         </tr>
         <tr>
-          <td>Gouvernance</td>
-          <td>⬜ à faire</td>
-          <td>
-            <strong>le différenciateur</strong> : zones, PII, audit, approbation
-          </td>
+          <td>Porte A2A entrante</td>
+          <td>DÉCIDÉ (10.2)</td>
+          <td>#1396</td>
+        </tr>
+        <tr>
+          <td>Mémoire de l&#39;agent en base</td>
+          <td>DÉCIDÉ (10.2, dans la démonstration)</td>
+          <td>#1021</td>
+        </tr>
+        <tr>
+          <td>Recherche par le sens (<em>retrieval</em>)</td>
+          <td>DÉCIDÉ (10.2, essai)</td>
+          <td>#1030 ; colonne livrée : <code>colKit.pg.ts#colVector</code></td>
+        </tr>
+        <tr>
+          <td><strong>Client</strong> MCP</td>
+          <td>DÉCIDÉ (12.0)</td>
+          <td>#1397</td>
+        </tr>
+        <tr>
+          <td>Accès modèle (<code>ILLMProvider</code>)</td>
+          <td>VISION, à rejuger (12.0)</td>
+          <td>#246</td>
+        </tr>
+        <tr>
+          <td>Moteur d&#39;agent propre à Nodefony</td>
+          <td>VISION, aucun n&#39;est publié</td>
+          <td>#250, ADR-0033 (D0, D8)</td>
+        </tr>
+        <tr>
+          <td>Zones de confiance, PII, disjoncteur</td>
+          <td>VISION</td>
+          <td>#252</td>
+        </tr>
+        <tr>
+          <td>Audit signé</td>
+          <td>VISION ; journal en ajout seul livré</td>
+          <td><code>IAuditStore.ts#IAuditStore</code></td>
         </tr>
       </tbody>
     </table>
-    <blockquote>
-      <p>
-        Les intitulés correspondent aux esquisses existantes, non à une
-        architecture arrêtée — leur périmètre, et jusqu&#39;à leur existence en
-        tant que modules, reste ouvert.
-      </p>
-    </blockquote>
     <p>
       <strong>En clair</strong> : le serveur, le transport, l&#39;injection, la
-      sécurité et l&#39;observabilité sont
-      <strong>faits, testés et solides</strong> ; la pile IA est une
-      <strong>page blanche posée sur des fondations mûres</strong>. Un terrain
-      de conception propre, pas un héritage à réparer.
+      sécurité et l&#39;observabilité sont faits et testés. Un agent extérieur
+      peut déjà appeler les outils d&#39;une application. Ce qui manque le plus,
+      c&#39;est la gouvernance de l&#39;agent hébergé : sa trace, la
+      confirmation de ses actions, ses limites.
     </p>
     <hr />
     <h2>6. Feuille de route et vision à long terme</h2>
@@ -673,45 +732,63 @@
           <th>Standard</th>
           <th>Ce que cela apporte</th>
           <th>Priorité</th>
+          <th>État</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><strong>MCP</strong> (Anthropic)</td>
+          <td><strong>MCP</strong></td>
           <td>
-            Exposer Nodefony comme serveur MCP + consommer des serveurs externes
+            Exposer les outils d&#39;une application, en consommer d&#39;autres
           </td>
           <td>Critique</td>
+          <td>serveur LIVRÉ (expérimental) ; client DÉCIDÉ (#1397)</td>
         </tr>
         <tr>
           <td><strong>Tool Use</strong></td>
-          <td>
-            Contrôleurs et services exposés comme <em>tools</em> typés (Zod)
-          </td>
+          <td>Outils à schéma JSON, déclarés par un module</td>
           <td>Critique</td>
+          <td>
+            LIVRÉ (<code>Module.ts#Module.getMcpTools</code>) ; depuis une route
+            : #503
+          </td>
         </tr>
         <tr>
           <td><strong>Streaming</strong></td>
           <td>SSE + WebSocket natif pour les tokens du modèle</td>
           <td>Critique</td>
+          <td>LIVRÉ (<code>SseStream.ts#SseStream</code>)</td>
         </tr>
         <tr>
           <td><strong>RAG</strong></td>
-          <td>Indexation + recherche vectorielle (comme capacité, cf. §4.2)</td>
+          <td>Recherche vectorielle (comme capacité, cf. §4.2)</td>
           <td>Critique</td>
+          <td>DÉCIDÉ, à l&#39;essai (#1030)</td>
         </tr>
         <tr>
           <td><strong>Mémoire</strong></td>
-          <td>Court terme (session WS) + long terme (base vectorielle)</td>
+          <td>Conversation gardée en base, puis mémoire longue</td>
           <td>Important</td>
+          <td>DÉCIDÉ (#1021) ; mémoire longue : VISION (#249)</td>
         </tr>
         <tr>
-          <td><strong>A2A</strong> (Google)</td>
-          <td>Protocole <em>agent-to-agent</em></td>
+          <td><strong>A2A</strong></td>
+          <td>Recevoir une tâche de l&#39;agent d&#39;un tiers</td>
           <td>Important</td>
+          <td>DÉCIDÉ (#1396)</td>
         </tr>
       </tbody>
     </table>
+    <blockquote>
+      <p>
+        <strong>Leçon de terrain sur MCP</strong> : un essai a montré qu&#39;un
+        agent de code <strong>n&#39;appelle pas spontanément</strong> un outil
+        MCP à description neutre lorsqu&#39;un <em>skill</em> auto-déclenché
+        couvre le même besoin. Le déclenchement dépend de la visibilité de la
+        description et de la concurrence avec d&#39;autres surfaces : il se
+        conçoit explicitement.
+      </p>
+    </blockquote>
     <h3>6.2 Un Studio qui se documente lui-même</h3>
     <p>
       L&#39;aide contextuelle (bulles d&#39;information ⓘ) aujourd&#39;hui
@@ -757,11 +834,14 @@
     </p>
     <h3>6.6 Auto-développement — Nodefony se code lui-même</h3>
     <p>
-      C&#39;est l&#39;aboutissement de la démarche. Un module dédié (nom de
-      travail <code>@nodefony/agent-core</code>) exposerait le Kernel et ses
-      outils d&#39;introspection via un <strong>serveur MCP</strong>.
-      L&#39;agent disposerait alors de tout ce dont il a besoin pour intervenir
-      sur le framework lui-même :
+      C&#39;est l&#39;aboutissement de la démarche.
+      <strong>Une première partie existe</strong> :
+      <code>@nodefony/devkit</code> ouvre, en développement seulement, une porte
+      MCP dont les outils <code>nodefony_*</code> décrivent l&#39;application
+      (routes, services, configuration, diagnostic, documentation, profilage :
+      <code>tools.ts#BUILTIN_MCP_TOOL_KEYS</code>). Un agent de code s&#39;en
+      sert déjà pour observer. <strong>La suite est une VISION</strong> : lui
+      donner de quoi intervenir seul sur le framework lui-même, à partir de :
     </p>
     <ul>
       <li>
@@ -784,15 +864,16 @@
       </li>
     </ul>
     <p>
-      La boucle de travail est un <strong>Red-Green-Refactor</strong> :
-      l&#39;agent édite, lance le banc mémoire/CPU,
+      La boucle visée est un <strong>Red-Green-Refactor</strong> : l&#39;agent
+      édite, lance le banc mémoire/CPU,
       <strong>rejette son propre code si un seuil régresse</strong>, puis
       présente une <em>pull request</em> avec un rapport avant/après. Garde-fous
       non négociables :
       <strong>aucun <em>merge</em> sans décision humaine</strong> ; le framework
       reste conçu et architecturé par un humain (licence Apache 2.0). À noter :
-      la majorité de ces outils existent déjà sous forme de <em>skills</em> — la
-      Phase 12 consiste à les exposer en MCP, non à les inventer.
+      ces outils existent déjà, en MCP pour l&#39;observation, sous forme de
+      <em>skills</em> et de commandes pour le reste ; c&#39;est la boucle
+      autonome qui reste à construire.
     </p>
     <blockquote>
       <p>
@@ -808,14 +889,15 @@
     <hr />
     <h2>7. Conclusion</h2>
     <p>
-      Nodefony ne cherche pas à concurrencer les producteurs de modèles ni les
-      bibliothèques d&#39;IA : il fournit le
+      Nodefony ne cherche pas à concurrencer les producteurs de modèles, ni les
+      bibliothèques d&#39;agents : il fournit le
       <strong>framework runtime</strong> qui les met au travail dans une
-      application réelle — avec le streaming, l&#39;orchestration et la
-      <strong>gouvernance des données</strong> dans l&#39;ADN, et un
-      <strong>mode souverain</strong> atteignable de bout en bout. Le socle est
-      mûr ; la couche IA est à concevoir. C&#39;est une invitation à le faire
-      avec rigueur, sur des bases saines.
+      application réelle — avec le streaming, des outils servis selon les droits
+      de chacun, et un <strong>mode souverain</strong> comme contrainte de
+      conception. L&#39;orchestration reste au moteur que l&#39;application
+      choisit ; la <strong>gouvernance</strong> est le travail de Nodefony. Le
+      socle est mûr, la première porte IA est ouverte, et le §5 dit ce qui reste
+      à construire.
     </p>
     <p>
       <em
