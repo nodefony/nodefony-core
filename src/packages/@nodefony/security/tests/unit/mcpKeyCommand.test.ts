@@ -1,3 +1,12 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Cli, type IQuestion } from "nodefony";
 import SecurityMcpKey from "../../nodefony/command/security-mcp-key";
@@ -41,6 +50,7 @@ function decor(
     porte(BOUTIQUE, ["shop:read"], true),
     porte(FERMEE, ["admin:read"], false),
   ],
+  racine = process.cwd(),
 ): IDecor {
   const creations: unknown[][] = [];
   const jetons: unknown[][] = [];
@@ -87,7 +97,7 @@ function decor(
   const cmd = new Ctor(new Cli("TEST") as never);
   Object.defineProperty(cmd, "kernel", {
     value: {
-      path: process.cwd(),
+      path: racine,
       environment: "development",
       modules: {
         devkit: {
@@ -353,6 +363,65 @@ describe("security:mcp:token — les mêmes règles que la clé", () => {
     await d.cmd.generate("admin", { write: true, agent: "none" });
     expect(d.questions).toEqual([]);
     expect(d.jetons[0]?.[1]).toEqual(["admin:read"]);
+  });
+});
+
+describe("--write — jamais de secret dans un fichier du dépôt", () => {
+  let racine = "";
+  beforeEach(() => {
+    racine = mkdtempSync(path.join(tmpdir(), "nf-mcp-secret-"));
+    // 🔴 Le dossier personnel AUSSI est factice : la détection y cherche Vibe et
+    // Codex, et une rotation y écrirait sur la vraie clé du développeur.
+    vi.stubEnv("HOME", racine);
+    vi.stubEnv("USERPROFILE", racine);
+    vi.stubEnv("VIBE_HOME", undefined);
+    vi.stubEnv("CODEX_HOME", undefined);
+    for (const d of [".claude", ".cursor", ".vscode"]) {
+      mkdirSync(path.join(racine, d));
+    }
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(racine, { recursive: true, force: true });
+  });
+
+  it("le décor ne voit pas le vrai dossier personnel", () => {
+    expect(homedir()).toBe(racine);
+  });
+
+  for (const Ctor of [SecurityMcpKey, SecurityMcpToken]) {
+    const secret = Ctor === SecurityMcpKey ? "nf_CLE_EN_CLAIR" : "eyJ.JETON";
+
+    it(`🔴 ${Ctor.name} : Cursor et Copilot nommés — rien d'écrit, la ligne d'export`, async () => {
+      const d = decor(Ctor, {}, undefined, racine);
+      await d.cmd.generate("admin", {
+        write: true,
+        agent: "claude,cursor,copilot",
+      });
+      expect(existsSync(path.join(racine, ".cursor", "mcp.json"))).toBe(false);
+      expect(existsSync(path.join(racine, ".vscode", "mcp.json"))).toBe(false);
+      expect(
+        readFileSync(path.join(racine, ".claude/settings.local.json"), "utf8"),
+      ).toContain(secret);
+      expect(sortie).toContain(`export NF_MCP_TOKEN=${secret}`);
+    });
+  }
+
+  it("🔴 présents mais non nommés : jamais proposés", async () => {
+    terminal(true);
+    const d = decor(SecurityMcpKey, { agent: [] }, undefined, racine);
+    await d.cmd.generate("admin", {
+      name: "robot",
+      scope: "admin:read",
+      resource: OUTILLAGE,
+      days: "30",
+      write: true,
+    });
+    const q = d.questions.find((question) => question.key === "agent");
+    const proposes = q && "choices" in q ? q.choices.map((c) => c.value) : [];
+    expect(proposes).toContain("claude");
+    expect(proposes).not.toContain("cursor");
+    expect(proposes).not.toContain("copilot");
   });
 });
 

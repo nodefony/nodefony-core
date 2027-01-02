@@ -171,6 +171,17 @@ export function readPath(value: unknown, ...keys: readonly string[]): unknown {
 }
 
 /**
+ * Le secret se pose-t-il chez cet agent ?
+ *
+ * Non pour Copilot et Cursor : le seul fichier qu'on leur écrit déclare la porte
+ * et vit dans le dépôt. Ils résolvent la variable depuis l'environnement ; une
+ * valeur posée là serait ignorée par eux et emportée par un « git add ».
+ */
+function storesSecret(target: IAgentTarget): boolean {
+  return target.declaration !== "fichier-agent";
+}
+
+/**
  * Ce que partagent `security:mcp:token` et `security:mcp:key` : choisir un
  * compte, une porte et des scopes dans ce que l'application connaît VRAIMENT,
  * puis poser le secret chez les agents.
@@ -346,7 +357,9 @@ export abstract class McpCredentialCommand extends Command {
     if (!write) return null;
     if (requested !== undefined) return requested;
     const projectRoot = this.#root();
-    const present = agentsPresents({ projectRoot, exists: existsSync });
+    const present = agentsPresents({ projectRoot, exists: existsSync }).filter(
+      storesSecret,
+    );
     const carriers = present.filter((agent) =>
       alreadyHasKey(agent.forme, this.#contentOf(agent), MCP_TOKEN_ENV),
     );
@@ -404,6 +417,14 @@ export abstract class McpCredentialCommand extends Command {
     const say = (text: string): void => this.#say(opts, text);
     const { green, yellow, dim, reset } = TONE;
     for (const target of targets) {
+      if (!storesSecret(target)) {
+        say(
+          `${yellow}⚠ ${target.name} : rien n'est écrit dans ${target.file}${reset}\n` +
+            `${dim}  Ce fichier vit dans le dépôt, et l'agent n'y lit pas de secret :\n` +
+            `  il prend ${MCP_TOKEN_ENV} dans le shell d'où tu le lances.${reset}\n\n`,
+        );
+        continue;
+      }
       // La garde git ne vaut que pour le projet : le dossier de l'utilisateur
       // n'est pas versionné, et git y répondrait sur un autre dépôt.
       const inProject = target.scope === "projet";
@@ -492,13 +513,18 @@ export abstract class McpCredentialCommand extends Command {
       this.write(
         `${yellow}⚠ aucun agent servi — rien n'est écrit.${reset}\n` +
           `${dim}  Les agents connus rangent leur configuration ici :${reset}\n` +
-          AGENT_TARGETS.map(
-            (agent) =>
-              `${dim}    ${agent.name} : ${this.#placeOf(agent)}${reset}\n`,
-          ).join("") +
+          AGENT_TARGETS.filter(storesSecret)
+            .map(
+              (agent) =>
+                `${dim}    ${agent.name} : ${this.#placeOf(agent)}${reset}\n`,
+            )
+            .join("") +
           `\n  Le geste qui vaut pour TOUS — dans le shell d'où tu lances l'agent :\n\n` +
           `  ${bold}export ${MCP_TOKEN_ENV}=${value}${reset}\n\n`,
       );
+    } else if (!targets.every(storesSecret)) {
+      // Servi chez l'un, à exporter pour l'autre : le secret ne se relit nulle part.
+      this.write(`  ${bold}export ${MCP_TOKEN_ENV}=${value}${reset}\n\n`);
     }
     this.write(
       `${dim}  Vibe et Codex prennent le NOM de la variable, pas le secret — ` +

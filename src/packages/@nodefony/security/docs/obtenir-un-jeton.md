@@ -164,7 +164,9 @@ d'**expiration** (`expires_at` en `--json`) : c'est elle qui explique le 401 du 
 La variable est `NF_MCP_TOKEN` (`src/nodefony/src/cli/aiMcpReport.ts#MCP_TOKEN_ENV`). La commande ne sert que
 les agents dont la présence est **constatée** dans le projet — on ne crée pas la configuration d'un
 outil que personne n'utilise ici. La table des cibles vit au cœur
-(`src/nodefony/src/cli/agentTargets.ts#AGENT_TARGETS`) : Claude, Gemini, Vibe, Codex.
+(`src/nodefony/src/cli/agentTargets.ts#AGENT_TARGETS`) : Claude, Gemini, Vibe, Codex. Copilot et Cursor
+n'y reçoivent jamais le secret : leur fichier (`.vscode/mcp.json`, `.cursor/mcp.json`) vit dans le dépôt, et ils
+lisent la variable dans le shell d'où on les lance — la commande affiche alors la ligne `export`.
 
 `NF_MCP_TOKEN` sert **la porte de l'outillage**, et elle seule. Un jeton émis pour une autre porte
 (`--resource`) porte une autre audience : posé dans cette variable, il serait refusé par la porte de
