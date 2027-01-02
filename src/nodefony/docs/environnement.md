@@ -400,8 +400,9 @@ NF_TOTP_KEY_FILE=/run/secrets/totp_key    # au lieu de NF_TOTP_KEY=…
 ```
 
 Poser les deux échoue au démarrage : entre deux sources contradictoires, deviner serait le pire
-service. Les valeurs des variables dont le nom évoque un secret ne sont jamais rendues en clair
-par `nodefony env` — seulement leur présence, leur longueur et leur provenance.
+service. `nodefony env` ne rend jamais un secret en clair, valeur écartée ou par défaut comprise :
+seulement sa présence, sa longueur et sa provenance. Une adresse de base ou de cache garde son
+hôte et son nom, mot de passe remplacé par `***`.
 
 ## Surcharger une clé de module — `NF__`
 

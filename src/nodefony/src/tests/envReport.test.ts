@@ -109,6 +109,86 @@ describe("rapport d'environnement (nodefony env)", () => {
     assert.equal(v!.origin, ".env");
   });
 
+  it("le mot de passe d'une URL ne sort par AUCUN chemin, l'hôte reste lisible", () => {
+    const pw = "FAUX-MDP";
+    const url = (host: string): string =>
+      `postgres://app:${pw}@${host}/boutique`;
+    const report = buildEnvReport({
+      runtimeEnv: "development",
+      processEnv: {
+        NF_DATABASE_URL: url("effective"),
+        NF_PARTNER_URL: url("nom-neutre"),
+        NF__DRIZZLE__CONNECTORS__DEFAULT__URL: url("surcharge"),
+        NF_LOKI_URL: url("module"),
+      },
+      files: [{ source: ".env", vars: { NF_DATABASE_URL: url("ecartee") } }],
+      catalog: [
+        meta("NF_DATABASE_URL", { placement: "secrets" }),
+        meta("NF_PARTNER_URL"),
+        meta("NF_OTHER_URL", { default: url("defaut") }),
+      ],
+      moduleSettings: [
+        {
+          env: "NF_LOKI_URL",
+          path: ["url"],
+          kind: "string",
+          secret: false,
+          module: "@app/x",
+          default: url("defaut-module"),
+        },
+      ],
+    });
+    const json = JSON.stringify(report);
+    const screen = renderEnvReport(report, { projectRoot: null, width: 200 });
+    assert.notInclude(json, pw);
+    assert.notInclude(screen, pw);
+    // Masquer l'adresse entière ferait perdre ce qu'on vient chercher.
+    for (const host of [
+      "effective",
+      "nom-neutre",
+      "surcharge",
+      "module",
+      "ecartee",
+      "defaut",
+      "defaut-module",
+    ]) {
+      assert.include(json, `postgres://app:***@${host}/boutique`);
+    }
+  });
+
+  it("un secret ÉCARTÉ ou par défaut est masqué comme l'effectif", () => {
+    const report = buildEnvReport({
+      runtimeEnv: "development",
+      processEnv: { NF_TOTP_KEY: "effective-77" },
+      files: [{ source: ".env", vars: { NF_TOTP_KEY: "ecartee-77" } }],
+      catalog: [
+        meta("NF_TOTP_KEY"),
+        meta("NF_CSRF_SECRET", { default: "defaut-77" }),
+      ],
+    });
+    assert.notInclude(JSON.stringify(report), "-77");
+    assert.include(report.vars[0]!.shadowed[0]!.value, "10 car.");
+  });
+
+  it("rangée aux secrets sans adresse reconnaissable : masquée en entier", () => {
+    const values = {
+      // Le secret d'un webhook est son CHEMIN, aucune règle d'URL ne le voit.
+      NF_HOOK_URL: "https://hooks.example/services/FAUX-MDP",
+      NF_PAIR: "compte:FAUX-MDP",
+      // Un `/` non encodé coupe l'autorité de l'URL.
+      NF_DATABASE_URL: "postgres://app:FAUX/MDP@db/x",
+    };
+    const report = buildEnvReport({
+      runtimeEnv: "development",
+      processEnv: values,
+      files: [],
+      catalog: Object.keys(values).map((n) =>
+        meta(n, { placement: "secrets" }),
+      ),
+    });
+    for (const v of report.vars) assert.match(v.value ?? "", /^•+ \(/u, v.name);
+  });
+
   it("distingue une surcharge NF__ d'une variable déclarée", () => {
     const report = buildEnvReport({
       runtimeEnv: "development",
