@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -374,6 +376,8 @@ describe("--write — jamais de secret dans un fichier du dépôt", () => {
     // Codex, et une rotation y écrirait sur la vraie clé du développeur.
     vi.stubEnv("HOME", racine);
     vi.stubEnv("USERPROFILE", racine);
+    // L'ignore global du poste (`~/.config/git/ignore`) masquerait le trou.
+    vi.stubEnv("XDG_CONFIG_HOME", undefined);
     vi.stubEnv("VIBE_HOME", undefined);
     vi.stubEnv("CODEX_HOME", undefined);
     for (const d of [".claude", ".cursor", ".vscode"]) {
@@ -406,6 +410,37 @@ describe("--write — jamais de secret dans un fichier du dépôt", () => {
       expect(sortie).toContain(`export NF_MCP_TOKEN=${secret}`);
     });
   }
+
+  it("🔴 fichier du dépôt non ignoré par git : rien d'écrit ; ignoré : posé", async () => {
+    execFileSync("git", ["init", "-q"], { cwd: racine });
+    const cible = path.join(racine, ".claude", "settings.local.json");
+    const poser = () =>
+      decor(SecurityMcpKey, {}, undefined, racine).cmd.generate("admin", {
+        write: true,
+        agent: "claude",
+      });
+    await poser();
+    expect(existsSync(cible)).toBe(false);
+    // Le secret n'est pas perdu, et le geste est nommé.
+    expect(sortie).toContain("export NF_MCP_TOKEN=nf_CLE_EN_CLAIR");
+    expect(sortie).toContain(".gitignore");
+    writeFileSync(
+      path.join(racine, ".gitignore"),
+      ".claude/settings.local.json\n",
+    );
+    await poser();
+    expect(readFileSync(cible, "utf8")).toContain("nf_CLE_EN_CLAIR");
+  }, 30_000);
+
+  it("🔴 un foyer d'agent redirigé DANS le projet suit la même garde", async () => {
+    execFileSync("git", ["init", "-q"], { cwd: racine });
+    vi.stubEnv("VIBE_HOME", path.join(racine, ".vibe"));
+    await decor(SecurityMcpKey, {}, undefined, racine).cmd.generate("admin", {
+      write: true,
+      agent: "vibe",
+    });
+    expect(existsSync(path.join(racine, ".vibe", ".env"))).toBe(false);
+  }, 30_000);
 
   it("🔴 présents mais non nommés : jamais proposés", async () => {
     terminal(true);

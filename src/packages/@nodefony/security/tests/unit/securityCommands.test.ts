@@ -519,6 +519,12 @@ describe("security:user:list en direct — la base que le SERVEUR a ouverte (#53
     ).toBeNull();
   });
 
+  it("🔴 en direct, la limite demandée est PLAFONNÉE — un agent ne charge pas l'annuaire", async () => {
+    const vus: unknown[] = [];
+    await avecComptes(vus).readState(["--limit", "100000000"]);
+    expect(vus).toEqual([{ limit: 500 }]);
+  });
+
   it("readState ne touche ni la sortie standard ni le code de sortie", async () => {
     const stdout = vi.spyOn(process.stdout, "write");
     const code = process.exitCode;
