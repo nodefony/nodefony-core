@@ -300,8 +300,13 @@ class SecurityMcpKey extends McpCredentialCommand {
         `le compte « ${identifier} » ne peut obtenir aucun des droits de cette porte (${wanted.join(", ")}) — choisis un autre compte.`,
       );
     }
-    if (obtainable.length > 0 && this.mayAsk(opts)) {
-      return this.pickScopes(obtainable);
+    if (gate && this.mayAsk(opts)) {
+      return this.pickScopes({
+        identifier,
+        published: wanted,
+        tooling: !targetsOtherGate(gate.resource, this.defaultResource()),
+        obtainable: (scopes) => keys.obtainableScopes(scopes, roles),
+      });
     }
     if (obtainable.includes(ADMIN_SCOPE_READ)) return [ADMIN_SCOPE_READ];
     return new Error(

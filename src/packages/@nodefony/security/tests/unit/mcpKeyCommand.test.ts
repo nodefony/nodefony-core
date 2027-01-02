@@ -53,6 +53,7 @@ function decor(
     porte(FERMEE, ["admin:read"], false),
   ],
   racine = process.cwd(),
+  interdits: readonly string[] = ["admin:write"],
 ): IDecor {
   const creations: unknown[][] = [];
   const jetons: unknown[][] = [];
@@ -64,7 +65,7 @@ function decor(
   };
   // « admin:write » refusé : ce que le compte ne peut pas obtenir ne se propose pas.
   const obtainableScopes = (scopes: readonly string[]) =>
-    scopes.filter((s) => s !== "admin:write");
+    scopes.filter((s) => !interdits.includes(s));
   const services: Record<string, unknown> = {
     users: {
       findByIdentifier: async (id: string) => (id === "admin" ? compte : null),
@@ -258,6 +259,64 @@ describe("security:mcp:key — en terminal, elle propose ce que l'application co
     };
     expect(choix("resource")).toEqual([OUTILLAGE, BOUTIQUE]);
     expect(choix("scope")).toEqual(["admin:read"]);
+  });
+
+  /** La question des droits, telle que posée. */
+  const droits = (d: IDecor) => {
+    const q = d.questions.find((question) => question.key === "scope");
+    return q && "choices" in q ? q.choices : [];
+  };
+
+  for (const Ctor of [SecurityMcpKey, SecurityMcpToken]) {
+    it(`🔴 ${Ctor.name} : \`admin:write\` est proposé DÉCOCHÉ sur la porte de l'outillage, et chaque droit s'explique`, async () => {
+      // La porte ne publie que ce qu'elle exige TOUJOURS : `admin:write`,
+      // demandé par un seul argument, n'y figure pas.
+      terminal(true);
+      const d = decor(
+        Ctor,
+        reponses,
+        [
+          porte(OUTILLAGE, ["admin:read"], true),
+          porte(BOUTIQUE, ["shop:read"], true),
+        ],
+        undefined,
+        [],
+      );
+      await d.cmd.generate(undefined, {});
+      expect(
+        droits(d).map((c) => [c.value, "checked" in c && c.checked]),
+      ).toEqual([
+        ["admin:read", true],
+        ["admin:write", false],
+      ]);
+      for (const c of droits(d)) expect(c.hint, c.value).toBeTruthy();
+      // Comment donner un vrai pouvoir d'écrire, et la voie hors liste.
+      expect(sortie).toContain("nodefony create controller mcp --kind mcp");
+      expect(sortie).toContain("--scope");
+    });
+  }
+
+  it("🔴 une porte de l'application ne propose QUE ses droits", async () => {
+    terminal(true);
+    const d = decor(
+      SecurityMcpKey,
+      { ...reponses, resource: BOUTIQUE, scope: ["shop:read"] },
+      undefined,
+      undefined,
+      [],
+    );
+    await d.cmd.generate(undefined, {});
+    expect(droits(d).map((c) => c.value)).toEqual(["shop:read"]);
+  });
+
+  it("🔴 un droit que le compte ne peut pas obtenir est NOMMÉ, pas tu", async () => {
+    terminal(true);
+    const d = decor(SecurityMcpKey, reponses);
+    await d.cmd.generate(undefined, {});
+    expect(droits(d).map((c) => c.value)).toEqual(["admin:read"]);
+    expect(sortie).toMatch(
+      /« admin »[^\n]*ne peut pas obtenir[^\n]*admin:write/u,
+    );
   });
 
   it("une seule valeur manque : une seule question à son sujet", async () => {

@@ -1050,7 +1050,8 @@ export async function runAiMcpCommand(argv: string[]): Promise<number> {
           },
           {
             value: `${ADMIN_SCOPE_READ} ${ADMIN_SCOPE_WRITE}`,
-            label: `Lecture et mutations (${ADMIN_SCOPE_READ} ${ADMIN_SCOPE_WRITE})`,
+            label: `Lecture, et agir au nom d'un autre compte (${ADMIN_SCOPE_READ} ${ADMIN_SCOPE_WRITE})`,
+            hint: "pour mesurer les pages d'un autre compte",
           },
         ],
       });

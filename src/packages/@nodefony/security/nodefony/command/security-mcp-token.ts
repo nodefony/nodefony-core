@@ -16,6 +16,7 @@ import {
   splitScopes,
   targetsOtherGate,
   type IMcpCredentialOptions,
+  type IScopeChoice,
 } from "./mcpCredentialCommand";
 
 // Le nom public historique de cette règle, désormais partagée.
@@ -141,7 +142,7 @@ class SecurityMcpToken extends McpCredentialCommand {
     );
     this.addOption(
       "-s, --scope <scopes>",
-      `scopes demandés, séparés par des espaces (défaut : « ${ADMIN_SCOPE_READ} » ; ajouter « ${ADMIN_SCOPE_WRITE} » pour les mutations)`,
+      `scopes demandés, séparés par des espaces (défaut : « ${ADMIN_SCOPE_READ} » ; ajouter « ${ADMIN_SCOPE_WRITE} » pour agir au nom d'un autre compte)`,
     );
     this.addOption(
       "-r, --resource <uri>",
@@ -232,12 +233,15 @@ class SecurityMcpToken extends McpCredentialCommand {
     let scopes = splitScopes(opts.scope);
     if (scopes.length === 0) {
       const gate = gates.find((g) => !targetsOtherGate(resource, g.resource));
-      const obtainable = mayChoose
-        ? tokens.obtainableScopes(gate?.scopesSupported ?? [], user.roles)
-        : [];
+      const choice: IScopeChoice = {
+        identifier,
+        published: gate?.scopesSupported ?? [],
+        tooling: !otherGate,
+        obtainable: (wanted) => tokens.obtainableScopes(wanted, user.roles),
+      };
       scopes =
-        obtainable.length > 0
-          ? await this.pickScopes(obtainable)
+        mayChoose && this.scopeCandidates(choice).length > 0
+          ? await this.pickScopes(choice)
           : [ADMIN_SCOPE_READ];
     }
     // « Poser chez les agents ? » vient AVANT l'émission : la réponse décide de
