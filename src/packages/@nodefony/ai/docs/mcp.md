@@ -209,7 +209,7 @@ que soit le travail en cours. Un outil qui répond avant le délai de grâce res
 
 Une commande qui fournit `readState()` (`nodefony create command boutique:stock --read-state`)
 **est** un outil de la porte de développement : `boutique_stock`, en lecture seule, arguments et
-description compris, sous le scope `admin:read`. Le terminal et l'agent reçoivent la même donnée.
+description compris ; une porte protégée exige le scope `admin:read`. Le terminal et l'agent reçoivent la même donnée.
 Ta propre porte les sert par `commandMcpTools()`
 (`src/packages/@nodefony/ai/nodefony/mcp/commandTools.ts#commandMcpTools`). Un outil s'écrit à la
 main pour le reste : ce qui **modifie**, ou ce qui n'a pas de sens au terminal.

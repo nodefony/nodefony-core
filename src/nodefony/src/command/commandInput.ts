@@ -38,11 +38,17 @@ export interface ICommandAgentTool {
    * l'application démarrée » plutôt qu'une réponse vide qu'il croirait.
    */
   withoutServer?: boolean;
+  /**
+   * `true` : la lecture interroge un service EXTÉRIEUR (une API tierce).
+   * L'agent le sait alors avant d'appeler (`openWorldHint`). Absent : tout
+   * vient de l'application.
+   */
+  openWorld?: boolean;
 }
 
 /** Une propriété du schéma d'une commande. */
 export interface ICommandInputProperty {
-  readonly type: "string" | "boolean" | readonly ["string", "boolean"];
+  readonly type: "string" | "boolean";
   readonly description?: string;
   readonly enum?: readonly string[];
 }
@@ -78,6 +84,8 @@ interface IInputEntry {
   readonly flag: string | null;
   readonly property: ICommandInputProperty;
   readonly required: boolean;
+  /** Option à valeur FACULTATIVE (`--tri [champ]`) : elle s'écrit aussi seule. */
+  readonly bare: boolean;
 }
 
 /**
@@ -107,6 +115,7 @@ function argumentEntry(arg: Argument, forced: readonly string[]): IInputEntry {
     flag: null,
     property: property("string", arg.description, arg.argChoices),
     required: arg.required || forced.includes(key),
+    bare: false,
   };
 }
 
@@ -121,15 +130,16 @@ function optionEntry(
     key,
     flag,
     property: property(
-      opt.required
-        ? "string"
-        : opt.optional
-          ? (["string", "boolean"] as const)
-          : "boolean",
-      opt.description,
-      opt.argChoices,
+      opt.required || opt.optional ? "string" : "boolean",
+      opt.optional
+        ? `${opt.description} (« true » : l'option seule, sans valeur)`.trimStart()
+        : opt.description,
+      opt.optional && opt.argChoices
+        ? [...opt.argChoices, "true"]
+        : opt.argChoices,
     ),
     required: opt.mandatory || forced.includes(key),
+    bare: opt.optional,
   };
 }
 
@@ -186,9 +196,12 @@ function buildArgv(
       if (entry.flag === null) skipped ??= entry.key;
       continue;
     }
-    if (entry.flag !== null && entry.property.type !== "string") {
+    if (
+      entry.flag !== null &&
+      (entry.bare || entry.property.type === "boolean")
+    ) {
       if (value === false) continue;
-      if (value === true) {
+      if (value === true || (entry.bare && value === "true")) {
         argv.push(entry.flag);
         continue;
       }
@@ -221,8 +234,19 @@ function readInput(cmd: Cmd, tool: ICommandAgentTool): CommandInput {
   const omit = tool.omit ?? [];
   const forced = tool.required ?? [];
   const entries: IInputEntry[] = [];
+  let omitted: string | null = null;
   for (const arg of cmd.registeredArguments) {
-    if (omit.includes(arg.name())) continue;
+    if (omit.includes(arg.name())) {
+      omitted ??= arg.name();
+      continue;
+    }
+    if (omitted !== null) {
+      // Un positionnel n'a que son RANG : celui-ci prendrait celui de l'omis.
+      return {
+        ok: false,
+        reason: `« ${omitted} » est omis alors que « ${arg.name()} » le suit`,
+      };
+    }
     if (arg.variadic) {
       return {
         ok: false,

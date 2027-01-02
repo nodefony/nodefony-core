@@ -117,9 +117,11 @@ sa description viennent de la commande
 | `nodefony security:user:list` | `nodefony_security_user_list`                   |
 | `nodefony boutique:stock`     | `boutique_stock` — une commande de VOTRE module |
 
-La vôtre suit dès qu'elle fournit `readState()` (`nodefony create command --read-state`) ; une
-commande qui écrit n'en fournit pas, et n'est jamais un outil. Toutes exigent le scope
-`admin:read`, sauf `inspect` et `card`, qui jugent chaque sujet sur les rôles du porteur.
+La vôtre suit dès qu'elle fournit `readState()` (`nodefony create command --read-state`) .
+`readState()` ne fait que LIRE : l'outil est annoncé « lecture seule », et un agent l'appelle sans
+rien demander. Une commande qui écrit n'en fournit donc pas. Sur une porte protégée, toutes exigent
+le scope `admin:read`, sauf `inspect` (chaque sujet y est jugé sur les rôles du porteur) et `card`
+(identité de l'application, sans donnée réservée).
 
 Les outils intégrés s'y ajoutent. Par où commencer :
 `nodefony_inspect` (ce qui est monté), `nodefony_check` (ce qui manque),

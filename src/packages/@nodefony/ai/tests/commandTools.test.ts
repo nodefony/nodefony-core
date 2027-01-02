@@ -127,6 +127,40 @@ describe("commandMcpTools — une commande qui lit devient un outil", () => {
     ]);
   });
 
+  it("une option à valeur facultative s'écrit en UN type, « true » pour le drapeau seul", async () => {
+    // Un `type` en tableau est refusé par des clients qui traduisent le schéma.
+    const { entry, calls } = sample({
+      name: "boutique:stock",
+      build: (command) => {
+        command.addOption("-t, --tri [champ]", "trier");
+      },
+    });
+    const tool = only(entry);
+    expect(tool.inputSchema).toMatchObject({
+      properties: { tri: { type: "string" } },
+    });
+    for (const tri of ["prix", "true", true, false]) {
+      await tool.handler({ tri }, CALLER);
+    }
+    expect(calls.map((call) => call.args)).toEqual([
+      ["--tri", "prix"],
+      ["--tri"],
+      ["--tri"],
+      [],
+    ]);
+  });
+
+  it("🔴 une commande qui sort de l'application l'ANNONCE, toujours en lecture seule", () => {
+    const { entry } = sample({
+      name: "meteo:lire",
+      options: { agentTool: { openWorld: true } },
+    });
+    expect(only(entry).annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: true,
+    });
+  });
+
   it("🔴 la commande reçoit l'identité du porteur, jamais l'opérateur local", async () => {
     const { entry, calls } = sample({ name: "boutique:stock" });
     await only(entry).handler({}, CALLER);
@@ -267,6 +301,41 @@ describe("commandMcpTools — ce qui n'est PAS servi, et pourquoi", () => {
     expect(reasons[0]).toMatch(/« a_b » est déjà le nom d'outil de « a:b »/u);
     expect(reasons[1]).toMatch(/réservé/u);
     expect(reasons[2]).toMatch(/64 caractères/u);
+  });
+
+  it("🔴 une description qui lève n'emporte que SA commande, et le dit", () => {
+    // Sans garde, le module qui projette perdait TOUS ses outils d'un coup.
+    const broken = sample({
+      name: "boutique:casse",
+      options: {
+        agentTool: {
+          description: () => {
+            throw new Error("catalogue absent");
+          },
+        },
+      },
+    }).entry;
+    const { names, reasons } = outcome([
+      broken,
+      sample({ name: "boutique:stock" }).entry,
+    ]);
+    expect(names).toEqual(["boutique_stock"]);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("catalogue absent");
+  });
+
+  it("🔴 omettre un positionnel AVANT un autre : écarté, il en prendrait le rang", () => {
+    const shifted = sample({
+      name: "a:b",
+      build: (c) => {
+        c.addArgument("[dossier]", "où");
+        c.addArgument("[sujet]", "quoi");
+      },
+      options: { agentTool: { omit: ["dossier"] } },
+    }).entry;
+    const { names, reasons } = outcome([shifted]);
+    expect(names).toEqual([]);
+    expect(reasons[0]).toContain("dossier");
   });
 
   it("des arguments qui ne se traduisent pas : écarté en le DISANT, sauf omis", () => {

@@ -833,6 +833,8 @@ export interface ICommandResult {
 export interface IReadStateContext {
   /** Largeur à laquelle rendre la part `text`. */
   readonly columns: number;
+  /** Au nom de QUI la commande lit : l'opérateur du terminal, ou le porteur d'un jeton. */
+  readonly caller: IAdminCaller;
   /** Abandonné par Ctrl+C dans l'invite (`$/cancelRequest`), ou quand le superviseur disparaît. */
   readonly signal: AbortSignal;
   /** Émet une étape (`$/progress`) ; sans flux demandé par l'appelant, ne fait rien. */
@@ -871,7 +873,9 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   TypeScript strict signale encore une méthode homonyme incompatible avec la signature de la
   classe de base.
 - **`readState()` ne fait que LIRE.** « Lecture seule » ne se prouve pas par un test : c'est une
-  convention, écrite dans le TSDoc de `readState`. Ce qui se prouve : sortie standard intacte,
+  convention, écrite dans le TSDoc de `readState`. La porte MCP la PUBLIE (`readOnlyHint: true`) :
+  un agent, même sans humain devant lui, appelle l'outil sans demander. Y manquer n'est donc plus
+  une faute de style, c'est une écriture non confirmée. Ce qui se prouve : sortie standard intacte,
   `process.exitCode` et `kernel.command` inchangés, `terminate` jamais appelé, résultat
   sérialisable et sous la borne de 1 Mio, et `generate()` qui imprime exactement les parts
   `text` de `readState()`.

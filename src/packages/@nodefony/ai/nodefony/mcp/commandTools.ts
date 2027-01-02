@@ -48,6 +48,12 @@ const READ_ONLY_CLOSED: IMcpToolAnnotations = Object.freeze({
   openWorldHint: false,
 });
 
+/** La même lecture, quand sa réponse vient d'un service extérieur. */
+const READ_ONLY_OPEN: IMcpToolAnnotations = Object.freeze({
+  readOnlyHint: true,
+  openWorldHint: true,
+});
+
 /** Signal d'un appel sans porte : jamais abattu, donc partagé. */
 const NEVER_ABORTED = new AbortController().signal;
 
@@ -179,7 +185,7 @@ function commandTool(
           "d'une lecture des sources.");
   return {
     name,
-    annotations: READ_ONLY_CLOSED,
+    annotations: tool.openWorld === true ? READ_ONLY_OPEN : READ_ONLY_CLOSED,
     description,
     inputSchema: { ...input.schema },
     scopes: tool.scopes ?? [ADMIN_SCOPE_READ],
@@ -268,10 +274,19 @@ export function commandMcpTools(options: ICommandMcpToolsOptions): IMcpTool[] {
       skip(input.reason);
       continue;
     }
+    let tool: IMcpTool;
+    try {
+      tool = commandTool(name, entry, input, options.servesTraffic);
+    } catch (error) {
+      // La description est du code d'application : sa faute n'emporte que SA
+      // commande, jamais le catalogue entier du module qui projette.
+      skip(
+        `sa description a levé : ${error instanceof Error ? error.message : String(error)}`,
+      );
+      continue;
+    }
     owners.set(name, command.name);
-    tools.push(
-      markProjected(commandTool(name, entry, input, options.servesTraffic)),
-    );
+    tools.push(markProjected(tool));
   }
   return tools;
 }

@@ -54,7 +54,7 @@ const mcpSchema = mcpConfigSchema.extend({
     // (`"inspect"`, `"security:user:list"`) restreint à celles-là.
     .default([...BUILTIN_MCP_TOOL_KEYS, MCP_ALL_COMMANDS])
     .describe(
-      "Outils MCP activés (allowlist, lecture seule) : clé d'un outil intégré, nom d'une commande, ou « * » pour toutes les commandes",
+      "Outils MCP activés (allowlist, lecture seule) : clé d'un outil intégré, nom d'une commande, ou « * » pour toutes les commandes de lecture",
     ),
 });
 
