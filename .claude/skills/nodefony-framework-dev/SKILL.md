@@ -237,7 +237,7 @@ Pour un type tordu ou une signature `@types/node` exacte, `curl` la source brute
   chargement. Trois conséquences pour qui code :
   (1) une commande de module qui sert du trafic, ou qui lit ce que d'AUTRES modules apportent
   (statiques `proxy:generate`, entités `orm:*`, gabarits `notification:*`, config d'un autre module
-  `security:mcp:token`, outils `ai:stdio`) se
+  `security:mcp:token`, droits des routes `security:api:key`, outils `ai:stdio`) se
   déclare dans `nodefony.loadAllModulesFor` du `package.json` de son module, sinon `assertLightRunFits`
   refuse le démarrage (78) pour la première, et la seconde rend EN SILENCE un résultat amputé
   des modules écartés ; un module `servesTraffic` y liste TOUTES ses commandes, alias

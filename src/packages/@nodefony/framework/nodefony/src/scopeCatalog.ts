@@ -14,6 +14,13 @@ export interface IApiScopeGroup {
 }
 
 /**
+ * Nom du service qui rend ce catalogue — `{ collect(): IApiScopeGroup[] }`.
+ * `@nodefony/security` le lit PAR NOM (`security:api:key`) : il n'importe pas
+ * ce module.
+ */
+export const API_SCOPE_CATALOG = "apiScopeCatalog";
+
+/**
  * P6.8 — **Découverte au boot** : scanne TOUTES les routes montées (`Router.routes`)
  * et agrège les scopes déclarés par `@RequireScope`, **regroupés par API** (préfixe
  * avant `:`). C'est la source du formulaire « créer une clé API » de Studio : les

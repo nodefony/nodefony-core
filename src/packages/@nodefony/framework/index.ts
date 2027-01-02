@@ -42,6 +42,10 @@ import Router, {
 } from "./nodefony/service/router";
 import Route from "./nodefony/src/Route";
 import Controller, { configureFileServing } from "./nodefony/src/Controller";
+import {
+  API_SCOPE_CATALOG,
+  collectDeclaredApiScopes,
+} from "./nodefony/src/scopeCatalog";
 import ResourceController from "./nodefony/src/ResourceController";
 import Resolver from "./nodefony/src/Resolver";
 import AdminBroker from "./nodefony/service/AdminBroker";
@@ -242,6 +246,9 @@ class Framework extends Module<IFrameworkConfig> {
     );
     this.options = validated;
     configureFileServing(validated.fileServing);
+    // Les droits que les routes exigent, lus par nom : security n'importe pas
+    // ce module. Rien n'est parcouru tant que personne ne demande.
+    this.set(API_SCOPE_CATALOG, { collect: collectDeclaredApiScopes });
     return this;
   }
 

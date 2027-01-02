@@ -8,21 +8,21 @@ import type { UserService } from "@nodefony/user";
 import type { ApiKeyService } from "../service/apiKeys";
 import { ApiKeyError } from "../errors/ApiKeyError";
 import {
-  MCP_CREDENTIAL_OPTIONS,
-  McpCredentialCommand,
+  CREDENTIAL_OPTIONS,
   TONE,
   positiveInteger,
   scriptLine,
   splitScopes,
+} from "./credentialCommand";
+import {
+  DEFAULT_ACCOUNT,
+  McpCredentialCommand,
   targetsOtherGate,
   type IMcpCredentialOptions,
 } from "./mcpCredentialCommand";
 
 /** Nom proposé pour une clé qu'on ne nomme pas. */
 const DEFAULT_KEY_NAME = "agent MCP";
-
-/** Durées proposées, en jours — celle de la configuration s'y ajoute. */
-const DURATION_CHOICES: readonly number[] = [7, 30, 90, 365];
 
 interface IMcpKeyOptions extends IMcpCredentialOptions {
   name?: string;
@@ -48,7 +48,7 @@ class SecurityMcpKey extends McpCredentialCommand {
       "émet une clé d'API pour un agent sans personne",
       cli,
       {
-        ...MCP_CREDENTIAL_OPTIONS,
+        ...CREDENTIAL_OPTIONS,
         examples: [
           "nodefony security:mcp:key",
           "nodefony security:mcp:key admin --scope admin:read --write",
@@ -143,7 +143,12 @@ class SecurityMcpKey extends McpCredentialCommand {
       return this.refuse(this.writeRefusal(given));
     }
 
-    const identifier = await this.pickAccount(identifierArg, users, opts);
+    const identifier = await this.pickAccount(
+      identifierArg,
+      users,
+      opts,
+      DEFAULT_ACCOUNT,
+    );
     const user = await users.findByIdentifier(identifier);
     if (!user) {
       return this.refuse(
@@ -173,24 +178,9 @@ class SecurityMcpKey extends McpCredentialCommand {
     );
     if (scopes instanceof Error) return this.refuse(scopes.message);
 
-    let name = opts.name?.trim();
-    if (!name) {
-      name = DEFAULT_KEY_NAME;
-      if (this.mayAsk(opts)) {
-        this.asked = true;
-        name = await this.ask({
-          kind: "input",
-          key: "name",
-          message: "Nom de la clé, tel que la console l'affichera",
-          default: DEFAULT_KEY_NAME,
-          required: true,
-        });
-      }
-    }
+    const name = await this.pickKeyName(opts.name, opts, DEFAULT_KEY_NAME);
     if (days === undefined && this.mayAsk(opts)) {
-      days = await this.#chooseDays(
-        keys.describeCapabilities().defaultExpiryDays,
-      );
+      days = await this.pickDays(keys.describeCapabilities().defaultExpiryDays);
     }
     const targets = await this.pickAgents(opts, otherGate);
     if (targets instanceof Error) return this.refuse(targets.message);
@@ -313,31 +303,6 @@ class SecurityMcpKey extends McpCredentialCommand {
     return new Error(
       `--scope est requis pour cette porte${obtainable.length > 0 ? ` — droits possibles : ${obtainable.join(" ")}` : ""}`,
     );
-  }
-
-  /** La durée, choisie dans une liste ; `undefined` = celle de la configuration. */
-  async #chooseDays(configured: number | null): Promise<number | undefined> {
-    this.asked = true;
-    const choices = [
-      ...new Set(
-        configured === null
-          ? DURATION_CHOICES
-          : [...DURATION_CHOICES, configured],
-      ),
-    ].sort((a, b) => a - b);
-    const answer = await this.ask({
-      kind: "select",
-      key: "days",
-      message: "Durée de validité",
-      default: String(configured ?? 90),
-      choices: choices.map((d) => {
-        const choice = { value: String(d), label: `${d} jours` };
-        return d === configured
-          ? Object.assign(choice, { hint: "défaut de la configuration" })
-          : choice;
-      }),
-    });
-    return Number(answer);
   }
 }
 
