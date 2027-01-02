@@ -8,6 +8,7 @@ import {
   isEnvVarRequired,
   isSensitiveEnvVar,
   resolveEnvStages,
+  type EnvVarPlacement,
   type NamedEnvVarMeta,
 } from "../config/defineEnv";
 import type { IEnvShortcut } from "../config/envShortcuts";
@@ -17,6 +18,7 @@ import {
   RESERVED_ENV,
   type IReservedEnvVar,
 } from "../config/reservedEnv";
+import { redactSecrets } from "../runtime/redact";
 
 /**
  * Calcul PUR du rapport d'environnement — aucune I/O, aucun `process.env` lu ici.
@@ -213,6 +215,53 @@ function mask(value: string): string {
 }
 
 /**
+ * Une adresse de service (`postgres://…`, `sqlite:…`), jamais une page web. Le
+ * `://` est exigé : `identifiant:secret` n'est pas une adresse.
+ */
+const SERVICE_URL = /^(?:sqlite:|(?!https?:)[a-z][a-z0-9+.-]*:\/\/)/iu;
+
+/** `schéma://compte:…@` — un mot de passe est là, où qu'il s'arrête. */
+const URL_WITH_PASSWORD = /:\/\/[^@\s]*:[^@\s]*@/u;
+
+/**
+ * Ce qu'on a le droit de RENDRE d'une valeur — seule porte de sortie d'une
+ * valeur brute dans ce rapport : effective, écartée ou par défaut.
+ *
+ * - un secret est masqué en entier ;
+ * - une variable rangée au gestionnaire de secrets sans être déclarée secrète
+ *   (`NF_DATABASE_URL`) garde son hôte et sa base, sans le mot de passe : c'est
+ *   ce qu'on vient lire ici. Si ce n'est pas l'adresse d'un service, rien ne dit
+ *   OÙ est le secret (le chemin d'une URL de webhook en est un) : masquée en
+ *   entier ;
+ * - toute autre valeur passe par la rédaction commune — une URL porte un mot de
+ *   passe quel que soit le nom de la variable.
+ */
+function reveal(
+  raw: string,
+  secret: boolean,
+  placement?: EnvVarPlacement,
+): string {
+  if (secret || (placement === "secrets" && !SERVICE_URL.test(raw))) {
+    return mask(raw);
+  }
+  const shown = redactSecrets(raw);
+  // Un `/` non encodé dans le mot de passe coupe l'autorité de l'URL : la
+  // rédaction n'y reconnaît rien. Inchangée alors qu'un compte y porte un mot de
+  // passe, la valeur est masquée en entier plutôt que rendue.
+  return shown === raw && URL_WITH_PASSWORD.test(raw) ? mask(raw) : shown;
+}
+
+/** Le défaut déclaré, sous la même règle ; un nombre ou un booléen passe tel quel. */
+function revealDefault(
+  value: unknown,
+  secret: boolean,
+  placement?: EnvVarPlacement,
+): unknown {
+  if (typeof value === "string") return reveal(value, secret, placement);
+  return secret ? mask(JSON.stringify(value)) : value;
+}
+
+/**
  * Variables présentes dans l'env mais qu'aucune déclaration n'explique.
  *
  * Restreint au préfixe `NF_` : le reste de `process.env` appartient au système
@@ -286,7 +335,7 @@ function collectReserved(
       name,
       origin: originOf(name),
       role: entry.role,
-      value: secret ? mask(raw) : raw,
+      value: reveal(raw, secret),
       secret,
       tunable: entry.tunable !== undefined,
     });
@@ -361,17 +410,23 @@ export function buildEnvReport(input: {
   const shadowsOf = (
     name: string,
     winner: string | null,
+    secret: boolean,
+    placement?: EnvVarPlacement,
   ): { source: string; value: string }[] => {
     const out: { source: string; value: string }[] = [];
     let passedWinner = winner === "process.env";
     for (const level of files) {
-      if (level.vars?.[name] === undefined) continue;
+      const written = level.vars?.[name];
+      if (written === undefined) continue;
       if (!passedWinner && level.source === winner) {
         passedWinner = true;
         continue;
       }
       if (passedWinner)
-        out.push({ source: level.source, value: level.vars[name] });
+        out.push({
+          source: level.source,
+          value: reveal(written, secret, placement),
+        });
     }
     return out;
   };
@@ -410,15 +465,17 @@ export function buildEnvReport(input: {
       ...(meta.requiredIn ? { requiredIn: meta.requiredIn } : {}),
       secret,
       ...(meta.description ? { description: meta.description } : {}),
-      value: raw === undefined ? null : secret ? mask(raw) : raw,
+      value: raw === undefined ? null : reveal(raw, secret, meta.placement),
       origin,
-      ...(meta.default !== undefined ? { default: meta.default } : {}),
+      ...(meta.default !== undefined
+        ? { default: revealDefault(meta.default, secret, meta.placement) }
+        : {}),
       ...(meta.values ? { values: meta.values } : {}),
       // Une chaîne VIDE ne satisfait pas une exigence : c'est ainsi que
       // `defineEnv` la traite au boot, et un rapport qui la compterait comme
       // présente annoncerait vert un démarrage qui échouera.
       missing: required && (raw === undefined || raw === ""),
-      shadowed: shadowsOf(meta.name, origin),
+      shadowed: shadowsOf(meta.name, origin, secret, meta.placement),
     };
   });
 
@@ -428,9 +485,7 @@ export function buildEnvReport(input: {
     envKey: o.envKey,
     module: o.moduleSeg,
     path: o.path,
-    value: pathLooksSecret(o.path)
-      ? mask(processEnv[o.envKey] ?? "")
-      : (processEnv[o.envKey] ?? ""),
+    value: reveal(processEnv[o.envKey] ?? "", pathLooksSecret(o.path)),
     origin: originOf(o.envKey),
   }));
 
@@ -453,7 +508,9 @@ export function buildEnvReport(input: {
         path: m.path,
         ...(m.description ? { description: m.description } : {}),
         // Le défaut d'un SECRET ne sort jamais en clair, pas même dans `--json`.
-        ...(m.default !== undefined && !m.secret ? { default: m.default } : {}),
+        ...(m.default !== undefined && !m.secret
+          ? { default: revealDefault(m.default, m.secret, m.placement) }
+          : {}),
         secret: m.secret,
         ...(m.condition ? { condition: m.condition } : {}),
         value: `fichier ${file}`,
@@ -466,10 +523,12 @@ export function buildEnvReport(input: {
       path: m.path,
       ...(m.description ? { description: m.description } : {}),
       // Le défaut d'un SECRET ne sort jamais en clair, pas même dans `--json`.
-      ...(m.default !== undefined && !m.secret ? { default: m.default } : {}),
+      ...(m.default !== undefined && !m.secret
+        ? { default: revealDefault(m.default, m.secret, m.placement) }
+        : {}),
       secret: m.secret,
       ...(m.condition ? { condition: m.condition } : {}),
-      value: present ? (m.secret ? mask(raw) : raw) : null,
+      value: present ? reveal(raw, m.secret, m.placement) : null,
       origin: present ? originOf(m.env) : null,
     };
   });
