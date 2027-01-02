@@ -401,6 +401,22 @@ describe("WebAuthn — la cérémonie ENTIÈRE, par un authentificateur logiciel
     expect(res.status, JSON.stringify(res.body)).to.equal(401);
   });
 
+  it("🔴 un compte SANS rôle d'administration gère ses passkeys, jamais celles d'autrui", async () => {
+    const res = await post(LOGIN, undefined, {
+      username: "user",
+      password: "secret-de-dev-42",
+    });
+    expect(res.status, JSON.stringify(res.body)).to.equal(200);
+    const user = cookieOf(res);
+    const list = await get(`${WA}/credentials`, user);
+    expect(list.status, JSON.stringify(list.body)).to.equal(200);
+    expect(JSON.stringify(list.body)).to.not.include(device.id);
+    const stolen = await request("DELETE", `${WA}/credentials/${device.id}`, {
+      cookie: user,
+    });
+    expect(stolen.status, JSON.stringify(stolen.body)).to.equal(404);
+  });
+
   it("une passkey SUPPRIMÉE n'ouvre plus rien", async () => {
     const removed = await request("DELETE", `${WA}/credentials/${device.id}`, {
       cookie: admin,

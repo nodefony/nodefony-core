@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 // un refus et qu'on cherche à avancer. Un nom, un commentaire et une TSDoc ne
 // l'empêchent pas ; seul un contrôle qui ÉCHOUE l'empêche.
 //
-// Les deux producteurs légitimes sont internes au framework et énumérés ici.
+// Les producteurs légitimes sont internes au framework et énumérés ici.
 // Ajouter une entrée est une décision qui se relit en revue — c'est tout
 // l'intérêt de devoir toucher ce fichier.
 
@@ -29,12 +29,15 @@ const RACINE = path.resolve(ICI, "..", "..", "..");
  * - les clés personnelles : l'action est scopée au porteur courant
  *   (`authFlow.me`), jamais à un paramètre ;
  * - le 2FA self-service : même raison, le sujet est l'utilisateur courant
- *   (`#currentSubject()`) — on n'active jamais le second facteur d'autrui.
+ *   (`#currentSubject()`) — on n'active jamais le second facteur d'autrui ;
+ * - « mes passkeys » : lister et supprimer, scopé au porteur courant
+ *   (`flow.me`) — la clé d'autrui rend 404.
  */
 const PRODUCTEURS_AUTORISES = new Set([
   path.join("nodefony", "service", "AdminBroker.ts"),
   path.join("nodefony", "controller", "ApiKeyController.ts"),
   path.join("nodefony", "controller", "TotpController.ts"),
+  path.join("nodefony", "controller", "WebAuthnController.ts"),
 ]);
 
 /** Fichiers où la dispense se DÉFINIT (et non se pose) — hors inventaire. */

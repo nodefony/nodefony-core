@@ -426,7 +426,10 @@ export function mountWebAuthnRoutes(frameworkModule: Module): void {
       constructor: WebAuthnController,
       classMethod,
       requirements: { methods: [method] },
-      bypassFirewall: bypass,
+      // Libre-service : le porteur est TOUJOURS l'utilisateur courant
+      // (`flow.me`), jamais un paramètre. Ces routes décident donc seules ;
+      // sans la dispense, « mes passkeys » serait réservé aux administrateurs.
+      ...(bypass ? { bypassFirewall: true } : { areaRoleExempt: true }),
     });
   }
   if (
