@@ -408,6 +408,7 @@ describe("WebAuthn — la cérémonie ENTIÈRE, par un authentificateur logiciel
     });
     expect(res.status, JSON.stringify(res.body)).to.equal(200);
     const user = cookieOf(res);
+    if (!user) throw new Error("aucune session ouverte pour « user »");
     const list = await get(`${WA}/credentials`, user);
     expect(list.status, JSON.stringify(list.body)).to.equal(200);
     expect(JSON.stringify(list.body)).to.not.include(device.id);
