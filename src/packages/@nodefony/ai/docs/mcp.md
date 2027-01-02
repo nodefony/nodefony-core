@@ -550,8 +550,8 @@ Ce que la mécanique tient pour toi (`gate.respond()`, `gate.ts#IMcpGate.respond
   `@nodefony/security`), avec l'URI de la porte comme audience. Un jeton que l'application signe
   elle-même (`npx nodefony security:mcp:token --resource <URI de la porte>`) y est **toujours**
   reconnu — sans rien déclarer dans `resourceServer.issuers` — et jugé par les règles de sa zone
-  `jwt` : un jeton révoqué, ou celui d'un compte désactivé, est refusé avant son expiration. Les
-  neuf contrôles, leur ordre et la réponse de la porte à chaque verdict :
+  `jwt` : un jeton révoqué, ou celui d'un compte désactivé, est refusé avant son expiration, et un
+  compte qui perd un rôle perd aussitôt les droits que ce rôle lui donnait. Les neuf contrôles, leur ordre et la réponse de la porte à chaque verdict :
   [Ce que la porte vérifie](../../security/docs/obtenir-un-jeton.md#-ce-que-la-porte-vérifie--un-jeton-de-cette-application-face-à-une-ressource).
 - **Mixte — des outils publics ET des outils réservés sur la même porte** :
   `authorization.anonymous: true` sert l'appel SANS jeton avec les seuls outils publics, et un

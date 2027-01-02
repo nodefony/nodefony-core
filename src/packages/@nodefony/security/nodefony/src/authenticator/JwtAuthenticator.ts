@@ -16,6 +16,8 @@ import {
   REQUIRED_TIME_CLAIMS,
   isIssuedInFuture,
 } from "../token/tokenTimeClaims";
+import { refusedScopes, ScopeGrantPolicy } from "../token/scopeGrants";
+import type { RoleHierarchyWalker } from "../RoleHierarchyWalker";
 import { bearerToken } from "./bearer";
 import { peekIssuer } from "./peekIssuer";
 import {
@@ -67,6 +69,7 @@ export class JwtAuthenticator implements IAuthenticator {
   readonly name = "jwt";
   readonly #container: Container;
   readonly #runtime: IJwtRuntime;
+  readonly #scopeGrants: ScopeGrantPolicy;
   #jose: typeof Jose | null = null;
   #getKey: GetKey | null = null;
   #keystore: IJwtKeystore | null = null;
@@ -76,10 +79,17 @@ export class JwtAuthenticator implements IAuthenticator {
   /**
    * @param container - container DI (résolution lazy de `jwtKeystore`/`tokenStore`/`users`).
    * @param runtime - paramètres JWT effectifs (iss/aud/ttl) partagés avec l'émetteur.
+   * @param scopeGrants - politique de `grantableScopes`, relue à chaque
+   *   présentation du jeton à une ressource.
    */
-  constructor(container: Container, runtime: IJwtRuntime) {
+  constructor(
+    container: Container,
+    runtime: IJwtRuntime,
+    scopeGrants: ScopeGrantPolicy = new ScopeGrantPolicy(),
+  ) {
     this.#container = container;
     this.#runtime = runtime;
+    this.#scopeGrants = scopeGrants;
   }
 
   /**
@@ -169,6 +179,11 @@ export class JwtAuthenticator implements IAuthenticator {
    * plus une porte MCP qu'une route — ce que la vérification par le seul jeu de
    * clés publiques laissait passer jusqu'à l'expiration.
    *
+   * 🔴 Les scopes sont REJUGÉS sur les rôles actuels du compte, comme pour une
+   * clé d'API ({@link refusedScopes}) : à une porte, le scope est la SEULE
+   * autorité, et un compte rétrogradé garderait sinon ses droits jusqu'à
+   * l'expiration du jeton.
+   *
    * @param raw - le jeton présenté, brut
    * @param audience - l'URI canonique de la ressource qui le reçoit
    * @returns le principal établi, ou `null` pour tout refus (contrat
@@ -187,13 +202,25 @@ export class JwtAuthenticator implements IAuthenticator {
       if (error instanceof AuthenticationError) return null;
       throw error;
     }
-    const { payload } = verified;
+    const { payload, user } = verified;
     const scope = payload.scope;
+    const signed =
+      typeof scope === "string" && scope.length > 0 ? scope.split(" ") : [];
+    const refused = refusedScopes(
+      signed,
+      user.roles,
+      this.#scopeGrants,
+      this.#container.get<RoleHierarchyWalker>("roleHierarchy") ?? null,
+    );
     return {
       issuer: this.#resourceIssuer(),
       subject: payload.sub,
       scopes:
-        typeof scope === "string" && scope.length > 0 ? scope.split(" ") : [],
+        refused.length === 0
+          ? signed
+          : signed.filter(
+              (name) => !refused.some((refusal) => refusal.scope === name),
+            ),
       expiresAt: payload.exp,
       issuedAt: payload.iat,
       tokenId: payload.jti,

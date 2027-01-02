@@ -368,7 +368,8 @@ apiKeys.enabled` (keystore JWT seulement si jwt) ; `isEnabled()`=capacité JWT (
 - **Clé liée à une porte MCP** : `IAccessTokenRecord.audience` non vide = UNE ressource (RFC 8707, forme
   canonique). Liaison dans les DEUX sens, dans `ApiKeyAuthenticator.#verify(raw, audiences|null)` : clé de porte
   refusée en zone, clé de zone refusée à une porte. `verifyForResource` REJUGE les scopes sur les rôles actuels
-  (à une porte, le scope est la seule autorité) ; émetteur du principal = `API_KEY_ISSUER`. Posé sous
+  (à une porte, le scope est la seule autorité) — `JwtAuthenticator.verifyForResource` fait de même pour un
+  jeton de l'application ; un jeton d'émetteur tiers garde les scopes que cet émetteur accorde. Émetteur du principal = `API_KEY_ISSUER`. Posé sous
   `ACCESS_KEY_VERIFIER` (cœur) par le service `accessTokenVerifier`, consulté par la seule porte qui écrit
   `authorization.apiKeys`. Commandes `security:mcp:token` / `security:mcp:key` = base commune
   `command/mcpCredentialCommand.ts`, elle-même sur `command/credentialCommand.ts` (partagée avec
