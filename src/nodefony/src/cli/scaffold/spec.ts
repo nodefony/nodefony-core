@@ -1017,7 +1017,7 @@ const COMMAND_SPEC: IScaffoldTypeSpec = {
       // serveur que l'on développe. On la demande, on ne la reçoit pas.
       key: "readState",
       label:
-        "Lecture seule servie en direct dans l'invite de `nodefony development`",
+        "Lecture seule, servie en direct dans l'invite de `nodefony development` et à ton agent (outil MCP)",
       type: "boolean",
       default: false,
       advanced: true,

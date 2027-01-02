@@ -191,6 +191,18 @@ ENSUITE. Aucun serveur ne peut tourner (CI, agent dans un runner) ? Ton client l
 code du démarrage, sans rechargement à chaud ni trafic réel à mesurer. Tout le reste (déclarer un outil métier, le réserver à des scopes, l'autorisation OAuth) :
 `node_modules/@nodefony/devkit/docs/index.md`.
 
+**Une lecture que tu veux taper ET donner à ton agent** (« combien de commandes en attente ? ») ?
+Une seule commande suffit, sans outil à écrire :
+
+```bash
+npx nodefony create command stock --module boutique --read-state   # boutique:stock → outil boutique_stock
+```
+
+Ce que sa méthode `readState()` rend sert à la fois le terminal, l'invite de `nodefony development`
+et l'outil MCP. L'outil exige le scope `admin:read` tant que tu ne déclares pas autre chose
+(`agentTool: { scopes: [...] }`) ; `agentTool: false` ne le publie pas. Une commande qui ÉCRIT n'est
+jamais publiée : écris alors un outil, avec son propre scope.
+
 **Ta tâche est d'OFFRIR les outils de l'application à un agent** (« expose ceci par MCP ») ? Ce
 n'est pas la porte ci-dessus, qui sert l'outillage en développement : c'est une porte de
 l'APPLICATION, et elle se génère — n'écris pas le protocole à la main :
