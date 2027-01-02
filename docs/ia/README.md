@@ -5,7 +5,7 @@ topic: ia-index
 audience: [developer]
 tags: [ia, agentic, llm, mcp, rag, vision, index]
 status: stable
-updated: 2026-05-29
+updated: 2027-01-02
 ---
 
 # Documentation IA — Nodefony
@@ -19,12 +19,14 @@ updated: 2026-05-29
 <!-- prettier-ignore -->
 | Document | Rôle |
 | --- | --- |
-| [`livre-blanc-couche-ia.md`](livre-blanc-couche-ia.md) | **Source unique de la vision IA** : mission, cas d'usage, deux niveaux, capacités, invariants, gouvernance/AI Act, décisions (ADR-0004), état réel, feuille de route (standards agentiques, Studio auto-documenté, observabilité→insights, génération de modules, agent vocal, auto-développement). |
-| `livre-blanc-couche-ia.html` | Rendu imprimable du livre blanc (Cmd+P → PDF). |
+| [`livre-blanc-couche-ia.md`](livre-blanc-couche-ia.md) | **Source unique de la vision IA** : mission, cas d'usage, deux niveaux, capacités, invariants, gouvernance/AI Act, décisions, état réel (LIVRÉ / DÉCIDÉ / VISION, une preuve par ligne), feuille de route par version. |
+| `livre-blanc-couche-ia.html` | Le livre blanc à lire et à partager (figures, imprimable en PDF). **Généré** : corriger le `.md`, puis `node scripts/generate/white-paper.mjs`. |
 
-## Décision liée (registre ADR)
+## Décisions liées (registre ADR)
 
 - [`../adr/0004-inference-llm-backend-supervise.md`](../adr/0004-inference-llm-backend-supervise.md) — inférence LLM orchestrée (backend supervisé), jamais embarquée dans le cœur.
+- [`../adr/0017-ai-mecanique-mcp-hors-du-coeur.md`](../adr/0017-ai-mecanique-mcp-hors-du-coeur.md) — la mécanique MCP dans `@nodefony/ai` ; une porte se déclare, aucune route montée.
+- [`../adr/0033-hote-d-agents-normes-comme-frontieres.md`](../adr/0033-hote-d-agents-normes-comme-frontieres.md) — aucun moteur d'agent publié ; une voie d'outils gouvernée, les normes comme frontières.
 
 ## Règle
 

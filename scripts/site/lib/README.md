@@ -60,7 +60,7 @@ Les images d'une page de documentation : ce qu'une page a le droit d'écrire, et
 Espaces insécables de la typographie française, posées au RENDU : l'auteur écrit des espaces ordinaires, et un deux-points ne se retrouve jamais seul en début de ligne.
 
 - **Usage** : `importé par `build-docs-site.mjs` ; ne se lance pas seul.`
-- **Appelé par** : `site/build-docs-site.mjs`
+- **Appelé par** : `generate/white-paper.mjs` · `site/build-docs-site.mjs`
 - **Testé par** : `site/french-spacing.test.mjs`
 
 ## [`html-text.mjs`](html-text.mjs)
@@ -68,7 +68,7 @@ Espaces insécables de la typographie française, posées au RENDU : l'auteur é
 Retrait des balises HTML — **une seule implémentation pour tout le dépôt**.
 
 - **Usage** : `import { sansBalises, anchorHeadings } from "./lib/html-text.mjs"`
-- **Appelé par** : `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/readme-html.mjs`
+- **Appelé par** : `generate/white-paper.mjs` · `site/build-docs-site.mjs` · `site/build-perf-site.mjs` · `site/readme-html.mjs`
 - **Testé par** : `site/html-text.test.mjs`
 
 ## [`lighthouse-verdict.mjs`](lighthouse-verdict.mjs)
