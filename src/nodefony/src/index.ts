@@ -1460,6 +1460,13 @@ export {
   mergeProtectedResources,
 } from "./oauth/protectedResourceScan";
 export type { IServiceScan } from "./oauth/protectedResourceScan";
+// Une ressource protégée annoncée en http hors du poste : le démarrage et les
+// commandes qui émettent un jeton ou une clé le disent par la même règle.
+export {
+  PROTECTED_RESOURCE_CLEARTEXT,
+  cleartextResourceNotice,
+  isCleartextResource,
+} from "./oauth/cleartextResource";
 export type {
   IProtectedResourceMetadata,
   IProtectedResourceInput,

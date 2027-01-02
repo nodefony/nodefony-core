@@ -1,6 +1,7 @@
 import {
   ADMIN_SCOPE_READ,
   CliKernel,
+  isCleartextResource,
   type IProtectedResourceInput,
 } from "nodefony";
 import type { UserService } from "@nodefony/user";
@@ -223,7 +224,7 @@ class SecurityMcpKey extends McpCredentialCommand {
           ? []
           : this.writeForAgents(created.token, targets, opts);
       this.write(
-        `${JSON.stringify({ id: created.id, key: created.token, name, resource, scopes, expires_at: expiresAt?.toISOString() ?? null, agents }, null, 2)}\n`,
+        `${JSON.stringify({ id: created.id, key: created.token, name, resource, scopes, expires_at: expiresAt?.toISOString() ?? null, cleartext: isCleartextResource(resource), agents }, null, 2)}\n`,
       );
       return this;
     }

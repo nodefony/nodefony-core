@@ -243,6 +243,21 @@ npx nodefony security:mcp:key admin --name "robot de nuit" --scope admin:read \
   --resource https://monsite.fr/mcp --days 30 --json
 ```
 
+### Une porte publiée en `http` — l'avertissement
+
+La clé et le jeton partent dans l'en-tête de **chaque** appel. En `https`, ils sont chiffrés ; en
+`http`, qui écoute le réseau les lit et entre à la place de l'agent
+([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html) §5.3).
+
+| Adresse de la porte (`authorization.resource`) | Ce que fait Nodefony                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `https://monsite.fr/mcp`                       | rien à dire                                                                         |
+| `http://localhost:5151/…`                      | rien : le secret ne quitte pas le poste, et c'est l'adresse du développement        |
+| `http://monsite.fr/mcp`                        | avertit au démarrage, et à l'émission (`cleartext: true` en `--json`), sans bloquer |
+
+Le point s'appelle `PROTECTED_RESOURCE_CLEARTEXT` (`cleartextResource.ts#cleartextResourceNotice`). Derrière
+un relais qui porte le certificat, écris l'adresse **publique**, en `https`.
+
 ### Les droits proposés — d'où vient la liste, et comment un agent ÉCRIT
 
 La question « quels droits ? » ne propose pas une liste fixe : elle lit les outils de la porte

@@ -12,6 +12,7 @@ import {
   durableStoreRemedy,
   readStoreLocation,
   readStoreConnector,
+  cleartextResourceNotice,
 } from "nodefony";
 import type { IIdempotencyStore } from "nodefony";
 import type { IAdminBroker } from "./nodefony/interfaces/IAdminBroker";
@@ -485,10 +486,15 @@ class Framework extends Module<IFrameworkConfig> {
     // qui ne connaîtrait pas la méthode ne monte simplement rien.
     const container = this.kernel?.container;
     if (container) {
-      const mountedCount = mountProtectedResourceRoutes(
-        this,
-        collectProtectedResources(container),
-      );
+      const resources = collectProtectedResources(container);
+      const mountedCount = mountProtectedResourceRoutes(this, resources);
+      const cleartext = cleartextResourceNotice(resources);
+      if (cleartext) {
+        this.kernel?.reportBootNotice(cleartext);
+        // Le bilan n'est rendu à l'écran qu'en développement ; c'est en
+        // production que le secret traverse un vrai réseau.
+        this.log(`${cleartext.message}. ${cleartext.fix}`, "WARNING");
+      }
       if (mountedCount > 0) {
         this.log(
           `OAuth resource server — ${mountedCount} protected resource document(s) published (RFC 9728)`,
