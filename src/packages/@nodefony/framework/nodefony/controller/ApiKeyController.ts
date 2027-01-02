@@ -29,7 +29,12 @@ interface IApiKeyManager {
   createForSubject(
     subjectId: string,
     subjectType: "user" | "service",
-    opts: { name: unknown; scopes?: unknown; expiresInDays?: unknown },
+    opts: {
+      name: unknown;
+      scopes?: unknown;
+      expiresInDays?: unknown;
+      audience?: unknown;
+    },
     roles?: readonly string[],
   ): Promise<unknown>;
   listForSubject(subjectId: string): Promise<unknown>;
@@ -45,7 +50,7 @@ let mounted = false;
  * « mes clés » façon GitHub, adaptateurs MINCES au-dessus du service `apiKeys`
  * (`@nodefony/security`) :
  *
- *  - `POST   /nodefony/security/api/keys`        — body `{name, scopes?, expiresInDays?}`
+ *  - `POST   /nodefony/security/api/keys`        — body `{name, scopes?, expiresInDays?, audience?}`
  *    → `201 {id, prefix, name, scopes, token, …}` (le `token` clair n'apparaît qu'ICI)
  *  - `GET    /nodefony/security/api/keys`        — liste les clés du porteur (sans secret)
  *  - `DELETE /nodefony/security/api/keys/{id}`   — révoque → `200 {ok:true}` / `404`
@@ -81,6 +86,7 @@ class ApiKeyController extends SecurityApiController {
       name?: unknown;
       scopes?: unknown;
       expiresInDays?: unknown;
+      audience?: unknown;
     };
     try {
       const created = await svc.createForSubject(
@@ -90,6 +96,8 @@ class ApiKeyController extends SecurityApiController {
           name: body.name,
           scopes: body.scopes,
           expiresInDays: body.expiresInDays,
+          // La porte MCP à laquelle lier la clé — absente, clé ordinaire.
+          audience: body.audience,
         },
         holder.roles,
       );

@@ -320,15 +320,15 @@ absent = **503 explicite**, jamais une 500 opaque.
 Le chemin chaud, dans l'ordre exact du code (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`) — chaque étape est un
 filtre qui coûte plus cher que la précédente :
 
-| #   | Contrôle                                | Coût            | Ancrage                                                                                    |
-| --- | --------------------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| 1   | Bearer présent + préfixe                | regex           | `readBearerHeader()` (`runtime/bearer.ts#readBearerHeader`)                                |
-| 2   | Longueur, charset, **CRC**              | CPU local       | `parseApiKey` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`)                  |
-| 3   | Lookup par `secretHash`                 | 1 lecture store | `findByHash` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`)                   |
-| 4   | `kind:"pat"`, non révoquée, non expirée | en mémoire      | `ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`                                  |
-| 5   | Porteur banni ? (`invalidBefore`)       | 1 lecture store | `getInvalidBefore` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`)             |
-| 6   | Compte actif et non verrouillé          | 1 lecture user  | `#resolveUserOrReject` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.#resolveUserOrReject`) |
-| 7   | `lastUsedAt` (throttlé)                 | 0 ou 1 écriture | `markUsed` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.onSuccess`)                        |
+| #   | Contrôle                                                              | Coût            | Ancrage                                                                        |
+| --- | --------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------ |
+| 1   | Bearer présent + préfixe                                              | regex           | `readBearerHeader()` (`runtime/bearer.ts#readBearerHeader`)                    |
+| 2   | Longueur, charset, **CRC**                                            | CPU local       | `parseApiKey` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`)      |
+| 3   | Lookup par `secretHash`                                               | 1 lecture store | `findByHash` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`)       |
+| 4   | `kind:"pat"`, non révoquée, non expirée, **pas liée à une porte MCP** | en mémoire      | `ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`                      |
+| 5   | Porteur banni ? (`invalidBefore`)                                     | 1 lecture store | `getInvalidBefore` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.authenticate`) |
+| 6   | Compte actif et non verrouillé                                        | 1 lecture user  | `loadUserByIdentifier` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.#verify`)  |
+| 7   | `lastUsedAt` (throttlé)                                               | 0 ou 1 écriture | `markUsed` (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.onSuccess`)            |
 
 Deux points méritent d'être soulignés parce qu'ils décident du niveau de sécurité réel :
 
@@ -462,6 +462,13 @@ Ce que tu **n'auras pas** : un journal par requête. Le dernier usage est **écr
 écriture, et cette écriture est throttlée (`lastUsedThrottleS`) : entre deux écritures, les appels
 ne laissent aucune trace dans le store. Pour de la traçabilité par appel, c'est le journal d'audit
 applicatif qu'il faut alimenter, pas le store de jetons.
+
+### Ouvrir une porte MCP à un robot
+
+Une clé peut être **liée à une porte MCP** (`audience`) : elle n'ouvre alors que cette porte, et
+aucune zone de l'application. Elle s'obtient par `npx nodefony security:mcp:key`, ou par l'API en
+ajoutant `"audience": "<URI de la porte>"` au corps de la création. La console montre ce qu'elle
+ouvre. Quand la préférer à un jeton → [obtenir un jeton](./obtenir-un-jeton.md).
 
 ## ⚙️ Configuration
 

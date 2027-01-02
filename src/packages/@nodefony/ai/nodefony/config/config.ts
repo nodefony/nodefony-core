@@ -132,10 +132,39 @@ const mcpAuthorizationSchema = z
       .boolean()
       .default(false)
       .describe("Tolérer les requêtes sans jeton (outils publics seulement)"),
+
+    /**
+     * Accepter aussi une clé d'API de l'application, émise pour CETTE porte
+     * (`nodefony security:mcp:key`).
+     *
+     * `false` (défaut) : jetons seulement. Une clé vit des semaines là où un
+     * jeton vit des minutes — c'est ce qu'il faut à un agent qui tourne sans
+     * personne, et un risque de plus si elle fuit. L'ouvrir est une décision de
+     * la porte. La clé reste révocable à l'instant, et n'ouvre que la porte
+     * pour laquelle elle a été émise.
+     */
+    apiKeys: z
+      .boolean()
+      .default(false)
+      .describe("Accepter une clé d'API émise pour cette porte"),
   })
   .superRefine((value, ctx) => {
-    // Le rôle est éteint : rien à exiger.
-    if (value.authorizationServers.length === 0) return;
+    if (value.authorizationServers.length === 0) {
+      // Le rôle est éteint : rien à exiger — sauf si l'on croit avoir protégé
+      // la porte par des clés, qu'elle ne lirait jamais.
+      if (value.apiKeys) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["apiKeys"],
+          message:
+            "`authorization.apiKeys` exige `authorization.authorizationServers` : " +
+            "sans serveur d'autorisation la porte est anonyme, et aucune clé ne " +
+            "serait lue. Déclarer l'émetteur de l'application " +
+            "(`security.jwt.issuer`).",
+        });
+      }
+      return;
+    }
 
     // Un serveur d'autorisation sans audience produirait un document que la
     // RFC 9728 rejette, et une vérification qui ne peut rien comparer. Le dire

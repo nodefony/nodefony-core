@@ -1441,15 +1441,24 @@ export {
   missingScopes,
   BearerError,
   ACCESS_TOKEN_VERIFIER,
+  ACCESS_KEY_VERIFIER,
   ACCESS_ACCOUNT_RESOLVER,
   ROLES_WITHIN,
 } from "./oauth/protectedResource";
+// Ce que l'application déclare protéger, toutes sources réunies.
+export {
+  collectProtectedResources,
+  mergeProtectedResources,
+} from "./oauth/protectedResourceScan";
+export type { IServiceScan } from "./oauth/protectedResourceScan";
 export type {
   IProtectedResourceMetadata,
   IProtectedResourceInput,
   IProtectedResourcePolicy,
   IAccessPrincipal,
   IAccessTokenVerifier,
+  IAccessKeyVerifier,
+  IAccessKeyUsage,
   IAccessAccount,
   IAccessAccountResolver,
   IRolesWithin,

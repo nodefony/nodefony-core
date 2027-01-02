@@ -29,6 +29,8 @@ export interface ApiKey {
   expiresAt: number | null;
   lastUsedAt: number | null;
   revokedAt: number | null;
+  /** Portes MCP que la clé ouvre, et elles seules ; vide = clé ordinaire. */
+  audience: string[];
 }
 
 /** Résultat de création — la vue publique **+ le token en clair** (affiché 1×). */

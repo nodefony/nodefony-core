@@ -215,6 +215,68 @@ describe("ApiKeyAuthenticator — clé valide", () => {
   });
 });
 
+describe("ApiKeyAuthenticator — clé liée à une porte MCP (#1063)", () => {
+  const GATE = "http://localhost:5151/nodefony/mcp";
+  const OTHER = "http://localhost:5151/mcp/boutique";
+
+  it("🔴 elle ouvre SA porte, et trace son usage", async () => {
+    const key = await seedKey({ audience: [GATE], scopes: ["admin:read"] });
+    const principal = await auth.verifyForResource(key, [GATE], {
+      ip: "1.2.3.4",
+      userAgent: "robot/1",
+    });
+    assert.equal(principal?.subject, "alice");
+    assert.equal(marks, 1);
+    const [record] = await store.findBySubject("alice");
+    assert.equal(record?.lastUsedIp, "1.2.3.4");
+  });
+
+  it("🔴 elle n'ouvre aucune autre porte", async () => {
+    const key = await seedKey({ audience: [GATE] });
+    assert.equal(await auth.verifyForResource(key, [OTHER]), null);
+    assert.equal(marks, 0);
+  });
+
+  it("🔴 plusieurs adresses pour la même porte : UNE lecture du registre", async () => {
+    const key = await seedKey({ audience: [GATE] });
+    // La porte peut écrire son adresse avec une barre finale.
+    const principal = await auth.verifyForResource(key, [OTHER, `${GATE}/`]);
+    assert.equal(principal?.subject, "alice");
+    assert.equal(hashLookups, 1);
+    const forged = generateApiKey(PREFIX).token;
+    assert.equal(await auth.verifyForResource(forged, [OTHER, GATE]), null);
+    assert.equal(hashLookups, 2);
+  });
+
+  it("🔴 elle n'ouvre aucune zone ordinaire", async () => {
+    const key = await seedKey({ audience: [GATE] });
+    await assert.rejects(
+      () => auth.authenticate(new UserToken("apikey", key)),
+      AuthenticationError,
+    );
+  });
+
+  it("🔴 une clé ordinaire n'ouvre aucune porte MCP", async () => {
+    assert.equal(await auth.verifyForResource(await seedKey(), [GATE]), null);
+  });
+
+  it("🔴 révoquée, expirée, forgée, compte verrouillé : refusée", async () => {
+    const now = Date.now();
+    for (const over of [
+      { revokedAt: now - 1 },
+      { expiresAt: now - 1 },
+      { subjectId: "banned" },
+      { subjectId: "inactive" },
+      { subjectId: "ghost" },
+    ]) {
+      const key = await seedKey({ audience: [GATE], ...over });
+      assert.equal(await auth.verifyForResource(key, [GATE]), null);
+    }
+    const forged = generateApiKey(PREFIX).token;
+    assert.equal(await auth.verifyForResource(forged, [GATE]), null);
+  });
+});
+
 describe("ApiKeyAuthenticator — attaques de FORME (0 accès store)", () => {
   const reject = async (raw: string): Promise<void> => {
     await assert.rejects(

@@ -136,6 +136,8 @@ const SECURE_GATE = defineMcpGate({
     additionalResources: [
       "https://localhost:5152/nodefony/test/mcp-gate/secure",
     ],
+    // Une clé d'API liée à cette porte y entre ; celle d'une autre, jamais.
+    apiKeys: true,
   },
   tools: [
     {

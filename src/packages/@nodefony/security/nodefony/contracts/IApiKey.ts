@@ -37,6 +37,12 @@ export interface IApiKeyView {
   lastUsedUserAgent: string | null;
   /** Révocation (epoch ms) ou `null` (active). */
   revokedAt: number | null;
+  /**
+   * Ressources protégées que la clé ouvre (URI, RFC 8707) — et elles seules.
+   * Vide : une clé ordinaire, acceptée par les zones `apikey` et par aucune
+   * porte MCP.
+   */
+  audience: string[];
 }
 
 /**
@@ -81,4 +87,9 @@ export interface ICreateApiKeyOptions {
    * tant que le multi-tenant n'existe pas. Absent ou `null` : clé sans périmètre.
    */
   tenantId?: string | null;
+  /**
+   * URI de la ressource protégée — une porte MCP — que la clé ouvrira, et elle
+   * seule. Omis : une clé ordinaire, pour les zones `apikey`.
+   */
+  audience?: string;
 }

@@ -72,6 +72,11 @@ export function ApiKeysHelp({
           La clé authentifie avec les droits <em>frais</em> de son porteur (la
           base fait foi à chaque requête, pas un instantané figé).
         </Text>
+        <Text size="xs" c="dimmed" mt="sm">
+          Pour un agent qui tourne sans personne, une clé peut ouvrir une porte
+          MCP, et elle seule : <Code>npx nodefony security:mcp:key</Code>. La
+          colonne « Ouvre » dit laquelle.
+        </Text>
       </HelpCard>
 
       <HelpCard icon={<IconListCheck size={18} />} title="Scopes (capacités)">

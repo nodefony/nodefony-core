@@ -344,10 +344,10 @@ Au cœur parce que **deux couches qui ne se voient pas** partagent chaque règle
 `@nodefony/security` (qui LIT) et `@nodefony/framework` (qui SERT), lequel
 n'importe JAMAIS security. Hors de `mcp/` : le MCP n'en est qu'un consommateur.
 
-| Fichier                  | Rôle                   | Symboles                                                                                                                                                                     |
-| ------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `protectedResource.ts`   | serveur de RESSOURCE   | `canonicalResourceUri`, `protectedResourceMetadataPath/Url`, `buildProtectedResourceMetadata`, `buildBearerChallenge`, `authorizeProtectedResource`, `ACCESS_TOKEN_VERIFIER` |
-| `authorizationServer.ts` | serveur d'AUTORISATION | `canonicalIssuer`, `authorizationServerMetadataPath`, `issuerMetadataUrls`, `validateIssuerMetadata`, `buildAuthorizationServerMetadata`, `extractScopes`, `JWKS_PATH`       |
+| Fichier                  | Rôle                   | Symboles                                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `protectedResource.ts`   | serveur de RESSOURCE   | `canonicalResourceUri`, `protectedResourceMetadataPath/Url`, `buildProtectedResourceMetadata`, `buildBearerChallenge`, `authorizeProtectedResource`, `ACCESS_TOKEN_VERIFIER`, `ACCESS_KEY_VERIFIER` (clés d'API, portes qui les acceptent) ; balayage des portes déclarées : `protectedResourceScan.ts#collectProtectedResources` |
+| `authorizationServer.ts` | serveur d'AUTORISATION | `canonicalIssuer`, `authorizationServerMetadataPath`, `issuerMetadataUrls`, `validateIssuerMetadata`, `buildAuthorizationServerMetadata`, `extractScopes`, `JWKS_PATH`                                                                                                                                                            |
 
 - 🔴 **La PUBLICATION fait autorité, la LECTURE en dérive** :
   `issuerMetadataUrls()[0]` est composée par `authorizationServerMetadataPath()`,

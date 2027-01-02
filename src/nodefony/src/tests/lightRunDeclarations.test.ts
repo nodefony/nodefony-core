@@ -173,6 +173,9 @@ describe("déclarations de run des modules du dépôt (ADR-0032, D4)", () => {
       "contrôle les gabarits que chaque module pose à `onReady`",
     "notification:send":
       "envoie par les canaux que d'autres modules inscrivent",
+    "security:mcp:token":
+      "propose les portes que d'autres modules déclarent, et lit celle de devkit",
+    "security:mcp:key": "émet pour une porte que déclare un autre module",
     "ai:stdio": "sert les outils MCP de TOUS les modules chargés",
   };
 

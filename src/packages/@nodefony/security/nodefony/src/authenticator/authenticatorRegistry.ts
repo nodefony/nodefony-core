@@ -10,6 +10,7 @@ import { ApiKeyAuthenticator } from "./ApiKeyAuthenticator";
 import { ExternalJwtAuthenticator } from "./ExternalJwtAuthenticator";
 import { externalSubjectOptions } from "./ExternalSubjectResolver";
 import { resolveJwtRuntime } from "../token/jwtRuntime";
+import { ScopeGrantPolicy } from "../token/scopeGrants";
 import type { CredentialTransportPolicy } from "../transport/CredentialTransportPolicy";
 import type { LoginThrottler } from "../throttle/LoginThrottler";
 
@@ -148,5 +149,6 @@ registerAuthenticatorFactory("apikey", ({ container, config }) => {
   return new ApiKeyAuthenticator(container, {
     prefix: config.apiKeys.prefix,
     lastUsedThrottleS: config.apiKeys.lastUsedThrottleS,
+    scopeGrants: new ScopeGrantPolicy(config.grantableScopes),
   });
 });

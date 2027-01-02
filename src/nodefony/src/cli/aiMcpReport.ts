@@ -347,6 +347,8 @@ export function renderMcpPlan(
       `  3. ou exporte-le à la main :             export ${MCP_TOKEN_ENV}=<access_token>`,
       "  4. un jeton d'accès EXPIRE — pose une durée qui tienne la journée :",
       "       nodefony security:mcp:token --write --ttl 10080   (7 jours)",
+      "  5. pour un robot qui tourne sans personne, une clé d'API révocable seule :",
+      "       nodefony security:mcp:key --write       (la porte doit écrire apiKeys: true)",
       "",
       "Sans jeton, la porte sert quand même ses outils publics — l'authentification",
       "ajoute les outils réservés, elle n'est pas un péage.",

@@ -5,7 +5,7 @@ lang: fr
 module: "@nodefony/security"
 topic: obtenir-un-jeton
 coverageModule: security
-coverageFiles: "security-mcp-token,tokenService,secretFile"
+coverageFiles: "security-mcp-token,security-mcp-key,mcpCredentialCommand,tokenService,secretFile"
 section: "Sécurité"
 audience: [developer, devops]
 tags:
@@ -23,7 +23,7 @@ tags:
   ]
 version: "doc"
 status: stable
-updated: 2026-09-06
+updated: 2027-01-02
 source: "src/packages/@nodefony/security/docs/obtenir-un-jeton.md"
 ---
 
@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 **Aucun serveur n'est en marche.** La commande démarre le noyau jusqu'à `onReady` — services prêts,
-aucune écoute réseau (`security-mcp-token.ts#options`). C'est ce qui la rend utilisable quand l'application
+aucune écoute réseau (`mcpCredentialCommand.ts#MCP_CREDENTIAL_OPTIONS`). C'est ce qui la rend utilisable quand l'application
 ne tourne pas, en intégration continue, ou dans un conteneur d'amorçage.
 
 **Le jeton vise une porte, et une seule.** L'audience est celle de la porte visée — la porte MCP par
@@ -104,6 +104,20 @@ npx nodefony security:mcp:token --json
 Sans `--write` et dans un terminal, la commande **propose** de poser la valeur : un jeton de quatre
 cents caractères ne se recopie pas à la main.
 
+### En terminal elle propose, en script elle ne demande rien
+
+Une question se pose quand **une valeur manque ET qu'un terminal peut répondre** — jamais autrement
+(`mcpCredentialCommand.ts#McpCredentialCommand`). La liste proposée est ce que l'application connaît :
+ses comptes, ses portes, et les droits que le compte choisi peut obtenir.
+
+| Situation                                      | Ce que fait la commande                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| tout est écrit en options                      | aucune question, même dans un terminal                                                |
+| il manque une valeur, un terminal est là       | elle la demande, puis affiche la **commande complète** à coller dans un script        |
+| pas de terminal (script, CI, tube) ou `--json` | jamais de question : un défaut sûr s'il existe, sinon un refus qui **nomme l'option** |
+
+Tout se choisit avant d'émettre : une question annulée ne laisse aucun jeton signé derrière elle.
+
 ### Déclarer l'audience de la porte — le préalable
 
 Un émetteur ne signe pas pour n'importe quelle ressource : les audiences sont une **liste blanche**
@@ -155,7 +169,7 @@ outil que personne n'utilise ici. La table des cibles vit au cœur
 `NF_MCP_TOKEN` sert **la porte de l'outillage**, et elle seule. Un jeton émis pour une autre porte
 (`--resource`) porte une autre audience : posé dans cette variable, il serait refusé par la porte de
 l'outillage, dont les outils réservés disparaîtraient sans un mot. La commande refuse donc `--write`
-dans ce cas, et n'affiche pas de ligne d'`export` (`security-mcp-token.ts#targetsOtherGate`) : ce
+dans ce cas, et n'affiche pas de ligne d'`export` (`mcpCredentialCommand.ts#targetsOtherGate`) : ce
 jeton va dans l'en-tête de l'agent qui parle à cette porte, par exemple
 `claude mcp add --transport http <nom> <porte> --header "Authorization: Bearer <le jeton>"`.
 
@@ -183,6 +197,61 @@ codex mcp add nodefony --url http://localhost:5151/nodefony/mcp \
 
 Pour câbler `.mcp.json` d'un seul geste : `npx nodefony ai:mcp --auth`. La déclaration de la porte
 appartient à [devkit](../../devkit/docs/index.md) ; cette page ne fait qu'émettre le porteur.
+
+## 🗝️ Jeton ou clé d'API — laquelle prendre
+
+La règle tient en une question : **quelqu'un est-il là pour relancer la commande demain ?**
+
+|                         | **Jeton** — `security:mcp:token`                  | **Clé d'API** — `security:mcp:key`                             |
+| ----------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| Pour qui                | un agent sur ton poste, devant toi                | un robot qui tourne sans personne : tâche de nuit, CI, serveur |
+| Durée                   | 8 h une fois posé chez un agent, 30 jours au plus | des mois (90 jours par défaut), ou ce que dit `--days`         |
+| Révoquer                | tout le compte à la fois                          | **cette clé seule**, à l'appel suivant                         |
+| Se voit dans la console | non                                               | oui : nom, porte ouverte, dernier usage                        |
+| Porte qui l'accepte     | toute porte protégée                              | seulement celle qui écrit `apiKeys: true`                      |
+
+⚠️ **Changer le mot de passe du compte coupe aussi ses clés** (`accountBinding.ts#isBoundToAccount`) :
+le robot reçoit un `401` et il faut lui émettre une nouvelle clé. Donne-lui donc un **compte à lui**,
+pas celui d'une personne.
+
+Dans le doute, prends le **jeton** : s'il fuite, il meurt dans la journée. La spécification MCP
+recommande d'ailleurs des jetons courts ; la clé est un écart assumé, que la porte doit écrire
+([ADR-0017](../../../../../docs/adr/0017-ai-mecanique-mcp-hors-du-coeur.md)).
+
+```typescript
+// la porte — sans `apiKeys: true`, toute clé y est refusée
+defineMcpGate({
+  tools: "modules",
+  authorization: {
+    authorizationServers: ["https://monsite.fr"],
+    resource: "https://monsite.fr/mcp",
+    apiKeys: true,
+  },
+});
+```
+
+```bash
+# En terminal : elle propose le compte, la porte, les droits, le nom et la durée
+npx nodefony security:mcp:key
+
+# En script : tout est dit, rien n'est demandé
+npx nodefony security:mcp:key admin --name "robot de nuit" --scope admin:read \
+  --resource https://monsite.fr/mcp --days 30 --json
+```
+
+La clé s'affiche **une seule fois**. Pour la porte de l'outillage, elle va dans la même variable que
+le jeton, `NF_MCP_TOKEN`, et `--write` la pose chez les agents de la même façon.
+
+**Ce qu'une clé de porte n'ouvre pas** (`ApiKeyAuthenticator.ts#ApiKeyAuthenticator.verifyForResource`) :
+
+- **aucune autre porte** : elle est liée à l'URI pour laquelle elle a été émise ;
+- **aucune zone ordinaire** de l'application — et, à l'inverse, une clé ordinaire n'ouvre aucune porte MCP ;
+- **rien que son compte ne puisse encore** : ses droits sont rejugés à chaque appel sur les rôles
+  actuels. Un compte rétrogradé perd aussitôt ce que sa clé lui donnait.
+
+Révoquée, expirée, forgée ou portée par un compte désactivé, elle reçoit le même `401` qu'un jeton
+refusé. Une porte qui tolère l'anonyme sert alors l'appel sans ses outils réservés. Ni la clé ni son
+préfixe n'entrent au journal.
 
 ## 🔐 Ce que la porte vérifie — un jeton de cette application face à une ressource
 
@@ -309,6 +378,10 @@ est décrit dans [tokens](tokens.md), pas ici.
 - **unit** : `securityCommands.test.ts` couvre les deux règles pures de la commande — un jeton
   **mort-né** doit s'annoncer avant d'être copié, et `--ttl` doit s'écrire en minutes, refuser une
   valeur aberrante et se borner à 30 jours (`ttlSeconds` est exportée pour cela).
+- **unit** : `mcpKeyCommand.test.ts` éprouve quand les deux commandes questionnent et quand elles se
+  taisent ; `apiKeyAuthenticator.test.ts` la liaison d'une clé à sa porte, dans les deux sens ;
+- **serveur réel** : `gate-api-key.test.ts` (`@nodefony/ai`) appelle un outil avec une clé, puis voit
+  refuser la clé d'une autre porte, une clé ordinaire, forgée et révoquée ;
 - **manque assumé** : l'écriture chez les agents (`--write`) n'a pas de banc de bout en bout — sa
   garantie la plus forte, « jamais dans un fichier suivi par git », repose sur `git check-ignore` et
   `git ls-files`, constatés à l'exécution et non simulés.

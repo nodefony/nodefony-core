@@ -65,7 +65,10 @@ function commandeAvecKernel<T>(
     path: process.cwd(),
     environment: "development",
     modules,
-    container: { get: (k: string) => container[k] },
+    container: {
+      get: (k: string) => container[k],
+      keys: () => Object.keys(container),
+    },
   };
   return cmd;
 }
