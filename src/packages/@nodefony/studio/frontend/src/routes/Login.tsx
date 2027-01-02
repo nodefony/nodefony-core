@@ -411,6 +411,13 @@ export const Login = observer(() => {
     else if (phase === "password") pwRef.current?.focus();
   }, [phase, working]);
 
+  // Passkeys proposées dans le champ identifiant. `auth.status` : le champ
+  // n'existe pas tant que la session est en cours de vérification.
+  useEffect(() => {
+    if (!passkeyOffered || phase !== "identifier") return;
+    return auth.offerPasskeysOn(idRef.current);
+  }, [auth, auth.status, passkeyOffered, phase]);
+
   const clearError = (): void => {
     if (localError) setLocalError(null);
     if (flow.error !== null && flow.error !== dismissed) {

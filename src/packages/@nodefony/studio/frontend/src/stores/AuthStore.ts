@@ -6,8 +6,13 @@ import type {
   NodefonyLoginState,
   NodefonyLoginUser,
   NodefonyPasskeyAgent,
+  NodefonyPasskeyAutofillRequest,
 } from "nodefony/client";
-import { startAuthentication } from "@simplewebauthn/browser";
+import {
+  WebAuthnAbortService,
+  browserSupportsWebAuthnAutofill,
+  startAuthentication,
+} from "@simplewebauthn/browser";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import type { AuthService, AuthUser } from "../services/AuthService";
 import { DASHBOARDS, type DashboardDef } from "../auth/dashboards";
@@ -99,17 +104,34 @@ function isRequestOptions(
  * remonte telle quelle : le déroulé la classe `cancelled`.
  */
 const studioPasskeyAgent: NodefonyPasskeyAgent = {
-  async sign(options: unknown): Promise<unknown> {
+  supportsAutofill: browserSupportsWebAuthnAutofill,
+  async sign(
+    options: unknown,
+    request?: NodefonyPasskeyAutofillRequest,
+  ): Promise<unknown> {
     if (!isRequestOptions(options)) {
       throw new TypeError("défi WebAuthn illisible");
     }
+    // La bibliothèque tient sa propre annulation : on lui relaie la nôtre.
+    const cancel = (): void => WebAuthnAbortService.cancelCeremony();
+    request?.signal.addEventListener("abort", cancel, { once: true });
     try {
-      return await startAuthentication({ optionsJSON: options });
+      return await startAuthentication({
+        optionsJSON: options,
+        useBrowserAutofill: request !== undefined,
+        overrideGetOptions: (getOptions) => {
+          // Annulée avant que la bibliothèque n'ait posé son signal.
+          request?.signal.throwIfAborted();
+          return getOptions;
+        },
+      });
     } catch (e) {
       if (e instanceof Error && e.name === "SecurityError") {
         throw new Error(PASSKEY_ADDRESS_MESSAGE, { cause: e });
       }
       throw e;
+    } finally {
+      request?.signal.removeEventListener("abort", cancel);
     }
   },
 };
@@ -317,6 +339,18 @@ export class AuthStore {
     const state = await this.flow.loginWithPasskey();
     this.rememberLogin(state, "passkey");
     return state;
+  }
+
+  /**
+   * Propose les passkeys dans le champ identifiant ; la session ouverte ainsi
+   * est retenue comme une connexion par passkey.
+   *
+   * @returns la fonction qui détache le champ
+   */
+  offerPasskeysOn(input: HTMLInputElement | null): () => void {
+    return this.flow.offerPasskeysOn(input, (state) =>
+      this.rememberLogin(state, "passkey"),
+    );
   }
 
   /** Charge les fournisseurs configurés (une requête, rejouée après échec). */

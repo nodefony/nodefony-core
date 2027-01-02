@@ -238,6 +238,10 @@ Référence vivante dans le dépôt : la connexion passe par le déroulé partag
 `NodefonyLogin.loginWithPasskey()` (`NodefonyLogin.ts#NodefonyLogin.loginWithPasskey`, `nodefony/client`), que Studio
 emploie tel quel ; l'enrôlement est `AuthService.registerPasskey()` (`AuthService.ts#AuthService.registerPasskey`).
 
+Les deux écrans proposent aussi la passkey **dans le champ identifiant** (médiation conditionnelle,
+W3C WebAuthn L3) : `NodefonyLogin.offerPasskeysOn(champ)` (`NodefonyLogin.ts#NodefonyLogin.offerPasskeysOn`).
+Le défi n'est demandé qu'au premier geste dans le champ : un visiteur de passage ne crée aucune session.
+
 ### 4. Ce qu'on observe
 
 ```bash

@@ -166,6 +166,7 @@ export const ACTION_VERBS = [
   "molette",
   "attendre",
   "connecter",
+  "aller",
 ];
 
 /**

@@ -16,6 +16,7 @@
  * `@env` NF_BROWSER_ENGINE navigateur imposé (chromium, chrome, msedge, firefox, webkit) ; sans lui, le premier qui répond
  * `@env` NF_BROWSER_COLOR_SCHEME schéma de couleurs émulé (light, dark, no-preference) ; sans lui, aucune émulation : celui du navigateur, et chaque `<iframe>` suit le `color-scheme` de son élément
  * `@env` NF_BROWSER_REDUCED_MOTION préférence de mouvement émulée (reduce, no-preference) — `reduce` mesure une page à fondus au repos
+ * `@env` NF_BROWSER_PASSKEYS `1` — authentificateur de passkeys virtuel branché sur la page (Chromium seulement)
  * `@env` NF_BROWSER_STORAGE entrées de stockage local posées AVANT chargement (`clé=valeur`, séparées par des virgules)
  */
 import {
@@ -388,7 +389,42 @@ export async function open({
       }
     }, STORAGE);
   }
-  return { browser, ctx, page: await ctx.newPage(), reuse };
+  const page = await ctx.newPage();
+  if (process.env.NF_BROWSER_PASSKEYS === "1")
+    await addVirtualPasskeys(ctx, page);
+  return { browser, ctx, page, reuse };
+}
+
+/**
+ * Branche un authentificateur VIRTUEL sur la page : l'application enregistre et
+ * emploie de vraies passkeys, sans empreinte ni fenêtre du système. Elles
+ * vivent le temps de la page, et ne se voient que par elle.
+ *
+ * @param ctx - le contexte du navigateur.
+ * @param page - la page qui recevra l'authentificateur.
+ */
+async function addVirtualPasskeys(ctx, page) {
+  let cdp;
+  try {
+    cdp = await ctx.newCDPSession(page);
+  } catch {
+    // Le protocole de pilotage de Chromium est le seul à l'offrir.
+    console.error(
+      `NF_BROWSER_PASSKEYS exige un navigateur Chromium (chromium, chrome, msedge) — ici : ${browserUsed}.`,
+    );
+    process.exit(64); // EX_USAGE
+  }
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
 }
 
 /**

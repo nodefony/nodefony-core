@@ -184,6 +184,10 @@ constaté que le navigateur sait faire WebAuthn. Un écran de connexion à vous 
 `GET /nodefony/security/api/webauthn/status` (`WEBAUTHN_STATUS_PATH`, `{ enabled }`), pour ne
 pas proposer un bouton dont la cérémonie répondrait `503`.
 
+Quand le navigateur le permet, les passkeys se proposent aussi **dans le champ identifiant**, parmi
+les comptes qu'il suggère : en choisir une connecte. Rien n'est demandé au serveur avant que
+l'utilisateur ait touché au champ.
+
 ## 🎨 Habillages — neuf apparences, un seul balisage
 
 Le framework livre neuf habillages. Chacun est une feuille qui redéfinit les variables

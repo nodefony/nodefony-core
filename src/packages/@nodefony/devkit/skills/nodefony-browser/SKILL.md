@@ -217,8 +217,13 @@ cible cherchée d'abord comme **texte visible** puis comme sélecteur CSS. Verbe
 `deposer:input[type=file]=chemin` (joint un fichier, comme la boîte du système ; le champ peut être
 caché derrière un bouton) · `touche:Enter` · `voir` · `defiler:600` · `molette:600` · `attendre` (15 s au plus par action ; `NF_BROWSER_WAIT_MS=60000` pour un écran qui attend un modèle de langage) · `connecter:` (se connecte dans un
 AUTRE onglet, sans recharger la page mesurée — qui s'ouvre alors anonyme : une page déjà
-ouverte voit-elle la session apparaître ?).
+ouverte voit-elle la session apparaître ?) · `aller:/chemin` (ouvre une autre page de
+l'application, dans le même onglet).
 
+- **Passkeys** : `NF_BROWSER_PASSKEYS=1` branche un authentificateur virtuel sur la page (Chromium
+  seulement). Ton application enregistre et emploie alors une vraie passkey, sans empreinte ni
+  fenêtre du système ; elle disparaît avec la page, mais reste inscrite côté serveur — retire-la.
+  Viser `localhost` (`NF_BROWSER_BASE=https://localhost:5152`) : une passkey refuse une adresse IP.
 - 🔴 **`voir` plutôt qu'un clic pour amener dans la vue** : sur un formulaire, le texte d'une
   question est un `label` — cliquer dessus coche la case qu'il décrit, et tu observes alors un écran
   que l'observation a modifié.

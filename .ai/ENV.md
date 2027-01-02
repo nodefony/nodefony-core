@@ -15,7 +15,7 @@
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
 | Décor de banc | 76 |
-| Runtime produit | 104 |
+| Runtime produit | 105 |
 
 ## Décor de banc
 
@@ -245,7 +245,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (104)
+## Runtime produit (105)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -266,44 +266,45 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3322` |
 | `NF_BROWSER_ACTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:58` |
 | `NF_BROWSER_ACTION_PARAMS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:44` |
-| `NF_BROWSER_ACTIONS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:116` |
+| `NF_BROWSER_ACTIONS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:118` |
 | `NF_BROWSER_API` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:60` |
-| `NF_BROWSER_AWAY` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:142` |
-| `NF_BROWSER_AXE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:174` |
+| `NF_BROWSER_AWAY` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:144` |
+| `NF_BROWSER_AXE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:176` |
 | `NF_BROWSER_BASE` | `src/nodefony/src/tests/openPage.test.ts:38` |
 | `NF_BROWSER_CATEGORIES` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/audit.mjs:189` |
 | `NF_BROWSER_CHANNEL` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:57` |
-| `NF_BROWSER_COLOR_SCHEME` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:197` |
+| `NF_BROWSER_COLOR_SCHEME` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:198` |
 | `NF_BROWSER_CUT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/watch.mjs:38` |
 | `NF_BROWSER_ENGINE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/audit.mjs:124` |
-| `NF_BROWSER_EVAL` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:77` |
-| `NF_BROWSER_EXPECT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:76` |
+| `NF_BROWSER_EVAL` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:78` |
+| `NF_BROWSER_EXPECT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:77` |
 | `NF_BROWSER_FAMILIES` | `src/nodefony/src/tests/openPage.test.ts:47` |
 | `NF_BROWSER_FORMFACTOR` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/audit.mjs:55` |
-| `NF_BROWSER_FRAME` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:785` |
-| `NF_BROWSER_FULLPAGE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:1190` |
-| `NF_BROWSER_LOGIN` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:139` |
+| `NF_BROWSER_FRAME` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:787` |
+| `NF_BROWSER_FULLPAGE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:1192` |
+| `NF_BROWSER_LOGIN` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:140` |
 | `NF_BROWSER_MAXFRAMES` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/watch.mjs:36` |
-| `NF_BROWSER_OUT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:98` |
+| `NF_BROWSER_OUT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:99` |
 | `NF_BROWSER_PAGE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/audit.mjs:53` |
-| `NF_BROWSER_PASSWORD` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:129` |
+| `NF_BROWSER_PASSKEYS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:393` |
+| `NF_BROWSER_PASSWORD` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:130` |
 | `NF_BROWSER_PINGS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:62` |
-| `NF_BROWSER_PRIMARY` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:996` |
-| `NF_BROWSER_PROBES` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:154` |
-| `NF_BROWSER_REDUCED_MOTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:209` |
-| `NF_BROWSER_REST_MS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:133` |
+| `NF_BROWSER_PRIMARY` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:998` |
+| `NF_BROWSER_PROBES` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:156` |
+| `NF_BROWSER_REDUCED_MOTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:210` |
+| `NF_BROWSER_REST_MS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:135` |
 | `NF_BROWSER_SEUIL_AUDIT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/audit.mjs:54` |
-| `NF_BROWSER_SEUIL_LENT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:860` |
-| `NF_BROWSER_SEUIL_LOURD` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:859` |
+| `NF_BROWSER_SEUIL_LENT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:862` |
+| `NF_BROWSER_SEUIL_LOURD` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:861` |
 | `NF_BROWSER_SOCKET` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:32` |
 | `NF_BROWSER_SOCKET_WAIT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:61` |
-| `NF_BROWSER_STORAGE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:219` |
+| `NF_BROWSER_STORAGE` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:220` |
 | `NF_BROWSER_UNTIL` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/watch.mjs:35` |
-| `NF_BROWSER_USER` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:128` |
-| `NF_BROWSER_VIEWPORT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:106` |
+| `NF_BROWSER_USER` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:129` |
+| `NF_BROWSER_VIEWPORT` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:107` |
 | `NF_BROWSER_WAIT_MS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/actions.mjs:50` |
-| `NF_BROWSER_WHOAMI` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:156` |
-| `NF_BROWSER_WIDTHS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:1195` |
+| `NF_BROWSER_WHOAMI` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/lib/browser.mjs:157` |
+| `NF_BROWSER_WIDTHS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:1197` |
 | `NF_CHROME_REQUIRED` | `src/packages/@nodefony/media/vitest.config.ts:34` |
 | `NF_CLUSTER` | `src/nodefony/src/service/cluster/clusterMaster.ts:56` |
 | `NF_CLUSTER_PROBE` | `src/nodefony/src/service/cluster/clusterMaster.ts:66` |
@@ -356,5 +357,5 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_USER_PASSWORD` | `src/packages/@nodefony/http/nodefony/tests/websockets/presence-e2e.test.ts:50` |
 | `NF_WORKER_SLOT` | `src/nodefony/src/service/cluster/ClusterManager.ts:84` |
 | `NF_WORKERS` | `src/nodefony/src/service/cluster/topology.ts:89` |
-| `NF_X` | `src/nodefony/src/tests/reservedEnv.test.ts:174` |
+| `NF_X` | `src/nodefony/src/tests/reservedEnv.test.ts:176` |
 

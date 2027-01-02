@@ -14292,8 +14292,8 @@
       ],
       "description": "Établit QUI est l'utilisateur d'une application Nodefony par ce que le framework sert déjà — page /login et son habillage, client NodefonyLogin, route me, second facteur, connexion récente, retour sûr après connexion, fournisseurs (Keycloak, GitHub), jeton d'un programme — au lieu de le réécrire. À charger AVANT d'écrire un formulaire de connexion, une redirection après login, une lecture de session ou un appel d'API depuis un script. Ce qu'un utilisateur connecté a le DROIT de faire → nodefony-protect-route. Déclencheurs : \"ajoute une page de connexion\", \"formulaire de login\", \"se connecter\", \"second facteur\", \"TOTP\", \"MFA\", \"exiger une connexion récente\", \"ramener l'utilisateur après la connexion\", \"?from=\", \"qui est connecté\", \"déconnexion\", \"Keycloak\", \"se connecter avec GitHub\", \"mon script doit appeler l'API sans formulaire\", \"jeton d'accès\", \"202 au login\".",
       "cost": {
-        "bodyLines": 223,
-        "approxTokens": 3470
+        "bodyLines": 224,
+        "approxTokens": 3500
       },
       "requires": [],
       "resources": {
@@ -14364,7 +14364,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "223",
+            "detail": "224",
             "advisory": true
           }
         ]
@@ -14397,8 +14397,8 @@
       ],
       "description": "Ouvre un écran de ton application Nodefony dans un navigateur piloté pour le VOIR et surtout le MESURER — contrastes et tailles réellement calculés par le moteur de rendu, audit d'accessibilité par axe-core, erreurs de console, requêtes HTTP, frames WebSocket, sur ta machine ou dans un conteneur jetable. Porte les sondes prêtes à l'emploi, le thème clair ou sombre — un défaut d'affichage n'existe souvent que dans l'un des deux —, et les pièges qui font conclure FAUX : mesurer avant que l'écran soit peuplé, ou observer un bundle qui n'est plus celui du code. Sait aussi piloter un socket temps réel de bout en bout. À charger AVANT de conclure quoi que ce soit sur un écran. Déclencheurs : \"regarde l'écran\", \"vérifie l'affichage\", \"est-ce que ça s'affiche ?\", \"lis la console\", \"y a-t-il des erreurs JS ?\", \"mesure le contraste\", \"capture d'écran\", \"vérifie l'accessibilité\", \"audit WCAG\", \"en mode sombre\", \"la page est-elle rapide ?\", \"quelles requêtes fait la page ?\", \"teste le socket\".",
       "cost": {
-        "bodyLines": 462,
-        "approxTokens": 7578
+        "bodyLines": 467,
+        "approxTokens": 7696
       },
       "requires": [
         "serveur UP",
@@ -14672,7 +14672,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "462",
+            "detail": "467",
             "advisory": true
           }
         ]

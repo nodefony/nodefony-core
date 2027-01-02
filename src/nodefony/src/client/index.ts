@@ -447,6 +447,7 @@ export type {
   NodefonyLoginProvider,
   NodefonyLoginUser,
   NodefonyPasskeyAgent,
+  NodefonyPasskeyAutofillRequest,
   LoginStep,
   LoginErrorKind,
 } from "./auth/NodefonyLogin";

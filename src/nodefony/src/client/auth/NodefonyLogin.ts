@@ -104,10 +104,29 @@ export interface NodefonyPasskeyAgent {
    * Fait signer le défi par l'authentificateur de l'utilisateur.
    *
    * @param options - options de requête WebAuthn en JSON, telles que les rend le serveur
+   * @param request - présent quand la passkey se propose dans le champ identifiant
    * @returns l'assertion en JSON, à renvoyer au serveur
    * @throws `NotAllowedError` (DOMException) quand l'utilisateur referme l'invite
    */
-  sign(options: unknown): Promise<unknown>;
+  sign(
+    options: unknown,
+    request?: NodefonyPasskeyAutofillRequest,
+  ): Promise<unknown>;
+  /**
+   * Le navigateur sait-il proposer les passkeys dans un champ ? Absent : non.
+   * Un agent qui le déclare doit honorer le second argument de `sign`.
+   */
+  supportsAutofill?(): Promise<boolean>;
+}
+
+/**
+ * Demande SANS fenêtre (WebAuthn, « médiation conditionnelle ») : elle attend
+ * que l'utilisateur choisisse une passkey dans la liste du champ.
+ */
+export interface NodefonyPasskeyAutofillRequest {
+  readonly autofill: true;
+  /** Abandonne l'attente : le navigateur n'accepte qu'une demande à la fois. */
+  readonly signal: AbortSignal;
 }
 
 /** Réglages de {@link NodefonyLogin} — tous facultatifs. */
@@ -224,17 +243,37 @@ function asProviders(value: unknown): readonly NodefonyLoginProvider[] {
  */
 function nativePasskeyAgent(): NodefonyPasskeyAgent | null {
   const scope = globalThis as {
-    PublicKeyCredential?: { parseRequestOptionsFromJSON?: unknown };
+    PublicKeyCredential?: {
+      parseRequestOptionsFromJSON?: unknown;
+      isConditionalMediationAvailable?: unknown;
+    };
     navigator?: { credentials?: { get?: unknown } };
   };
   const parse = scope.PublicKeyCredential?.parseRequestOptionsFromJSON;
   const credentials = scope.navigator?.credentials;
   const get = credentials?.get;
   if (typeof parse !== "function" || typeof get !== "function") return null;
+  const conditional =
+    scope.PublicKeyCredential?.isConditionalMediationAvailable;
   return {
-    async sign(options: unknown): Promise<unknown> {
+    async supportsAutofill(): Promise<boolean> {
+      if (typeof conditional !== "function") return false;
+      const available: unknown = await conditional.call(
+        scope.PublicKeyCredential,
+      );
+      return available === true;
+    },
+    async sign(
+      options: unknown,
+      request?: NodefonyPasskeyAutofillRequest,
+    ): Promise<unknown> {
       const publicKey: unknown = parse.call(scope.PublicKeyCredential, options);
-      const credential: unknown = await get.call(credentials, { publicKey });
+      const credential: unknown = await get.call(
+        credentials,
+        request === undefined
+          ? { publicKey }
+          : { publicKey, mediation: "conditional", signal: request.signal },
+      );
       const toJSON = field(credential, "toJSON");
       if (typeof toJSON !== "function") {
         throw new TypeError("assertion WebAuthn non sérialisable");
@@ -291,6 +330,9 @@ export class NodefonyLogin {
   #state: NodefonyLoginState;
   #listeners: ((s: NodefonyLoginState) => void)[] | null = null;
   #providersRequest: Promise<readonly NodefonyLoginProvider[]> | null = null;
+  // Proposition de passkey en attente dans le champ, et son défi en vol.
+  #autofill: AbortController | null = null;
+  #autofillRequest: Promise<IReply> | null = null;
 
   /**
    * @param options - réglages facultatifs (origine, compte prérempli, injections de test)
@@ -427,13 +469,121 @@ export class NodefonyLogin {
         {},
       );
       if (challenge.status !== 200) return this.#failure(challenge);
-      const assertion = await passkey.sign(challenge.body);
-      return this.#settle(
-        await this.#request("POST", WEBAUTHN_LOGIN_VERIFY_PATH, {
-          response: assertion,
-        }),
-      );
+      return this.#verifyPasskey(await passkey.sign(challenge.body));
     });
+  }
+
+  /**
+   * Propose les passkeys DANS le champ identifiant, à côté des comptes que le
+   * navigateur y suggère déjà. Le bouton passkey reste utile : navigateur
+   * ancien, compte enregistré sur un autre appareil.
+   *
+   * Rien ne part au serveur tant que l'utilisateur n'a pas touché au champ
+   * (clic, frappe, tabulation) : un défi ouvre une session, qu'un visiteur de
+   * passage n'utiliserait jamais. Le focus ne suffit pas à le dire — les écrans
+   * de connexion le posent eux-mêmes à l'ouverture. Sans la capacité, le champ
+   * n'est pas modifié.
+   *
+   * @param input - le champ identifiant
+   * @param onSignedIn - appelé quand une passkey choisie ici a ouvert la session
+   * @returns la fonction qui détache le champ et abandonne l'attente
+   *
+   * @example
+   * ```ts
+   * const release = login.offerPasskeysOn(document.querySelector("#username"));
+   * ```
+   */
+  offerPasskeysOn(
+    input: HTMLInputElement | null,
+    onSignedIn?: (state: NodefonyLoginState) => void,
+  ): () => void {
+    const supports = this.#passkey?.supportsAutofill?.bind(this.#passkey);
+    if (input === null || supports === undefined) return () => undefined;
+    const before = input.getAttribute("autocomplete");
+    let attached = true;
+    const arm = (): void => {
+      void this.startPasskeyAutofill().then((state) => {
+        if (state?.step === "authenticated") onSignedIn?.(state);
+      });
+    };
+    supports().then(
+      (supported) => {
+        if (supported && attached)
+          input.setAttribute("autocomplete", "username webauthn");
+      },
+      () => undefined,
+    );
+    input.addEventListener("pointerdown", arm);
+    // `keyup` couvre la frappe ET l'arrivée par tabulation. Une seule fois : un
+    // défi refusé ne doit pas être redemandé à chaque lettre.
+    input.addEventListener("keyup", arm, { once: true });
+    return () => {
+      attached = false;
+      input.removeEventListener("pointerdown", arm);
+      input.removeEventListener("keyup", arm);
+      if (before === null) input.removeAttribute("autocomplete");
+      else input.setAttribute("autocomplete", before);
+      this.#stopAutofill();
+    };
+  }
+
+  /**
+   * Demande un défi et attend qu'une passkey soit choisie dans le champ.
+   * {@link NodefonyLogin.offerPasskeysOn} l'appelle au bon moment ; à n'employer
+   * seule que pour un champ qu'elle ne sait pas écouter.
+   *
+   * Un échec AVANT le choix reste muet : l'utilisateur n'a rien demandé.
+   *
+   * @returns l'état après vérification, ou `null` si aucune passkey n'a été choisie
+   */
+  async startPasskeyAutofill(): Promise<NodefonyLoginState | null> {
+    const passkey = this.#passkey;
+    if (
+      passkey?.supportsAutofill === undefined ||
+      this.#autofill !== null ||
+      this.#state.pending ||
+      this.#state.step === "authenticated" ||
+      this.#throttled()
+    )
+      return null;
+    const attempt = new AbortController();
+    this.#autofill = attempt;
+    let assertion: unknown;
+    try {
+      if (!(await passkey.supportsAutofill()) || attempt.signal.aborted)
+        return null;
+      const request = this.#request("POST", WEBAUTHN_LOGIN_OPTIONS_PATH, {});
+      this.#autofillRequest = request;
+      const challenge = await request.finally(() => {
+        if (this.#autofillRequest === request) this.#autofillRequest = null;
+      });
+      // Relu après l'attente : une autre connexion a pu prendre la main.
+      if (challenge.status !== 200 || this.#autofill !== attempt) return null;
+      assertion = await passkey.sign(challenge.body, {
+        autofill: true,
+        signal: attempt.signal,
+      });
+      if (this.#autofill !== attempt) return null;
+    } catch {
+      return null;
+    } finally {
+      if (this.#autofill === attempt) this.#autofill = null;
+    }
+    return this.#run(() => this.#verifyPasskey(assertion));
+  }
+
+  #stopAutofill(): void {
+    const attempt = this.#autofill;
+    this.#autofill = null;
+    attempt?.abort();
+  }
+
+  async #verifyPasskey(assertion: unknown): Promise<NodefonyLoginState> {
+    return this.#settle(
+      await this.#request("POST", WEBAUTHN_LOGIN_VERIFY_PATH, {
+        response: assertion,
+      }),
+    );
   }
 
   /** Charge la liste des fournisseurs (une requête, rejouée seulement après échec). */
@@ -577,6 +727,7 @@ export class NodefonyLogin {
   }
 
   #authenticated(user: NodefonyLoginUser): NodefonyLoginState {
+    this.#stopAutofill();
     return this.#set({
       step: "authenticated",
       identifier: user.identifier,
@@ -638,8 +789,13 @@ export class NodefonyLogin {
     action: () => Promise<NodefonyLoginState>,
   ): Promise<NodefonyLoginState> {
     if (this.#state.pending || this.#throttled()) return this.#state;
+    this.#stopAutofill();
     this.#set({ pending: true, error: null });
     try {
+      // Le défi du champ encore en vol pose un cookie de session : arrivé après
+      // la réponse de connexion, il remplacerait la session qu'elle ouvre.
+      if (this.#autofillRequest !== null)
+        await this.#autofillRequest.catch(() => undefined);
       return await action();
     } catch (error) {
       return this.#failure(null, error);

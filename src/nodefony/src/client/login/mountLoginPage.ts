@@ -394,6 +394,9 @@ export function mountLoginPage(
   doc.addEventListener("keydown", onOtpKeydown);
   doc.addEventListener("paste", onOtpPaste);
   const unsubscribe = login.subscribe(render);
+  // Bouton absent du balisage = passkeys coupées : le champ ne les propose pas.
+  const releasePasskeys =
+    passkey === null ? null : login.offerPasskeysOn(username);
   render(login.getState());
   if (stranded) alert("—", messages.unsupported);
 
@@ -401,6 +404,7 @@ export function mountLoginPage(
     left = true;
     stopCountdown();
     unsubscribe();
+    releasePasskeys?.();
     doc.removeEventListener("submit", onSubmit);
     doc.removeEventListener("click", onClick);
     doc.removeEventListener("change", onPickerChange);
