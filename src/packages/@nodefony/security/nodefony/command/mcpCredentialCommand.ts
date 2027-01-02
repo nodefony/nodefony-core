@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import {
   ADMIN_SCOPE_READ,
+  ADMIN_SCOPE_WRITE,
   AGENT_TARGETS,
   Command,
   CONSOLE_DATA_RUN_PROFILE,
@@ -82,6 +83,33 @@ export interface IMcpCredentialOptions {
   write?: boolean;
   json?: boolean;
 }
+
+/** Ce qu'il faut savoir pour proposer des droits. */
+export interface IScopeChoice {
+  /** Le compte porteur. */
+  identifier: string;
+  /** Les droits que la porte publie : ceux que ses outils exigent toujours. */
+  published: readonly string[];
+  /** La porte visée est-elle celle de l'outillage ? */
+  tooling: boolean;
+  /** Ne garde que ce que ce compte peut obtenir. */
+  obtainable: (scopes: readonly string[]) => string[];
+}
+
+/**
+ * Ce qu'ouvrent les droits du framework. Ceux d'une application n'ont pas de
+ * ligne ici : leur nom est le sien, et l'outil qui les exige les explique.
+ */
+const SCOPE_HINTS: ReadonlyMap<string, string> = new Map([
+  [
+    ADMIN_SCOPE_READ,
+    "lire l'application : état, réglages, comptes (secrets masqués)",
+  ],
+  [
+    ADMIN_SCOPE_WRITE,
+    "agir au nom d'un AUTRE compte, pour mesurer ses pages (nodefony_profile_route)",
+  ],
+]);
 
 /** Ce qui distingue le secret d'une commande de celui de l'autre, à l'écran. */
 export interface ICredentialWording {
@@ -303,21 +331,52 @@ export abstract class McpCredentialCommand extends Command {
   }
 
   /**
-   * Les scopes, parmi ceux que le compte peut OBTENIR. La lecture est cochée,
-   * jamais l'écriture : un pouvoir se coche, il ne s'hérite pas.
+   * Les droits que la question peut proposer, `[]` si aucun.
+   *
+   * La porte ne publie que ce que ses outils exigent TOUJOURS (RFC 9728, liste
+   * minimale). Celle de l'outillage demande en plus `admin:write` pour un seul
+   * argument : sans cet ajout, rien ne dirait que ce droit existe.
    */
-  protected async pickScopes(obtainable: readonly string[]): Promise<string[]> {
+  protected scopeCandidates(choice: IScopeChoice): string[] {
+    const { published, tooling } = choice;
+    const wanted =
+      tooling && published.length > 0 && !published.includes(ADMIN_SCOPE_WRITE)
+        ? [...published, ADMIN_SCOPE_WRITE]
+        : published;
+    return choice.obtainable(wanted);
+  }
+
+  /**
+   * Les droits, parmi ceux que le compte peut OBTENIR, avec ce qu'ils ouvrent.
+   * La lecture est cochée, jamais l'écriture : un pouvoir se coche, il ne
+   * s'hérite pas.
+   */
+  protected async pickScopes(choice: IScopeChoice): Promise<string[]> {
     this.asked = true;
+    const candidates = this.scopeCandidates(choice);
+    const missing = choice.published.filter((s) => !candidates.includes(s));
+    const { dim, reset } = TONE;
+    this.write(
+      `\n${dim}  Cette liste vient des outils de la porte : chacun dit le droit qu'il exige.\n` +
+        (missing.length > 0
+          ? `  Le compte « ${choice.identifier} » ne peut pas obtenir : ${missing.join(", ")}.\n`
+          : "") +
+        `  Pour qu'un agent MODIFIE vos données, écrivez un outil avec son propre droit\n` +
+        `  (nodefony create controller mcp --kind mcp) : ce droit apparaîtra ici.\n` +
+        `  Un droit absent de la liste se demande par --scope "<droits>".${reset}\n\n`,
+    );
     return this.ask({
       kind: "checkbox",
       key: "scope",
       message: "Droits accordés",
       required: true,
-      choices: obtainable.map((scope) => ({
-        value: scope,
-        label: scope,
-        checked: scope === ADMIN_SCOPE_READ,
-      })),
+      choices: candidates.map((scope) => {
+        const hint = SCOPE_HINTS.get(scope);
+        const checked = scope === ADMIN_SCOPE_READ;
+        return hint === undefined
+          ? { value: scope, label: scope, checked }
+          : { value: scope, label: scope, checked, hint };
+      }),
     });
   }
 

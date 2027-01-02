@@ -68,7 +68,8 @@ refusé, et c'est toute la raison d'être de la liaison d'audience
   jeton s'obtient au clavier, il servira sur HTTP.
 - **Audience** — la ressource pour laquelle un jeton est valable. Déclarée par l'émetteur ; un
   porteur ne choisit pas la sienne.
-- **Scope** — un pouvoir nommé, porté par le jeton. `admin:read` lit, `admin:write` mute
+- **Scope** — un pouvoir nommé, porté par le jeton. `admin:read` lit l'état de l'application, `admin:write`
+  laisse l'outil de mesure agir au nom d'un autre compte
   (`src/nodefony/src/kernel/adminPlane/adminCaller.ts#ADMIN_SCOPE_READ`).
 
 ## Qu'est-ce que ça résout — la faille du `curl` avec mot de passe
@@ -142,7 +143,7 @@ Puis `npm run build` — le runtime lit le `dist`, pas la source.
 | Option                 | Défaut                                       | Ce qu'elle change                                                                                        |
 | ---------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `[identifier]`         | `admin`                                      | le compte porteur du jeton                                                                               |
-| `-s, --scope <liste>`  | `admin:read`                                 | les pouvoirs demandés — ajouter `admin:write` pour muter                                                 |
+| `-s, --scope <liste>`  | `admin:read`                                 | les pouvoirs demandés — ajouter `admin:write` pour mesurer une page au nom d'un autre compte             |
 | `-r, --resource <uri>` | la porte MCP de l'application                | viser une **autre** porte — son jeton va dans l'en-tête de l'agent, jamais dans `NF_MCP_TOKEN`           |
 | `-a, --agent <noms>`   | ceux détectés                                | quels agents servir — `none` pour aucun                                                                  |
 | `-t, --ttl <minutes>`  | 8 h avec `--write`, sinon la config (15 min) | la durée de validité, **bornée à 30 jours**                                                              |
@@ -241,6 +242,32 @@ npx nodefony security:mcp:key
 npx nodefony security:mcp:key admin --name "robot de nuit" --scope admin:read \
   --resource https://monsite.fr/mcp --days 30 --json
 ```
+
+### Les droits proposés — d'où vient la liste, et comment un agent ÉCRIT
+
+La question « quels droits ? » ne propose pas une liste fixe : elle lit les outils de la porte
+choisie, et chaque outil dit le droit qu'il exige (`scopes`).
+
+| Porte                      | Ce que la liste propose                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| l'outillage                | `admin:read` : lire l'état de l'application                                            |
+|                            | `admin:write`, non coché : mesurer une page **au nom d'un autre compte**, rien de plus |
+| une porte de l'application | les droits que **ses** outils déclarent                                                |
+
+Un droit que le compte ne peut pas obtenir n'est pas proposé, et la commande le nomme.
+
+⚠️ **`admin:write` ne donne pas à un agent le droit de modifier tes données.** Aucun outil livré ne
+le fait : c'est à l'application de décider ce qu'un agent peut écrire. Le geste est un outil avec son
+propre droit :
+
+```bash
+# une porte avec deux outils d'exemple, dont un réservé par son propre droit
+npx nodefony create controller notes --kind mcp --expose mixte
+```
+
+L'outil réservé porte `scopes: ["notes:write"]`. Écris `apiKeys: true` dans l'`authorization` de la porte
+(sans quoi elle refuse toute clé), reconstruis, puis relance `security:mcp:key`, choisis cette porte :
+`notes:write` est dans la liste. Un droit absent de la liste se demande par `--scope "<droits>"`.
 
 La clé s'affiche **une seule fois**. Pour la porte de l'outillage, elle va dans la même variable que
 le jeton, `NF_MCP_TOKEN`, et `--write` la pose chez les agents de la même façon.
